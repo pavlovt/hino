@@ -2,6 +2,16 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.7.0
+
+- `createApp({ mapError })`: one function that turns an application's own errors into HTTP
+  errors.
+- Middleware classes: `@Use()` and `createApp({ middleware })` take a class with
+  `use(c, next)`, which can `inject()` services. `RouteInfo.middleware` lists them as given.
+- `createContextKey<T>(name)`: a typed request value with `set`, `get` and `find`.
+- `onRequestEnd(error?)` on request-scoped providers, called last created first when the
+  request is over.
+
 ## 0.6.0
 
 - Hino now needs Hono 5 (`hono ^5.0.0`) and Node 22.12 or later, which is Hono 5's own minimum.

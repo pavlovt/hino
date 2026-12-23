@@ -22,6 +22,33 @@ class AuthGuard implements CanActivate {
 `context.c` is the Hono context. A guard may be a class (created by Hino, so it can
 `inject()`), an object with `canActivate`, or a plain function.
 
+## Passing the user to the handler
+
+`c.set('user', user)` has no type: the handler's `c.get('user')` is `any`, and nothing
+checks what the guard stored. A context key gives both sides one type:
+
+```ts
+import { createContextKey } from 'hino'
+
+export const CurrentUser = createContextKey<User>('user')
+
+// in the guard
+CurrentUser.set(context.c, user)
+
+// in a handler
+@Get('me')
+me(_input: Input, c: Context) {
+  return CurrentUser.get(c) // User
+}
+```
+
+- `get(c)` throws when nothing set the value for this request. That happens on a
+  `@Public()` route, where the guard does not run, and it is a `500` whose log names the
+  key. On such a route use `find(c)`, which returns `User | undefined`.
+- The value is the Hono variable with the key's name, so a key also reads what Hono
+  middleware stored: `createContextKey<JwtPayload>('jwtPayload')` after `jwt()`.
+- A request-scoped provider reads it from `inject(CONTEXT)`.
+
 ## Where guards apply
 
 ```ts

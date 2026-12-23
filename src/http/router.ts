@@ -1,5 +1,5 @@
-import type { Context, Handler, MiddlewareHandler } from 'hono'
-import type { Container, RequestScope } from '../di/container.js'
+import type { Context, Handler } from 'hono'
+import type { Container } from '../di/container.js'
 import { type InjectionToken, Scope } from '../di/tokens.js'
 import type { Logger } from '../logger.js'
 import { type Class, getClassMeta, getMemberMeta, getMembersWith } from '../metadata.js'
@@ -17,6 +17,8 @@ import {
 } from './decorators.js'
 import { ForbiddenException, InternalServerErrorException } from './exceptions.js'
 import { type CanActivate, ExecutionContext, type GuardFunction, type GuardLike } from './guards.js'
+import { compileMiddleware, endingRequest, type MiddlewareLike } from './middleware.js'
+import { endRequest, fail, scopeFor, settle } from './request-scope.js'
 import { checkResponse, compileInput, RouteInput, type RouteSchemas } from './schema.js'
 
 /** One row of the route table. */
@@ -30,7 +32,8 @@ export interface RouteInfo {
   readonly schemas: RouteSchemas
   /** Guards that run for this route, in order. Empty for public routes. */
   readonly guards: readonly GuardLike[]
-  readonly middleware: readonly MiddlewareHandler[]
+  /** Middleware of the controller, then of the route: plain Hono handlers and middleware classes. */
+  readonly middleware: readonly MiddlewareLike[]
   /** True when the route is marked `@Public()`. */
   readonly public: boolean
   /** Status of a successful response with content. */
@@ -118,22 +121,12 @@ export function assertGuarded(routes: readonly RouteInfo[]): void {
   }
 }
 
-const scopes = new WeakMap<Context, RequestScope>()
-
-/** The request scope of a context, created on first use. */
-export function scopeFor(c: Context): RequestScope {
-  let scope = scopes.get(c)
-  if (!scope) {
-    scope = { context: c, instances: new Map() }
-    scopes.set(c, scope)
-  }
-  return scope
-}
-
 export interface RouterDeps {
   container: Container
   logger: Logger
   validateResponses: boolean
+  /** True when app middleware ends the request scope, so no route has to. */
+  endsOutside: boolean
 }
 
 function compileGuard(guard: GuardLike, container: Container): GuardFunction {
@@ -150,7 +143,7 @@ function compileGuard(guard: GuardLike, container: Container): GuardFunction {
 
 type Respond = (c: Context, result: unknown) => Response | Promise<Response>
 
-function compileResponder(route: RouteInfo, deps: RouterDeps): Respond {
+function compileResponder(route: RouteInfo, deps: RouterDeps, endsHere: boolean): Respond {
   const { status, emptyStatus, headers, redirect } = route
   const schema = deps.validateResponses ? route.schemas.response : undefined
 
@@ -182,17 +175,42 @@ function compileResponder(route: RouteInfo, deps: RouterDeps): Respond {
     return send(c, value)
   }
 
+  if (!endsHere) {
+    return (c, result) =>
+      result instanceof Promise ? result.then((value) => finish(c, value)) : finish(c, result)
+  }
+
+  // Same, and the request scope ends once the response is built. It costs a lookup per request.
+  const { logger } = deps
+  const built = (c: Context, response: Response | Promise<Response>): Response | Promise<Response> =>
+    response instanceof Promise
+      ? response.then(
+          (resolved) => settle(c, resolved, undefined, logger),
+          (error) => fail(c, error, logger),
+        )
+      : settle(c, response, undefined, logger)
   return (c, result) =>
-    result instanceof Promise ? result.then((value) => finish(c, value)) : finish(c, result)
+    result instanceof Promise
+      ? result.then(
+          (value) => built(c, finish(c, value)),
+          (error) => fail(c, error, logger),
+        )
+      : built(c, finish(c, result))
 }
 
 /** Builds the Hono handlers for one route. Everything that can be decided now is decided now. */
 export function buildHandlers(route: RouteInfo, deps: RouterDeps): Handler[] {
-  const { container } = deps
+  const { container, logger } = deps
   const name = route.handlerName
+  const middleware = route.middleware.map((entry) => compileMiddleware(entry, container))
+  // The request scope ends at the outermost place that hino controls: app middleware, else
+  // this route's first middleware, else the handler itself.
+  const endsHere = !deps.endsOutside && middleware.length === 0
+  if (!deps.endsOutside && middleware.length > 0) middleware[0] = endingRequest(middleware[0]!, logger)
+
   const guards = route.guards.map((guard) => compileGuard(guard, container))
   const readInput = compileInput(route.schemas)
-  const respond = compileResponder(route, deps)
+  const respond = compileResponder(route, deps, endsHere)
   const resolve = (token: InjectionToken, c: Context) => container.resolve(token, undefined, scopeFor(c))
   const singleton = container.scopeOf(route.controller) === Scope.DEFAULT
 
@@ -202,24 +220,42 @@ export function buildHandlers(route: RouteInfo, deps: RouterDeps): Handler[] {
   if (singleton && guards.length === 0 && !readInput) {
     // Fast path: one closure, no promise unless the handler returns one.
     const instance = container.resolve(route.controller) as Instance
-    final =
-      route.handler.length === 0
-        ? (c) => respond(c, instance[name]!())
-        : (c) => respond(c, instance[name]!(new RouteInput(c), c))
+    const call: (c: Context) => unknown =
+      route.handler.length === 0 ? () => instance[name]!() : (c) => instance[name]!(new RouteInput(c), c)
+    final = endsHere
+      ? (c) => {
+          let result: unknown
+          try {
+            result = call(c)
+          } catch (error) {
+            return fail(c, error, logger)
+          }
+          return respond(c, result)
+        }
+      : (c) => respond(c, call(c))
   } else {
     const fixed = singleton ? (container.resolve(route.controller) as Instance) : undefined
     final = async (c) => {
-      if (guards.length > 0) {
-        const context = new ExecutionContext(c, route, resolve)
-        for (const guard of guards) {
-          if (!(await guard(context))) throw new ForbiddenException()
+      let result: unknown
+      try {
+        if (guards.length > 0) {
+          const context = new ExecutionContext(c, route, resolve)
+          for (const guard of guards) {
+            if (!(await guard(context))) throw new ForbiddenException()
+          }
         }
+        const input = readInput ? await readInput(c) : new RouteInput(c)
+        const instance = fixed ?? (resolve(route.controller, c) as Instance)
+        result = instance[name]!(input, c)
+      } catch (error) {
+        // A guard, the validation or the handler threw before `respond` could end the request.
+        const ending = endsHere ? endRequest(c, error, logger) : undefined
+        if (ending) await ending
+        throw error
       }
-      const input = readInput ? await readInput(c) : new RouteInput(c)
-      const instance = fixed ?? (resolve(route.controller, c) as Instance)
-      return respond(c, instance[name]!(input, c))
+      return respond(c, result)
     }
   }
 
-  return [...route.middleware, final]
+  return [...middleware, final]
 }

@@ -1,4 +1,4 @@
-import type { Context, MiddlewareHandler } from 'hono'
+import type { Context } from 'hono'
 import { INJECTABLE } from '../di/container.js'
 import { Scope } from '../di/tokens.js'
 import {
@@ -12,6 +12,7 @@ import {
   updateMemberMeta,
 } from '../metadata.js'
 import type { GuardLike } from './guards.js'
+import type { MiddlewareLike } from './middleware.js'
 import type { HandlerInput, RouteSchemas } from './schema.js'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS' | 'ALL'
@@ -33,7 +34,7 @@ export interface ControllerOptions {
 
 export const CONTROLLER = createMetaKey<ControllerMeta>('controller')
 export const ROUTES = createMetaKey<RouteDefinition[]>('routes')
-export const MIDDLEWARE = createMetaKey<MiddlewareHandler[]>('middleware')
+export const MIDDLEWARE = createMetaKey<MiddlewareLike[]>('middleware')
 export const GUARDS = createMetaKey<GuardLike[]>('guards')
 export const HTTP_CODE = createMetaKey<number>('httpCode')
 export const HEADERS = createMetaKey<Array<[name: string, value: string]>>('headers')
@@ -116,8 +117,11 @@ export const Delete = route('DELETE')
 export const Options = route('OPTIONS')
 export const All = route('ALL')
 
-/** Attaches Hono middleware to a controller or a route. Runs before guards. */
-export function Use(...middleware: MiddlewareHandler[]): ClassOrMethodDecorator {
+/**
+ * Attaches middleware to a controller or a route: Hono middleware, or a class with
+ * `use(c, next)` that can inject services. Runs before guards.
+ */
+export function Use(...middleware: MiddlewareLike[]): ClassOrMethodDecorator {
   return prepend(MIDDLEWARE, middleware)
 }
 

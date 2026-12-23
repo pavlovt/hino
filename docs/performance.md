@@ -40,4 +40,7 @@ difference disappears.
 | `response` schema | one more validation; `validateResponses: false` removes it |
 | Guards | one small object, and the guards' own work |
 | `Scope.REQUEST` providers | one object each, when used |
+| `onRequestEnd` | nothing for a request without request-scoped providers; one promise continuation when the route or the app has middleware |
+| A middleware class | one method call more than a middleware function |
+| `mapError` | nothing until an error is thrown |
 | App-level `middleware` | Hono's middleware dispatch for every route |

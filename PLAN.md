@@ -14,8 +14,9 @@ the site section. Open: publishing to npm, a benchmark against Nest, adapters fo
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for Hono 5.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23
 and are not started.
-M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day and
-are not started. M13 is the next milestone to build; see "Order of the open milestones".
+M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
+M13 is done (0.7.0). M14 to M19 are not started. M10 is the next milestone to build; see
+"Order of the open milestones".
 M20 (examples for coding agents) was added the same day and is not started. It goes with M9.
 M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is not
 started. It comes right after M20.
@@ -220,8 +221,8 @@ const app = await createApp({
 - **Middleware is not a guard.** `requireGuards` and `app.routes()` do not see it, so a
   route protected only by `jwt()` fails boot under `requireGuards`, and the route audit
   shows it as unprotected.
-- **Middleware cannot inject services** until M13. A check that needs a service is a
-  guard, because guards are resolved from the container.
+- **Middleware that needs a service** is a class with `use(c, next)` (M13). A check that
+  decides whether a request may pass is still a guard.
 - **Errors.** Middleware that throws Hono's `HTTPException` with its own response
   (`basicAuth`, `bearerAuth`, `jwt`, `csrf`, `bodyLimit`, `ipRestriction`) sends that
   response as it is, usually plain text. One that throws without a response (`timeout`)
@@ -445,8 +446,26 @@ what an application needs. Like M9 to M12 they have no version numbers of their 
 is a minor version. Every design below is a first proposal; where it says "prototype
 first", the shape is not settled.
 
-**M13. Core extension points.** Four small changes to the core, each one something a real
-application needs before it needs queues or a client.
+**M13. Core extension points. Done, 0.7.0.** Four small changes to the core, each one
+something a real application needs before it needs queues or a client. What was built
+differs from the proposals below in these points:
+
+- `mapError` is synchronous, and a mapper that throws is logged and leaves the error a 500.
+- The middleware interface is `Middleware`, and `RouteInfo.middleware` holds what was
+  given (functions and classes), not compiled handlers.
+- Typed request values: typing the handler's `c` as `Context<Env>` was not enough. It types
+  the read, but a guard's `context.c.set()` stays unchecked and a value that was never set
+  reads as its type. So `createContextKey` was added. The value is stored as the Hono
+  variable of that name, so a key also reads what Hono middleware set (`jwtPayload`).
+- `onRequestEnd` runs at the outermost place Hino controls: the first app middleware when
+  the app has middleware, else the route's first middleware, else the handler. So it runs
+  after middleware has finished, and the response waits for it. With middleware it costs
+  one promise continuation per request; without, a lookup. Hono has no end-of-request
+  hook, so a plain Hono route in an app without middleware is not covered.
+- `@Sse` routes (M10) must end the request when the stream ends, not when the handler
+  returns. That is still to do in M10.
+
+The proposals as written before the work:
 
 - **Error mapping.** Today `renderError` is fixed: an error that is not an `HttpException`
   is a 500. `createApp({ mapError })` takes a function `(error, c) => HttpException |
@@ -750,8 +769,7 @@ class UserService {
 The move to Hono 5 came before all of them and is done, so everything below is built and
 tested on the version applications use.
 
-1. **M13**, because each part is small, touches only the core and blocks real
-   applications first.
+1. **M13**, done.
 2. **M10** (streaming), then **M9** (docs for agents) and **M20** (examples for agents)
    together. All three need only what is built. M9 and M20 belong in the first release,
    and M20 after M10 means the first set of examples includes streaming.

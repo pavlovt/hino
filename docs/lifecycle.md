@@ -26,6 +26,9 @@ class Database implements OnApplicationBootstrap, OnApplicationShutdown {
 - If boot fails part-way, what was already created is shut down before the error is
   reported.
 
+A request-scoped provider has a hook of its own, `onRequestEnd`, for the end of its
+request. See [Dependency injection](dependency-injection.md#the-end-of-a-request).
+
 ## Serving on Node
 
 ```ts

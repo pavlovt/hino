@@ -1,8 +1,10 @@
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { Container, type Provider } from './di/container.js'
 import type { InjectionToken } from './di/tokens.js'
-import { problemResponse, renderError } from './http/exceptions.js'
+import { type ErrorMapper, problemResponse, renderError } from './http/exceptions.js'
 import type { GuardLike } from './http/guards.js'
+import { compileMiddleware, endingRequest, type MiddlewareLike } from './http/middleware.js'
+import { scopeFor } from './http/request-scope.js'
 import {
   assertGuarded,
   assertUniqueRoutes,
@@ -10,7 +12,6 @@ import {
   collectRoutes,
   joinPath,
   type RouteInfo,
-  scopeFor,
 } from './http/router.js'
 import { ConsoleLogger, Logger, SilentLogger } from './logger.js'
 import type { Class } from './metadata.js'
@@ -49,8 +50,10 @@ export interface AppOptions {
   providers?: Provider[]
   /** Guards for every route that is not `@Public()`. */
   guards?: GuardLike[]
-  /** Hono middleware for every request. */
-  middleware?: MiddlewareHandler[]
+  /** Middleware for every request: Hono middleware, or classes with `use(c, next)`. */
+  middleware?: MiddlewareLike[]
+  /** Turns errors of your own into HTTP errors, in one place. See {@link ErrorMapper}. */
+  mapError?: ErrorMapper
   plugins?: Plugin[]
   /** Path prefix for all controller routes. */
   prefix?: string
@@ -204,7 +207,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     for (const controller of controllers) container.ensure(controller)
     await container.init()
 
-    hono.onError((error, c) => renderError(error, c, logger))
+    const { mapError } = options
+    hono.onError((error, c) => renderError(error, c, logger, mapError))
     hono.notFound((c) =>
       problemResponse({
         type: 'about:blank',
@@ -213,7 +217,9 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
         detail: `No route for ${c.req.method} ${c.req.path}`,
       }),
     )
-    if (options.middleware?.length) hono.use(...options.middleware)
+    // The first one also ends the request scope, after all the others and the route have finished.
+    const middleware = (options.middleware ?? []).map((entry) => compileMiddleware(entry, container))
+    if (middleware.length > 0) hono.use(endingRequest(middleware[0]!, logger), ...middleware.slice(1))
 
     if (options.health) {
       const path = joinPath(typeof options.health === 'object' ? (options.health.path ?? 'health') : 'health')
@@ -223,7 +229,12 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       })
     }
 
-    const deps = { container, logger, validateResponses: options.validateResponses ?? true }
+    const deps = {
+      container,
+      logger,
+      validateResponses: options.validateResponses ?? true,
+      endsOutside: middleware.length > 0,
+    }
     for (const route of routes) {
       const handlers = buildHandlers(route, deps)
       if (route.method === 'ALL') hono.all(route.path, ...(handlers as [MiddlewareHandler]))

@@ -113,6 +113,41 @@ class MeController {
 
 In a guard, use `context.get(CurrentUser)`.
 
+### The end of a request
+
+A request-scoped provider that holds something for the request, such as a database
+connection or a transaction, gives it back in `onRequestEnd`:
+
+```ts
+import { Injectable, inject, type OnRequestEnd, Scope } from 'hino'
+
+@Injectable({ scope: Scope.REQUEST })
+class Connection implements OnRequestEnd {
+  readonly client = inject(Pool).take()
+
+  async onRequestEnd(error?: unknown) {
+    if (error) await this.client.rollback() // whatever the request left open
+    this.client.release()
+  }
+}
+```
+
+Use it to give things back, not for work that can fail: the response is already built, so
+a failure here cannot change it. Commit a transaction in the handler or in middleware
+after `next()`.
+
+- It is called once, when the handler and all middleware have finished and before the
+  response is sent. The response waits for it.
+- `error` is what the handler, a guard, the validation or middleware threw, also when it
+  is an `HttpException` such as a 404. After a success it is `undefined`.
+- Providers are called last created first, so a provider is still usable in the
+  `onRequestEnd` of everything that injected it.
+- A hook that throws is logged; the others still run and the response is not changed.
+- Only request-scoped providers get it. A request that created none calls nothing.
+
+It covers controller routes, and every request when the app has `middleware`. A plain
+Hono route added to `app.hono` in an app without `middleware` is outside it.
+
 ## Built-in providers
 
 | Token | Value |

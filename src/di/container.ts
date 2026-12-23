@@ -49,7 +49,10 @@ interface ProviderRecord {
 /** Instances that live for one request. */
 export interface RequestScope {
   context: Context
+  /** In creation order: a provider is added once it and everything it injects exist. */
   instances: Map<InjectionToken, unknown>
+  /** Set once `onRequestEnd` has been called for the request. */
+  ended?: boolean
 }
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {

@@ -103,6 +103,37 @@ class PublicController {
 const app = await createApp({ controllers: [PublicController], middleware: [requestId()] })
 ```
 
+### Middleware that uses a service
+
+A Hono middleware is a function, so it cannot `inject()`. Where middleware needs a
+service, write a class with `use(c, next)`. Hino creates it the way it creates a guard,
+and it goes wherever a function goes: `@Use()` and `createApp({ middleware })`.
+
+```ts
+import type { Context, Next } from 'hono'
+import { Injectable, inject, type Middleware, Use } from 'hino'
+
+@Injectable()
+class Audit implements Middleware {
+  private log = inject(AuditLog)
+
+  async use(c: Context, next: Next) {
+    const started = performance.now()
+    await next()
+    this.log.write(c.req.method, c.req.path, c.res.status, performance.now() - started)
+  }
+}
+
+@Controller('accounts')
+@Use(Audit)
+class AccountController {}
+```
+
+Call `next()` to go on, or return a `Response` to answer at once. A singleton class is
+created at boot; a request-scoped one is created for each request it runs in. This is what
+Nest's interceptors and middleware classes become. To decide whether a request may pass,
+use a [guard](guards.md): `requireGuards` and the route table see guards, not middleware.
+
 ## Plain Hono routes
 
 `app.hono` is the Hono instance, and `createApp({ hono })` registers onto one you already

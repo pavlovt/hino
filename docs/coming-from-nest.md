@@ -64,10 +64,11 @@ factories, replacements, and classes that must exist even though nothing injects
 | Nest | Hino |
 |---|---|
 | `ValidationPipe`, `ParseIntPipe` | the route's schemas |
-| Interceptors | Hono middleware with `@Use()` |
+| Interceptors | middleware with `@Use()`: a Hono function, or a class with `use(c, next)` that can `inject()` |
 | `ClassSerializerInterceptor` | the route's `response` schema |
-| Exception filters | every error is rendered as `application/problem+json` |
-| Middleware configured in a module | `@Use()` or `createApp({ middleware })` |
+| Exception filters | every error is rendered as `application/problem+json`; `createApp({ mapError })` turns your own errors into HTTP errors |
+| `NestMiddleware` classes, configured in a module | a class that implements `Middleware`, in `@Use()` or `createApp({ middleware })` |
+| `request.user`, `@Req()` | `createContextKey<User>('user')`: `set(c, user)` in the guard, `get(c)` in the handler |
 
 ### `ExecutionContext`
 

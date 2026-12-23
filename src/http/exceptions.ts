@@ -143,8 +143,31 @@ export function problemResponse(problem: ProblemDetails, headers?: Record<string
   })
 }
 
+/**
+ * Turns an error of your own into an HTTP error. Return an `HttpException`, a `Response`, or
+ * nothing to leave the error a 500. It is not called for an `HttpException` or for Hono's
+ * `HTTPException`, which already say what to send.
+ */
+export type ErrorMapper = (error: unknown, c: Context) => HttpException | Response | undefined
+
 /** Turns any thrown value into a response. Unknown errors become a 500 without details and are logged. */
-export function renderError(error: unknown, c: Context, logger: Logger): Response {
+export function renderError(error: unknown, c: Context, logger: Logger, mapError?: ErrorMapper): Response {
+  if (mapError && !(error instanceof HttpException) && !(error instanceof HTTPException)) {
+    let mapped: ReturnType<ErrorMapper>
+    try {
+      mapped = mapError(error, c)
+    } catch (failure) {
+      logger.error('mapError failed', { error: failure })
+    }
+    if (mapped instanceof Response) return mapped
+    if (mapped instanceof HttpException) {
+      // The mapped exception says what to send; the log keeps what was thrown.
+      if (mapped.status >= 500) {
+        logger.error(mapped.message, { error, method: c.req.method, path: c.req.path })
+      }
+      return problemResponse(mapped.getResponse(), mapped.headers)
+    }
+  }
   if (error instanceof HttpException) {
     if (error.status >= 500) logger.error(error.message, { error, method: c.req.method, path: c.req.path })
     return problemResponse(error.getResponse(), error.headers)

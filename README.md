@@ -83,7 +83,10 @@ const response = await app.request('/users/1') // no server needed
 - **Guards you can audit.** `@UseGuards`, `@Public`, `@Roles`, and `requireGuards`, which
   refuses to boot when a route has no access rule. `app.routes()` lists every route with
   its guards.
-- **Errors as `application/problem+json`**, from Nest-style exception classes.
+- **Errors as `application/problem+json`**, from Nest-style exception classes, with one
+  `mapError` function for the errors your own services throw.
+- **Middleware that can inject.** Any Hono middleware works with `@Use()`; a class with
+  `use(c, next)` gets services the way a guard does.
 - **Typed configuration** checked at boot, with every invalid variable listed at once.
 - **Lifecycle.** Bootstrap and shutdown hooks, a health endpoint, and graceful shutdown
   on Node.

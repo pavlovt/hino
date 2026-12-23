@@ -1,3 +1,4 @@
+export { type ContextKey, createContextKey } from './context-key.js'
 export {
   All,
   type ClassOrMethodDecorator,
@@ -25,5 +26,7 @@ export {
 } from './decorators.js'
 export * from './exceptions.js'
 export { type CanActivate, ExecutionContext, type GuardFunction, type GuardLike } from './guards.js'
+export type { Middleware, MiddlewareLike } from './middleware.js'
+export type { OnRequestEnd } from './request-scope.js'
 export type { RouteInfo } from './router.js'
 export type { Input, RouteSchemas } from './schema.js'
