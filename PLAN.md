@@ -21,6 +21,8 @@ M20 (examples for coding agents) was added the same day and is done with M9 (0.9
 M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is done.
 It has no version of its own. M11, M12, M16, M17 and M19 are open; see "Order of the open
 milestones".
+M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`, a
+repository layer for Drizzle) were added the same day and are not started.
 The site section was last generated before 0.6.0: the guides added since (streaming,
 middleware, Hino for agents), the examples and the new llms files are not on the site yet.
 
@@ -323,6 +325,7 @@ src/
   client/             createClient<Controllers>                       -> hino/client
   braceml/            braceml() plugin over @braceml/html             -> hino/braceml
   mcp/                mcp() plugin, @Tool, tools(app)                 -> hino/mcp
+  drizzle/            defineDatabase, Repository, databaseErrors (M23) -> hino/drizzle
 test/                 mirrors src/, plus types/ and toolchains/
 examples/             README.md (index by task), basic-api/, and one folder per feature (M20):
                       controllers/  validation/  dependency-injection/  guards/  auth-jwt/
@@ -905,6 +908,172 @@ class UserService {
     imports end in `.js`. Check that Drizzle Kit's loader follows them. Until then the
     example keeps one schema file.
 
+M22 and M23 were added on 2026-12-23, from the question of how an application or a package
+extends Hino, with a repository layer for Drizzle as the test case. Each is a minor
+version. Both are proposals; where one says "prototype first", the shape is not settled.
+
+**M22. Plugin additions and a guide for writing one.** The plugin interface (`name`,
+`providers`, `setup`, `start`, `stop`) stays. Most extensions need no plugin: a provider is
+enough for a thing that services inject, and `createMetaKey` with the metadata functions is
+enough for a decorator. A plugin is for what must see the whole application or start and
+stop with it. Four things are missing in the code (steps 1 to 4), and two in what is
+written down (steps 5 and 6). They are built in this order:
+
+1. **Several error mappers.** `mapError` takes one function today, so a second source of
+   errors means composing by hand. `mapError` also accepts an array, and `Plugin` gets
+   `mapError`. The application's mappers are asked first, then each plugin's in plugin
+   order, and the first that returns something wins. With one mapper the code path is
+   today's. This covers the error mappers that M16 names as a use for multi-providers.
+2. **Controllers of a plugin.** `Plugin.controllers` is added to the application's list
+   before the route table is built. So a plugin's routes get the prefix, the app's guards,
+   versioning, `requireGuards` and the duplicate-route check, and they are in
+   `app.routes()`, the OpenAPI document and the typed client. A plugin that wants a route
+   outside all of that keeps adding it to `app.hono` in `setup`, as `openapi()` does.
+3. **Two plugins that provide one token stop the boot**, with an error that names both.
+   Today the second replaces the first without a word, so `events()` listed twice gives
+   two buses. The check is on tokens and not on names, because `openapi()` twice, for two
+   documents, is legitimate. The application's own `providers` still replace a plugin's.
+4. **`app.versioning`, public.** `hino/openapi` and `hino/client/manifest` read
+   `app._versioning`, which is marked internal, so a plugin outside this package cannot
+   do what they do. Rule for the future: a first-party plugin uses the public API only.
+5. **Events of a plugin.** Nothing to build in the core: an event is a value, not a
+   registration. A plugin exports `createEvent<T>('queue.job.failed')` constants, named
+   with its own prefix, and the application listens with `@OnEvent`. The plugin emits
+   only when the app has `events()`: `inject(EventBus, { optional: true })` in a
+   provider, or `app.container.has(EventBus)` in `setup`. All providers are registered
+   before any `setup` runs, so the order of the two plugins does not matter. A test pins
+   both ways. First use, as the proof: `hino/queue` exports `JobFailed` and emits it when
+   a job has used its last attempt, which today is only logged. Events tell; they do not
+   ask: a listener cannot change or stop what the plugin does. For that, a plugin takes
+   an option or lets a method be overridden.
+6. **The guide, `docs/plugins.md`, and `examples/plugin`.** The three levels above with
+   the rule for choosing; a small plugin that has a decorator of its own, collects the
+   decorated methods in `setup`, has an event and stops cleanly; how to test one with
+   `createTestApp`; how to package one (`hino` as a peer dependency, public API only). A
+   line in the events guide: a listener in an app without `events()` is never called,
+   and nothing says so, because the core does not know the plugin.
+
+Not planned:
+
+- **`Plugin.middleware` and `Plugin.guards`.** Order matters for both, and only the
+  application knows it: a tracing plugin wants to run after `hono/request-id`, an auth
+  plugin before the application's rate limit. A plugin exports a middleware or guard
+  class, and the application lists it where it belongs. That works today (M13).
+- **`app.decorate()`, a hook bus, plugin dependencies, modules.** The token is the typed
+  way to reach what a plugin provides, Hono middleware is the request hook, and the
+  event bus is the notification hook.
+
+**M23. A repository layer for Drizzle, `hino/drizzle`.** M21 stays true: the database is
+one provider and nothing is registered for a table. This adds a base class for the
+services that read and write one table, so `findMany`, `insert` and the rest are not
+written again in each. It is not a plugin: it is a provider, a base class and a few
+functions. `drizzle-orm` 1.x is an optional peer dependency. PostgreSQL and SQLite; not
+MySQL, which has no `returning`. The subpath is marked experimental in the guide until
+Drizzle 1.0 is final.
+
+```ts
+// database.ts
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { inject } from 'hino'
+import { defineDatabase } from 'hino/drizzle'
+import { relations } from './schema.js'
+
+export const { Database, Repository } = defineDatabase(relations, () =>
+  drizzle(inject(Env).DATABASE_URL, { relations }),
+)
+
+// user.service.ts
+@Injectable()
+export class UserService extends Repository('users') {
+  private notes = inject(NoteService)
+
+  byEmail(email: string) {
+    return this.findFirst({ where: { email } })
+  }
+
+  register(input: NewUser) {
+    return this.transaction(async () => {
+      const user = await this.insert(input)
+      await this.notes.insert({ userId: user.id, text: `Welcome, ${user.name}` })
+      return user // both rows, or neither: NoteService took part without a `tx` argument
+    })
+  }
+}
+```
+
+Built in this order. Step 1 decides whether the rest keeps this shape.
+
+1. **Prototype the types. No public API before this passes.** `Repository('users')`
+   takes the key from `defineRelations`, not the table: `db.query.users` gives the reads
+   and `relations.users.table` the table for the writes (both checked in the rc.6
+   types). To settle:
+   - `findMany` and `findFirst` keep Drizzle's inference, so a result follows `with` and
+     `columns`. Declare them with Drizzle's own function type
+     (`Db['query'][K]['findMany']`), not with a signature written again. If that does not hold, the base class has
+     `this.query` (the same object, aware of the transaction) and no methods of its own
+     for reads.
+   - One `Db` type that fits `drizzle-orm/node-postgres`, `drizzle-orm/pglite` and a
+     transaction of either, so a test database needs no cast (M21 left this open).
+   - The primary key, found from the table when the class is defined. A composite key
+     takes an object; a table without a key gets no `byId` methods.
+   - A type test in `test/types/` for each point.
+2. **`defineDatabase(relations, connect)`** returns `Database` and `Repository`, with the
+   types bound once, so no service writes a generic. `Database` is M21's class, made for
+   the application: `db`, `checkHealth()` (`select 1`), `onApplicationShutdown()` (the
+   client's `end()` or `close()`, or a `close` option), `transaction()`. `connect` runs
+   in an injection context at boot, so it reads the checked configuration. A key that is
+   not in `relations` fails when the class is defined, with the known keys in the error.
+3. **Reads and writes.** `findMany`, `findFirst` (Drizzle's own `where`, `with`,
+   `orderBy`, `columns`, passed through), `findById(id)`, `findOrThrow(config)` and
+   `getById(id)` (a `NotFoundException` that names the table, so a missing row is a 404
+   with no code in the handler), `count`, `exists`, `insert`, `insertMany`, `update(id,
+   patch)`, `upsert`, `delete(id)`. Writes return the row. `this.db` and `this.table`
+   stay, for every query the base class has no method for. The names are Drizzle's
+   verbs, so a service keeps `create`, `register` and `remove` for its own methods. A
+   service that should not show the base methods holds a repository in a field.
+4. **Transactions without a `tx` argument.** `transaction(fn)` puts the transaction in
+   an `AsyncLocalStorage`, and `this.db` returns it while `fn` runs, in every repository.
+   A `transaction()` inside one is a savepoint. `afterCommit(fn)` runs `fn` once the
+   outermost transaction has committed, never after a rollback, and at once when there
+   is no transaction; step 6 needs it. M15 decided that the core keeps no current
+   request in a global. This is not that: the store is in `hino/drizzle`, exists only
+   inside `transaction()`, and a query outside one pays a single `getStore()`. Measure
+   it in `bench/`. M21's way, a method that takes the `tx`, keeps working. The guide
+   names the trap: work that is started inside and not awaited runs after the commit.
+5. **`databaseErrors()`**, an error mapper for `mapError` (M22 lets it stand beside the
+   application's own). Unique violation and foreign-key violation become a 409, with a
+   detail that names no constraint and no SQL. An option gives a constraint its own
+   error: `{ users_email_unique: () => new ConflictException('That email is taken') }`.
+   PostgreSQL's codes and SQLite's.
+6. **Events after the commit.** No automatic event per write: a listener would see rows
+   that are not committed, or act on a write that is rolled back, and a query through
+   `this.db` would emit nothing. A service emits what it means:
+   `this.afterCommit(() => this.bus.emit(UserRegistered, user))`. Only the guide and a
+   test are added here; it rests on step 4 and on M22.
+7. **Pagination as a contract.** `pageQuery({ max, default })` is the route's `query`
+   schema (`limit`, `cursor`), `pageOf(User)` the `response` schema (`items`,
+   `nextCursor`), and `paginate({ where, orderBy, limit, cursor })` the method. So
+   validation, the OpenAPI document and the typed client follow with no more code. By
+   key, not by offset: the cursor is the last row's order value and primary key, opaque
+   to the client. `total` only when asked for, because it is a second query. The two
+   schema functions need Zod, as `drizzle-orm/zod` does, so they are exported from
+   `hino/drizzle/zod` and `hino/drizzle` itself imports no schema library.
+8. **`testDatabase(Database, { migrations })`** returns the override that M21's guide
+   writes by hand: PGlite in memory, the committed migrations applied at bootstrap,
+   closed at shutdown. `@electric-sql/pglite` is imported only when it is called.
+9. **Docs and examples.** `docs/database.md` keeps the plain provider as the base case
+   and gets a part for the layer. `examples/drizzle` stays as it is, and
+   `examples/repository` shows the layer with the same schema. `docs/coming-from-nest.md`
+   and "Hino for agents" get the row: `@InjectRepository(User)` and
+   `Repository<User>` are `extends Repository('users')`; there is still no `forFeature()`.
+   M18's page lists `hino/drizzle` as needing `node:async_hooks`.
+
+Not in this milestone, and only if asked: soft delete and a tenant filter as options of
+`Repository` (a filter that must also reach nested `with` relations is easy to get
+wrong), MySQL, and paging by offset. Not planned: a filter language over Drizzle's,
+CRUD controllers generated from a table, a transaction per request, and migrations at
+boot. M21 gives the reasons for the last two.
+
 ### Open items from finished milestones
 
 - `bench/` compares Hino with plain Hono only; the comparison with Nest is missing.
@@ -923,8 +1092,13 @@ tested on the version applications use.
    `mapError`, and it belongs in the first release, because nearly every application has
    a database.
 4. **M14** and **M15**, done.
-5. **M11**, **M12**, **M16**, **M17** and **M19** in any order.
-6. **M18** after v1.
+5. **M22** (plugin additions), before the two plugins that are still to be written, M11
+   and M12, so that they are built on the interface a third party gets.
+6. **M23** (`hino/drizzle`), after M22: `databaseErrors()` needs its list of error
+   mappers, and events after a commit follow its convention for a package's events.
+   Step 1 of M23, the type prototype, depends on nothing and can be done at any time.
+7. **M11**, **M12**, **M16**, **M17** and **M19** in any order.
+8. **M18** after v1.
 
 ## Performance rules
 
