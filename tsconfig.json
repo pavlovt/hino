@@ -19,5 +19,5 @@
       "hino/*": ["./src/*/index.ts"]
     }
   },
-  "include": ["src", "test", "examples", "bench"]
+  "include": ["src", "test", "examples", "bench", "packages/create-hino/template"]
 }

@@ -1,0 +1,24 @@
+{
+  "name": "create-hino",
+  "version": "0.16.0",
+  "description": "Starts a Hino project: pnpm create hino my-app",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "hino",
+    "hono",
+    "create",
+    "starter",
+    "template"
+  ],
+  "bin": {
+    "create-hino": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "template"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  }
+}

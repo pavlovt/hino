@@ -2,6 +2,16 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.16.0
+
+- `create-hino`, a second package in the repository: `pnpm create hino my-app` copies a
+  small project with a controller, a service and a test, TypeScript and Vitest set up for
+  standard decorators, and a note for coding agents. A template only: it asks nothing and
+  has no generators. Its version is that of `hino`, and the project it makes asks for
+  that version.
+- `pnpm check:starter` makes a project from it, installs it with the packed `hino`, and
+  runs its type check, tests, build and the built app.
+
 ## 0.15.0
 
 For an app that runs as more than one instance. New guide:

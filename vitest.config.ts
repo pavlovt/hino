@@ -16,6 +16,7 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ['test/**/*.test.ts', 'examples/**/*.test.ts'],
+    // The starter's template is tested here too, against the source, so it cannot fall behind.
+    include: ['test/**/*.test.ts', 'examples/**/*.test.ts', 'packages/create-hino/template/src/**/*.test.ts'],
   },
 })

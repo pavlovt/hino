@@ -1,0 +1,84 @@
+// Checks the project that `pnpm create hino` makes, as someone who runs it gets it:
+//   - packs hino and makes a project from packages/create-hino in a temporary folder,
+//   - installs it with the packed hino (the other packages come from the registry),
+//   - runs its `typecheck`, `test` and `build`, then starts the built app and calls it.
+// Run with `pnpm check:starter`. It needs the network, and takes about a minute.
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const work = mkdtempSync(join(tmpdir(), 'hino-starter-'))
+const project = join(work, 'my-app')
+const windows = process.platform === 'win32'
+
+function fail(message, output = '') {
+  if (output) console.error(output)
+  console.error(`check-starter: ${message}`)
+  rmSync(work, { recursive: true, force: true })
+  process.exit(1)
+}
+
+function run(step, command, args, cwd) {
+  // pnpm is a .cmd file on Windows, which only a shell runs, and a shell takes one line.
+  // Node is run as it is: its path may have a space.
+  const result =
+    windows && command === 'pnpm'
+      ? spawnSync([command, ...args.map((arg) => (arg.includes(' ') ? `"${arg}"` : arg))].join(' '), {
+          cwd,
+          encoding: 'utf8',
+          shell: true,
+        })
+      : spawnSync(command, args, { cwd, encoding: 'utf8' })
+  if (result.status !== 0) fail(`${step} failed.`, `${result.stdout}${result.stderr}`)
+  console.log(`ok   ${step}`)
+}
+
+run('pack hino', 'pnpm', ['pack', '--pack-destination', work], root)
+const tarball = readdirSync(work).find((name) => name.endsWith('.tgz'))
+if (!tarball) fail('pnpm pack wrote no tarball.')
+
+run('create the project', process.execPath, [join(root, 'packages/create-hino/index.js'), project], work)
+const manifestPath = join(project, 'package.json')
+const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+if (manifest.dependencies.hino !== `^${version}`) fail(`the project asks for hino ${manifest.dependencies.hino}.`)
+// Not published yet, and the check is of this commit: install the tarball in its place.
+manifest.dependencies.hino = `file:${join(work, tarball).replaceAll('\\', '/')}`
+writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+
+run('install', 'pnpm', ['install'], project)
+run('typecheck', 'pnpm', ['typecheck'], project)
+run('test', 'pnpm', ['test'], project)
+run('build', 'pnpm', ['build'], project)
+
+// The built app, as `start` runs it.
+const port = 3000 + Math.floor(Math.random() * 2000)
+const server = spawn(process.execPath, ['dist/main.js'], {
+  cwd: project,
+  env: { ...process.env, PORT: String(port) },
+  stdio: ['ignore', 'pipe', 'pipe'],
+})
+let log = ''
+server.stdout.on('data', (chunk) => (log += chunk))
+server.stderr.on('data', (chunk) => (log += chunk))
+try {
+  let greeting
+  for (let attempt = 0; attempt < 50 && !greeting; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    greeting = await fetch(`http://127.0.0.1:${port}/hello/Ada`)
+      .then((response) => response.json())
+      .catch(() => undefined)
+  }
+  if (greeting?.message !== 'Hello, Ada') fail(`GET /hello/Ada answered ${JSON.stringify(greeting)}.`, log)
+  const health = await fetch(`http://127.0.0.1:${port}/health`)
+  if (health.status !== 200) fail(`GET /health answered ${health.status}.`, log)
+  console.log('ok   start, GET /hello/Ada and GET /health')
+} finally {
+  server.kill()
+}
+
+rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+console.log('check-starter: the project installs, type-checks, passes its tests, builds and runs.')

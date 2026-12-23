@@ -1,3 +1,7 @@
+# The root is `hino`. `create-hino` is the starter, which `pnpm create hino` runs.
+packages:
+  - packages/*
+
 # Native binaries for these come from their optional platform packages;
 # their install scripts are not needed, so they stay disabled.
 allowBuilds:

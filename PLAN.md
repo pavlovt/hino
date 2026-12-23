@@ -12,14 +12,14 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17, 0.16.0 for M19.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
 M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 and M12 are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
-M13 is done (0.7.0). M14 is done (0.10.0). M15 is done (0.11.0). M16 is done (0.12.0). M17 is done (0.15.0). M18 and M19 are not started.
+M13 is done (0.7.0). M14 is done (0.10.0). M15 is done (0.11.0). M16 is done (0.12.0). M17 is done (0.15.0). M19 is done (0.16.0). M18 is not started.
 M20 (examples for coding agents) was added the same day and is done with M9 (0.9.0).
 M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is done.
-It has no version of its own. M11, M12 and M19 are open; see "Order of the open
+It has no version of its own. M11 and M12 are open; see "Order of the open
 milestones".
 M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`, a
 repository layer for Drizzle) were added the same day. M22 is done (0.13.0), and so is
@@ -717,6 +717,32 @@ Deno and Cloudflare Workers, but nothing tests it.
 one service and one test. It is a second package in the workspace. A template only: no
 generators.
 
+Done, 0.16.0. What was decided while building it:
+
+- **Where:** `packages/create-hino`, with `packages/*` in `pnpm-workspace.yaml`. It is
+  one file of plain JavaScript with no dependencies and no build, and a `template` folder.
+- **What it does:** `create-hino <folder>` copies the template to a new or empty folder,
+  names the project after the folder and writes the version of Hino into its
+  `package.json`. It prints the next commands for the package manager that ran it. It
+  asks nothing and takes no options.
+- **Versions:** `create-hino` has the version of `hino`, and the project asks for
+  `^` that version. The template's other dependencies are the ranges this repository is
+  tested with. A test fails when either falls behind.
+- **The template:** `src/app.ts` (the options, as in the examples), `main.ts`, one
+  controller with a schema, one service, and a test file with three tests, one of which
+  replaces the service. Two TypeScript files, one for the type check and one for
+  `build`. `AGENTS.md` with the block from the getting-started guide, which a test
+  compares, and a `CLAUDE.md` that points to it.
+- **`pnpm-workspace.yaml` in the template:** pnpm 12 fails an install for a package whose
+  install script it was not told about, and esbuild has one. The file says the script is
+  not needed. Found by the check below; without it the first `pnpm install` fails.
+- **Checks:** the template's own tests run in `pnpm test`, against the source, and it is
+  in the type check, so it cannot fall behind the API. `pnpm check:starter` is the check
+  of the plan: it packs `hino`, makes a project, installs it with the tarball, runs its
+  type check, tests and build, starts the built app and calls it. CI runs it.
+- **Not done:** nothing is published, so `pnpm create hino` does not work until both
+  packages are on npm.
+
 M20 was added on 2026-12-23. Like M9 it needs only what is built and belongs in the first
 release.
 
@@ -1240,7 +1266,7 @@ tested on the version applications use.
 6. **M23** (`hino/drizzle`), after M22: `databaseErrors()` needs its list of error
    mappers, and events after a commit follow its convention for a package's events.
    Step 1 of M23, the type prototype, depends on nothing and can be done at any time.
-7. **M16** and **M17**, done. **M11**, **M12** and **M19** in any order.
+7. **M16**, **M17** and **M19**, done. **M11** and **M12** in any order.
 8. **M18** after v1.
 
 ## Performance rules

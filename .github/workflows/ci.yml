@@ -28,6 +28,7 @@ jobs:
       - run: pnpm test:toolchains
       - run: pnpm test:e2e
       - run: pnpm check:migrations
+      - run: pnpm check:starter
       - run: pnpm build
 
   redis:

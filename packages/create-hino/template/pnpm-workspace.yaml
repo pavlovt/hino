@@ -1,0 +1,5 @@
+# Read by pnpm only, which stops an install for a package whose install script it was not
+# told about. esbuild's script is not needed: its program comes from the optional package
+# for your platform.
+allowBuilds:
+  esbuild: false

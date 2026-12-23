@@ -124,6 +124,8 @@ against plain Hono doing the same work by hand (`pnpm bench`, Hono 5, Node 26, m
 ## Documentation
 
 Start with [Getting started](docs/getting-started.md), or see the [full index](docs/README.md).
+`pnpm create hino my-app` copies a small working project, from
+[`packages/create-hino`](packages/create-hino/README.md).
 Coming from Nest? Read [Coming from Nest](docs/coming-from-nest.md).
 
 [`examples/`](examples/README.md) has one small app per feature, each with a test, and an
@@ -155,6 +157,7 @@ pnpm typecheck        # includes compile-time checks in test/types
 pnpm test:toolchains  # tsc, esbuild, tsx, SWC, Vitest
 pnpm test:e2e         # the example app over real HTTP
 pnpm check:migrations # examples/drizzle: its migrations match its schema
+pnpm check:starter    # the project that create-hino makes installs, builds and runs
 pnpm bench
 ```
 

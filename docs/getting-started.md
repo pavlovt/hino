@@ -6,6 +6,25 @@ helper and deployment guide keeps working.
 
 Hino is in development and not on npm yet. This page shows the setup as it will be once it is.
 
+## A new project
+
+```powershell
+pnpm create hino my-app
+```
+
+This copies a small project to `my-app`: a controller, a service and a test, with
+TypeScript and Vitest set up for standard decorators, and a note for coding agents. It
+asks nothing and generates nothing more: it is a template to change. `npm create hino`,
+`yarn create hino` and `bun create hino` do the same. Then:
+
+```powershell
+cd my-app
+pnpm install
+pnpm dev
+```
+
+The rest of this page is the same setup by hand, for an existing project.
+
 ## Install
 
 ```powershell

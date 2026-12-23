@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// Copies the template in ./template to a new folder: `pnpm create hino my-app`.
+// A template only: it asks nothing and generates nothing.
+import { cp, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { basename, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = fileURLToPath(new URL('.', import.meta.url))
+const usage = `Usage: create-hino <folder>
+
+Copies a small Hino project to <folder>: a controller, a service and a test, with
+TypeScript and Vitest set up for standard decorators. The folder must be empty or new.`
+
+/** The folder's name as a package name: lower case, and only what npm allows. */
+function packageName(folder) {
+  const name = basename(folder)
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^[._-]+|[._-]+$/g, '')
+  return name || 'hino-app'
+}
+
+/** The commands of the package manager that ran this, so that the next steps can be pasted. */
+function commands() {
+  const agent = process.env.npm_config_user_agent ?? ''
+  const manager = ['pnpm', 'yarn', 'bun'].find((name) => agent.startsWith(name)) ?? 'npm'
+  return { install: `${manager} install`, run: manager === 'npm' ? 'npm run' : manager }
+}
+
+async function main() {
+  const [target, ...rest] = process.argv.slice(2)
+  if (target === '--help' || target === '-h') {
+    console.log(usage)
+    return 0
+  }
+  if (!target || target.startsWith('-') || rest.length > 0) {
+    console.error(usage)
+    return 1
+  }
+  const folder = resolve(target)
+  const existing = await readdir(folder).catch(() => [])
+  if (existing.length > 0) {
+    console.error(`create-hino: ${folder} is not empty. Give a new folder, or an empty one.`)
+    return 1
+  }
+
+  await mkdir(folder, { recursive: true })
+  await cp(join(here, 'template'), folder, { recursive: true })
+  // npm leaves a file named .gitignore out of a published package, so the template has it under another name.
+  await rename(join(folder, '_gitignore'), join(folder, '.gitignore'))
+
+  // The project gets the folder's name, and the version of Hino that this template was written for.
+  const own = JSON.parse(await readFile(join(here, 'package.json'), 'utf8'))
+  const manifestPath = join(folder, 'package.json')
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  manifest.name = packageName(folder)
+  manifest.dependencies.hino = `^${own.version}`
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+
+  const { install, run } = commands()
+  const shown = relative(process.cwd(), folder) || '.'
+  console.log(`A Hino project is in ${folder}
+
+  cd ${shown.includes(' ') ? `"${shown}"` : shown}
+  ${install}
+  ${run} dev      start it on http://localhost:3000, and restart on a change
+  ${run} test     run the tests
+
+Then try http://localhost:3000/hello/Ada. README.md in the folder says what each file is.`)
+  return 0
+}
+
+process.exitCode = await main()

@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    // Hino uses standard decorators. Keep "target" below ESNext, so that the compiler
+    // compiles them, and leave "experimentalDecorators" and "emitDecoratorMetadata" out.
+    "target": "ES2022",
+    "lib": ["ES2023", "ESNext.Decorators"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["src", "vitest.config.ts"]
+}

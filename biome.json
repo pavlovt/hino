@@ -6,6 +6,7 @@
       "test/**",
       "examples/**",
       "bench/**",
+      "packages/**",
       "*.ts",
       "*.json",
       "!dist",
