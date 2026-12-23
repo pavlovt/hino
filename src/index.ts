@@ -5,6 +5,7 @@ export {
   type AppOptions,
   createApp,
   type HealthIndicator,
+  type HealthOptions,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
   type Plugin,
@@ -12,7 +13,14 @@ export {
 export { ConfigError, type ConfigIssue, type ConfigOptions, createConfig, parseConfig } from './config.js'
 export * from './di/index.js'
 export * from './http/index.js'
-export { ConsoleLogger, type LogFields, Logger, type LogLevel, SilentLogger } from './logger.js'
+export {
+  ConsoleLogger,
+  type LogFields,
+  Logger,
+  type LoggerLike,
+  type LogLevel,
+  SilentLogger,
+} from './logger.js'
 export {
   type AbstractClass,
   type Class,

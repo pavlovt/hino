@@ -413,7 +413,8 @@ Drizzle Kit and tests on an in-memory PostgreSQL are in [Database](database.md) 
 | `@nestjs/bullmq`, `@Processor()` | `createQueue()`, `@Consume()` and the `queues()` plugin from `hino/queue` ([Queues](queues.md)) |
 | `@nestjs/typeorm`, `@nestjs/mongoose`, a Prisma module | one provider that holds the connection ([Database](database.md)) |
 | `@nestjs/swagger` | the `openapi()` plugin from `hino/openapi` ([OpenAPI](openapi.md)) |
-| `@nestjs/terminus` | a `checkHealth()` method on a provider ([Lifecycle](lifecycle.md)) |
+| `@nestjs/terminus` | a `checkHealth()` method on a provider, and `health: { live, ready }` ([Lifecycle](lifecycle.md)) |
+| `new Logger(MyService.name)`, `nestjs-pino` | `inject(Logger).child({ part: 'my-service' })`, `logger.forRequest(c)`, `createApp({ accessLog: true })` ([Lifecycle](lifecycle.md#logging)) |
 | `@Sse()` that returns an Observable | `@Sse()` on an async generator ([Streaming](streaming.md)) |
 | `NestFactory.create(AppModule)`, `app.listen(3000)` | `createApp({ controllers })`, `listen(app, { port: 3000 })` from `hino/node` |
 | `helmet`, `app.enableCors()`, `@nestjs/throttler`, `compression` | Hono middleware ([Middleware](middleware.md)) |

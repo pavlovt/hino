@@ -12,7 +12,7 @@ import {
   Get,
   Injectable,
   inject,
-  type Logger,
+  type LoggerLike,
   type Middleware,
   NotFoundException,
   type OnRequestEnd,
@@ -24,7 +24,7 @@ import {
 
 function recordingLogger() {
   const errors: Array<{ message: string; fields: unknown }> = []
-  const logger: Logger = {
+  const logger: LoggerLike = {
     debug() {},
     info() {},
     warn() {},

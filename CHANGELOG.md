@@ -2,6 +2,22 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.11.0
+
+- `health: { live, ready }`: a liveness endpoint that runs no check, and a readiness
+  endpoint that runs every `checkHealth()` and answers `503` from the moment the app
+  starts to close. `app.closing` and `app.beginShutdown()` are new.
+- `listen(app, { shutdownDelay })`: a wait between "not ready" and the moment the server
+  stops taking connections, so a load balancer stops sending requests first.
+- `logger.child(fields)`, and `logger.forRequest(c)`, whose lines carry the request id of
+  `hono/request-id`. The lines Hino writes for a failed request carry it too.
+- `createApp({ accessLog: true })`: one line per request with method, path, status and
+  duration. `{ skip }` leaves requests out.
+- **Changed:** the `logger` option takes any object with `debug`, `info`, `warn` and
+  `error` (`LoggerLike`), and `inject(Logger)` returns a `Logger` around it. A plain object
+  typed as `Logger` no longer compiles, because `Logger` has `child` and `forRequest`:
+  type it as `LoggerLike`, or extend `Logger`.
+
 ## 0.10.0
 
 - **Changed:** a route with a `body` schema answers `415 Unsupported Media Type` to a

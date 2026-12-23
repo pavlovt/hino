@@ -12,7 +12,7 @@ import {
   Injectable,
   type Input,
   inject,
-  type Logger,
+  type LoggerLike,
   NotFoundException,
   type OnRequestEnd,
   Post,
@@ -35,7 +35,7 @@ function gate() {
 
 function recordingLogger() {
   const errors: string[] = []
-  const logger: Logger = {
+  const logger: LoggerLike = {
     debug() {},
     info() {},
     warn() {},
@@ -117,7 +117,7 @@ class PostController {
   }
 }
 
-async function build(options: { logger?: Logger; streamGrace?: number } = {}) {
+async function build(options: { logger?: LoggerLike; streamGrace?: number } = {}) {
   log = []
   return createApp({
     controllers: [PostController],

@@ -93,7 +93,8 @@ const response = await app.request('/users/1') // no server needed
 - **Streaming.** `@Sse()` turns an async generator into server-sent events, with an abort
   signal for a client that left and for shutdown.
 - **Typed configuration** checked at boot, with every invalid variable listed at once.
-- **Lifecycle.** Bootstrap and shutdown hooks, a health endpoint, and graceful shutdown
+- **Lifecycle.** Bootstrap and shutdown hooks, liveness and readiness endpoints, an access
+  log with request ids, and graceful shutdown
   on Node.
 - **A typed client.** `client.users.get({ params })` is checked against the controller, with
   no code generation for the types.

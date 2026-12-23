@@ -1,5 +1,18 @@
+import type { Context } from 'hono'
+
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 export type LogFields = Record<string, unknown>
+
+/**
+ * The four methods a logger must have. The `logger` app option takes any object with them,
+ * for example a pino or winston logger behind four one-line methods.
+ */
+export interface LoggerLike {
+  debug(message: string, fields?: LogFields): void
+  info(message: string, fields?: LogFields): void
+  warn(message: string, fields?: LogFields): void
+  error(message: string, fields?: LogFields): void
+}
 
 /** Logging interface. Inject it with `inject(Logger)`; replace it with the `logger` app option. */
 export abstract class Logger {
@@ -7,6 +20,52 @@ export abstract class Logger {
   abstract info(message: string, fields?: LogFields): void
   abstract warn(message: string, fields?: LogFields): void
   abstract error(message: string, fields?: LogFields): void
+
+  /**
+   * A logger that adds `fields` to every line: `logger.child({ job: 'import' })`. Fields
+   * given with a line win over these. Override it when your logging library has children of
+   * its own.
+   */
+  child(fields: LogFields): Logger {
+    return new ChildLogger(this, fields)
+  }
+
+  /**
+   * The logger for one request: every line carries `requestId`, the id that the
+   * `requestId()` middleware of `hono/request-id` gave the request. Without that middleware
+   * it is this logger.
+   */
+  forRequest(c: Context<any, any, any>): Logger {
+    const requestId: unknown = c.get('requestId')
+    return requestId === undefined ? this : this.child({ requestId })
+  }
+}
+
+class ChildLogger extends Logger {
+  readonly #parent: Logger
+  readonly #fields: LogFields
+
+  constructor(parent: Logger, fields: LogFields) {
+    super()
+    this.#parent = parent
+    this.#fields = fields
+  }
+
+  debug(message: string, fields?: LogFields): void {
+    this.#parent.debug(message, { ...this.#fields, ...fields })
+  }
+
+  info(message: string, fields?: LogFields): void {
+    this.#parent.info(message, { ...this.#fields, ...fields })
+  }
+
+  warn(message: string, fields?: LogFields): void {
+    this.#parent.warn(message, { ...this.#fields, ...fields })
+  }
+
+  error(message: string, fields?: LogFields): void {
+    this.#parent.error(message, { ...this.#fields, ...fields })
+  }
 }
 
 const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 }
@@ -51,10 +110,44 @@ export class ConsoleLogger extends Logger {
   }
 }
 
+class WrappedLogger extends Logger {
+  readonly #target: LoggerLike
+
+  constructor(target: LoggerLike) {
+    super()
+    this.#target = target
+  }
+
+  debug(message: string, fields?: LogFields): void {
+    this.#target.debug(message, fields)
+  }
+
+  info(message: string, fields?: LogFields): void {
+    this.#target.info(message, fields)
+  }
+
+  warn(message: string, fields?: LogFields): void {
+    this.#target.warn(message, fields)
+  }
+
+  error(message: string, fields?: LogFields): void {
+    this.#target.error(message, fields)
+  }
+}
+
+/** A `Logger` for any object with the four methods; a `Logger` is returned as it is. */
+export function toLogger(logger: LoggerLike): Logger {
+  return logger instanceof Logger ? logger : new WrappedLogger(logger)
+}
+
 /** Discards everything. Used when the `logger` app option is `false`. */
 export class SilentLogger extends Logger {
   debug(): void {}
   info(): void {}
   warn(): void {}
   error(): void {}
+
+  override child(): Logger {
+    return this
+  }
 }

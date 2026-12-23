@@ -49,7 +49,7 @@ One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test
 - [events](../examples/events/app.ts): Events: one provider says that something happened, others react, and neither imports the other. In one process only.
 - [guards](../examples/guards/app.ts): Guards: who may call a route.
 - [jobs](../examples/jobs/app.ts): Scheduled jobs: methods that run on a clock, with the same injected services as a controller.
-- [lifecycle](../examples/lifecycle/app.ts): Lifecycle: code that runs when the app starts and when it stops, a health endpoint, and a graceful shutdown.
+- [lifecycle](../examples/lifecycle/app.ts): Lifecycle: code that runs when the app starts and when it stops, health endpoints, a graceful shutdown, and logs with the request id.
 - [middleware](../examples/middleware/app.ts): Middleware: Hono's own for CORS, security headers, request ids and ETags, and a class of your own where middleware needs a service.
 - [openapi](../examples/openapi/app.ts): OpenAPI: the API description is generated from the routes' schemas, with a Swagger UI page.
 - [queues](../examples/queues/app.ts): Queues: the handler stores a job and answers, and a consumer runs the job afterwards, with retries.

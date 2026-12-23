@@ -277,8 +277,8 @@ function compileJson(route: RouteInfo, deps: RouterDeps): Respond {
     return c.json(value as object, code as 200)
   }
 
-  const refuse = (message: string, fields: Record<string, unknown> = {}): never => {
-    deps.logger.error(message, { route: describe(route), ...fields })
+  const refuse = (c: Context, message: string, fields: Record<string, unknown> = {}): never => {
+    deps.logger.forRequest(c).error(message, { route: describe(route), ...fields })
     throw new InternalServerErrorException()
   }
 
@@ -289,7 +289,7 @@ function compileJson(route: RouteInfo, deps: RouterDeps): Respond {
     emptyCode: number,
   ) => {
     if (result.issues) {
-      refuse('Response does not match the route schema', {
+      refuse(c, 'Response does not match the route schema', {
         status: code,
         issues: result.issues.map((issue) => issue.message),
       })
@@ -323,10 +323,10 @@ function compileJson(route: RouteInfo, deps: RouterDeps): Respond {
       const schema = responses[value.status]
       const filled = value.value !== undefined && value.value !== null
       if (validate && schema === undefined) {
-        refuse(`reply(${value.status}): the route's \`responses\` does not declare that status`)
+        refuse(c, `reply(${value.status}): the route's \`responses\` does not declare that status`)
       }
       if (validate && schema === null && filled) {
-        refuse(`reply(${value.status}) has a value, but \`responses\` declares that status without a body`)
+        refuse(c, `reply(${value.status}) has a value, but \`responses\` declares that status without a body`)
       }
       return through(c, schema ?? undefined, value.value, value.status, value.status)
     }
@@ -334,7 +334,10 @@ function compileJson(route: RouteInfo, deps: RouterDeps): Respond {
       // A plain value on a route with `responses` has the route's default status.
       const schema = responses[status]
       if (validate && !schema && value !== undefined && value !== null) {
-        refuse(`The handler returned a value without reply(), and \`responses\` has no schema for ${status}`)
+        refuse(
+          c,
+          `The handler returned a value without reply(), and \`responses\` has no schema for ${status}`,
+        )
       }
       return through(c, schema ?? undefined, value, status, emptyStatus)
     }

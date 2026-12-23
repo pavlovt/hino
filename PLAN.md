@@ -12,14 +12,14 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
 M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 and M12 are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
-M13 is done (0.7.0). M14 is done (0.10.0). M15 to M19 are not started.
+M13 is done (0.7.0). M14 is done (0.10.0). M15 is done (0.11.0). M16 to M19 are not started.
 M20 (examples for coding agents) was added the same day and is done with M9 (0.9.0).
 M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is done.
-It has no version of its own. M15 is the next to build; see "Order of the open
+It has no version of its own. M11, M12, M16, M17 and M19 are open; see "Order of the open
 milestones".
 The site section was last generated before 0.6.0: the guides added since (streaming,
 middleware, Hino for agents), the examples and the new llms files are not on the site yet.
@@ -596,6 +596,32 @@ Done, 0.10.0. What was decided while building it:
   id when `hono/request-id` is in use; and `createApp({ accessLog: true })`, one line per
   request with method, path, status and duration.
 
+Done, 0.11.0. What was decided while building it:
+
+- **Health:** `live` and `ready` are `true` (`/health/live`, `/health/ready`) or a path.
+  With either of them the single `/health` endpoint is not added unless `path` is given
+  too. The single endpoint behaves as before, also while the app closes. A closing app's
+  readiness answers `{ status: 'closing', checks: {} }` without running the checks, because
+  what they check may already be gone.
+- **"The moment close() starts"** needed a state of its own, because `listen()` must make
+  the app not ready before it stops the server, and long before it calls `app.close()`:
+  `app.beginShutdown()` sets it, `app.closing` reads it, and `close()` sets it as well.
+- **`shutdownDelay`** defaults to 0, so nothing changes for a process that is not behind a
+  load balancer. The last-resort exit timer counts it in.
+- **`Logger.child`** is a method of the `Logger` class with a default that wraps the parent,
+  so a subclass with the four methods gets it for free and a library with real child
+  loggers can override it. Because the class grew, the `logger` option now takes
+  `LoggerLike` (the four methods) and wraps a plain object; that is the one breaking
+  change, at the type level, for a plain object annotated as `Logger`.
+- **The request's logger** is `logger.forRequest(c)`: a child with `requestId` when
+  `hono/request-id` set one, and the logger itself otherwise. It needs the context: Hino
+  keeps no current request in a global (no AsyncLocalStorage), so a service that has no
+  `c` gets the logger or the id as an argument. Hino's own error lines use it.
+- **Access log:** an app middleware in front of the application's own, added only with the
+  option. Level `info` for every status; the path without the query string; `duration` in
+  milliseconds with two decimals. No default `skip`: probes are left out with
+  `skip: (c) => c.req.path.startsWith('/health')`.
+
 **M16. Dependency injection additions.**
 
 - **Multi-providers:** `{ provide, useValue, multi: true }` and `injectAll(Token)`, for
@@ -896,7 +922,7 @@ tested on the version applications use.
 3. **M21** (Drizzle), done. It uses M20's shape and CI for examples and M13's
    `mapError`, and it belongs in the first release, because nearly every application has
    a database.
-4. **M14**, done. **M15** is next.
+4. **M14** and **M15**, done.
 5. **M11**, **M12**, **M16**, **M17** and **M19** in any order.
 6. **M18** after v1.
 

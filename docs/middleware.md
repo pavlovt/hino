@@ -125,7 +125,7 @@ The size of a request body needs no middleware: `createApp({ bodyLimit })` and
 | CSRF | `csrf()` from `hono/csrf` | app | for cookie sessions and HTML forms |
 | Security headers | `secureHeaders()` from `hono/secure-headers` | app | what `helmet` does in Nest |
 | Request id | `requestId()` from `hono/request-id` | app | read it with `c.get('requestId')` |
-| Access log | `logger()` from `hono/logger` | app | |
+| Access log | none: `createApp({ accessLog: true })` | app | JSON lines with the request id; see [Logging](lifecycle.md#access-log) |
 | Body size limit | none: `createApp({ bodyLimit })` and `@BodyLimit()` | app, controller or route | see [Body size](validation.md#body-size) |
 | Time limit | `timeout(ms)` from `hono/timeout` | controller or route | answers `504` |
 | Compression | `compress()` from `hono/compress` | app | |

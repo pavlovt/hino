@@ -157,19 +157,21 @@ export function renderError(error: unknown, c: Context, logger: Logger, mapError
     try {
       mapped = mapError(error, c)
     } catch (failure) {
-      logger.error('mapError failed', { error: failure })
+      logger.forRequest(c).error('mapError failed', { error: failure })
     }
     if (mapped instanceof Response) return mapped
     if (mapped instanceof HttpException) {
       // The mapped exception says what to send; the log keeps what was thrown.
       if (mapped.status >= 500) {
-        logger.error(mapped.message, { error, method: c.req.method, path: c.req.path })
+        logger.forRequest(c).error(mapped.message, { error, method: c.req.method, path: c.req.path })
       }
       return problemResponse(mapped.getResponse(), mapped.headers)
     }
   }
   if (error instanceof HttpException) {
-    if (error.status >= 500) logger.error(error.message, { error, method: c.req.method, path: c.req.path })
+    if (error.status >= 500) {
+      logger.forRequest(c).error(error.message, { error, method: c.req.method, path: c.req.path })
+    }
     return problemResponse(error.getResponse(), error.headers)
   }
   if (error instanceof HTTPException) {
@@ -182,6 +184,6 @@ export function renderError(error: unknown, c: Context, logger: Logger, mapError
     if (error.message && error.message !== problem.title) problem.detail = error.message
     return problemResponse(problem)
   }
-  logger.error('Unhandled error', { error, method: c.req.method, path: c.req.path })
+  logger.forRequest(c).error('Unhandled error', { error, method: c.req.method, path: c.req.path })
   return problemResponse({ type: 'about:blank', title: titleFor(500), status: 500 })
 }

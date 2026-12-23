@@ -18,7 +18,7 @@ import {
   versionReader,
 } from './http/router.js'
 import { Streams } from './http/sse.js'
-import { ConsoleLogger, Logger, SilentLogger } from './logger.js'
+import { ConsoleLogger, Logger, type LoggerLike, SilentLogger, toLogger } from './logger.js'
 import { type Class, getClassMeta } from './metadata.js'
 
 /** Implement on a provider to run code once the whole application is built. */
@@ -64,8 +64,11 @@ export interface AppOptions {
   prefix?: string
   /** Register onto an existing Hono instance instead of a new one. */
   hono?: Hono<any, any, any>
-  /** Defaults to a JSON console logger. `false` turns logging off. */
-  logger?: Logger | false
+  /**
+   * Defaults to a JSON console logger. `false` turns logging off. Any object with `debug`,
+   * `info`, `warn` and `error` works; `inject(Logger)` then returns a `Logger` around it.
+   */
+  logger?: LoggerLike | false
   /** Fail at boot when a route has neither a guard nor `@Public()`. */
   requireGuards?: boolean
   /** Pass results through the route's `response` schema. Default `true`. */
@@ -81,13 +84,39 @@ export interface AppOptions {
    * a route is, and this says where a request names the one it wants.
    */
   versioning?: Versioning
-  /** Adds a health endpoint that asks every provider with `checkHealth()`. `true` uses `/health`. */
-  health?: boolean | { path?: string }
+  /**
+   * Adds a health endpoint that asks every provider with `checkHealth()`. `true` uses
+   * `/health`, `{ path }` another path. `{ live, ready }` adds two endpoints in its place: see
+   * {@link HealthOptions}.
+   */
+  health?: boolean | HealthOptions
+  /**
+   * Logs one line for each request when it has been answered: method, path, status and
+   * duration in milliseconds, with the request id when `requestId()` of `hono/request-id` is
+   * in the app's middleware. `skip` leaves requests out, for example health probes.
+   */
+  accessLog?: boolean | { skip?: (c: Context) => boolean }
   /**
    * Milliseconds an open `@Sse()` stream gets to finish once the app starts to close, before
    * it is ended. Default 2000.
    */
   streamGrace?: number
+}
+
+export interface HealthOptions {
+  /** Path of the single endpoint that runs every check. Default `health`. */
+  path?: string
+  /**
+   * Liveness: answers `200` while the process can answer at all, and runs no check. `true`
+   * uses `/health/live`. An orchestrator restarts the process when this fails.
+   */
+  live?: string | boolean
+  /**
+   * Readiness: runs every `checkHealth()`, and answers `503` when one fails and from the
+   * moment the app starts to close. `true` uses `/health/ready`. A load balancer stops
+   * sending requests when this fails.
+   */
+  ready?: string | boolean
 }
 
 type Hooks = Partial<OnApplicationBootstrap & OnApplicationShutdown & HealthIndicator>
@@ -108,6 +137,7 @@ export class App {
   _versioning: Versioning | undefined
   #routes: readonly RouteInfo[] = []
   #closing: Promise<void> | undefined
+  #shuttingDown = false
 
   /** @internal Use {@link createApp}. */
   constructor(
@@ -165,6 +195,21 @@ export class App {
     return this.#streams.end(this.#streamGrace)
   }
 
+  /** Whether the app has started to close. */
+  get closing(): boolean {
+    return this.#shuttingDown
+  }
+
+  /**
+   * Says that the app is about to close, without closing anything: from now on the readiness
+   * endpoint answers `503`. `close()` and `listen()` call it; call it yourself when you serve
+   * the app another way and want the load balancer to stop sending requests before you stop
+   * the server.
+   */
+  beginShutdown(): void {
+    this.#shuttingDown = true
+  }
+
   /**
    * Ends open streams, stops plugins, then calls `onApplicationShutdown` in reverse creation
    * order. Safe to call twice.
@@ -175,6 +220,7 @@ export class App {
   }
 
   async #close(signal?: string): Promise<void> {
+    this.#shuttingDown = true
     await this.endStreams()
     for (const plugin of [...this.#plugins].reverse()) {
       try {
@@ -230,7 +276,12 @@ export class App {
 
 /** Builds the application: creates every singleton, registers the routes, runs bootstrap hooks. */
 export async function createApp(options: AppOptions = {}): Promise<App> {
-  const logger = options.logger === false ? new SilentLogger() : (options.logger ?? new ConsoleLogger())
+  const logger =
+    options.logger === false
+      ? new SilentLogger()
+      : options.logger
+        ? toLogger(options.logger)
+        : new ConsoleLogger()
   const controllers = options.controllers ?? []
   const plugins = options.plugins ?? []
   const container = new Container()
@@ -286,14 +337,46 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     )
     // The first one also ends the request scope, after all the others and the route have finished.
     const middleware = (options.middleware ?? []).map((entry) => compileMiddleware(entry, container))
+    if (options.accessLog) {
+      // In front of the app's own middleware, so the line has the whole duration. It is
+      // written after the rest has run, when `requestId()` has given the request its id.
+      const skip = typeof options.accessLog === 'object' ? options.accessLog.skip : undefined
+      middleware.unshift(async (c, next) => {
+        if (skip?.(c)) return next()
+        const start = performance.now()
+        await next()
+        logger.forRequest(c).info('Request', {
+          method: c.req.method,
+          path: c.req.path,
+          status: c.res.status,
+          duration: Math.round((performance.now() - start) * 100) / 100,
+        })
+      })
+    }
     if (middleware.length > 0) hono.use(endingRequest(middleware[0]!, logger), ...middleware.slice(1))
 
     if (options.health) {
-      const path = joinPath(typeof options.health === 'object' ? (options.health.path ?? 'health') : 'health')
-      hono.get(path, async (c) => {
-        const report = await app.health()
-        return c.json(report, report.status === 'ok' ? 200 : 503)
-      })
+      const health: HealthOptions = options.health === true ? {} : options.health
+      const pathOf = (value: string | boolean | undefined, standard: string) =>
+        value ? joinPath(value === true ? standard : value) : undefined
+      const live = pathOf(health.live, 'health/live')
+      const ready = pathOf(health.ready, 'health/ready')
+      if (live) hono.get(live, (c) => c.json({ status: 'ok' }))
+      if (ready) {
+        hono.get(ready, async (c) => {
+          // Closing: not ready whatever the checks say, and what they check may be gone already.
+          if (app.closing) return c.json({ status: 'closing', checks: {} }, 503)
+          const report = await app.health()
+          return c.json(report, report.status === 'ok' ? 200 : 503)
+        })
+      }
+      // The single endpoint stays unless the two take its place.
+      if (health.path !== undefined || (!live && !ready)) {
+        hono.get(joinPath(health.path ?? 'health'), async (c) => {
+          const report = await app.health()
+          return c.json(report, report.status === 'ok' ? 200 : 503)
+        })
+      }
     }
 
     const deps = {

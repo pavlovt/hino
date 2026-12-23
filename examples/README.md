@@ -43,7 +43,9 @@ npx tsx examples/controllers/main.ts
 | turn my own error classes into HTTP errors (Nest's exception filter) | [errors](errors/app.ts)                             |
 | read and check environment variables                                 | [config](config/app.ts)                             |
 | run code at startup and at shutdown                                  | [lifecycle](lifecycle/app.ts)                       |
-| add a health endpoint                                                | [lifecycle](lifecycle/app.ts)                       |
+| add health endpoints: liveness and readiness                         | [lifecycle](lifecycle/app.ts)                       |
+| log every request, and find the lines of one request by its id       | [lifecycle](lifecycle/app.ts)                       |
+| shut down without dropping requests behind a load balancer           | [lifecycle](lifecycle/main.ts)                      |
 | test routes without a server, with fakes for services                | [testing](testing/app.test.ts)                      |
 | run a method on a schedule (cron, interval)                          | [jobs](jobs/app.ts)                                 |
 | tell other parts of the app that something happened                  | [events](events/app.ts)                             |
