@@ -26,7 +26,6 @@ export interface RouteInfo {
   readonly path: string
   readonly controller: Class
   readonly handlerName: string | symbol
-  // biome-ignore lint/complexity/noBannedTypes: any method
   readonly handler: Function
   readonly schemas: RouteSchemas
   /** Guards that run for this route, in order. Empty for public routes. */

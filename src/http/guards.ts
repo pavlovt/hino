@@ -30,8 +30,6 @@ export class ExecutionContext {
   getClass(): Class {
     return this.route.controller
   }
-
-  // biome-ignore lint/complexity/noBannedTypes: mirrors Nest's ExecutionContext.getHandler()
   getHandler(): Function {
     return this.route.handler
   }

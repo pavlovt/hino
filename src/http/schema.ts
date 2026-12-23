@@ -52,15 +52,18 @@ export class RouteInput {
   }
 
   get params(): unknown {
-    return (this._params ??= this.#c.req.param())
+    this._params ??= this.#c.req.param()
+    return this._params
   }
 
   get query(): unknown {
-    return (this._query ??= this.#c.req.query())
+    this._query ??= this.#c.req.query()
+    return this._query
   }
 
   get headers(): unknown {
-    return (this._headers ??= this.#c.req.header())
+    this._headers ??= this.#c.req.header()
+    return this._headers
   }
 
   get body(): unknown {

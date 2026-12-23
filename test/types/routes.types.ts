@@ -1,0 +1,54 @@
+// Compile-time checks. This file is type-checked by `pnpm typecheck` and never run.
+import type { Context } from 'hono'
+import { z } from 'zod'
+import { Controller, Get, type Input, Post } from '../../src/index.js'
+
+const createNote = {
+  params: z.object({ id: z.coerce.number() }),
+  body: z.object({ text: z.string() }),
+}
+
+type Expect<T extends true> = T
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+
+export type InputTypes = [
+  Expect<Equal<Input<typeof createNote>['params'], { id: number }>>,
+  Expect<Equal<Input<typeof createNote>['body'], { text: string }>>,
+  Expect<Equal<Input<typeof createNote>['query'], Record<string, string>>>,
+  Expect<Equal<Input['body'], undefined>>,
+]
+
+@Controller('notes')
+export class Notes {
+  // The usual form: the handler takes the Input of its schemas.
+  @Post(':id', createNote)
+  ok({ params, body }: Input<typeof createNote>, c: Context) {
+    return c.json({ id: params.id, text: body.text })
+  }
+
+  // A handler may ignore its arguments.
+  @Post('ignored', createNote)
+  ignored() {}
+
+  // Parts without a schema can be typed by hand.
+  @Get(':slug')
+  free({ params }: { params: { slug: string } }) {
+    return params.slug
+  }
+
+  // @ts-expect-error the body type does not match the schema
+  @Post('wrong-body', createNote)
+  wrongBody(_input: { body: { text: number } }) {}
+
+  // @ts-expect-error the handler asks for a field the schema does not produce
+  @Post('extra-field', createNote)
+  extraField(_input: { body: { text: string; missing: string } }) {}
+
+  // @ts-expect-error a body is only available when the route declares a body schema
+  @Get('no-body-schema')
+  noBodySchema(_input: { body: { text: string } }) {}
+
+  // @ts-expect-error the second argument is the Hono context
+  @Get('wrong-context')
+  wrongContext(_input: Input, _c: string) {}
+}
