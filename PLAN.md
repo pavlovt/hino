@@ -22,7 +22,8 @@ M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day 
 It has no version of its own. M11, M12, M17 and M19 are open; see "Order of the open
 milestones".
 M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`, a
-repository layer for Drizzle) were added the same day. M22 is done (0.13.0). M23 is not
+repository layer for Drizzle) were added the same day. M22 is done (0.13.0), except
+`Plugin.middleware`, which was added to it afterwards and is not built. M23 is not
 started.
 The site section was last generated before 0.6.0: the guides added since (streaming,
 middleware, Hino for agents), the examples and the new llms files are not on the site yet.
@@ -977,10 +978,10 @@ written down (steps 5 and 6). They are built in this order:
 
 Not planned:
 
-- **`Plugin.middleware` and `Plugin.guards`.** Order matters for both, and only the
-  application knows it: a tracing plugin wants to run after `hono/request-id`, an auth
-  plugin before the application's rate limit. A plugin exports a middleware or guard
-  class, and the application lists it where it belongs. That works today (M13).
+- **`Plugin.guards`.** Which guards protect every route is read in one place, the
+  application's `guards`. A plugin exports a guard class, and the application lists it.
+  `Plugin.middleware` was on this line too, for the reason that order matters and only
+  the application knows it. It is planned after all: see the addition below.
 - **`app.decorate()`, a hook bus, plugin dependencies, modules.** The token is the typed
   way to reach what a plugin provides, Hono middleware is the request hook, and the
   event bus is the notification hook.
@@ -1005,6 +1006,31 @@ Done, 0.13.0, as six steps above. What was decided while building it:
 - **The example** is a plugin with a decorator (`@Audited`), a provider, a controller, an
   event, an error mapper and a `stop` that undoes what `setup` did. It is tested with and
   without `events()`.
+
+**Addition to M22, decided on 2026-12-23 after 0.13.0: `Plugin.middleware`. Not built.**
+A plugin may need a middleware of its own to work at all, and then listing the plugin
+should be enough to get it. A minor version.
+
+- **The field.** `Plugin.middleware?: MiddlewareLike[]`, the type of the application's
+  own `middleware`: Hono middleware, or classes with `use(c, next)`.
+- **Where it runs.** After the application's own middleware, each plugin's in plugin
+  order, and before a route's `@Use()` middleware and its guards. So the chain for every
+  request is: the access log (M15), the application's, the plugins', the route's. A
+  plugin's middleware can read what the application's set, such as the request id.
+- **The application can move it.** A middleware that the application lists in its own
+  `middleware` runs where the application put it and is not added a second time, by the
+  same rule as a controller that both list. This is for the plugin whose middleware must
+  run early. The comparison is by identity, so the plugin must export the class or
+  function it uses, and a plugin made by a function keeps one instance of it.
+- **In `createApp`.** The plugins' entries are appended to the application's before the
+  list is compiled, so the first middleware still ends the request scope (M13) and an
+  application with no middleware of its own pays for it only when a plugin brings one.
+- **Tests.** The order with one and with two plugins; a class that injects a service;
+  an entry the application also lists runs once, at the application's position; a
+  request to a plain Hono route added in `setup` passes through it too.
+- **Docs.** `docs/plugins.md`: a `middleware` row in the table of fields, and the part
+  "No middleware or guards of its own" becomes guards only, with the rule for order.
+  `docs/middleware.md` gets the chain above. `examples/plugin` gets a middleware.
 
 **M23. A repository layer for Drizzle, `hino/drizzle`.** M21 stays true: the database is
 one provider and nothing is registered for a table. This adds a base class for the
@@ -1137,6 +1163,8 @@ tested on the version applications use.
 4. **M14** and **M15**, done.
 5. **M22** (plugin additions), done. It came before the two plugins that are still to be
    written, M11 and M12, so that they are built on the interface a third party gets.
+   Its addition, `Plugin.middleware`, is open and comes next: it is small, and M11 and
+   M12 may each want a middleware.
 6. **M23** (`hino/drizzle`), after M22: `databaseErrors()` needs its list of error
    mappers, and events after a commit follow its convention for a package's events.
    Step 1 of M23, the type prototype, depends on nothing and can be done at any time.
