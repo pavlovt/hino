@@ -1078,9 +1078,9 @@ Built in this order. Step 1 decides whether the rest keeps this shape.
    types). To settle:
    - `findMany` and `findFirst` keep Drizzle's inference, so a result follows `with` and
      `columns`. Declare them with Drizzle's own function type
-     (`Db['query'][K]['findMany']`), not with a signature written again. If that does not hold, the base class has
-     `this.query` (the same object, aware of the transaction) and no methods of its own
-     for reads.
+     (`Db['query'][K]['findMany']`), not with a signature written again. If that does
+     not hold, the base class has `this.query` (the same object, aware of the
+     transaction) and no methods of its own for reads.
    - One `Db` type that fits `drizzle-orm/node-postgres`, `drizzle-orm/pglite` and a
      transaction of either, so a test database needs no cast (M21 left this open).
    - The primary key, found from the table when the class is defined. A composite key
