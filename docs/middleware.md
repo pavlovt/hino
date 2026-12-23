@@ -46,6 +46,9 @@ const app = await createApp({
   protected only by `jwt()` fails the boot under `requireGuards`, and the route table
   shows it as unprotected. See [Authentication](#authentication-middleware-and-a-guard-together).
 
+A middleware on a controller can ask which route it runs for with `routeOf(c)`: see
+[Which route the middleware runs for](controllers.md#which-route-the-middleware-runs-for).
+
 ## CORS belongs on the app
 
 Before a request with a JSON body or an `Authorization` header, a browser sends a

@@ -1,5 +1,6 @@
-import type { Context, Handler, Next } from 'hono'
+import type { Context, Handler, MiddlewareHandler, Next } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { matchedRoutes } from 'hono/route'
 import type { Container } from '../di/container.js'
 import { type InjectionToken, Scope } from '../di/tokens.js'
 import type { Logger } from '../logger.js'
@@ -91,6 +92,110 @@ export interface RouteInfo {
   readonly redirect: { readonly url: string; readonly status: number } | undefined
   /** Values set with `@SetMetadata`; route values override controller values. */
   readonly metadata: ReadonlyMap<unknown, unknown>
+}
+
+/** Which route each handler that Hino registered belongs to. */
+const ROUTE_OF = new WeakMap<Function, RouteInfo>()
+
+/** @internal Records the handlers of a route, so that `routeOf(c)` can name it while one of them runs. */
+export function claimHandlers(route: RouteInfo, handlers: readonly Function[]): void {
+  for (const handler of handlers) ROUTE_OF.set(handler, route)
+}
+
+/**
+ * The route that is answering the request: for middleware given to `@Use()`, which has the
+ * Hono context and not the `ExecutionContext` of a guard. With it a middleware can read what
+ * `@SetMetadata()` put on the route, its path or its handler's name.
+ *
+ * `undefined` outside a route's own handlers: in the app's `middleware`, which runs before a
+ * route is chosen, in a plain Hono route, and when `app.hono` was mounted into another Hono
+ * app with `route()`, which wraps the handlers.
+ */
+export function routeOf(c: Context): RouteInfo | undefined {
+  const matched = matchedRoutes(c)[c.req.routeIndex]
+  return matched ? ROUTE_OF.get(matched.handler) : undefined
+}
+
+/**
+ * A row for a place that has guards and no handler of a controller: a path under a
+ * controller that has no route, or a mounted router. It is what `ExecutionContext.route` is
+ * there, and it is not in `app.routes()`.
+ */
+export function placeRoute(
+  path: string,
+  controller: Class,
+  guards: readonly GuardLike[],
+  handlerName: string,
+  metadata: ReadonlyMap<unknown, unknown> = new Map(),
+): RouteInfo {
+  return {
+    method: 'ALL',
+    path,
+    controller,
+    handlerName,
+    handler: () => undefined,
+    schemas: {},
+    guards,
+    middleware: [],
+    kind: 'json',
+    version: undefined,
+    bodyLimit: undefined,
+    public: guards.length === 0,
+    status: 200,
+    emptyStatus: 204,
+    headers: [],
+    redirect: undefined,
+    metadata,
+  }
+}
+
+/** The guards of a row as one middleware: a refusal is thrown, as in front of a handler; else the request goes on. */
+export function guardsAsMiddleware(route: RouteInfo, container: Container): MiddlewareHandler {
+  const guards = route.guards.map((guard) => compileGuard(guard, container))
+  const resolve = (token: InjectionToken, c: Context) => container.resolve(token, undefined, scopeFor(c))
+  return async (c, next) => {
+    const context = new ExecutionContext(c, route, resolve)
+    for (const guard of guards) {
+      if (!(await guard(context))) throw new ForbiddenException()
+    }
+    return next()
+  }
+}
+
+/**
+ * The paths a controller's routes are under, each with the guards every route of it has: the
+ * app's and the controller's own. With path versioning there is one for each version.
+ */
+export function controllerPlaces(
+  controller: Class,
+  routes: readonly RouteInfo[],
+  settings: RouteSettings,
+): RouteInfo[] {
+  const meta = getClassMeta(controller, CONTROLLER)
+  const custom = new Map(getClassMeta(controller, CUSTOM) ?? [])
+  // A controller at the root has no place of its own: the app's guards cover what is left.
+  if (!meta || joinPath(meta.prefix) === '/' || custom.get(IS_PUBLIC_KEY) === true) return []
+  const guards = [...settings.guards, ...(getClassMeta(controller, GUARDS) ?? [])]
+  if (guards.length === 0) return []
+  const { versioning } = settings
+  const versions = new Set<string | undefined>(
+    versioning?.type === 'path'
+      ? routes.filter((route) => route.controller === controller).map((route) => route.version)
+      : [undefined],
+  )
+  return [...versions].map((version) =>
+    placeRoute(
+      joinPath(
+        settings.prefix,
+        version !== undefined && versioning?.type === 'path' ? `${versioning.prefix ?? 'v'}${version}` : '',
+        meta.prefix,
+      ),
+      controller,
+      guards,
+      '(no route)',
+      custom,
+    ),
+  )
 }
 
 export function joinPath(...parts: string[]): string {
@@ -446,7 +551,12 @@ function compileResponder(route: RouteInfo, deps: RouterDeps, endsHere: boolean)
 export function buildHandlers(route: RouteInfo, deps: RouterDeps): Handler[] {
   const { container, logger } = deps
   const name = route.handlerName
-  const middleware = route.middleware.map((entry) => compileMiddleware(entry, container))
+  // A plain function may be in front of many routes, and of the app. One of this route's own
+  // calls it, so that `routeOf(c)` can tell which route it runs for.
+  const middleware = route.middleware.map((entry) => {
+    const compiled = compileMiddleware(entry, container)
+    return compiled === entry ? (((c, next) => compiled(c, next)) as MiddlewareHandler) : compiled
+  })
   // The request scope ends at the outermost place that hino controls: app middleware, else
   // this route's first middleware, else the handler itself.
   const endsHere = !deps.endsOutside && middleware.length === 0

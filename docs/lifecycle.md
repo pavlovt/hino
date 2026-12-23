@@ -69,6 +69,30 @@ const server = await listen(app, { port: 3000, shutdownDelay: 5_000 })
 A little more than the period of the readiness probe is enough. A second `SIGINT` during
 the delay ends the process at once, which is what Ctrl+C twice should do.
 
+### A server of your own
+
+`listen` makes the server. When you make it yourself, because it also serves what is not the
+app or has options of its own, `gracefulShutdown` gives it the same shutdown:
+
+```ts
+import { createServer } from 'node:http'
+import { getRequestListener } from '@hono/node-server'
+import { gracefulShutdown } from 'hinojs/node'
+
+const api = getRequestListener(app.fetch)
+const server = createServer((req, res) => {
+  if (req.url?.startsWith('/api')) return void api(req, res)
+  res.end('a page that is not the app')
+})
+server.listen(3000)
+
+const { close } = gracefulShutdown(app, server, { shutdownDelay: 5_000 })
+```
+
+It installs the signal listeners at once and returns `close()`, which does the five steps
+above from code. The options are those of `listen` without `port` and `hostname`. It works
+with any server that has `close()`: `node:http`, `node:https` and `node:http2`.
+
 A request that arrives on a kept-alive connection at the very moment the server stops can
 still be cut off; clients should retry idempotent requests. This is true of every HTTP
 server.

@@ -2,6 +2,27 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.27.0
+
+What moving brace-cms onto Hino still found missing. Nothing that worked changes.
+
+- `routeOf(c)` gives middleware the route it runs for: the row of the route table, with what
+  `@SetMetadata()` put on it. Middleware given to `@Use()` on a controller runs in front of
+  every route of it and had no way to tell them apart.
+- `createApp({ guardUnknownPaths: true })` asks the guards before a path that has no route
+  is answered with `404`: the controller's and the app's under a controller's prefix, the
+  app's elsewhere under the app's prefix. A caller who may not use a part of the API no
+  longer learns from `401` and `404` which routes exist.
+- `createApp({ mount })` mounts plain Hono routers behind guards. `requireGuards` covers
+  them: a router needs `guards`, the app's `guards`, or `public: true`. `app.mounts()` lists
+  them with their routes.
+- `app.plainRoutes()` lists what is on the Hono instance and is not Hino's, for a test that
+  says which plain routes may exist.
+- `gracefulShutdown(app, server)` in `hinojs/node` is the shutdown of `listen()` for a server
+  you made yourself, one that also serves what is not the app. `listen()` uses it.
+- The controllers guide has a section on routes that come from data: a controller made in a
+  function, one for each entry of a list.
+
 ## 0.26.0
 
 The package is `hinojs` on npm, and the starter is `create-hinojs`: npm refuses the name

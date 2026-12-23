@@ -2,10 +2,7 @@ import type { Server } from 'node:http'
 import { type ServerType, serve } from '@hono/node-server'
 import type { App } from '../app.js'
 
-export interface ListenOptions {
-  /** Default 3000. Use 0 for a free port. */
-  port?: number
-  hostname?: string
+export interface ShutdownOptions {
   /** Signals that start a graceful shutdown. Default `['SIGTERM', 'SIGINT']`; `false` installs none. */
   signals?: NodeJS.Signals[] | false
   /** Milliseconds to wait for requests in flight before their connections are cut. Default 10000. */
@@ -25,10 +22,13 @@ export interface ListenOptions {
   closeTimeout?: number
 }
 
-export interface Listening {
-  readonly server: ServerType
-  readonly port: number
-  readonly hostname: string
+export interface ListenOptions extends ShutdownOptions {
+  /** Default 3000. Use 0 for a free port. */
+  port?: number
+  hostname?: string
+}
+
+export interface Shutdown {
   /**
    * Waits `shutdownDelay`, stops accepting connections, waits for requests in flight, then
    * closes the app. Safe to call twice.
@@ -36,66 +36,91 @@ export interface Listening {
   close(signal?: string): Promise<void>
 }
 
-/** Serves the app with `@hono/node-server` and shuts it down gracefully on SIGTERM and SIGINT. */
-export function listen(app: App, options: ListenOptions = {}): Promise<Listening> {
+export interface Listening extends Shutdown {
+  readonly server: ServerType
+  readonly port: number
+  readonly hostname: string
+}
+
+/** What `gracefulShutdown` needs of a server: `http.Server`, `https.Server` and `Http2Server` have it. */
+export interface ClosableServer {
+  close(callback?: (error?: Error) => void): unknown
+  closeIdleConnections?(): void
+  closeAllConnections?(): void
+}
+
+/**
+ * The shutdown of `listen()` for a server you made yourself: one that also serves what is not
+ * the app (pages, files, another handler), or that has TLS options of its own. Give it the
+ * server that `app.fetch` answers through. On a signal, and when `close()` is called, it stops
+ * taking connections, lets requests in flight finish, ends open streams, and closes the app.
+ * The signal listeners are installed at once; `close()` removes them.
+ */
+export function gracefulShutdown(app: App, server: ClosableServer, options: ShutdownOptions = {}): Shutdown {
   const signals = options.signals === false ? [] : (options.signals ?? ['SIGTERM', 'SIGINT'])
   const timeout = options.shutdownTimeout ?? 10_000
   const delay = options.shutdownDelay ?? 0
   const closeTimeout = options.closeTimeout ?? 10_000
+  let closing: Promise<void> | undefined
 
+  const shutdown = async (signal?: string): Promise<void> => {
+    for (const name of signals) process.off(name, onSignal)
+    app.beginShutdown()
+    if (delay > 0) await new Promise((done) => setTimeout(done, delay))
+    // Also called for a server that never listened or is closed already: there is nothing to wait for.
+    const closed = new Promise<void>((done) => server.close(() => done()))
+    server.closeIdleConnections?.()
+    // An open stream is a request in flight that may never finish by itself.
+    void app.endStreams()
+    // A response that began before the shutdown keeps its connection alive when it ends, so
+    // connections are closed as they become idle, not only once.
+    const sweep = setInterval(() => server.closeIdleConnections?.(), 50)
+    const force = setTimeout(() => server.closeAllConnections?.(), timeout)
+    await closed
+    clearInterval(sweep)
+    clearTimeout(force)
+    await app.close(signal)
+  }
+
+  const close = (signal?: string): Promise<void> => {
+    closing ??= shutdown(signal)
+    return closing
+  }
+
+  const onSignal = (signal: NodeJS.Signals): void => {
+    app.logger.info('Shutting down', { signal })
+    // Last resort if the shutdown itself does not end: the delay, the requests in flight,
+    // and then the app's own closing.
+    const lastResort = setTimeout(
+      () => {
+        app.logger.error('Shutdown timed out; exiting')
+        process.exit(1)
+      },
+      delay + timeout + closeTimeout,
+    )
+    lastResort.unref()
+    close(signal)
+      .catch((error) => {
+        app.logger.error('Shutdown failed', { error })
+        process.exitCode = 1
+      })
+      // A shutdown that ended is not one that timed out, whatever keeps the process alive.
+      .finally(() => clearTimeout(lastResort))
+  }
+
+  for (const name of signals) process.on(name, onSignal)
+  return { close }
+}
+
+/** Serves the app with `@hono/node-server` and shuts it down gracefully on SIGTERM and SIGINT. */
+export function listen(app: App, options: ListenOptions = {}): Promise<Listening> {
   return new Promise((resolve, reject) => {
-    let closing: Promise<void> | undefined
-
-    const shutdown = async (signal?: string): Promise<void> => {
-      for (const name of signals) process.off(name, onSignal)
-      app.beginShutdown()
-      if (delay > 0) await new Promise((done) => setTimeout(done, delay))
-      const http = server as Server
-      const closed = new Promise<void>((done) => server.close(() => done()))
-      http.closeIdleConnections?.()
-      // An open stream is a request in flight that may never finish by itself.
-      void app.endStreams()
-      // A response that began before the shutdown keeps its connection alive when it ends, so
-      // connections are closed as they become idle, not only once.
-      const sweep = setInterval(() => http.closeIdleConnections?.(), 50)
-      const force = setTimeout(() => http.closeAllConnections?.(), timeout)
-      await closed
-      clearInterval(sweep)
-      clearTimeout(force)
-      await app.close(signal)
-    }
-
-    const close = (signal?: string): Promise<void> => {
-      closing ??= shutdown(signal)
-      return closing
-    }
-
-    const onSignal = (signal: NodeJS.Signals): void => {
-      app.logger.info('Shutting down', { signal })
-      // Last resort if the shutdown itself does not end: the delay, the requests in flight,
-      // and then the app's own closing.
-      const lastResort = setTimeout(
-        () => {
-          app.logger.error('Shutdown timed out; exiting')
-          process.exit(1)
-        },
-        delay + timeout + closeTimeout,
-      )
-      lastResort.unref()
-      close(signal)
-        .catch((error) => {
-          app.logger.error('Shutdown failed', { error })
-          process.exitCode = 1
-        })
-        // A shutdown that ended is not one that timed out, whatever keeps the process alive.
-        .finally(() => clearTimeout(lastResort))
-    }
-
     const server = serve(
       { fetch: app.fetch, port: options.port ?? 3000, hostname: options.hostname },
       (info) => {
         server.off('error', reject)
-        for (const name of signals) process.on(name, onSignal)
+        // Only now: a port that is taken leaves no signal listener behind.
+        const { close } = gracefulShutdown(app, server as Server, options)
         app.logger.info('Listening', { port: info.port, address: info.address })
         resolve({ server, port: info.port, hostname: info.address, close })
       },

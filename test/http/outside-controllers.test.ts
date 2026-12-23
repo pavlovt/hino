@@ -1,0 +1,355 @@
+import { Hono } from 'hono'
+import { describe, expect, test } from 'vitest'
+import {
+  type CanActivate,
+  Controller,
+  createApp,
+  type ExecutionContext,
+  Get,
+  Injectable,
+  type Middleware,
+  Post,
+  Public,
+  routeOf,
+  SetMetadata,
+  UnauthorizedException,
+  Use,
+  UseGuards,
+} from '../../src/index.js'
+
+const signedIn = (context: ExecutionContext) => {
+  if (context.c.req.header('authorization') !== 'yes') throw new UnauthorizedException()
+  return true
+}
+const admin = (context: ExecutionContext) => context.c.req.header('role') === 'admin'
+const user = { authorization: 'yes' }
+
+describe('routeOf(c)', () => {
+  const seen: string[] = []
+  const note = async (c: Parameters<Middleware['use']>[0], next: () => Promise<void>) => {
+    const route = routeOf(c)
+    seen.push(`fn ${String(route?.handlerName)} ${route?.path} ${route?.metadata.get('kind')}`)
+    await next()
+  }
+
+  @Injectable()
+  class Noting implements Middleware {
+    async use(c: Parameters<Middleware['use']>[0], next: () => Promise<void>) {
+      seen.push(`class ${String(routeOf(c)?.handlerName)}`)
+      await next()
+    }
+  }
+
+  @Controller('things')
+  @Use(note, Noting)
+  class Things {
+    @Get()
+    @SetMetadata('kind', 'list')
+    list(_: unknown, c: Parameters<Middleware['use']>[0]) {
+      return { handler: routeOf(c)?.handlerName }
+    }
+
+    @Get(':id')
+    @SetMetadata('kind', 'one')
+    one() {
+      return {}
+    }
+
+    @Post(':id/publish')
+    publish() {
+      return {}
+    }
+  }
+
+  test('names the route for a function and a class given to @Use(), and for the handler', async () => {
+    const app = await createApp({ controllers: [Things], logger: false, middleware: [note] })
+    seen.length = 0
+    expect(await (await app.request('/things')).json()).toEqual({ handler: 'list' })
+    await app.request('/things/7')
+    await app.request('/things/7/publish', { method: 'POST' })
+    expect(seen).toEqual([
+      // the app's middleware runs before a route is chosen
+      'fn undefined undefined undefined',
+      'fn list /things list',
+      'class list',
+      'fn undefined undefined undefined',
+      'fn one /things/:id one',
+      'class one',
+      'fn undefined undefined undefined',
+      'fn publish /things/:id/publish undefined',
+      'class publish',
+    ])
+    await app.close()
+  })
+
+  test('is undefined in a plain Hono route', async () => {
+    const app = await createApp({ controllers: [Things], logger: false })
+    app.hono.get('/plain', (c) => c.json({ route: routeOf(c) === undefined }))
+    expect(await (await app.request('/plain')).json()).toEqual({ route: true })
+    await app.close()
+  })
+})
+
+describe('guardUnknownPaths', () => {
+  @Controller('keys')
+  @UseGuards(admin)
+  class Keys {
+    @Get()
+    list() {
+      return []
+    }
+  }
+
+  @Controller('pages')
+  class Pages {
+    @Get()
+    @Public()
+    list() {
+      return []
+    }
+  }
+
+  @Controller('open')
+  @Public()
+  class Open {
+    @Get()
+    list() {
+      return []
+    }
+  }
+
+  const make = (guardUnknownPaths: boolean) =>
+    createApp({
+      controllers: [Keys, Pages, Open],
+      guards: [signedIn],
+      prefix: 'api',
+      guardUnknownPaths,
+      logger: false,
+    })
+  const statuses = async (app: Awaited<ReturnType<typeof make>>, headers: Record<string, string>) => {
+    const out: Record<string, number> = {}
+    for (const [method, path] of [
+      ['PUT', '/api/keys'],
+      ['GET', '/api/keys/1/nope'],
+      ['GET', '/api/pages/nope'],
+      ['GET', '/api/open/nope'],
+      ['GET', '/api/nope'],
+      ['GET', '/api'],
+      ['GET', '/elsewhere'],
+    ] as const) {
+      out[`${method} ${path}`] = (await app.request(path, { method, headers })).status
+    }
+    return out
+  }
+
+  test('without it, a path that has no route is a 404 for anyone', async () => {
+    const app = await make(false)
+    expect(new Set(Object.values(await statuses(app, {})))).toEqual(new Set([404]))
+    await app.close()
+  })
+
+  test('with it, the guards of the place answer first', async () => {
+    const app = await make(true)
+    expect(await statuses(app, {})).toEqual({
+      'PUT /api/keys': 401,
+      'GET /api/keys/1/nope': 401,
+      'GET /api/pages/nope': 401,
+      // a public controller has no place of its own, so the app's guards answer
+      'GET /api/open/nope': 401,
+      'GET /api/nope': 401,
+      'GET /api': 401,
+      // outside the app's prefix nothing is guarded
+      'GET /elsewhere': 404,
+    })
+    // signed in, and not an admin: refused under the controller that asks for one, 404 elsewhere
+    expect(await statuses(app, user)).toEqual({
+      'PUT /api/keys': 403,
+      'GET /api/keys/1/nope': 403,
+      'GET /api/pages/nope': 404,
+      'GET /api/open/nope': 404,
+      'GET /api/nope': 404,
+      'GET /api': 404,
+      'GET /elsewhere': 404,
+    })
+    expect(await statuses(app, { ...user, role: 'admin' })).toMatchObject({
+      'PUT /api/keys': 404,
+      'GET /api/keys/1/nope': 404,
+    })
+    // routes answer as they did
+    expect((await app.request('/api/pages')).status).toBe(200)
+    expect((await app.request('/api/keys', { headers: { ...user, role: 'admin' } })).status).toBe(200)
+    await app.close()
+  })
+
+  test('each guard is asked once for a request', async () => {
+    let calls = 0
+    @Injectable()
+    class Counting implements CanActivate {
+      canActivate() {
+        calls++
+        return true
+      }
+    }
+    const app = await createApp({
+      controllers: [Keys],
+      guards: [Counting],
+      guardUnknownPaths: true,
+      logger: false,
+    })
+    await app.request('/keys/nope', { headers: { role: 'admin' } })
+    expect(calls).toBe(1)
+    calls = 0
+    await app.request('/keys', { headers: { role: 'admin' } })
+    expect(calls).toBe(1)
+    await app.close()
+  })
+
+  test('a plain route added afterwards under a guarded place is behind its guards too', async () => {
+    const app = await make(true)
+    app.hono.get('/api/keys/export', (c) => c.text('rows'))
+    expect((await app.request('/api/keys/export')).status).toBe(401)
+    expect((await app.request('/api/keys/export', { headers: { ...user, role: 'admin' } })).status).toBe(200)
+    await app.close()
+  })
+})
+
+describe('mount', () => {
+  const router = () =>
+    new Hono().get('/session', (c) => c.json({ ok: true })).post('/sign-in', (c) => c.json({}))
+
+  @Controller('posts')
+  class Posts {
+    @Get()
+    @Public()
+    list() {
+      return []
+    }
+  }
+
+  test('puts a router under its path, behind the guards, and lists it', async () => {
+    const app = await createApp({
+      controllers: [Posts],
+      prefix: 'api',
+      guards: [signedIn],
+      mount: [
+        { path: 'auth', router: router(), public: true },
+        { path: 'admin', router: router(), guards: [admin] },
+      ],
+      requireGuards: true,
+      logger: false,
+    })
+    expect((await app.request('/api/auth/session')).status).toBe(200)
+    expect((await app.request('/api/admin/session')).status).toBe(401)
+    expect((await app.request('/api/admin/session', { headers: user })).status).toBe(403)
+    expect((await app.request('/api/admin/session', { headers: { ...user, role: 'admin' } })).status).toBe(
+      200,
+    )
+    // a path of the router that has no route is behind the guards as well
+    expect((await app.request('/api/admin/nope')).status).toBe(401)
+    expect((await app.request('/api/admin')).status).toBe(401)
+    expect(app.mounts()).toEqual([
+      {
+        path: '/api/auth',
+        public: true,
+        guards: [],
+        routes: [
+          { method: 'GET', path: '/api/auth/session' },
+          { method: 'POST', path: '/api/auth/sign-in' },
+        ],
+      },
+      {
+        path: '/api/admin',
+        public: false,
+        guards: [signedIn, admin],
+        routes: [
+          { method: 'GET', path: '/api/admin/session' },
+          { method: 'POST', path: '/api/admin/sign-in' },
+        ],
+      },
+    ])
+    await app.close()
+  })
+
+  test('asks each guard once', async () => {
+    let calls = 0
+    const counting = () => {
+      calls++
+      return true
+    }
+    const app = await createApp({
+      mount: [{ path: 'auth', router: router(), guards: [counting] }],
+      logger: false,
+    })
+    await app.request('/auth/session')
+    await app.request('/auth')
+    expect(calls).toBe(2)
+    await app.close()
+  })
+
+  test('a router without guards stops the boot under requireGuards', async () => {
+    await expect(
+      createApp({ mount: [{ path: 'auth', router: router() }], requireGuards: true, logger: false }),
+    ).rejects.toThrow(/mounted routers have neither guards nor `public: true`:\n {2}\/auth/)
+    // the app's guards count
+    const app = await createApp({
+      mount: [{ path: 'auth', router: router() }],
+      guards: [signedIn],
+      requireGuards: true,
+      logger: false,
+    })
+    expect((await app.request('/auth/session')).status).toBe(401)
+    await app.close()
+  })
+
+  test('a mounted router goes before a controller route that would take its paths', async () => {
+    @Controller()
+    class Anything {
+      @Get(':collection/:id')
+      @Public()
+      one() {
+        return { from: 'controller' }
+      }
+    }
+    const app = await createApp({
+      controllers: [Anything],
+      mount: [{ path: 'auth', router: router(), public: true }],
+      logger: false,
+    })
+    expect(await (await app.request('/auth/session')).json()).toEqual({ ok: true })
+    expect(await (await app.request('/posts/1')).json()).toEqual({ from: 'controller' })
+    await app.close()
+  })
+})
+
+describe('app.plainRoutes()', () => {
+  @Controller('posts')
+  class Posts {
+    @Get()
+    list() {
+      return []
+    }
+  }
+
+  test('lists what is on the Hono instance and is not a controller, a mount or the app’s own', async () => {
+    const hono = new Hono()
+    hono.use('/before/*', async (_c, next) => next())
+    hono.get('/before/ping', (c) => c.text('pong'))
+    const app = await createApp({
+      hono,
+      controllers: [Posts],
+      guards: [signedIn],
+      middleware: [async (_c, next) => next()],
+      mount: [{ path: 'auth', router: new Hono().get('/session', (c) => c.json({})) }],
+      health: true,
+      guardUnknownPaths: true,
+      logger: false,
+    })
+    expect(app.plainRoutes()).toEqual([
+      { method: 'ALL', path: '/before/*' },
+      { method: 'GET', path: '/before/ping' },
+    ])
+    app.hono.post('/after', (c) => c.text(''))
+    expect(app.plainRoutes()).toContainEqual({ method: 'POST', path: '/after' })
+    await app.close()
+  })
+})

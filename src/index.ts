@@ -6,6 +6,8 @@ export {
   createApp,
   type HealthIndicator,
   type HealthOptions,
+  type Mount,
+  type MountInfo,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
   type Plugin,

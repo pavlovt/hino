@@ -153,7 +153,26 @@ hino: `requireGuards` is on, and these routes have neither a guard nor @Public()
   GET /reports/export (ReportController.export)
 ```
 
-A new route can then never be open by accident.
+A new route can then never be open by accident. The same holds for a plain Hono router that
+Hino mounts: see [A router behind guards](controllers.md#a-router-behind-guards).
+
+## Paths that have no route
+
+A path that no route answers is a `404`, and no guard runs for it. So a caller who is not
+signed in gets `401` from `GET /keys` and `404` from `GET /keys/nope`, and can tell from the
+answers which routes exist. `guardUnknownPaths` asks the guards first:
+
+```ts
+const app = await createApp({ controllers, guards: [AuthGuard], guardUnknownPaths: true })
+```
+
+Under a controller's prefix the app's guards and the controller's own are asked; anywhere
+else under the app's `prefix`, the app's `guards`. A caller who passes them gets the `404`.
+The guards of a single route are not asked, since no route was chosen, and a `@Public()`
+controller adds none. In such a guard `context.route.handlerName` is `'(no route)'`.
+
+It also covers what is added to `app.hono` after `createApp` under those paths: a plain
+route there is behind the same guards.
 
 ## Audit the routes
 

@@ -18,9 +18,13 @@ import {
   assertGuarded,
   assertUniqueRoutes,
   buildHandlers,
+  claimHandlers,
   collectRoutes,
+  controllerPlaces,
+  guardsAsMiddleware,
   joinPath,
   onlyForVersion,
+  placeRoute,
   type RouteInfo,
   type Versioning,
   versionReader,
@@ -114,8 +118,23 @@ export interface AppOptions {
    * `info`, `warn` and `error` works; `inject(Logger)` then returns a `Logger` around it.
    */
   logger?: LoggerLike | false
-  /** Fail at boot when a route has neither a guard nor `@Public()`. */
+  /**
+   * Fail at boot when a route has neither a guard nor `@Public()`. The same holds for a
+   * router in `mount`: it needs `guards`, the app's `guards`, or `public: true`.
+   */
   requireGuards?: boolean
+  /**
+   * Plain Hono routers that Hino mounts, each under its path and behind guards: for routes
+   * that are not controllers, such as the handler of an auth library. See {@link Mount}.
+   */
+  mount?: Mount[]
+  /**
+   * Asks the guards before a path that has no route is answered with `404`: under a
+   * controller's prefix its guards and the app's, anywhere else under the app's `prefix` the
+   * app's `guards`. So a caller who may not use a part of the API gets `401` or `403` for
+   * every path under it, and does not learn from the answers which routes exist.
+   */
+  guardUnknownPaths?: boolean
   /** Pass results through the route's `response` schema. Default `true`. */
   validateResponses?: boolean
   /**
@@ -147,6 +166,31 @@ export interface AppOptions {
    */
   streamGrace?: number
 }
+
+/** A plain Hono router for {@link AppOptions.mount}. */
+export interface Mount {
+  /** Where its routes go, under the app's `prefix`. */
+  path: string
+  router: Hono<any, any, any>
+  /** Guards in front of every route of the router, after the app's `guards`. */
+  guards?: GuardLike[]
+  /** The router is open, or checks access itself: no guard runs, the app's included. */
+  public?: boolean
+}
+
+/** A mounted router as `app.mounts()` lists it. */
+export interface MountInfo {
+  /** Full path, with the app's prefix. */
+  readonly path: string
+  readonly public: boolean
+  /** The guards that run in front of it, the app's first. Empty when it is public. */
+  readonly guards: readonly GuardLike[]
+  /** Its routes, with their full paths. Its own middleware is left out. */
+  readonly routes: ReadonlyArray<{ readonly method: string; readonly path: string }>
+}
+
+/** What `ExecutionContext.getClass()` is for a guard in front of a mounted router or of no controller. */
+class NoController {}
 
 export interface HealthOptions {
   /** Path of the single endpoint that runs every check. Default `health`. */
@@ -186,6 +230,8 @@ export class App {
   /** The app's `versioning` option: where a request names the API version it wants. */
   readonly versioning: Versioning | undefined
   #routes: readonly RouteInfo[] = []
+  #mounts: readonly MountInfo[] = []
+  readonly #own = new WeakSet<object>()
   #closing: Promise<void> | undefined
   #shuttingDown = false
   #healthTimeout = 5_000
@@ -222,6 +268,29 @@ export class App {
   /** The route table. */
   routes(): readonly RouteInfo[] {
     return this.#routes
+  }
+
+  /** The routers of the `mount` option, with the guards in front of each. */
+  mounts(): readonly MountInfo[] {
+    return this.#mounts
+  }
+
+  /**
+   * What is on `app.hono` and not Hino's: routes and middleware added to the Hono instance by
+   * hand or by a plugin, before or after `createApp`. `requireGuards` does not see them and no
+   * guard runs for them, so they answer for their own access. Middleware is listed with the
+   * method `ALL`. For a test that lists what is allowed to be there.
+   */
+  plainRoutes(): ReadonlyArray<{ readonly method: string; readonly path: string }> {
+    const seen = new Set<string>()
+    const plain: Array<{ method: string; path: string }> = []
+    for (const route of this.hono.routes) {
+      const key = `${route.method} ${route.path}`
+      if (this.#own.has(route) || seen.has(key)) continue
+      seen.add(key)
+      plain.push({ method: route.method, path: route.path })
+    }
+    return plain
   }
 
   /** Returns a singleton or transient provider. */
@@ -301,6 +370,19 @@ export class App {
   /** @internal */
   _setRoutes(routes: readonly RouteInfo[]): void {
     this.#routes = routes
+  }
+
+  /** @internal */
+  _setMounts(mounts: readonly MountInfo[]): void {
+    this.#mounts = mounts
+  }
+
+  /** @internal Runs a registration, and marks what it added to the Hono instance as Hino's. */
+  _owning<T>(register: () => T): T {
+    const before = this.hono.routes.length
+    const result = register()
+    for (const route of this.hono.routes.slice(before)) this.#own.add(route)
+    return result
   }
 
   /** @internal */
@@ -450,6 +532,19 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   assertUniqueRoutes(routes)
   if (options.requireGuards) assertGuarded(routes)
   app._setRoutes(routes)
+  const mounts = (options.mount ?? []).map((mount) => ({
+    router: mount.router,
+    path: joinPath(settings.prefix, mount.path),
+    public: mount.public === true,
+    guards: mount.public === true ? [] : [...settings.guards, ...(mount.guards ?? [])],
+  }))
+  const open = mounts.filter((mount) => !mount.public && mount.guards.length === 0)
+  if (options.requireGuards && open.length > 0) {
+    throw new Error(
+      'hino: `requireGuards` is on, and these mounted routers have neither guards nor `public: true`:\n' +
+        open.map((mount) => `  ${mount.path}`).join('\n'),
+    )
+  }
 
   try {
     for (const controller of controllers) container.ensure(controller)
@@ -539,9 +634,12 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
         })
       })
     }
-    if (middleware.length > 0) hono.use(endingRequest(middleware[0]!, logger), ...middleware.slice(1))
+    if (middleware.length > 0) {
+      app._owning(() => hono.use(endingRequest(middleware[0]!, logger), ...middleware.slice(1)))
+    }
 
-    if (options.health) {
+    const addHealth = () => {
+      if (!options.health) return
       const health: HealthOptions = options.health === true ? {} : options.health
       if (health.timeout !== undefined) app._setHealthTimeout(health.timeout)
       const pathOf = (value: string | boolean | undefined, standard: string) =>
@@ -567,6 +665,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
         })
       }
     }
+    app._owning(addHealth)
 
     const deps = {
       container,
@@ -587,20 +686,73 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
           ...routes.filter((route) => route.version === undefined && versioned.has(key(route))),
         ]
       : routes
-    for (const route of ordered) {
-      const built = buildHandlers(route, deps)
-      const handlers =
-        readVersion && route.version !== undefined ? onlyForVersion(built, route.version, readVersion) : built
-      if (views?.errorView) {
-        // A function of the route's own in front, so that it names this route alone: a plain
-        // middleware function can be the first handler of many routes.
-        const first = handlers[0]!
-        handlers[0] = (c, next) => first(c, next)
-        firstHandlers.set(handlers[0], route)
-      }
-      if (route.method === 'ALL') hono.all(route.path, ...(handlers as [MiddlewareHandler]))
-      else hono.on(route.method, route.path, ...(handlers as [MiddlewareHandler]))
+    // A guard in front of something that is not a controller's handler. The request scope
+    // ends after it and what follows, unless the app's middleware ends it already.
+    const guarding = (place: RouteInfo): MiddlewareHandler => {
+      const guard = guardsAsMiddleware(place, container)
+      return deps.endsOutside ? guard : endingRequest(guard, logger)
     }
+    // The mounted routers first: a router has fixed paths, which a controller's `/:name` would take.
+    app._setMounts(
+      mounts.map((mount) =>
+        app._owning(() => {
+          if (mount.guards.length > 0) {
+            const guard = guarding(placeRoute(mount.path, NoController, mount.guards, '(mounted router)'))
+            // Hono's `/auth/*` is also the path `/auth` itself.
+            hono.use(joinPath(mount.path, '*'), guard)
+          }
+          const first = hono.routes.length
+          hono.route(mount.path, mount.router)
+          return {
+            path: mount.path,
+            public: mount.public,
+            guards: mount.guards,
+            routes: hono.routes
+              .slice(first)
+              .filter((route) => route.method !== 'ALL')
+              .map((route) => ({ method: route.method, path: route.path })),
+          }
+        }),
+      ),
+    )
+    const addRoutes = () => {
+      for (const route of ordered) {
+        const built = buildHandlers(route, deps)
+        const handlers =
+          readVersion && route.version !== undefined
+            ? onlyForVersion(built, route.version, readVersion)
+            : built
+        if (views?.errorView) {
+          // A function of the route's own in front, so that it names this route alone: a plain
+          // middleware function can be the first handler of many routes.
+          const first = handlers[0]!
+          handlers[0] = (c, next) => first(c, next)
+          firstHandlers.set(handlers[0], route)
+        }
+        claimHandlers(route, handlers)
+        if (route.method === 'ALL') hono.all(route.path, ...(handlers as [MiddlewareHandler]))
+        else hono.on(route.method, route.path, ...(handlers as [MiddlewareHandler]))
+      }
+      if (!options.guardUnknownPaths) return
+      // After every route, so only a request that none of them answered comes here. The most
+      // specific place asks its guards; then the request goes on to whatever is registered
+      // later, or to the 404.
+      const asked = new WeakSet<Request>()
+      const places = controllers.flatMap((controller) => controllerPlaces(controller, routes, settings))
+      if (settings.guards.length > 0) {
+        places.push(placeRoute(joinPath(settings.prefix), NoController, settings.guards, '(no route)'))
+      }
+      for (const place of places.sort((a, b) => b.path.length - a.path.length)) {
+        const guard = guarding(place)
+        const once: MiddlewareHandler = (c, next) => {
+          if (asked.has(c.req.raw)) return next()
+          asked.add(c.req.raw)
+          return guard(c, next)
+        }
+        hono.use(place.path === '/' ? '*' : joinPath(place.path, '*'), once)
+      }
+    }
+    app._owning(addRoutes)
 
     for (const plugin of plugins) await plugin.setup?.(app)
     // Jobs, listeners and consumers are collected from the singletons, once. On a provider of
