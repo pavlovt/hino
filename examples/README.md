@@ -1,0 +1,58 @@
+# Hino examples
+
+One small app per feature. Every folder has the same three files, and no folder needs
+another, so one can be copied alone:
+
+- `app.ts`: the code, with a comment at the top that says what it shows, which guide
+  explains it, and what Nest would have had in its place. It exports the app's `options`
+  and `buildApp()`.
+- `main.ts`: starts it with `listen()`.
+- `app.test.ts`: calls its routes through `createTestApp`, so it also shows how to test
+  the feature.
+
+All of them are type-checked and tested with the package, so they match the version they
+come with.
+
+```powershell
+npx tsx examples/controllers/main.ts
+```
+
+## By task
+
+| I want to                                                            | Example                                             |
+| -------------------------------------------------------------------- | --------------------------------------------------- |
+| see the features together in one small API                           | [basic-api](basic-api/app.ts)                       |
+| write a controller: paths, status codes, headers, redirects          | [controllers](controllers/app.ts)                   |
+| return `201`, `204` or a redirect                                    | [controllers](controllers/app.ts)                   |
+| validate a request body, path parameters or a query string           | [validation](validation/app.ts)                     |
+| remove fields from a response, such as a password hash               | [validation](validation/app.ts)                     |
+| share a service between controllers                                  | [dependency-injection](dependency-injection/app.ts) |
+| inject a value, a factory or an interface (a token)                  | [dependency-injection](dependency-injection/app.ts) |
+| have one object per request                                          | [dependency-injection](dependency-injection/app.ts) |
+| protect routes, and leave some public                                | [guards](guards/app.ts)                             |
+| check roles                                                          | [guards](guards/app.ts)                             |
+| pass the signed-in user from a guard to a handler                    | [guards](guards/app.ts)                             |
+| sign in with a JWT                                                   | [auth-jwt](auth-jwt/app.ts)                         |
+| add CORS, security headers, a request id or a body size limit        | [middleware](middleware/app.ts)                     |
+| write middleware that uses a service (Nest's interceptor)            | [middleware](middleware/app.ts)                     |
+| answer with an error                                                 | [errors](errors/app.ts)                             |
+| turn my own error classes into HTTP errors (Nest's exception filter) | [errors](errors/app.ts)                             |
+| read and check environment variables                                 | [config](config/app.ts)                             |
+| run code at startup and at shutdown                                  | [lifecycle](lifecycle/app.ts)                       |
+| add a health endpoint                                                | [lifecycle](lifecycle/app.ts)                       |
+| test routes without a server, with fakes for services                | [testing](testing/app.test.ts)                      |
+| run a method on a schedule (cron, interval)                          | [jobs](jobs/app.ts)                                 |
+| tell other parts of the app that something happened                  | [events](events/app.ts)                             |
+| do work after the response, with retries                             | [queues](queues/app.ts)                             |
+| publish an OpenAPI document and Swagger UI                           | [openapi](openapi/app.ts)                           |
+| call the API from TypeScript with checked types                      | [client](client/app.ts)                             |
+| stream a response (server-sent events)                               | [streaming](streaming/app.ts)                       |
+
+## By folder
+
+`auth-jwt`, `basic-api`, `client`, `config`, `controllers`, `dependency-injection`,
+`errors`, `events`, `guards`, `jobs`, `lifecycle`, `middleware`, `openapi`, `queues`,
+`streaming`, `testing`, `validation`.
+
+The guides are in [`docs/`](../docs/README.md). If you know Nest, read
+[Hino for agents](../docs/for-agents.md) first.

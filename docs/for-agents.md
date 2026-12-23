@@ -1,0 +1,393 @@
+# Hino for agents
+
+This page is for a coding agent, and for anyone who knows Nest well. Hino uses Nest's
+names (`@Controller`, `@Injectable`, `@UseGuards`), so code written from Nest habit looks
+right and fails. Each section below shows the code a Nest habit writes, what happens, and
+the code to write. The errors quoted here are tested, so they are the ones you will see.
+
+## The rules in short
+
+1. No `@Body()`, `@Param()`, `@Query()` or `@Req()`. A route declares schemas, and the
+   handler receives one `input` object and the Hono context: `create({ body }, c)`.
+2. No constructor injection. Write `private users = inject(UserService)` as a field.
+3. `inject()` works only while Hino creates a class: in a field or the constructor, never
+   inside a method.
+4. No `@Module`, `imports` or `exports`. `createApp({ controllers: [...] })` is the whole
+   registration, and a class with `@Injectable()` provides itself.
+5. No pipes and no class-validator DTOs. Validation is the route's schema (zod, Valibot,
+   ArkType: any Standard Schema library).
+6. No exception filters. Throw `NotFoundException` and the others; map your own error
+   classes in `createApp({ mapError })`.
+7. No interceptors. Use middleware: a Hono function, or a class with `use(c, next)`.
+8. No `experimentalDecorators` and no `emitDecoratorMetadata` in `tsconfig.json`, and no
+   `reflect-metadata`.
+9. No `@ApiProperty()` DTOs. The OpenAPI document comes from the route's schemas.
+10. No `helmet`, `@nestjs/throttler`, `app.enableCors()` or Passport. Hono has the
+    middleware: see [Middleware](middleware.md).
+11. A handler that returns nothing answers `204`, not `200`.
+12. Errors are `application/problem+json`, not `{ statusCode, message }`.
+
+## Where to look
+
+The guides and the examples are in the installed package, so they match the version in
+use:
+
+- `node_modules/hino/docs/`: one guide per feature. `llms.txt` there lists them.
+- `node_modules/hino/examples/`: one small app per feature, each with a test.
+  `examples/README.md` is an index by task. Copy from an example before writing from
+  memory.
+
+## Request data: `@Body()`, `@Param()`, `@Query()`
+
+```ts no-check
+// Nest
+@Post(':id/notes')
+create(@Param('id', ParseIntPipe) id: number, @Body() dto: CreateNoteDto) {}
+```
+
+What happens: it does not compile. Hino exports no `Body` or `Param`
+(`Module '"hino"' has no exported member 'Body'`), and standard decorators do not allow a
+decorator on a parameter (`TS1206: Decorators are not valid here`). A handler with Nest's
+positional arguments, `create(id: number, dto: CreateNoteDto)`, does not compile either:
+the route decorator rejects it.
+
+```ts
+import { Controller, type Input, Post } from 'hino'
+import type { Context } from 'hono'
+import { z } from 'zod'
+
+const createNote = {
+  params: z.object({ id: z.coerce.number() }), // ParseIntPipe is z.coerce.number()
+  body: z.object({ text: z.string().min(1) }), // the DTO is a schema
+}
+
+@Controller('users')
+class NoteController {
+  @Post(':id/notes', createNote)
+  create({ params, body }: Input<typeof createNote>, c: Context) {
+    return { userId: params.id, text: body.text, agent: c.req.header('user-agent') }
+  }
+}
+```
+
+`params`, `query`, `headers` and `body` are the validated values, with the schemas' types.
+The second argument is the Hono context, for everything else about the request. See
+[Validation and contracts](validation.md) and `examples/validation`.
+
+## Constructor injection
+
+```ts no-check
+// Nest
+@Controller('users')
+class UserController {
+  constructor(private readonly users: UserService) {}
+}
+```
+
+What happens: the app does not start.
+
+```
+hino: the constructor of UserController takes parameters, and hino passes none. Hino does
+not inject through the constructor: write each dependency as a field,
+`private users = inject(UserService)`. For a class that needs real arguments, use
+`{ provide, useFactory }`.
+```
+
+```ts
+@Controller('users')
+class UserController {
+  private users = inject(UserService)
+}
+```
+
+`@Inject(TOKEN)` on a parameter becomes `inject(TOKEN)`, and `@Optional()` becomes
+`inject(TOKEN, { optional: true })`. See [Dependency injection](dependency-injection.md)
+and `examples/dependency-injection`.
+
+## `inject()` inside a method
+
+```ts no-check
+@Get()
+list() {
+  return inject(UserService).all() // wrong: a handler is not an injection context
+}
+```
+
+What happens: the request answers `500`, and the log has:
+
+```
+hino: inject() was called outside an injection context. It works while hino creates a
+class: in a field initialiser (`private users = inject(UserService)`), in the constructor,
+or in a useFactory function. It does not work inside a method or a handler: keep the field
+and use it there. For a request-scoped provider in a handler, use `app.resolve(Token, c)`.
+```
+
+```ts
+@Controller('users')
+class UserController {
+  private users = inject(UserService)
+
+  @Get()
+  list() {
+    return this.users.all()
+  }
+}
+```
+
+## A service without `@Injectable()`
+
+```ts no-check
+class UserService {} // wrong: nothing tells Hino it may create this class
+```
+
+What happens: the app does not start.
+
+```
+hino: no provider for UserService (needed by UserController). Add @Injectable() to the
+class UserService, or give a replacement in `providers`. There are no modules: a decorated
+class provides itself.
+```
+
+```ts
+@Injectable()
+class UserService {}
+```
+
+## `@Module`
+
+```ts no-check
+// Nest
+@Module({ imports: [DatabaseModule], controllers: [UserController], providers: [UserService] })
+class UserModule {}
+```
+
+What happens: it does not compile, because Hino exports no `Module`. There is nothing to
+replace it with: list the controllers, and every `@Injectable()` class they inject is found
+by itself.
+
+```ts
+const app = await createApp({
+  controllers: [UserController, OrderController],
+})
+```
+
+`providers` in `createApp` is only for values, factories, replacements, and classes that
+nothing injects (a job, an event listener, a queue consumer). Two mistakes here have errors
+of their own:
+
+```
+hino: UserController has @Controller() but is listed in `providers`. List it in
+`controllers`: that is what registers its routes. There are no modules.
+
+hino: UserService is listed in `controllers` but has no @Controller() decorator.
+```
+
+A dynamic module (`ConfigModule.forRoot()`, `TypeOrmModule.forFeature()`) becomes a plugin
+or a provider: `plugins: [schedule(), events(), openapi({ info })]`,
+`providers: [{ provide: DB, useFactory: () => connect() }]`.
+
+## Exception filters
+
+```ts no-check
+// Nest
+@Catch(UserNotFound)
+class UserNotFoundFilter implements ExceptionFilter {
+  catch(error: UserNotFound, host: ArgumentsHost) {
+    host.switchToHttp().getResponse().status(404).json({ statusCode: 404, message: error.message })
+  }
+}
+```
+
+What happens: it does not compile. Hino exports no `Catch`, `ExceptionFilter` or
+`UseFilters`.
+
+```ts
+class UserNotFound extends Error {}
+
+const app = await createApp({
+  controllers,
+  mapError(error) {
+    if (error instanceof UserNotFound) return new NotFoundException(error.message)
+  },
+})
+```
+
+An exception that is already an `HttpException` needs nothing: throw it from a handler, a
+service or a guard. The body is a problem document,
+`{ "type": "about:blank", "title": "Not Found", "status": 404, "detail": "..." }`, so a
+test that expects Nest's `{ statusCode, message }` is wrong. See [Errors](errors.md) and
+`examples/errors`.
+
+## Interceptors, and middleware configured in a module
+
+```ts no-check
+// Nest
+@Injectable()
+class TimingInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler) {
+    const started = Date.now()
+    return next.handle().pipe(tap(() => console.log(Date.now() - started)))
+  }
+}
+```
+
+What happens: it does not compile. Hino exports no `NestInterceptor`, `CallHandler` or
+`UseInterceptors`, and nothing in Hino uses RxJS.
+
+```ts
+import type { Context, Next } from 'hono'
+
+@Injectable()
+class Timing implements Middleware {
+  private logger = inject(Logger)
+
+  async use(c: Context, next: Next) {
+    const started = Date.now()
+    await next()
+    this.logger.info('request', { path: c.req.path, ms: Date.now() - started })
+  }
+}
+
+@Controller('reports')
+@Use(Timing)
+class ReportController {}
+```
+
+To change what a handler returns, use the route's `response` schema, which also removes
+fields that are not in it (`ClassSerializerInterceptor`). See [Middleware](middleware.md)
+and `examples/middleware`.
+
+## `request.user`
+
+```ts no-check
+// Nest
+@Get('me')
+me(@Req() request: Request) {
+  return request.user
+}
+```
+
+```ts
+import type { Context } from 'hono'
+
+interface User {
+  id: number
+}
+const CurrentUser = createContextKey<User>('user')
+
+class AuthGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    CurrentUser.set(context.c, { id: 1 }) // the user the token belongs to
+    return true
+  }
+}
+
+@Controller('account')
+@UseGuards(AuthGuard)
+class AccountController {
+  @Get('me')
+  me(_input: Input, c: Context) {
+    return CurrentUser.get(c)
+  }
+}
+```
+
+For sign-in with tokens there is no Passport, `JwtModule` or `AuthGuard('jwt')`: Hono's
+`jwt()` middleware reads the token and a guard of yours decides. See
+[Guards and access rules](guards.md) and `examples/auth-jwt`.
+
+## `experimentalDecorators` in `tsconfig.json`
+
+```json
+{ "compilerOptions": { "experimentalDecorators": true, "emitDecoratorMetadata": true } }
+```
+
+What happens: every decorator is a compile error
+(`TS1238: Unable to resolve signature of class decorator when called as an expression`).
+With a tool that does not type-check (esbuild, SWC, tsx), the app fails when it loads:
+
+```
+hino: a decorator was called without standard decorator metadata. Hino uses standard
+decorators, not the legacy ones that Nest uses: remove `experimentalDecorators` and
+`emitDecoratorMetadata` from tsconfig.json, and import 'hino' before the decorated class is
+defined. With Vite or Vitest, add the `decorators()` plugin from hino/vite.
+```
+
+Remove both options, and do not install or import `reflect-metadata`:
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "ESNext.Decorators"],
+    "module": "NodeNext",
+    "strict": true
+  }
+}
+```
+
+See [Build tools](build-tools.md) for esbuild, SWC and Vitest.
+
+## DTO classes for OpenAPI
+
+```ts no-check
+// Nest
+class CreateUserDto {
+  @ApiProperty({ example: 'ada@example.com' })
+  @IsEmail()
+  email: string
+}
+```
+
+What happens: it does not compile. Hino has no `ApiProperty` and uses no class-validator.
+The schema that validates the request is also what the document is built from:
+
+```ts
+import { ApiOperation, openapi } from 'hino/openapi'
+
+const User = z.object({ id: z.number(), email: z.email() })
+const createUser = {
+  body: z.object({ email: z.email().meta({ example: 'ada@example.com' }) }),
+  response: User,
+}
+
+@Controller('users')
+class UserController {
+  @Post('', createUser)
+  @ApiOperation({ summary: 'Create a user' })
+  create({ body }: Input<typeof createUser>) {
+    return { id: 1, email: body.email }
+  }
+}
+
+const app = await createApp({
+  controllers: [UserController],
+  plugins: [openapi({ info: { title: 'Users', version: '1.0.0' } })],
+})
+```
+
+`@ApiTags`, `@ApiOperation`, `@ApiResponse` and `@ApiSecurity` exist, in `hino/openapi`,
+for what a schema cannot say. See [OpenAPI](openapi.md) and `examples/openapi`.
+
+## Other Nest packages
+
+| Nest | Hino |
+|---|---|
+| `ConfigModule`, `ConfigService.get('PORT')` | `createConfig(schema)`, then `inject(Env).PORT` ([Configuration](configuration.md)) |
+| `Test.createTestingModule().overrideProvider()` | `createTestApp({ controllers, overrides })` from `hino/testing` ([Testing](testing.md)) |
+| `@nestjs/schedule`, `ScheduleModule.forRoot()` | `@Cron()`, `@Interval()`, `@Timeout()` and the `schedule()` plugin from `hino/schedule` ([Scheduled jobs](jobs.md)) |
+| `@nestjs/event-emitter` | `createEvent()`, `@OnEvent()` and the `events()` plugin from `hino/events` ([Events](events.md)) |
+| `@nestjs/bullmq`, `@Processor()` | `createQueue()`, `@Consume()` and the `queues()` plugin from `hino/queue` ([Queues](queues.md)) |
+| `@nestjs/swagger` | the `openapi()` plugin from `hino/openapi` ([OpenAPI](openapi.md)) |
+| `@nestjs/terminus` | a `checkHealth()` method on a provider ([Lifecycle](lifecycle.md)) |
+| `@Sse()` that returns an Observable | `@Sse()` on an async generator ([Streaming](streaming.md)) |
+| `NestFactory.create(AppModule)`, `app.listen(3000)` | `createApp({ controllers })`, `listen(app, { port: 3000 })` from `hino/node` |
+| `helmet`, `app.enableCors()`, `@nestjs/throttler`, `compression` | Hono middleware ([Middleware](middleware.md)) |
+
+## Not there
+
+Modules, dynamic modules, pipes, interceptors, exception-filter classes, parameter
+decorators, WebSocket gateways, microservice transports and the CLI are not part of Hino.
+Do not import them and do not write a replacement for them: the sections above say what
+does the job. [Coming from Nest](coming-from-nest.md) has the same differences as a short
+reference.

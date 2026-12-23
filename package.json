@@ -1,6 +1,6 @@
 {
   "name": "hino",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -19,7 +19,10 @@
     "./dist/polyfill.js"
   ],
   "files": [
-    "dist"
+    "dist",
+    "docs/*.md",
+    "docs/*.txt",
+    "examples"
   ],
   "exports": {
     ".": {
@@ -68,7 +71,10 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/llms.mjs",
+    "prepack": "pnpm build",
+    "llms": "node scripts/llms.mjs",
+    "check:guides": "node scripts/check-guides.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

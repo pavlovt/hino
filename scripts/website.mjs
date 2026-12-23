@@ -2,7 +2,8 @@
 //
 //   pnpm website <folder of pavlovt.github.io>
 //
-// It writes projects/hino/ there: a landing page, and a page per file in docs/. The
+// It writes projects/hino/ there: a landing page, a page per file in docs/, the examples as
+// markdown, and llms.txt and llms-full.txt (built by scripts/llms.mjs). The
 // header, with the site's navigation, is taken from the site's home page. It fails if a
 // link in what it wrote leads nowhere. It publishes nothing.
 // Adapted from re-runes/scripts/website.mjs.
@@ -12,6 +13,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 import { createHighlighter } from 'shiki';
+import { exampleMarkdown, examples, llmsFull, llmsTxt } from './llms.mjs';
 
 const COVER = 'hino.png?v=1';
 
@@ -26,7 +28,7 @@ const plain = (markdown) => markdown.replaceAll('`', '');
 
 const highlighter = await createHighlighter({
   themes: ['github-light', 'github-dark'],
-  langs: ['ts', 'json', 'powershell'],
+  langs: ['ts', 'json', 'powershell', 'markdown'],
 });
 
 function highlight(code, info) {
@@ -312,30 +314,26 @@ const markdownOf = (name) => (name === 'changelog' ? changelogMarkdown() : read(
 write('docs/README.md', markdownOf('README'));
 for (const { name } of pages) write(`docs/${name}.md`, markdownOf(name));
 
-const llmsSections = sections.filter((section) => section.pages.length);
-/** The one-line description of a page: its summary without the "Hino <title>: " prefix. */
-const blurb = ({ title, name }) => {
-  const markdown = markdownOf(name);
-  const heading = plain(/^# (.+)$/m.exec(markdown)?.[1] ?? name);
-  return summary(markdown, heading, name).replace(`Hino ${heading}: `, '').replace('Hino documentation: ', '');
-};
-const LLMS_HEAD = `# Hino
+// The examples: each as one markdown page with its files, and their index by task.
+const SITE_EXAMPLES = `${ORIGIN}projects/hino/examples/`;
+for (const example of examples()) write(`examples/${example.name}.md`, exampleMarkdown(example));
+write(
+  'examples/README.md',
+  read('examples/README.md')
+    .replace(/\]\(([\w-]+)\/app(?:\.test)?\.ts\)/g, ']($1.md)')
+    .replace(/\]\(\.\.\/docs\/([\w-]+\.md)\)/g, `](${SITE_DOCS}$1)`),
+);
 
-> An application layer for Hono: controllers, dependency injection, validation, guards, lifecycle and jobs, with Nest-style decorator names on standard (TC39) decorators. No reflect-metadata and no parameter decorators: inputs are declared on the route, and services come from \`inject()\`.
-
-Read "Coming from Nest" first if you know Nest: the names are the same but handlers and injection differ.
-
-`;
+const changelogEntry = { ...changelog, blurb: 'What changed in each release, newest first.' };
 write(
   'llms.txt',
-  `${LLMS_HEAD}${llmsSections
-    .map(
-      ({ title, pages }) =>
-        `## ${title}\n\n${pages
-          .map((page) => `- [${plain(page.title)}](${SITE_DOCS}${page.name}.md): ${blurb(page)}`)
-          .join('\n')}\n`,
-    )
-    .join('\n')}`,
+  llmsTxt({
+    guide: (name) => `${SITE_DOCS}${name}.md`,
+    example: (name) => `${SITE_EXAMPLES}${name}.md`,
+    examplesIndex: `${SITE_EXAMPLES}README.md`,
+    markdownOf,
+    extra: [changelogEntry],
+  }),
 );
 // Links to other pages become absolute, so a page makes sense on its own in one long file.
 // A link with an anchor goes to the page on the site, where the anchor works; one without goes to the .md.
@@ -354,10 +352,10 @@ const absolute = (markdown, name) =>
     .join('');
 write(
   'llms-full.txt',
-  `${LLMS_HEAD}${llmsSections
-    .flatMap(({ pages }) => pages)
-    .map(({ name }) => `---\n\n${absolute(markdownOf(name), name).replace(/^(# .+)\n/, `$1\n\nURL: ${SITE_DOCS}${name}.md\n`)}`)
-    .join('\n')}`,
+  llmsFull({
+    guideText: (name) => absolute(markdownOf(name), name).replace(/^(# .+)\n/, `$1\n\nURL: ${SITE_DOCS}${name}.md\n`),
+    extra: [changelog],
+  }),
 );
 
 // Every link and image that stays on the site must lead somewhere.

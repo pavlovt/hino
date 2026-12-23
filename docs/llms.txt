@@ -1,0 +1,56 @@
+# Hino
+
+> An application layer for Hono: controllers, dependency injection, validation, guards, lifecycle and jobs, with Nest-style decorator names on standard (TC39) decorators. No reflect-metadata and no parameter decorators: inputs are declared on the route, and services come from `inject()`.
+
+Read "Hino for agents" first if you know Nest: the names are the same, but handlers, injection and registration differ, and code written from Nest habit does not work. Copy from an example before writing from memory.
+
+## Start
+
+- [Getting started](getting-started.md): Hino adds structure to a Hono app: controllers, services, validation, guards and lifecycle. The result is still a plain Hono instance, so every Hono middleware, helper and deployment guide keeps…
+- [Coming from Nest](coming-from-nest.md): Hino keeps Nest's names where the idea is the same, and differs where standard decorators or Hono make another shape better. This page lists both. Hino for agents has the same differences as…
+- [Hino for agents](for-agents.md): This page is for a coding agent, and for anyone who knows Nest well. Hino uses Nest's names (@Controller, @Injectable, @UseGuards), so code written from Nest habit looks right and fails. Each…
+
+## Guides
+
+- [Controllers and routes](controllers.md): A controller is a class with @Controller(). Each method with a route decorator becomes one route on Hono.
+- [Dependency injection](dependency-injection.md): Any class with @Injectable() can be injected. It is created the first time something needs it and then reused.
+- [Validation and contracts](validation.md): A route's schemas are its contract. They validate the request, give the handler its types and filter the response. Any Standard Schema library works; the examples use zod.
+- [Guards and access rules](guards.md): A guard decides whether a request reaches the handler. Return true to continue, false for a 403, or throw an exception.
+- [Errors](errors.md): Throw an exception anywhere: in a handler, a service or a guard. Hino answers with RFC 9457 application/problem+json.
+- [Middleware](middleware.md): Hino builds no CORS, CSRF protection, security headers, compression, ETag, time limits or token checks, and it will not. Hono has middleware for all of them, and Hino attaches any Hono middleware…
+- [Streaming](streaming.md): A route with @Sse() answers with a stream of server-sent events: the text of a language model as it is written, progress of a long job, a feed of changes.
+- [Configuration](configuration.md): createConfig turns a schema into an injectable, typed configuration object. It reads process.env by default.
+- [Lifecycle, health and shutdown](lifecycle.md): A provider can take part in startup and shutdown by implementing a method.
+- [Scheduled jobs](jobs.md): Hono handles requests. Most backends also run work on a clock: reports, clean-ups, syncs. The schedule plugin runs methods of your providers on a schedule, with the same injected services as your…
+- [Events](events.md): The events plugin lets one provider announce that something happened and others react, without importing each other. It works in-process.
+- [Queues](queues.md): A queue moves work out of the request: the handler stores a job and answers, and a consumer runs the job afterwards, with retries. hino/queue gives queues typed payloads and consumers the same…
+- [OpenAPI](openapi.md): Routes already carry their schemas, so the API description is generated, not written. hino/openapi builds an OpenAPI 3.1 document from the route table.
+- [Typed client](client.md): hino/client calls your API through the controllers' own methods. The input and result types come from the controller classes, so a change on the server is a compile error in the code that calls…
+- [Testing](testing.md): createTestApp is createApp with logging off and an overrides list that wins over every other provider. app.request() sends a request straight to the app.
+
+## Reference
+
+- [Build tools](build-tools.md): Hino uses standard (TC39) decorators and decorator metadata. It does not use experimentalDecorators, emitDecoratorMetadata or reflect-metadata.
+- [Performance](performance.md): Hino does its work when the app boots. Per request it adds one closure on top of Hono.
+
+## Examples
+
+One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test.ts`. [By task](../examples/README.md): which example to copy for what.
+
+- [auth-jwt](../examples/auth-jwt/app.ts): Sign-in with JSON Web Tokens: Hono's jwt() middleware reads the token, a guard decides.
+- [basic-api](../examples/basic-api/app.ts): A small API that uses the features together: configuration, a service, a global guard with a public route, validated routes, a health endpoint, shutdown and OpenAPI.
+- [client](../examples/client/app.ts): Typed client: call the API through the controllers' own methods, with inputs and results checked by the compiler and no generated code.
+- [config](../examples/config/app.ts): Configuration: environment variables checked against a schema at boot, then injected with their types.
+- [controllers](../examples/controllers/app.ts): Controllers and routes: paths, what a handler returns, status codes, headers, redirects.
+- [dependency-injection](../examples/dependency-injection/app.ts): Dependency injection: services, tokens, the four provider shapes and scopes.
+- [errors](../examples/errors/app.ts): Errors: exceptions become RFC 9457 problem documents, and mapError turns the errors of your own services into HTTP errors in one place.
+- [events](../examples/events/app.ts): Events: one provider says that something happened, others react, and neither imports the other. In one process only.
+- [guards](../examples/guards/app.ts): Guards: who may call a route.
+- [jobs](../examples/jobs/app.ts): Scheduled jobs: methods that run on a clock, with the same injected services as a controller.
+- [lifecycle](../examples/lifecycle/app.ts): Lifecycle: code that runs when the app starts and when it stops, a health endpoint, and a graceful shutdown.
+- [middleware](../examples/middleware/app.ts): Middleware: Hono's own for CORS, security headers, request ids and body limits, and a class of your own where middleware needs a service.
+- [openapi](../examples/openapi/app.ts): OpenAPI: the API description is generated from the routes' schemas, with a Swagger UI page.
+- [queues](../examples/queues/app.ts): Queues: the handler stores a job and answers, and a consumer runs the job afterwards, with retries.
+- [streaming](../examples/streaming/app.ts): Streaming: a route that sends server-sent events, for text that arrives piece by piece or the progress of long work.
+- [testing](../examples/testing/app.ts): Testing: the test file next to this one is the example. This file is an ordinary small app with the things a test wants to replace: a service that talks to the outside, a value behind a token, and the configuration.
+- [validation](../examples/validation/app.ts): Validation: one set of schemas per route checks the request, types the handler and filters the response.

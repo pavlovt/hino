@@ -90,19 +90,23 @@ moved() {}
 middleware, controller, route, then guards and the handler.
 
 ```ts
-import { cors } from 'hono/cors'
+import { etag } from 'hono/etag'
 import { requestId } from 'hono/request-id'
+import { timeout } from 'hono/timeout'
 
 @Controller('public')
-@Use(cors())
+@Use(etag()) // every route of this controller
 class PublicController {
   @Get('feed')
-  @Use(cache)
+  @Use(timeout(5_000)) // this route only
   feed() {}
 }
 
 const app = await createApp({ controllers: [PublicController], middleware: [requestId()] })
 ```
+
+[Middleware](middleware.md) says which Hono middleware covers which need, and why `cors()`
+goes on the app and not on a controller.
 
 ### Middleware that uses a service
 

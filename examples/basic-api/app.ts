@@ -1,4 +1,15 @@
+/**
+ * A small API that uses the features together: configuration, a service, a global guard
+ * with a public route, validated routes, a health endpoint, shutdown and OpenAPI.
+ *
+ * Guides: docs/getting-started.md, then the guide of each feature. The other examples
+ * show one feature each.
+ *
+ * Not like Nest: no `AppModule`. The app is the list of controllers below, and every
+ * service is found through `inject()`.
+ */
 import {
+  type AppOptions,
   type CanActivate,
   ConflictException,
   Controller,
@@ -129,21 +140,20 @@ export class RootController {
   }
 }
 
-export function createExampleApp(options: { logger?: Logger | false } = {}) {
-  return createApp({
-    controllers: [RootController, UserController],
-    guards: [TokenGuard],
-    middleware: [requestId()],
-    requireGuards: true,
-    health: true,
-    plugins: [
-      openapi({
-        info: { title: 'Hino example API', version: '1.0.0' },
-        securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
-        security: [{ bearer: [] }],
-        ui: 'docs',
-      }),
-    ],
-    ...options,
-  })
-}
+export const options = {
+  controllers: [RootController, UserController],
+  guards: [TokenGuard],
+  middleware: [requestId()],
+  requireGuards: true,
+  health: true,
+  plugins: [
+    openapi({
+      info: { title: 'Hino example API', version: '1.0.0' },
+      securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
+      security: [{ bearer: [] }],
+      ui: 'docs',
+    }),
+  ],
+} satisfies AppOptions
+
+export const buildApp = (extra: Partial<AppOptions> = {}) => createApp({ ...options, ...extra })

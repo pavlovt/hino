@@ -32,13 +32,23 @@ import { createContextKey } from 'hino'
 
 export const CurrentUser = createContextKey<User>('user')
 
-// in the guard
-CurrentUser.set(context.c, user)
+class AuthGuard implements CanActivate {
+  private sessions = inject(SessionService)
 
-// in a handler
-@Get('me')
-me(_input: Input, c: Context) {
-  return CurrentUser.get(c) // User
+  async canActivate(context: ExecutionContext) {
+    const user = await this.sessions.userOf(context.c.req.header('authorization'))
+    if (!user) return false
+    CurrentUser.set(context.c, user)
+    return true
+  }
+}
+
+@Controller('account')
+class AccountController {
+  @Get('me')
+  me(_input: Input, c: Context) {
+    return CurrentUser.get(c) // User
+  }
 }
 ```
 
@@ -109,12 +119,19 @@ value:
 ```ts
 const Plan = createDecorator<'free' | 'pro'>()
 
-@Plan('pro')
-@Get('export')
-export() {}
+@Controller('reports')
+class ReportController {
+  @Plan('pro')
+  @Get('export')
+  export() {}
+}
 
-// in a guard
-context.getMetadata(Plan.KEY) // 'pro'
+class PlanGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    const plan = context.getMetadata(Plan.KEY) // 'pro' on the route above, undefined without @Plan()
+    return plan !== 'pro' || CurrentUser.get(context.c).plan === 'pro'
+  }
+}
 ```
 
 ## Refuse to boot with an undeclared route

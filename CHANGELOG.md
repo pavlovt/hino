@@ -2,6 +2,23 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.9.0
+
+- The npm package now holds the guides (`docs/`) and one small tested app per feature
+  (`examples/`), with `docs/llms.txt` and `docs/llms-full.txt` for coding agents.
+- New guides: "Hino for agents" (each Nest habit, the error it gets, the code to write)
+  and "Middleware" (which Hono middleware covers which need, and why `cors()` goes on the
+  app). The getting-started guide has a block for a project's `AGENTS.md` or `CLAUDE.md`.
+- Mistakes that a Nest habit causes are reported with what to write in their place:
+  - A class whose constructor takes parameters now stops the boot. Before, it was created
+    with `undefined` for each of them.
+  - A class with `@Controller()` that is listed in `providers` and not in `controllers` now
+    stops the boot. Before, its routes were silently missing.
+  - A missing provider, `inject()` outside construction and legacy decorators
+    (`experimentalDecorators`) have longer messages.
+- The TypeScript blocks of the guides are compiled by `pnpm check:guides`, which `pnpm test`
+  runs.
+
 ## 0.8.0
 
 - `@Sse()`: a route whose handler returns an async iterable answers with server-sent

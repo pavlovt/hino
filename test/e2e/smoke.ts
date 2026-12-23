@@ -2,7 +2,7 @@
 // Run with `pnpm test:e2e`. Exits non-zero on the first failed expectation.
 import { type LogFields, Logger } from 'hino'
 import { listen } from 'hino/node'
-import { createExampleApp } from '../../examples/basic-api/app.js'
+import { buildApp } from '../../examples/basic-api/app.js'
 
 class RecordingLogger extends Logger {
   messages: string[] = []
@@ -27,7 +27,7 @@ function expect(name: string, actual: unknown, expected: unknown) {
 
 process.env.API_TOKEN = 'smoke-test-token'
 const logger = new RecordingLogger()
-const app = await createExampleApp({ logger })
+const app = await buildApp({ logger })
 // app.hono is a plain Hono instance, so ordinary routes can sit next to controllers.
 app.hono.get('/slow', async (c) => {
   await new Promise((done) => setTimeout(done, 200))

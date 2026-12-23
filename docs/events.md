@@ -12,9 +12,10 @@ export const UserCreated = createEvent<{ id: number; email: string }>('user.crea
 @Injectable()
 class UserService {
   private bus = inject(EventBus)
+  private db = inject(Database)
 
   async create(email: string) {
-    const user = await this.save(email)
+    const user = await this.db.insertUser(email)
     await this.bus.emit(UserCreated, user)
     return user
   }

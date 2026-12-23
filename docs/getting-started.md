@@ -92,8 +92,35 @@ const app = await createApp({ controllers: [HelloController] })
 export default app.hono
 ```
 
+## With a coding agent
+
+A coding agent knows Nest and has not seen Hino, and Hino uses Nest's names. Without a
+hint it writes `@Body()`, constructor injection and `@Module`, and none of them work.
+Put this in the project's `AGENTS.md` or `CLAUDE.md`:
+
+```markdown
+## Hino
+
+This project uses Hino (the npm package `hino`), not NestJS. The decorator names are
+Nest's, but the API is not:
+
+- No `@Body()`, `@Param()` or `@Query()`: a route takes schemas, `@Post('', { body })`, and
+  the handler receives `({ params, query, body }, c)`.
+- No constructor injection: `private users = inject(UserService)` as a field.
+- No `@Module`: `createApp({ controllers: [...] })`.
+- No pipes, interceptors or exception filters: schemas, middleware and `mapError`.
+- No `experimentalDecorators`, `emitDecoratorMetadata` or `reflect-metadata`.
+
+Before writing Hino code, read `node_modules/hino/docs/for-agents.md`. The guides are in
+`node_modules/hino/docs` (`llms.txt` lists them), and `node_modules/hino/examples` has one
+small tested app per feature (`README.md` there is an index by task). Copy from an example.
+```
+
+[Hino for agents](for-agents.md) is the page it points to.
+
 ## Next
 
 - [Controllers and routes](controllers.md)
 - [Validation and contracts](validation.md)
 - [Coming from Nest](coming-from-nest.md)
+- [Middleware](middleware.md)

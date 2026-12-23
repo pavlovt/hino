@@ -2,6 +2,7 @@ node_modules/
 dist/
 coverage/
 .tmp/
+docs/llms-full.txt
 *.tsbuildinfo
 .env
 .env.*

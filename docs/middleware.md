@@ -1,0 +1,185 @@
+# Middleware
+
+Hino builds no CORS, CSRF protection, security headers, compression, ETag, time limits or
+token checks, and it will not. Hono has middleware for all of them, and Hino attaches any
+Hono middleware to the app, to a controller or to one route. Do not look for a Nest
+package (`helmet`, `@nestjs/throttler`, `app.enableCors()`, Passport): look in the table
+below.
+
+## Where middleware goes
+
+```ts
+import { bodyLimit } from 'hono/body-limit'
+import { cors } from 'hono/cors'
+import { etag } from 'hono/etag'
+import { requestId } from 'hono/request-id'
+import { secureHeaders } from 'hono/secure-headers'
+import { timeout } from 'hono/timeout'
+
+@Controller('reports')
+@Use(etag()) // every route of this controller
+class ReportController {
+  @Get()
+  list() {}
+
+  @Post('import')
+  @Use(bodyLimit({ maxSize: 5 * 1024 * 1024 }), timeout(30_000)) // this route only
+  import() {}
+}
+
+const app = await createApp({
+  controllers: [ReportController],
+  // every request
+  middleware: [requestId(), secureHeaders(), cors({ origin: 'https://app.example.com' })],
+})
+```
+
+- **Order:** app middleware, controller middleware, route middleware, then guards,
+  validation and the handler. Several in one `@Use()` run left to right.
+- **App middleware** runs for every request the app answers: controllers, the health
+  endpoint, plugin routes such as the OpenAPI document, and a `404`.
+- **`@Public()` skips guards, not middleware.** A token check attached with `@Use()` on a
+  controller also rejects that controller's public routes.
+- **Middleware is not a guard.** `requireGuards` and `app.routes()` do not see it. A route
+  protected only by `jwt()` fails the boot under `requireGuards`, and the route table
+  shows it as unprotected. See [Authentication](#authentication-middleware-and-a-guard-together).
+
+## CORS belongs on the app
+
+Before a request with a JSON body or an `Authorization` header, a browser sends a
+preflight: an `OPTIONS` request to the same path. No controller route matches `OPTIONS`,
+so `cors()` in `@Use()` on a controller never sees the preflight, and the browser refuses
+the call. Put `cors()` in `createApp({ middleware })`.
+
+For CORS on some paths only, wrap it with `except()`:
+
+```ts
+import { except } from 'hono/combine'
+import { cors } from 'hono/cors'
+
+const app = await createApp({
+  controllers,
+  // CORS for /public/... and for nothing else
+  middleware: [except((c) => !c.req.path.startsWith('/public/'), cors())],
+})
+```
+
+## Middleware that uses a service
+
+A Hono middleware is a function, so it cannot `inject()`. Where middleware needs a
+service, write a class with `use(c, next)`. It goes wherever a function goes.
+
+```ts
+import type { Context, Next } from 'hono'
+import { Injectable, inject, type Middleware, Use } from 'hino'
+
+@Injectable()
+class Audit implements Middleware {
+  private log = inject(AuditLog)
+
+  async use(c: Context, next: Next) {
+    await next() // the code after this line runs once the handler has answered
+    this.log.write(c.req.method, c.req.path, c.res.status)
+  }
+}
+
+@Controller('accounts')
+@Use(Audit)
+class AccountController {}
+```
+
+This is what Nest's interceptors and middleware classes become. See
+[Controllers and routes](controllers.md#middleware-that-uses-a-service).
+
+## Errors from middleware
+
+Hino renders every error as `application/problem+json`, with one exception. Middleware
+that throws Hono's `HTTPException` with a response of its own (`basicAuth`, `bearerAuth`,
+`jwt`, `csrf`, `bodyLimit`, `ipRestriction`) sends that response as it is, usually plain
+text. Middleware that throws without a response (`timeout`) is rendered as a problem
+document.
+
+Where the body must be a problem document, use the middleware's own error option and
+throw one of Hino's exceptions:
+
+```ts
+import { PayloadTooLargeException } from 'hino'
+import { bodyLimit } from 'hono/body-limit'
+
+const limit = bodyLimit({
+  maxSize: 1024 * 1024,
+  onError: () => {
+    throw new PayloadTooLargeException('An upload may be 1 MB at most')
+  },
+})
+```
+
+## Which middleware for which need
+
+| Need | Middleware | Attach to | Notes |
+|---|---|---|---|
+| CORS | `cors()` from `hono/cors` | app | not a controller: see above |
+| CSRF | `csrf()` from `hono/csrf` | app | for cookie sessions and HTML forms |
+| Security headers | `secureHeaders()` from `hono/secure-headers` | app | what `helmet` does in Nest |
+| Request id | `requestId()` from `hono/request-id` | app | read it with `c.get('requestId')` |
+| Access log | `logger()` from `hono/logger` | app | |
+| Body size limit | `bodyLimit({ maxSize })` from `hono/body-limit` | app or route | |
+| Time limit | `timeout(ms)` from `hono/timeout` | controller or route | answers `504` |
+| Compression | `compress()` from `hono/compress` | app | |
+| ETag | `etag()` from `hono/etag` | controller or route | for `GET` routes |
+| JWT | `jwt({ secret, alg })` from `hono/jwt`, `jwk()` from `hono/jwk` | app or controller | with a guard: see below. Sets `c.get('jwtPayload')`; `alg` is required |
+| Fixed token or password | `bearerAuth()` from `hono/bearer-auth`, `basicAuth()` from `hono/basic-auth` | controller or route | enough for an admin page or the API docs page |
+| Allow or deny addresses | `ipRestriction()` from `hono/ip-restriction` | app or controller | needs `getConnInfo` from `@hono/node-server/conninfo` |
+| `Server-Timing` header | `timing()` from `hono/timing` | app | |
+| One of several, or all but some paths | `some()`, `every()`, `except()` from `hono/combine` | anywhere | |
+| The context outside a handler | `contextStorage()` from `hono/context-storage` | app | uses `AsyncLocalStorage`; Hino itself does not |
+
+Two needs have no answer in Hono on Node:
+
+- **Rate limiting.** Hono has no rate limiter. A third-party one such as
+  `hono-rate-limiter` attaches the same way; it has not been tried with Hino.
+- **Response caching.** `cache()` from `hono/cache` uses the Cache API
+  (`globalThis.caches`), which Node does not have, so on Node it does nothing. Send
+  `Cache-Control` with `@Header()` and add `etag()`.
+
+## Authentication: middleware and a guard together
+
+Middleware reads the token, a guard decides. `@Public()`, `@Roles()`, `requireGuards` and
+the route table only know guards, so a token check that is middleware alone leaves them
+blind.
+
+```ts
+import type { Context, Next } from 'hono'
+import { jwt } from 'hono/jwt'
+
+// `jwt()` stores the verified payload as the Hono variable `jwtPayload`.
+const Token = createContextKey<{ sub: string }>('jwtPayload')
+
+@Injectable()
+class ReadToken implements Middleware {
+  private verify = jwt({ secret: inject(Env).JWT_SECRET, alg: 'HS256' })
+
+  use(c: Context, next: Next) {
+    // No token: go on, and the guard refuses unless the route is public.
+    // A wrong or expired token is refused here, by jwt().
+    return c.req.header('authorization') ? this.verify(c, next) : next()
+  }
+}
+
+class SignedIn implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    if (!Token.find(context.c)) throw new UnauthorizedException('Sign in first')
+    return true
+  }
+}
+
+const app = await createApp({
+  controllers,
+  middleware: [ReadToken],
+  guards: [SignedIn], // every route that is not @Public()
+  requireGuards: true,
+})
+```
+
+`examples/auth-jwt` is this code as a running app with a login route and tests. No
+Passport, no `JwtModule` and no strategy classes are involved.

@@ -44,10 +44,17 @@ SDK as it is.
 `sse()` gives an event a name, an id or a retry time:
 
 ```ts
-import { sse } from 'hino'
+import { Controller, Get, Sse, sse } from 'hino'
 
-yield { text }                                         // data: {"text":"..."}
-yield sse({ event: 'done', id: 42, data: { total } })  // event: done, id: 42
+@Controller('chat')
+class ChatController {
+  @Get('answer')
+  @Sse()
+  async *answer() {
+    yield { text: 'Hello' } // data: {"text":"Hello"}
+    yield sse({ event: 'done', id: 42, data: { total: 1 } }) // event: done, id: 42
+  }
+}
 ```
 
 ## The response schema

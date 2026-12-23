@@ -9,6 +9,8 @@ import { Injectable, type OnApplicationBootstrap, type OnApplicationShutdown } f
 
 @Injectable()
 class Database implements OnApplicationBootstrap, OnApplicationShutdown {
+  private pool = new Pool()
+
   async onApplicationBootstrap() {
     await this.pool.connect()
   }
@@ -64,6 +66,8 @@ down; anything else is up, and a returned object is included as detail.
 ```ts
 @Injectable()
 class Database implements HealthIndicator {
+  private pool = new Pool()
+
   async checkHealth() {
     await this.pool.query('select 1')
     return { pool: this.pool.totalCount }

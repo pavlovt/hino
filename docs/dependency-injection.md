@@ -90,16 +90,18 @@ class CurrentUser {
 
 A singleton cannot inject a request-scoped provider, because it would keep the first
 request's instance forever. Hino reports this instead of allowing it. Two ways to reach a
-request-scoped provider:
+request-scoped provider. Make the controller request-scoped:
 
 ```ts
-// 1. Make the controller request-scoped.
 @Controller('me', { scope: Scope.REQUEST })
 class MeController {
   private user = inject(CurrentUser)
 }
+```
 
-// 2. Keep the controller a singleton and resolve inside the handler.
+Or keep the controller a singleton and resolve inside the handler:
+
+```ts
 @Controller('me')
 class MeController {
   private app = inject(App)

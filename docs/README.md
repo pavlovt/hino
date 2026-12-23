@@ -4,10 +4,15 @@ Hino is an application layer for [Hono](https://hono.dev): controllers, dependen
 injection, validation, guards, lifecycle and jobs, with Nest's decorator names on standard
 decorators. These pages describe what is implemented today.
 
+The same pages are in the npm package, in `node_modules/hino/docs`, next to one small app
+per feature in [`examples`](../examples/README.md). `llms.txt` in this folder lists both
+for a coding agent.
+
 ## Start
 
 - [Getting started](getting-started.md)
 - [Coming from Nest](coming-from-nest.md)
+- [Hino for agents](for-agents.md)
 
 ## Guides
 
@@ -16,6 +21,7 @@ decorators. These pages describe what is implemented today.
 - [Validation and contracts](validation.md)
 - [Guards and access rules](guards.md)
 - [Errors](errors.md)
+- [Middleware](middleware.md)
 - [Streaming](streaming.md)
 - [Configuration](configuration.md)
 - [Lifecycle, health and shutdown](lifecycle.md)

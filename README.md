@@ -100,6 +100,9 @@ const response = await app.request('/users/1') // no server needed
   events, and typed queues (in memory, or Redis through BullMQ), with the same injected
   services. Running jobs finish before shutdown.
 - **Testing.** `createTestApp` replaces any provider with a fake.
+- **Ready for coding agents.** An agent knows Nest and writes `@Body()`, constructor
+  injection and `@Module`. Each of those fails with an error that says what to write, and
+  the package carries its guides and one tested example per feature for the agent to read.
 
 ## What it costs
 
@@ -116,6 +119,12 @@ against plain Hono doing the same work by hand (`pnpm bench`, Hono 5, Node 26, m
 
 Start with [Getting started](docs/getting-started.md), or see the [full index](docs/README.md).
 Coming from Nest? Read [Coming from Nest](docs/coming-from-nest.md).
+
+[`examples/`](examples/README.md) has one small app per feature, each with a test, and an
+index by task. Working with a coding agent? [Hino for agents](docs/for-agents.md) lists
+every Nest habit with the code to write, and [Getting started](docs/getting-started.md#with-a-coding-agent)
+has a block for the project's `AGENTS.md`. The guides and examples are also in the npm
+package, with `docs/llms.txt`.
 
 ## Build tools
 
@@ -135,7 +144,7 @@ decorated class under each tool:
 
 ```powershell
 pnpm install
-pnpm test             # unit and integration tests
+pnpm test             # unit and integration tests, the examples, the guides' code blocks
 pnpm typecheck        # includes compile-time checks in test/types
 pnpm test:toolchains  # tsc, esbuild, tsx, SWC, Vitest
 pnpm test:e2e         # the example app over real HTTP

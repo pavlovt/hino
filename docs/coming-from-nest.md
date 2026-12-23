@@ -1,7 +1,9 @@
 # Coming from Nest
 
 Hino keeps Nest's names where the idea is the same, and differs where standard decorators
-or Hono make another shape better. This page lists both.
+or Hono make another shape better. This page lists both. [Hino for agents](for-agents.md)
+has the same differences as mistakes: the code a Nest habit writes, the error it gets, and
+the code to write.
 
 ## The same
 
@@ -26,16 +28,21 @@ Standard decorators have no parameter decorators, so there is no `@Body()` or `@
 The route decorator takes the schemas, and the handler receives one `input` object and the
 Hono context.
 
-```ts
+```ts no-check
 // Nest
 @Post(':id/notes')
 create(@Param('id', ParseIntPipe) id: number, @Body() dto: CreateNoteDto) {}
+```
 
+```ts
 // Hino
 const createNote = { params: z.object({ id: z.coerce.number() }), body: CreateNote }
 
-@Post(':id/notes', createNote)
-create({ params, body }: Input<typeof createNote>, c: Context) {}
+@Controller('users')
+class NoteController {
+  @Post(':id/notes', createNote)
+  create({ params, body }: Input<typeof createNote>, c: Context) {}
+}
 ```
 
 The types of `params` and `body` come from the schemas, and the compiler rejects a handler
@@ -46,10 +53,12 @@ that disagrees with them. See [Validation and contracts](validation.md).
 Constructor injection by type needs `emitDecoratorMetadata`. Hino uses a function instead,
 in a field initialiser or in the constructor.
 
-```ts
+```ts no-check
 // Nest
 constructor(private readonly users: UserService) {}
+```
 
+```ts
 // Hino
 private users = inject(UserService)
 ```
@@ -65,6 +74,7 @@ factories, replacements, and classes that must exist even though nothing injects
 | Nest | Hino |
 |---|---|
 | `ValidationPipe`, `ParseIntPipe` | the route's schemas |
+| `helmet`, `app.enableCors()`, `@nestjs/throttler` | Hono's middleware: see [Middleware](middleware.md) |
 | Interceptors | middleware with `@Use()`: a Hono function, or a class with `use(c, next)` that can `inject()` |
 | `ClassSerializerInterceptor` | the route's `response` schema |
 | Exception filters | every error is rendered as `application/problem+json`; `createApp({ mapError })` turns your own errors into HTTP errors |

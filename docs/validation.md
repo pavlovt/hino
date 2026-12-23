@@ -39,14 +39,22 @@ The route decorator knows the schemas, so a handler that expects something else 
 compile:
 
 ```ts
-@Post(':id/notes', createNote)
-create(input: { body: { text: number } }) {}
-//     ^ error: the body type does not match the schema
+const createNote = { body: z.object({ text: z.string() }) }
 
-@Get('plain')
-plain(input: { body: { text: string } }) {}
-//    ^ error: there is no body without a body schema
+@Controller('notes')
+class NoteController {
+  // @ts-expect-error: the body is { text: string }, as the schema says
+  @Post(':id/notes', createNote)
+  create(input: { body: { text: number } }) {}
+
+  // @ts-expect-error: there is no body without a body schema
+  @Get('plain')
+  plain(input: { body: { text: string } }) {}
+}
 ```
+
+The `@ts-expect-error` lines are there because this page's code is compiled: without them
+the two routes are compile errors.
 
 Parts without a schema can be typed by hand.
 

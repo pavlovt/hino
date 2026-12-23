@@ -1,5 +1,5 @@
 import { listen } from 'hino/node'
-import { createExampleApp, Env } from './app.js'
+import { buildApp, Env } from './app.js'
 
-const app = await createExampleApp()
+const app = await buildApp()
 await listen(app, { port: app.get(Env).PORT })

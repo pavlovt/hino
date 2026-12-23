@@ -12,15 +12,16 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
-M10 (streaming) is done (0.8.0). M9, M11 and M12 are not started.
+M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 and M12 are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
-M13 is done (0.7.0). M14 to M19 are not started. M9 and M20 together are the next to
-build; see "Order of the open milestones".
-M20 (examples for coding agents) was added the same day and is not started. It goes with M9.
+M13 is done (0.7.0). M14 to M19 are not started.
+M20 (examples for coding agents) was added the same day and is done with M9 (0.9.0).
 M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is not
-started. It comes right after M20.
+started. It is the next to build; see "Order of the open milestones".
+The site section was last generated before 0.6.0: the guides added since (streaming,
+middleware, Hino for agents), the examples and the new llms files are not on the site yet.
 
 ## Context
 
@@ -187,8 +188,10 @@ The database guide (M21) shows Drizzle as one provider and adds no code to `src/
 Hino builds no CORS, CSRF, security headers, compression, ETag, timeouts or token checks,
 and it will not. Hono has middleware for all of them, and `@Use()` attaches any Hono
 middleware to a controller or a route. This section says how, and what to watch for. It
-was checked against Hono 4.13 on 2026-12-23, and its module names against Hono 5.0.4. It becomes the guide `docs/middleware.md`
-with M9, because an agent that knows Nest will look for a Nest package first.
+was checked against Hono 4.13 on 2026-12-23, and its module names against Hono 5.0.4. Since
+M9 it is the guide `docs/middleware.md`, because an agent that knows Nest will look for a
+Nest package first. The guide is the current text; where it differs from this section, the
+guide is right. One thing here was wrong and is corrected below: `cors()` on a controller.
 
 ### Where middleware goes
 
@@ -200,7 +203,7 @@ import { secureHeaders } from 'hono/secure-headers'
 import { timeout } from 'hono/timeout'
 
 @Controller('reports')
-@Use(cors({ origin: 'https://app.example.com' })) // every route of this controller
+@Use(etag()) // every route of this controller
 class ReportController {
   @Post('import', importReport)
   @Use(bodyLimit({ maxSize: 5 * 1024 * 1024 }), timeout(30_000)) // this route only
@@ -209,7 +212,8 @@ class ReportController {
 
 const app = await createApp({
   controllers: [ReportController],
-  middleware: [requestId(), secureHeaders()], // every request
+  // every request
+  middleware: [requestId(), secureHeaders(), cors({ origin: 'https://app.example.com' })],
 })
 ```
 
@@ -217,6 +221,10 @@ const app = await createApp({
   the handler. Several in one `@Use()` run left to right.
 - **App middleware** runs for every request the app answers: controllers, the health
   endpoint, plugin routes such as the OpenAPI document, and a 404.
+- **CORS goes on the app.** A browser's preflight is an `OPTIONS` request, and no
+  controller route matches `OPTIONS`, so `cors()` in `@Use()` on a controller never
+  answers it (found while writing `examples/middleware`). For some paths only, wrap it:
+  `except((c) => !c.req.path.startsWith('/public/'), cors())`.
 - **`@Public()` skips guards, not middleware.** A token check attached with `@Use()` on a
   controller also rejects that controller's public routes.
 - **Middleware is not a guard.** `requireGuards` and `app.routes()` do not see it, so a
@@ -234,7 +242,7 @@ const app = await createApp({
 
 | Need | Middleware | Attach to | Notes |
 |---|---|---|---|
-| CORS | `cors()` from `hono/cors` | app or controller | |
+| CORS | `cors()` from `hono/cors` | app | not a controller: the preflight matches no controller route |
 | CSRF | `csrf()` from `hono/csrf` | app | for cookie sessions and HTML forms (M11) |
 | Security headers | `secureHeaders()` from `hono/secure-headers` | app | |
 | Request id | `requestId()` from `hono/request-id` | app | read it with `c.get('requestId')` |
@@ -382,8 +390,20 @@ only what is already built, so any of them can be done before M6 to M8, and M9 s
 in the first release; M12 needs the JSON Schema module from M6. They have no version
 numbers of their own: each is a minor version once 0.1.0 is released.
 
-**M9. Docs for coding agents.** Agents know Nest and will write `@Body()`, constructor
-injection and `@Module`, because Hino uses Nest's names.
+**M9. Docs for coding agents. Done, 0.9.0, together with M20.** Agents know Nest and will
+write `@Body()`, constructor injection and `@Module`, because Hino uses Nest's names.
+Built as listed below, with these points settled in the work:
+
+- `docs/llms.txt` is written by `scripts/llms.mjs` and committed; a test fails when it is
+  stale. `docs/llms-full.txt` is written by `pnpm build` (and so by `prepack`) and is not
+  committed. `scripts/website.mjs` builds the site's copies with the same functions, and
+  writes each example to the site as one markdown page.
+- The page is `docs/for-agents.md`. Its boot errors are tested in
+  `test/nest-habits.test.ts` and its compile errors in `test/types/nest-habits.types.ts`.
+- Two errors are new checks, not only new wording: a constructor that takes parameters,
+  and a class with `@Controller()` listed in `providers`. Both stop the boot.
+- `files` lists `docs/*.md` and `docs/*.txt`, not all of `docs/`: the banner image is
+  630 KB and is of no use in `node_modules`.
 
 - `docs/llms.txt`, also written to the website by `scripts/website.mjs`. It links the
   guides and every example (M20).
@@ -572,7 +592,31 @@ generators.
 M20 was added on 2026-12-23. Like M9 it needs only what is built and belongs in the first
 release.
 
-**M20. Examples for coding agents.** An agent writes what it has seen. It has seen a great
+**M20. Examples for coding agents. Done, 0.9.0, together with M9.** Built as listed below,
+with these points settled in the work:
+
+- Seventeen folders: the fifteen named below, `streaming`, and `basic-api`, which now has
+  the same three files and exports as the others.
+- Each `app.ts` exports `options` (checked with `satisfies AppOptions`) and `buildApp()`.
+  The test passes `options` to `createTestApp`, so it can add `overrides`.
+- The guides' code blocks are compiled by `scripts/check-guides.mjs` (`pnpm check:guides`,
+  also run by `pnpm test` through `test/docs.test.ts`). A block is a fragment, so the
+  script imports for it the names that Hino, Hono (`Context`, `Next`, `Hono`) and zod
+  (`z`) export, takes every other unknown name as the application's own, and wraps a
+  block of class members in a class. Everything else the compiler says is an error. A
+  block that shows Nest code or a mistake is fenced as `ts no-check`; a block that shows
+  a compile error of Hino's keeps it under `@ts-expect-error`, so the claim is checked.
+  TypeScript 7 has no compiler API in JavaScript, so the script runs `tsc` and reads its
+  output; 90 blocks take about a second.
+- The first run found blocks that mixed statements with class members, declared one class
+  twice or used a field they did not declare; they were rewritten. It also found
+  `@Sse('path')` in a block written the same day: `@Sse()` takes no path.
+- `test/docs.test.ts` also checks that every example and guide is in its index and in
+  `llms.txt`, and that every relative link and anchor in the guides leads somewhere.
+- The check by hand before a release (an agent with three tasks, see "Verification") has
+  not been done.
+
+An agent writes what it has seen. It has seen a great
 deal of Nest and no Hino, so for each task it needs working Hino code to copy, in the
 place where it looks: the installed package. Today there is one example,
 `examples/basic-api`, and it is not in the package.
@@ -779,11 +823,9 @@ class UserService {
 
 ### Open items from finished milestones
 
-- `examples/jobs`, listed in the repository layout, does not exist; only
-  `examples/basic-api` does. M20 adds it with the other examples.
 - `bench/` compares Hino with plain Hono only; the comparison with Nest is missing.
-- CI does not run `pnpm test:e2e`, and its Node versions stop at 24 while the benchmark
-  runs on 26.
+- CI now runs `pnpm test:e2e` and Node 26 (added with M9). Neither has run on GitHub yet:
+  check the first run after the next push.
 - 0.1.0 was never published to npm; publishing still waits for a go-ahead.
 
 ### Order of the open milestones
@@ -792,10 +834,8 @@ The move to Hono 5 came before all of them and is done, so everything below is b
 tested on the version applications use.
 
 1. **M13**, done.
-2. **M10** (streaming), done. Then **M9** (docs for agents) and **M20** (examples for
-   agents) together. They need only what is built. M9 and M20 belong in the first release,
-   and M20 after M10 means the first set of examples includes streaming.
-3. **M21** (Drizzle), right after M20. It uses M20's shape and CI for examples and M13's
+2. **M10** (streaming), **M9** (docs for agents) and **M20** (examples for agents), done.
+3. **M21** (Drizzle), next. It uses M20's shape and CI for examples and M13's
    `mapError`, and it belongs in the first release, because nearly every application has
    a database.
 4. **M14** and **M15**. M8 (typed client) is already built, so M14 also changes the

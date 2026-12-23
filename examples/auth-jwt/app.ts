@@ -1,7 +1,7 @@
 /**
  * Sign-in with JSON Web Tokens: Hono's `jwt()` middleware reads the token, a guard decides.
  *
- * Guides: docs/guards.md, docs/controllers.md (middleware)
+ * Guides: docs/guards.md, docs/middleware.md
  *
  * Not like Nest: no Passport, no `JwtModule`, no `AuthGuard('jwt')`, no strategy classes.
  * Hono already verifies tokens (`hono/jwt`). Middleware alone is not enough, because
