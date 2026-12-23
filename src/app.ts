@@ -39,7 +39,10 @@ export interface OnApplicationShutdown {
   onApplicationShutdown(signal?: string): void | Promise<void>
 }
 
-/** Implement on a provider to take part in the health endpoint. Throw or return `false` when unhealthy. */
+/**
+ * Implement on a provider to take part in the health endpoint. Throw or return `false` when
+ * unhealthy. What it throws is logged and not sent; an object it returns is sent as `detail`.
+ */
 export interface HealthIndicator {
   checkHealth(): unknown | Promise<unknown>
 }
@@ -302,7 +305,10 @@ export class App {
             ? { status: 'up' as const }
             : { status: 'up' as const, detail }
         } catch (error) {
-          return { status: 'down' as const, detail: error instanceof Error ? error.message : String(error) }
+          // The endpoint is open to whoever can reach it, and a driver's message names hosts,
+          // ports and users. The log gets the error; the answer says only that the check is down.
+          this.logger.warn('Health check failed', { check: nameOf(indicator), error })
+          return { status: 'down' as const }
         }
       }),
     )

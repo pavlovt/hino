@@ -72,7 +72,7 @@ const app = await createApp({
 |---|---|
 | `secret` | the key the tokens are verified with. A function runs once at boot and can `inject()`, so the key comes from the checked configuration |
 | `alg` | the algorithm, required as in Hono. A token signed with another one is refused |
-| `cookie` | also read the token from this cookie, when there is no `Authorization` header |
+| `cookie` | also read the token from this cookie, when there is no `Authorization` header. A browser sends a cookie with requests that another site starts, so add `csrf()` of `hono/csrf` to the app's `middleware` with it |
 | `verify` | the other checks of Hono's `verify()`: `iss`, `aud`, `typ` and the rest |
 | `roles` | which roles a caller has, for `RolesGuard` |
 

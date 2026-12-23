@@ -80,7 +80,9 @@ called.
 **One object of arguments.** A model does not know about paths and bodies. For
 `POST /tickets/:id/comments` above the arguments are `{ id, text }`, and Hino puts `id` in
 the path and `text` in the body. For that, each name can be used once: the same name in
-`params` and `body` stops the boot. `headers` and `cookies` schemas are not arguments.
+`params` and `body` stops the boot. `headers` and `cookies` schemas are not arguments. A path
+argument of `.` or `..` is answered as a `400` and no request is made: in a URL it would
+name another route.
 
 **Hints.** A client may use them to decide whether to ask a person first.
 

@@ -164,8 +164,16 @@ function buildPath(path: string, params: Record<string, unknown> = {}): string {
         if (optional) return ''
         throw new Error(`hino client: missing path parameter ${name ?? 'path'} for ${path}`)
       }
-      if (match === '*') return String(value).split('/').map(encodeURIComponent).join('/')
-      return `${slash ?? ''}${encodeURIComponent(String(value))}`
+      // A URL drops "." and takes ".." as "one segment up": the request would go to another
+      // route than the one that was called, with whatever a user put in the parameter.
+      const segments = match === '*' ? String(value).split('/') : [String(value)]
+      if (segments.some((segment) => segment === '.' || segment === '..')) {
+        throw new Error(
+          `hino client: the path parameter ${name ?? 'path'} for ${path} cannot be "." or "..", or have such a segment`,
+        )
+      }
+      if (match === '*') return segments.map(encodeURIComponent).join('/')
+      return `${slash ?? ''}${encodeURIComponent(segments[0]!)}`
     },
   )
 }

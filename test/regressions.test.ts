@@ -7,9 +7,11 @@ import {
   Controller,
   createToken,
   Get,
+  type HealthIndicator,
   Injectable,
   type Input,
   inject,
+  type LogFields,
   type OnRequestEnd,
   Render,
   Scope,
@@ -273,6 +275,94 @@ describe('tools', () => {
     })
 
     expect(tools(app).map((tool) => tool.name)).toEqual(['admin_users', 'users'])
+    await app.close()
+  })
+})
+
+describe('security', () => {
+  test('a tool call cannot leave its route with "." or ".." as a path argument', async () => {
+    @Controller('orgs')
+    class OrgController {
+      @Get(':org/members')
+      @Tool({ description: 'Lists the members of an organisation.' })
+      members({ params }: Input) {
+        return { org: params.org }
+      }
+    }
+
+    // Not a tool: an agent that has the tools must not reach it.
+    @Controller('members')
+    class MemberController {
+      @Get()
+      all() {
+        return { everyone: true }
+      }
+    }
+
+    const app = await createTestApp({ controllers: [OrgController, MemberController] })
+    const [tool] = tools(app)
+
+    expect((await tool!.execute({ org: 'acme' })).data).toEqual({ org: 'acme' })
+    for (const org of ['..', '.']) {
+      const result = await tool!.execute({ org })
+      expect([result.status, result.isError]).toEqual([400, true])
+      expect(result.data).toMatchObject({ status: 400, title: 'Bad Request' })
+    }
+    await app.close()
+  })
+
+  test('the client refuses "." and ".." as a path parameter', async () => {
+    const asked: string[] = []
+    const client = createClient<{ files: typeof Object }>(
+      { files: { get: { method: 'GET', path: '/users/:id/files/*' } } },
+      {
+        fetch: (url) => {
+          asked.push(url)
+          return new Response('{}', { headers: { 'content-type': 'application/json' } })
+        },
+      },
+    ) as unknown as { files: { get(input: { params: Record<string, string> }): Promise<unknown> } }
+
+    await client.files.get({ params: { id: '7', path: 'a/b.txt' } })
+    for (const params of [
+      { id: '..', path: 'a' },
+      { id: '7', path: 'a/../../admin' },
+      { id: '7', path: './a' },
+    ]) {
+      await expect(client.files.get({ params })).rejects.toThrow(/path parameter/)
+    }
+    expect(asked).toEqual(['/users/7/files/a/b.txt'])
+  })
+
+  test('the health endpoint does not show the message of a failed check, and the log has it', async () => {
+    const logged: Array<[string, LogFields | undefined]> = []
+    const log = (message: string, fields?: LogFields) => void logged.push([message, fields])
+
+    @Injectable()
+    class Database implements HealthIndicator {
+      checkHealth(): never {
+        throw new Error('connect ECONNREFUSED 10.0.0.5:5432')
+      }
+    }
+
+    const app = await createTestApp({
+      providers: [Database],
+      health: true,
+      logger: { debug: log, info: log, warn: log, error: log },
+    })
+    const response = await app.request('/health')
+    const text = await response.text()
+
+    expect(response.status).toBe(503)
+    expect(JSON.parse(text)).toEqual({ status: 'error', checks: { Database: { status: 'down' } } })
+    expect(text).not.toContain('10.0.0.5')
+    expect(logged).toContainEqual([
+      'Health check failed',
+      {
+        check: 'Database',
+        error: expect.objectContaining({ message: 'connect ECONNREFUSED 10.0.0.5:5432' }),
+      },
+    ])
     await app.close()
   })
 })

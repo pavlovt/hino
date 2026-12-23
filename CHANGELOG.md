@@ -2,6 +2,23 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.21.2
+
+Fixes from a security review of the whole project. Each has a test.
+
+- `hino/mcp`: a tool call with `.` or `..` as a path argument is answered as a `400`. In a
+  URL it named another route, so a caller that has the tools could send a request to a route
+  that is not a tool: `/orgs/:org/members` with `..` reached `/members`.
+- The client throws for `.` and `..` as a path parameter, and as a segment of a `*`
+  parameter, for the same reason.
+- The health endpoint no longer sends the message of a check that threw: a driver's message
+  names hosts, ports and users, and the endpoint is open. The check is `down` in the answer
+  and the error is logged as `Health check failed`. An object that a check returns is sent
+  as `detail`, as before.
+- CI: the workflow's token can only read the repository, and the actions are pinned to a
+  commit.
+- Guides: `jwtAuth({ cookie })` needs `csrf()`.
+
 ## 0.21.1
 
 Fixes from a review of the whole project. Each has a test.

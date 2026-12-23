@@ -276,6 +276,21 @@ export function tools(app: App, options: ToolsOptions = {}): ToolInfo[] {
             }
           }
         }
+        // A URL drops "." and takes ".." as "one segment up", so such an argument would send
+        // the request to another route: one that may not be a tool at all.
+        const dots = Object.entries(inParams).find(([, value]) => value === '.' || value === '..')
+        if (dots) {
+          return {
+            status: 400,
+            isError: true,
+            data: {
+              type: 'about:blank',
+              title: 'Bad Request',
+              status: 400,
+              detail: `The argument "${dots[0]}" cannot be "." or "..": it is a part of the path`,
+            },
+          }
+        }
         const path = route.path.replace(/\/:([\w-]+)(?:\{[^/]*\})?(\?)?/g, (_match, key: string) => {
           const value = inParams[key]
           return value === undefined || value === null ? '' : `/${encodeURIComponent(String(value))}`

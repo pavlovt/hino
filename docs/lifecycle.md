@@ -75,7 +75,10 @@ const app = await createApp({ controllers, health: true }) // GET /health
 ```
 
 Every provider with a `checkHealth()` method is asked. Throwing or returning `false` means
-down; anything else is up, and a returned object is included as detail.
+down; anything else is up, and a returned object is included as detail. What a check throws
+is logged as `Health check failed` and is not in the answer: the endpoint is open, and a
+driver's message names hosts, ports and users. Put in the returned object only what anyone
+who can reach the endpoint may read.
 
 ```ts
 @Injectable()
