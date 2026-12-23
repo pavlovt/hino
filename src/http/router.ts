@@ -346,13 +346,29 @@ function compileJson(route: RouteInfo, deps: RouterDeps): Respond {
   return finish
 }
 
+/**
+ * The handler's result as a promise, when it has to be waited for. A thenable that is not a
+ * promise counts: a query of Drizzle or Knex is one, and a handler that returns it means its
+ * rows, as an `async` handler would get them.
+ */
+function pendingOf(result: unknown): Promise<unknown> | undefined {
+  if (result instanceof Promise) return result
+  return typeof result === 'object' &&
+    result !== null &&
+    typeof (result as { then?: unknown }).then === 'function'
+    ? Promise.resolve(result)
+    : undefined
+}
+
 /** Waits for the handler's result, then runs the route's last step. */
 function compileResponder(route: RouteInfo, deps: RouterDeps, endsHere: boolean): Respond {
   const finish = route.kind === 'sse' ? compileSse(route, deps, describe(route)) : compileJson(route, deps)
 
   if (!endsHere) {
-    return (c, result) =>
-      result instanceof Promise ? result.then((value) => finish(c, value)) : finish(c, result)
+    return (c, result) => {
+      const pending = pendingOf(result)
+      return pending ? pending.then((value) => finish(c, value)) : finish(c, result)
+    }
   }
 
   // Same, and the request scope ends once the response is built. It costs a lookup per request.
@@ -364,13 +380,15 @@ function compileResponder(route: RouteInfo, deps: RouterDeps, endsHere: boolean)
           (error) => fail(c, error, logger),
         )
       : settle(c, response, undefined, logger)
-  return (c, result) =>
-    result instanceof Promise
-      ? result.then(
+  return (c, result) => {
+    const pending = pendingOf(result)
+    return pending
+      ? pending.then(
           (value) => built(c, finish(c, value)),
           (error) => fail(c, error, logger),
         )
       : built(c, finish(c, result))
+  }
 }
 
 /** Builds the Hono handlers for one route. Everything that can be decided now is decided now. */

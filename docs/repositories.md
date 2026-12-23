@@ -1,0 +1,337 @@
+# Repositories: a layer over Drizzle
+
+`hino/drizzle` gives a service the reads and writes of one table, and gives every service
+the same transaction without a `tx` argument. It also has a contract for pages and an error
+mapper for what the database refuses. `examples/repository` is all of it as a tested app.
+
+It builds on [Database](database.md): the tables, Drizzle Kit and migrations are explained
+there and stay the same. The layer is optional. Without it, a service uses
+`inject(Database).db` as that guide shows.
+
+It is for PostgreSQL, and it is experimental while Drizzle 1.0 is a release candidate.
+
+If you know Nest: there is still no `forFeature()` and no `@InjectRepository()`. A
+repository is a base class, and nothing is registered for a table.
+
+## Install
+
+```powershell
+pnpm add drizzle-orm@rc pg zod
+pnpm add -D drizzle-kit@rc @types/pg @electric-sql/pglite
+```
+
+## `defineDatabase`
+
+One call makes the `Database` provider and the `Repository` base class. The types of your
+schema are bound here, once, so no service writes a generic.
+
+```ts
+// database.ts
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { createConfig, inject } from 'hino'
+import { defineDatabase } from 'hino/drizzle'
+import { z } from 'zod'
+import { relations } from './schema.js'
+
+export const Env = createConfig(z.object({ DATABASE_URL: z.url() }), { name: 'environment' })
+
+export const { Database, Repository } = defineDatabase(relations, () =>
+  drizzle(inject(Env).DATABASE_URL, { relations }),
+)
+```
+
+- The function runs at boot, in an injection context, so it reads the checked
+  [configuration](configuration.md). A missing `DATABASE_URL` stops the boot.
+- `relations` is what `defineRelations()` returns in `schema.ts`. A table that has no
+  relations is still listed there: `defineRelations({ users, notes, logs }, ...)`.
+- `Database` has `db`, `checkHealth()` for the [health endpoint](lifecycle.md), and
+  `onApplicationShutdown()`, which calls the client's `end()` or `close()`. Give
+  `{ close: (db) => ... }` as a third argument when the driver needs something else.
+- Every PostgreSQL driver of Drizzle has the type it takes. `node-postgres` and `pglite`
+  are the two it is tested with.
+
+## A repository
+
+```ts
+// user.service.ts: `Repository` is the one that database.ts exports
+@Injectable()
+export class UserService extends Repository('users') {
+  byEmail(email: string) {
+    return this.findFirst({ where: { email } })
+  }
+}
+```
+
+`'users'` is the table's key in `defineRelations()`. A name that is not there does not
+compile, and fails when the class is defined, with the list of the names that are.
+
+| Method | What it does |
+|---|---|
+| `findMany(config)`, `findFirst(config)` | Drizzle's own: `where`, `with`, `columns`, `orderBy`, `limit`. The result's type follows `with` and `columns` |
+| `findOrThrow(config)` | `findFirst`, and a `NotFoundException` when there is no row |
+| `findById(id)` | the row, or `undefined` |
+| `getById(id)` | the row, or a `NotFoundException`: a `404` with no code in the handler |
+| `count(where)`, `exists(where)` | with the filter that `findMany` takes; counted in the database |
+| `insert(values)`, `insertMany(values)` | return the rows |
+| `update(id, patch)`, `delete(id)` | return the row, or `undefined` when there is none |
+| `upsert(values, { target, set })` | inserts, or changes the row that is in the way. `target` defaults to the primary key, `set` to `values` |
+| `paginate(options)` | one page by key: see [Pages](#pages) |
+| `transaction(fn)`, `afterCommit(fn)` | see [Transactions](#transactions) |
+
+The names are Drizzle's verbs, so `create`, `register` and `remove` stay free for the
+service's own methods.
+
+Everything else is a query on `this.db`, with `this.table`:
+
+```ts
+import { eq } from 'drizzle-orm'
+
+@Injectable()
+class UserService extends Repository('users') {
+  rename(from: string, to: string) {
+    return this.db.update(this.table).set({ name: to }).where(eq(this.table.name, from))
+  }
+}
+```
+
+`this.db` is the transaction when there is one, so such a query takes part too.
+`this.query` is `db.query.users`, for `prepare()` and `toSQL()`.
+
+A service that should not show `insert` and `delete` to its callers holds a repository in
+a field instead of extending it:
+
+```ts
+@Injectable()
+class NoteRepository extends Repository('notes') {}
+
+@Injectable()
+class NoteService {
+  private notes = inject(NoteRepository)
+
+  forUser(userId: number) {
+    return this.notes.findMany({ where: { userId } })
+  }
+}
+```
+
+## The primary key
+
+The methods that take an id use the column `id`. Name the key when it is another column,
+or several:
+
+```ts
+@Injectable()
+class OrgService extends Repository('orgs', { key: 'slug' }) {}
+
+@Injectable()
+class MembershipService extends Repository('memberships', { key: ['userId', 'orgSlug'] }) {}
+
+// orgs.getById('acme')
+// memberships.findById({ userId: 1, orgSlug: 'acme' })
+```
+
+Drizzle's types do not say which column is the primary key, so the name gives the id its
+type, and the real key is checked when the class is defined. A wrong `key` fails there
+and says what to write. A table without a primary key has no methods by id and no
+`paginate()`.
+
+## Transactions
+
+`transaction(fn)` runs `fn` in a transaction. While it runs, `this.db` is that transaction
+in every repository, so the other services it calls take part without being handed
+anything:
+
+```ts
+@Injectable()
+class NoteService extends Repository('notes') {}
+
+@Injectable()
+class UserService extends Repository('users') {
+  private notes = inject(NoteService)
+
+  register(input: { email: string; name: string; passwordHash: string }) {
+    return this.transaction(async () => {
+      const user = await this.insert(input)
+      await this.notes.insert({ userId: user.id, text: `Welcome, ${user.name}` })
+      return user // both rows are stored, or neither
+    })
+  }
+}
+```
+
+- A `transaction()` inside one is a savepoint: if it fails and the error is caught, only
+  its own writes are undone.
+- Requests do not share one: the transaction is kept in an `AsyncLocalStorage`, and two
+  that run at once stay apart.
+- **Await everything you start inside.** Work that is still running when `fn` returns
+  runs after the commit, on the connection and outside the transaction.
+- `inject(Database).transaction(fn)` is the same thing, for a service that is not a
+  repository. Its `fn` also receives the transaction as an argument.
+- A second argument takes Drizzle's options, such as `{ isolationLevel: 'serializable' }`.
+
+Hino's core keeps no current request in a global. This is narrower than that: the store
+exists only inside `transaction()`, and a query outside one pays a single lookup.
+
+## Events after a commit
+
+A listener must not hear of a row that is rolled back a moment later. `afterCommit(fn)`
+runs `fn` once the outermost transaction has committed, and never after a rollback. Outside
+a transaction it runs at once.
+
+```ts
+import { createEvent, EventBus } from 'hino/events'
+
+const UserRegistered = createEvent<{ id: number }>('user.registered')
+
+@Injectable()
+class UserService extends Repository('users') {
+  private bus = inject(EventBus)
+
+  register(input: { email: string; name: string; passwordHash: string }) {
+    return this.transaction(async () => {
+      const user = await this.insert(input)
+      this.afterCommit(() => this.bus.emit(UserRegistered, { id: user.id }))
+      return user
+    })
+  }
+}
+```
+
+The same goes for adding a job to a [queue](queues.md) and for sending mail. A callback
+that throws is logged, and the transaction still counts as done, because the data is
+committed. `transaction()` returns after the callbacks have finished.
+
+There is no automatic event for every write. A query through `this.db` would emit nothing,
+and "a row changed" is rarely what a listener wants to know: emit what happened.
+
+## Pages
+
+`paginate()` returns one page and a cursor for the next. It pages by key, not by offset:
+a row that is added in between moves nothing, and page 500 is as fast as page 1.
+
+`hino/drizzle/zod` has the two schemas that make a page a [contract](validation.md), so
+validation, the response filter, the [OpenAPI document](openapi.md) and the
+[typed client](client.md) follow:
+
+```ts
+import { createSelectSchema } from 'drizzle-orm/zod'
+import { pageOf, pageQuery } from 'hino/drizzle/zod'
+
+const User = createSelectSchema(users).omit({ passwordHash: true })
+const listUsers = { query: pageQuery(), response: pageOf(User) }
+
+@Controller('users')
+class UserController {
+  private users = inject(UserService)
+
+  // GET /users?limit=20&cursor=...  ->  { items: [...], nextCursor: '...' }
+  @Get('', listUsers)
+  list({ query }: Input<typeof listUsers>) {
+    return this.users.paginate({ ...query, orderBy: 'email' })
+  }
+}
+```
+
+| Option | Meaning |
+|---|---|
+| `limit` | the size of the page. `pageQuery({ default: 20, max: 100 })` sets what a request may ask for |
+| `cursor` | `nextCursor` of the page before. Without it, the first page |
+| `orderBy` | one column. The primary key breaks ties. Default: the primary key |
+| `direction` | `'asc'` (default) or `'desc'` |
+| `where` | the filter that `findMany` takes |
+| `total` | `true` also counts every row that matches. It is a second query, so it is off by default |
+
+`nextCursor` is `null` on the last page. A cursor is opaque to the client, and belongs to
+one `orderBy`: one that `paginate()` did not make throws an `InvalidCursorError`, which
+`databaseErrors()` turns into a `400`. The table needs a primary key of one column.
+
+## Errors
+
+`databaseErrors()` is an [error mapper](errors.md#errors-of-your-own):
+
+```ts
+import { databaseErrors } from 'hino/drizzle'
+
+const app = await createApp({
+  controllers: [UserController],
+  mapError: databaseErrors({
+    users_email_unique: 'That email is already registered',
+    notes_user_id_users_id_fkey: () => new NotFoundException('No such user'),
+  }),
+})
+```
+
+- A unique violation and a foreign-key violation become a `409` whose detail names no
+  constraint and no SQL.
+- A constraint gets its own error by its name in the database: a string is the detail of
+  the `409`, a function returns the error. The names are in the migration that Drizzle Kit
+  wrote. Give a unique constraint a name you choose with `.unique('users_email_unique')`.
+- An `InvalidCursorError` becomes a `400`.
+- Every other error of the database stays a `500` without detail.
+
+`mapError` also takes an array, so it stands beside mappers of your own:
+`mapError: [myErrors, databaseErrors()]`.
+
+## Testing
+
+`testDatabase()` puts PostgreSQL in memory ([PGlite](https://pglite.dev)) in the place of
+the real connection and applies the committed migrations. It is your own `Database` class
+with another connection, so transactions and repositories behave as in production.
+
+```ts
+import { fileURLToPath } from 'node:url'
+import { testDatabase } from 'hino/drizzle'
+import { createTestApp } from 'hino/testing'
+
+const migrations = fileURLToPath(new URL('./migrations', import.meta.url))
+
+const app = await createTestApp({
+  controllers: [UserController],
+  overrides: [await testDatabase(Database, { migrations })],
+})
+```
+
+Every app built with it starts with an empty database, and `connect` is never called, so
+a test needs no `DATABASE_URL` and no server. Without `migrations` the database is empty
+and the test creates what it needs. See [Testing](testing.md).
+
+## Returning a query from a handler
+
+`findMany()` returns Drizzle's query, which is awaited like a promise but is not one. A
+handler may return it as it is:
+
+```ts
+@Controller('notes')
+class NoteController {
+  private notes = inject(NoteService)
+
+  @Get('')
+  list() {
+    return this.notes.findMany({ orderBy: { createdAt: 'desc' }, limit: 50 })
+  }
+}
+```
+
+## What it does not do
+
+- **MySQL and SQLite.** The types and `returning()` are PostgreSQL's.
+- **Soft delete and a tenant filter.** A filter that must also reach nested `with`
+  relations is easy to get wrong. Write it in the service's own methods.
+- **A filter language of its own.** `where` is Drizzle's.
+- **Controllers generated from a table.** A route is written, with its contract.
+- **A transaction per request, and migrations at boot.** [Database](database.md) gives
+  the reasons.
+
+## In Nest and in Hino
+
+| In Nest | In Hino |
+|---|---|
+| `TypeOrmModule.forRoot()` | `defineDatabase(relations, connect)` |
+| `TypeOrmModule.forFeature([User])` | nothing: no table is registered |
+| `@InjectRepository(User) private users: Repository<User>` | `class UserService extends Repository('users')` |
+| `repository.find()`, `findOneBy()`, `save()` | `findMany()`, `findFirst()`, `insert()`, `update()`, `upsert()` |
+| `findOneOrFail()` and an exception filter | `getById()`, `findOrThrow()`: a `NotFoundException` |
+| `dataSource.transaction((manager) => ...)` and passing `manager` on | `this.transaction(() => ...)`; nothing is passed on |
+| `@Transactional()` from a community package | `this.transaction()` |
+| a `QueryFailedError` filter | `mapError: databaseErrors()` |
+| `nestjs-typeorm-paginate` | `paginate()` with `pageQuery()` and `pageOf()` |

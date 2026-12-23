@@ -1,0 +1,34 @@
+# Example: repositories over Drizzle
+
+`hino/drizzle`: a base class for the services that read and write one table, transactions
+without a `tx` argument, and a contract for pages and for the database's errors. The guide
+is [docs/repositories.md](../../docs/repositories.md). The same app without the layer is
+[examples/drizzle](../drizzle/README.md), and Drizzle Kit is explained there.
+
+| File                | What it is                                                                  |
+| ------------------- | --------------------------------------------------------------------------- |
+| `schema.ts`         | the tables. The unique constraint has a name, for the error mapper          |
+| `drizzle.config.ts` | for Drizzle Kit only                                                        |
+| `migrations/`       | written by `drizzle-kit generate`, committed, never edited by hand          |
+| `database.ts`       | `defineDatabase()`: the `Database` provider and the `Repository` base class |
+| `app.ts`            | two services that extend `Repository`, a controller, an event after commit  |
+| `app.test.ts`       | the same app on PGlite through `testDatabase()`, with the migrations        |
+| `main.ts`           | starts the app                                                              |
+
+The tests need no database:
+
+```powershell
+pnpm exec vitest run examples/repository
+```
+
+To run the app, give it a database and apply the migrations. Drizzle Kit is run from this
+folder:
+
+```powershell
+$env:DATABASE_URL = 'postgres://postgres:postgres@localhost:5432/hino_example'
+pnpm exec drizzle-kit migrate
+npx tsx main.ts
+```
+
+`hino/drizzle` is experimental while Drizzle 1.0 is a release candidate (`drizzle-orm@rc`,
+`drizzle-kit@rc`). It is for PostgreSQL.

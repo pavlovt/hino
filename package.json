@@ -1,6 +1,6 @@
 {
   "name": "hino",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -68,6 +68,14 @@
     "./client/manifest": {
       "types": "./dist/client/manifest.d.ts",
       "import": "./dist/client/manifest.js"
+    },
+    "./drizzle": {
+      "types": "./dist/drizzle/index.d.ts",
+      "import": "./dist/drizzle/index.js"
+    },
+    "./drizzle/zod": {
+      "types": "./dist/drizzle/zod.d.ts",
+      "import": "./dist/drizzle/zod.js"
     }
   },
   "scripts": {
@@ -89,12 +97,15 @@
     "website": "node scripts/website.mjs"
   },
   "peerDependencies": {
+    "@electric-sql/pglite": ">=0.3.0",
     "@hono/node-server": ">=1.13.0",
     "@hono/swagger-ui": ">=0.5.0",
     "bullmq": ">=5.0.0",
     "croner": ">=9.0.0",
+    "drizzle-orm": ">=1.0.0-rc.6",
     "esbuild": ">=0.21.0",
-    "hono": "^5.0.0"
+    "hono": "^5.0.0",
+    "zod": ">=4.0.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
@@ -137,6 +148,15 @@
       "optional": true
     },
     "bullmq": {
+      "optional": true
+    },
+    "drizzle-orm": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    },
+    "@electric-sql/pglite": {
       "optional": true
     }
   }

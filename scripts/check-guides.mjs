@@ -32,11 +32,18 @@ const MODULES = [
   { from: 'hino/queue' },
   { from: 'hino/openapi' },
   { from: 'hino/client' },
+  { from: 'hino/drizzle' },
+  { from: 'hino/drizzle/zod' },
   { from: 'hono', only: ['Context', 'Hono', 'MiddlewareHandler', 'Next'] },
   { from: 'zod', only: ['z'] },
 ]
 /** Names a guide uses without declaring them, and what they are. */
-const AMBIENT = { app: "declare const app: import('hino').App" }
+const AMBIENT = {
+  app: "declare const app: import('hino').App",
+  // What an application's `defineDatabase()` returns, over the tables of the tests: a class
+  // that extends it has its methods, with their types.
+  Repository: "import { Repository } from '../../test/drizzle/fixture.js'",
+}
 /** The first module from `start` on that may export `name`, or -1. */
 const moduleFor = (name, start) => MODULES.findIndex(({ only }, i) => i >= start && (!only || only.includes(name)))
 

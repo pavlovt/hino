@@ -60,16 +60,20 @@ npx tsx examples/controllers/main.ts
 | use a database: tables, queries, a transaction (Drizzle, PostgreSQL) | [drizzle](drizzle/app.ts)                           |
 | write and apply database migrations                                  | [drizzle](drizzle/README.md)                        |
 | test code that uses the database, without a database server          | [drizzle](drizzle/app.test.ts)                      |
+| not write `findById`, `insert` and `update` for every table          | [repository](repository/app.ts)                     |
+| use one transaction across services, and emit an event after commit  | [repository](repository/app.ts)                     |
+| return a page with a cursor, as a contract                           | [repository](repository/app.ts)                     |
 | stream a response (server-sent events)                               | [streaming](streaming/app.ts)                       |
 
 ## By folder
 
 `auth-jwt`, `basic-api`, `client`, `config`, `controllers`, `dependency-injection`,
 `drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `middleware`, `openapi`, `plugin`,
-`queues`, `streaming`, `testing`, `validation`, `versioning`.
+`queues`, `repository`, `streaming`, `testing`, `validation`, `versioning`.
 
-`drizzle` has more files than the three: its tables, its Drizzle Kit configuration and its
-migrations. Its own [README](drizzle/README.md) lists them.
+`drizzle` and `repository` have more files than the three: their tables, their Drizzle Kit
+configuration and their migrations. Their own READMEs list them
+([drizzle](drizzle/README.md), [repository](repository/README.md)).
 
 The guides are in [`docs/`](../docs/README.md). If you know Nest, read
 [Hino for agents](../docs/for-agents.md) first.

@@ -291,6 +291,15 @@ const app = await createTestApp({
 This is why the provider is a class: `overrides` puts another class in its place, and
 every service that injects `Database` gets the test one. See [Testing](testing.md).
 
+## A repository layer
+
+Everything above is Drizzle and one provider, and that is enough. When the same
+`findById`, `insert` and `update` are written in service after service, `hino/drizzle`
+has them as a base class: `class UserService extends Repository('users')`. It also gives
+every service one transaction without the `tx` argument, a contract for pages and an
+error mapper for the codes above. It is optional, for PostgreSQL, and described in
+[Repositories](repositories.md).
+
 ## Other databases
 
 The parts stay the same; the imports change.

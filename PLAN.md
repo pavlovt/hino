@@ -12,7 +12,7 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17, 0.16.0 for M19.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17, 0.16.0 for M19, 0.17.0 for M23.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
 M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 and M12 are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
@@ -23,7 +23,7 @@ It has no version of its own. M11 and M12 are open; see "Order of the open
 milestones".
 M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`, a
 repository layer for Drizzle) were added the same day. M22 is done (0.13.0), and so is
-`Plugin.middleware`, which was added to it afterwards (0.14.0). M23 is not started.
+`Plugin.middleware`, which was added to it afterwards (0.14.0). M23 is done (0.17.0).
 M24 (`hino/auth`, who the caller is) and M25 (`hino/better-auth`) were added the same day.
 Neither is started.
 The site section was last generated before 0.6.0: the guides added since (streaming,
@@ -1123,6 +1123,43 @@ functions. `drizzle-orm` 1.x is an optional peer dependency. PostgreSQL and SQLi
 MySQL, which has no `returning`. The subpath is marked experimental in the guide until
 Drizzle 1.0 is final.
 
+Done, 0.17.0. What was decided while building it, where it differs from the steps below:
+
+- **PostgreSQL only.** The one `Db` type of step 1 is PostgreSQL's
+  (`PgAsyncDatabase`), and SQLite's database type is another one, with a synchronous
+  variant. A second set of types and tests for SQLite is its own piece of work, to do
+  when someone asks. `databaseErrors()` knows PostgreSQL's codes only.
+- **`testDatabase()` is asynchronous** and returns the provider:
+  `overrides: [await testDatabase(Database, { migrations })]`. It imports PGlite and
+  applies the migrations before the app is built, so the class it returns has nothing to
+  do at bootstrap. The class extends the application's own `Database` with another
+  connection; `connect` is never called.
+- **`databaseErrors(constraints)` takes a flat map**, constraint name to a string (the
+  detail of the 409) or a function that returns the error. It also turns an
+  `InvalidCursorError` of `paginate()` into a 400.
+- **`count(where)` takes the filter of `findMany`.** With a filter it counts over the
+  relational query as a subquery (`select count(*) from (...)`), so a filter on a
+  relation works; without one it is `db.$count(table)`.
+- **`paginate()` needs a primary key of one column.** A composite key has the methods by
+  id and no `paginate()`: it throws and says so.
+- **The guide is its own page, `docs/repositories.md`**, linked from a short part in
+  `docs/database.md`. One page for both would have been over 600 lines.
+- **`examples/repository` has its own copy of the schema and its own migrations**, not
+  an import from `examples/drizzle`: an example is read alone, and its unique constraint
+  has a name for the error mapper. `pnpm check:migrations` checks both.
+- **A fix in the core came out of it.** The router waited only for `instanceof Promise`,
+  so a handler that returned Drizzle's query without `await` answered `200` with the JSON
+  of the builder. It now waits for any thenable (`pendingOf()` in `src/http/router.ts`).
+  A handler that returns a value pays one `typeof` more.
+- **The guides' code blocks are checked against real tables.** `scripts/check-guides.mjs`
+  gives a block that uses `Repository` the one from `test/drizzle/fixture.ts`.
+- **The lookup of step 4 was measured once, by hand, not in `bench/`**, which measures
+  HTTP requests and has no database. On Node 26, twenty million calls of the `db` getter:
+  about 3 ns outside a transaction and 8 ns inside one, against 0.3 ns for a plain
+  field. A query to PostgreSQL takes tens of thousands of times that.
+- Still to do, with M18: its page does not exist yet, so the line that lists
+  `hino/drizzle` as needing `node:async_hooks` is to be written there.
+
 ```ts
 // database.ts
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -1535,9 +1572,7 @@ tested on the version applications use.
 5. **M22** (plugin additions), done. It came before the two plugins that are still to be
    written, M11 and M12, so that they are built on the interface a third party gets.
    Its addition, `Plugin.middleware`, is done too.
-6. **M23** (`hino/drizzle`), after M22: `databaseErrors()` needs its list of error
-   mappers, and events after a commit follow its convention for a package's events.
-   Step 1 of M23, the type prototype, depends on nothing and can be done at any time.
+6. **M23** (`hino/drizzle`), done.
 7. **M16**, **M17** and **M19**, done. **M11** and **M12** in any order.
 8. **M24** (`hino/auth`), then **M25** (`hino/better-auth`), which is built on it. M24
    needs only what is built. M25 does not need M23: it takes M21's plain `Database`. Step

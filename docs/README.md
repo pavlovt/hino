@@ -25,6 +25,7 @@ for a coding agent.
 - [Streaming](streaming.md)
 - [Configuration](configuration.md)
 - [Database: Drizzle and Drizzle Kit](database.md)
+- [Repositories: a layer over Drizzle](repositories.md)
 - [Lifecycle, health and shutdown](lifecycle.md)
 - [Scheduled jobs](jobs.md)
 - [Events](events.md)

@@ -382,10 +382,10 @@ class UserService {
 }
 ```
 
-What happens: it does not compile, and there is no `hino/typeorm` or `hino/drizzle` to
-import in its place. Do not write a database module. The database is one provider, a
-class of about fifteen lines that holds the connection, and a service takes it with
-`inject()`:
+What happens: it does not compile, and there is no `hino/typeorm` to import in its place.
+Do not write a database module, and do not register a table anywhere. The database is one
+provider, a class of about fifteen lines that holds the connection, and a service takes it
+with `inject()`:
 
 ```ts
 @Injectable()
@@ -401,6 +401,23 @@ class UserService {
 `Database`, the tables in `schema.ts`, route schemas made from the tables, migrations with
 Drizzle Kit and tests on an in-memory PostgreSQL are in [Database](database.md) and
 `examples/drizzle`.
+
+For the methods a Nest repository has, a service extends a base class for its table. It
+comes from `defineDatabase()` in the application's own `database.ts`, not from a
+decorator, and still nothing is registered:
+
+```ts
+@Injectable()
+class UserService extends Repository('users') {
+  byEmail(email: string) {
+    return this.findFirst({ where: { email } })
+  }
+}
+```
+
+It has `findMany`, `getById`, `insert`, `update`, `paginate` and `transaction`, which
+reaches every repository without a `manager` or `tx` argument. See
+[Repositories](repositories.md) and `examples/repository`.
 
 ## Other Nest packages
 

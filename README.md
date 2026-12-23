@@ -105,6 +105,9 @@ const response = await app.request('/users/1') // no server needed
   services. Running jobs finish before shutdown.
 - **Plugins.** Schedules, events, queues and OpenAPI are plugins, built on an interface
   that is yours too: providers, controllers, an error mapper, and `setup`, `start`, `stop`.
+- **Repositories over Drizzle.** `class UserService extends Repository('users')` has
+  `findMany`, `getById`, `insert` and `paginate` for its table, and one transaction
+  reaches every service without a `tx` argument. Optional, for PostgreSQL.
 - **Testing.** `createTestApp` replaces any provider with a fake.
 - **Ready for coding agents.** An agent knows Nest and writes `@Body()`, constructor
   injection and `@Module`. Each of those fails with an error that says what to write, and

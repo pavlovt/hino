@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { describe, expect, test } from 'vitest'
 import {
@@ -14,8 +14,10 @@ import {
   inject,
   type LogFields,
   Logger,
+  type OnRequestEnd,
   Post,
   Redirect,
+  Scope,
   Use,
 } from '../../src/index.js'
 
@@ -273,6 +275,52 @@ describe('routing', () => {
     expect(app.hono).toBe(hono)
     expect(await (await hono.request('/plain')).text()).toBe('plain')
     expect(await (await hono.request('/decorated')).text()).toBe('decorated')
+  })
+
+  test('a handler that returns a thenable is waited for, like one that returns a promise', async () => {
+    // What a query builder is: an object with `then` that is not a Promise.
+    const query = <T>(rows: () => T) => ({
+      sql: 'select 1',
+      // biome-ignore lint/suspicious/noThenProperty: a thenable is what this test is about
+      then: (resolve: (value: T) => unknown, reject: (error: unknown) => unknown) =>
+        Promise.resolve().then(rows).then(resolve, reject),
+    })
+    const scoped: string[] = []
+
+    @Injectable({ scope: Scope.REQUEST })
+    class Unit implements OnRequestEnd {
+      onRequestEnd(error?: unknown) {
+        scoped.push(error ? 'failed' : 'done')
+      }
+    }
+
+    @Controller('rows')
+    class Rows {
+      @Get('')
+      list() {
+        return query(() => [{ id: 1 }])
+      }
+
+      @Get('scoped')
+      scoped(_input: unknown, c: Context) {
+        app.resolve(Unit, c)
+        return query(() => [{ id: 2 }])
+      }
+
+      @Get('broken')
+      broken(_input: unknown, c: Context) {
+        app.resolve(Unit, c)
+        return query(() => {
+          throw new ConflictException('refused')
+        })
+      }
+    }
+    const app = await createApp({ controllers: [Rows], logger: false })
+
+    expect(await (await app.request('/rows')).json()).toEqual([{ id: 1 }])
+    expect(await (await app.request('/rows/scoped')).json()).toEqual([{ id: 2 }])
+    expect((await app.request('/rows/broken')).status).toBe(409)
+    expect(scoped).toEqual(['done', 'failed'])
   })
 
   test('configuration mistakes fail at boot', async () => {

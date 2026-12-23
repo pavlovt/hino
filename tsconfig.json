@@ -16,6 +16,7 @@
       "hino": ["./src/index.ts"],
       "hino/client/manifest": ["./src/client/manifest.ts"],
       "hino/queue/bullmq": ["./src/queue/bullmq.ts"],
+      "hino/drizzle/zod": ["./src/drizzle/zod.ts"],
       "hino/*": ["./src/*/index.ts"]
     }
   },

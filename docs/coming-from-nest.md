@@ -89,12 +89,16 @@ factories, replacements, and classes that must exist even though nothing injects
 ### The database
 
 There is no `TypeOrmModule` and nothing like it. A database is one provider that you write,
-and [Database](database.md) shows it with Drizzle.
+and [Database](database.md) shows it with Drizzle. For `find()`, `save()` and a transaction
+that needs no `manager`, a service can extend a base class for its table:
+[Repositories](repositories.md).
 
 | Nest | Hino |
 |---|---|
 | `TypeOrmModule.forRoot()`, `forFeature()` | one `Database` provider; nothing to register for a table |
 | `@InjectRepository(User)` | `inject(Database).db` and the table from `schema.ts` |
+| `Repository<User>` and its `find()`, `save()` | `class UserService extends Repository('users')` from `hino/drizzle` |
+| `dataSource.transaction((manager) => ...)` | `this.transaction(() => ...)`; nothing is passed on |
 | entity classes with decorators | tables in `schema.ts`, with no decorators |
 | a DTO class next to the entity | `createInsertSchema(users)` |
 | `synchronize: true` | `drizzle-kit push`, on a local database only |

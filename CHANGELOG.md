@@ -2,6 +2,33 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.17.0
+
+`hino/drizzle`, a repository layer over Drizzle for PostgreSQL. New guide:
+[Repositories](docs/repositories.md). Example: `examples/repository`. Experimental while
+Drizzle 1.0 is a release candidate. `drizzle-orm`, `zod` and `@electric-sql/pglite` are
+optional peer dependencies, needed only by an app that imports it.
+
+- `defineDatabase(relations, connect)` returns the `Database` provider (connection, health
+  check, shutdown, `transaction()`) and the `Repository` base class, with the types of the
+  schema bound once.
+- `class UserService extends Repository('users')` has `findMany`, `findFirst`,
+  `findOrThrow`, `findById`, `getById`, `count`, `exists`, `insert`, `insertMany`,
+  `update`, `upsert`, `delete` and `paginate` for its table. Reads keep Drizzle's
+  inference. `{ key }` names a primary key that is not `id`, or one of several columns.
+- `transaction(fn)`: while `fn` runs, `this.db` is the transaction in every repository, so
+  no `tx` argument is passed on. One inside another is a savepoint. `afterCommit(fn)` runs
+  after the outermost commit, never after a rollback: the place to emit an event.
+- `paginate()` pages by key with an opaque cursor. `pageQuery()` and `pageOf()` from
+  `hino/drizzle/zod` make the page a route contract.
+- `databaseErrors()`, an error mapper: a unique or foreign-key violation is a `409`, a
+  constraint can have its own error by name, a cursor that is not one is a `400`.
+- `testDatabase(Database, { migrations })`: an override that puts PGlite in memory in the
+  place of the connection, with the committed migrations applied.
+- Fixed: a handler that returns a thenable that is not a promise, such as a Drizzle query
+  that was not awaited, is now waited for. Before, its response was the JSON of the query
+  builder with a `200`.
+
 ## 0.16.0
 
 - `create-hino`, a second package in the repository: `pnpm create hino my-app` copies a
