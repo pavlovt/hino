@@ -8,6 +8,7 @@ M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 
 and are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day and
 are not started. M13 is the next thing to build; see "Order of the open milestones".
+M20 (examples for coding agents) was added the same day and is not started. It goes with M9.
 
 ## Context
 
@@ -300,9 +301,13 @@ src/
   braceml/            braceml() plugin over @braceml/html             -> hino/braceml
   mcp/                mcp() plugin, @Tool, tools(app)                 -> hino/mcp
 test/                 mirrors src/, plus types/ and toolchains/
-examples/             basic-api/  jobs/  site/  mcp/
+examples/             README.md (index by task), basic-api/, and one folder per feature (M20):
+                      controllers/  validation/  dependency-injection/  guards/  auth-jwt/
+                      middleware/  errors/  config/  lifecycle/  testing/  jobs/  events/
+                      queues/  openapi/  client/  streaming/  site/  mcp/
+                      shipped in the npm package
 bench/                plain Hono vs Hino vs Nest
-docs/                 guides in Markdown and llms.txt, shipped in the npm package
+docs/                 guides in Markdown, llms.txt and llms-full.txt, shipped in the npm package
 .github/workflows/ci.yml
 ```
 
@@ -311,7 +316,8 @@ Version starts at 0.1.0 in `package.json`, with a `CHANGELOG.md` line per versio
 
 ## Milestones
 
-Each milestone ends with tests green, docs for what it added, and a commit.
+Each milestone ends with tests green, docs for what it added, and a commit. From M20 on,
+it also ends with an example for what it added, in the shape M20 sets.
 
 **M0. Scaffold and toolchain check. Done.** `pnpm test:toolchains` compiles and runs one
 decorated class under five tools. Result: tsc, esbuild, tsx and SWC work as they are.
@@ -364,7 +370,8 @@ numbers of their own: each is a minor version once 0.1.0 is released.
 **M9. Docs for coding agents.** Agents know Nest and will write `@Body()`, constructor
 injection and `@Module`, because Hino uses Nest's names.
 
-- `docs/llms.txt`, also written to the website by `scripts/website.mjs`.
+- `docs/llms.txt`, also written to the website by `scripts/website.mjs`. It links the
+  guides and every example (M20).
 - A "Hino for agents" page that lists every difference from Nest, built on
   `docs/coming-from-nest.md`.
 - The guides included in the npm package (`files` in `package.json`), so an agent can read
@@ -508,10 +515,57 @@ Deno and Cloudflare Workers, but nothing tests it.
 one service and one test. It is a second package in the workspace. A template only: no
 generators.
 
+M20 was added on 2026-12-23. Like M9 it needs only what is built and belongs in the first
+release.
+
+**M20. Examples for coding agents.** An agent writes what it has seen. It has seen a great
+deal of Nest and no Hino, so for each task it needs working Hino code to copy, in the
+place where it looks: the installed package. Today there is one example,
+`examples/basic-api`, and it is not in the package.
+
+- **One example per feature**, each a folder in `examples/` that is short enough to read
+  whole (about 100 lines): `controllers`, `validation`, `dependency-injection`, `guards`,
+  `auth-jwt` (the `hono/jwt` middleware and a guard together), `middleware`, `errors`,
+  `config`, `lifecycle`, `testing`, `jobs`, `events`, `queues`, `openapi` and `client`.
+  `basic-api` stays as the one that uses them together.
+- **One shape for all of them.** `app.ts` exports a function that builds the app,
+  `main.ts` calls `listen()`, and `app.test.ts` calls the routes through `createTestApp`,
+  so every example also shows how to test what it does. Imports are written as a user
+  writes them (`hino`, `hino/node`), never from `src/`. No file is shared between
+  examples, so a folder can be copied alone.
+- **A header comment** in each `app.ts`: what the example shows, which guide explains it,
+  and what a Nest habit would have written in its place.
+- **Wrong and right pairs** on the "Hino for agents" page (M9). For each Nest habit
+  (`@Body()` and `@Param()`, constructor injection, `@Module`, exception filters, DTO
+  classes for OpenAPI, `experimentalDecorators` in `tsconfig.json`): the code an agent
+  writes, the error it gets, and the code to write. The wrong half is checked too, by a
+  type test where it fails to compile and by a boot test where it fails at boot, so a
+  pair stays true.
+- **Kept true by CI.** A wrong example is worse than none, because an agent copies it.
+  `tsc` already includes `examples/`; `pnpm test` also runs `examples/**/*.test.ts`
+  (Vitest needs the `hino` path alias that `tsc` and `tsx` already have). The TypeScript
+  blocks in the guides are compiled as well: a script extracts them, and a block that
+  shows Nest code or a mistake is marked and skipped. Prototype the extraction first.
+- **Where an agent finds them.** `examples/` goes in the npm package (`files`), beside the
+  guides. `examples/README.md` is an index by task ("validate a request body" points to
+  `validation/`). `llms.txt` links every example. `docs/llms-full.txt` holds every guide
+  and every example in one file; it is generated at build, not edited, and is also
+  written to the website.
+- **In the project that uses Hino.** A short block for the project's `AGENTS.md` or
+  `CLAUDE.md`: this is Hino, not Nest, and the guides and examples are in
+  `node_modules/hino`. The getting-started guide has it, and `create-hino` (M19) writes
+  it into a new project.
+- **Milestones built before this one** (M13 and M10, by the order below) get their
+  examples here: `streaming`, and error mapping and middleware classes in `errors` and
+  `middleware`.
+- **Later milestones add their own:** `site` (M11), `mcp` (M12), and one for each of M14
+  to M17, added to an existing folder when the feature belongs to it (cookies in
+  `validation`, multi-providers in `dependency-injection`).
+
 ### Open items from finished milestones
 
 - `examples/jobs`, listed in the repository layout, does not exist; only
-  `examples/basic-api` does.
+  `examples/basic-api` does. M20 adds it with the other examples.
 - `bench/` compares Hino with plain Hono only; the comparison with Nest is missing.
 - CI does not run `pnpm test:e2e`, and its Node versions stop at 24 while the benchmark
   runs on 26.
@@ -521,9 +575,11 @@ generators.
 
 1. **M13**, because each part is small, touches only the core and blocks real
    applications first.
-2. **M10** (streaming) and **M9** (docs for agents). Both need only what is built, and M9
-   belongs in the first release.
-3. **M14** and **M15**, then **M8** (typed client), which reads M14's response map.
+2. **M10** (streaming), then **M9** (docs for agents) and **M20** (examples for agents)
+   together. All three need only what is built. M9 and M20 belong in the first release,
+   and M20 after M10 means the first set of examples includes streaming.
+3. **M14** and **M15**. M8 (typed client) is already built, so M14 also changes the
+   client to read the response map.
 4. **M11**, **M12**, **M16**, **M17** and **M19** in any order.
 5. **M18** after v1.
 
@@ -579,4 +635,12 @@ generators.
 - **Other runtimes (M18):** the smoke test passes under Bun, Deno and workerd in CI.
 - **Starter (M19):** a project made by `create-hino` installs, type-checks and passes its
   own test in CI.
+- **Examples for agents (M20):** every example type-checks and passes its own test in CI;
+  the guides' code blocks compile; `npm pack` lists `examples/` and `llms-full.txt`; a test
+  compares the folders in `examples/` with the links in `examples/README.md` and
+  `llms.txt`, so none is left out. Before a release, by hand: a coding agent in an empty
+  project, with Hino installed and no other instructions, is given three tasks (a
+  resource with validation and a 404, a guarded route with its test, a cron job that puts
+  work on a queue). The result must type-check, pass its tests and use nothing from Nest.
+  Each failure becomes an example, a wrong and right pair or a better error message.
 - **Benchmark:** `pnpm bench` prints the comparison table; result recorded in the README.
