@@ -2,6 +2,22 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.13.0
+
+- A plugin can bring controllers (`Plugin.controllers`), which are part of the app's route
+  table, and an error mapper (`Plugin.mapError`).
+- `createApp({ mapError })` takes an array: each mapper is asked in turn, the plugins' after
+  the application's, and the first that returns something wins.
+- **Changed:** two plugins that provide the same token stop the boot, with an error that
+  names both. Before, the second replaced the first without a word, so a plugin listed
+  twice ran twice with one of the two unused. Providers with `multi: true` are exempt, and
+  the application's own `providers` still replace a plugin's.
+- `app.versioning` is public: the app's `versioning` option, for a plugin that reads the
+  route table.
+- `hino/queue` exports the event `JobFailed` and emits it when a job has failed for the
+  last time, in an app that has `events()`.
+- New guide "Writing a plugin" and the example `examples/plugin`.
+
 ## 0.12.0
 
 - Lists of providers: `{ provide, useValue | useClass | useFactory | useExisting, multi: true }`

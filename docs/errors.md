@@ -65,6 +65,16 @@ error stays a `500`. Hino has no exception-filter classes: this one function is 
 
 If `mapError` itself throws, that is logged and the error stays a `500`.
 
+`mapError` also takes an array, for an application whose parts each know their own
+errors. Each function is asked in turn, and the first that returns something wins:
+
+```ts
+const app = await createApp({ controllers, mapError: [billingErrors, databaseErrors] })
+```
+
+A [plugin](plugins.md) can bring a mapper for its own errors. Those are asked after the
+application's.
+
 ## Everything else
 
 | Thrown | Response |

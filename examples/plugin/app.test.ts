@@ -1,0 +1,40 @@
+import { createTestApp } from 'hino/testing'
+import { expect, test } from 'vitest'
+import { AccountController, AuditLog, audit, Notifier, options } from './app.js'
+
+test('the plugin records the decorated method, tells the application, and brings its own routes', async () => {
+  const app = await createTestApp(options)
+
+  expect(await (await app.request('/accounts/7/close')).json()).toEqual({ closed: '7' })
+  await app.request('/accounts/8/close')
+
+  // The plugin's controller is part of the app.
+  expect(await (await app.request('/audit')).json()).toEqual({
+    entries: ['account.closed', 'account.closed'],
+    watched: ['AccountController.close'],
+  })
+  expect(app.routes().map((route) => route.path)).toContain('/audit/:index')
+  // The application heard the plugin's event.
+  expect(app.get(Notifier).messages).toEqual(['#1 account.closed', '#2 account.closed'])
+
+  // The plugin's error mapper: its own error is a 404, not a 500.
+  const missing = await app.request('/audit/9')
+  expect(missing.status).toBe(404)
+  expect(await missing.json()).toMatchObject({ detail: 'No audit entry 9' })
+
+  // After close, the plugin has undone what it did.
+  await app.close()
+  await app.request('/accounts/9/close')
+  expect(app.get(AuditLog).entries).toHaveLength(2)
+})
+
+test('the plugin works without events(): nothing is emitted, everything else is the same', async () => {
+  const app = await createTestApp({
+    controllers: [AccountController],
+    providers: [Notifier],
+    plugins: [audit()],
+  })
+  await app.request('/accounts/7/close')
+  expect(app.get(AuditLog).entries).toEqual(['account.closed'])
+  expect(app.get(Notifier).messages).toEqual([])
+})

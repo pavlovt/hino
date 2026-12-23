@@ -418,6 +418,8 @@ Drizzle Kit and tests on an in-memory PostgreSQL are in [Database](database.md) 
 | `@Sse()` that returns an Observable | `@Sse()` on an async generator ([Streaming](streaming.md)) |
 | `NestFactory.create(AppModule)`, `app.listen(3000)` | `createApp({ controllers })`, `listen(app, { port: 3000 })` from `hino/node` |
 | `helmet`, `app.enableCors()`, `@nestjs/throttler`, `compression` | Hono middleware ([Middleware](middleware.md)) |
+| a dynamic module (`forRoot()`), `DiscoveryService`, `OnModuleInit` in a library | a plugin: an object with `providers`, `controllers`, `setup`, `start`, `stop` ([Writing a plugin](plugins.md)) |
+| several `@Catch()` filters | `mapError: [a, b]`, and a plugin's own `mapError` ([Errors](errors.md#errors-of-your-own)) |
 | `forwardRef(() => OrderService)`, `ModuleRef.get()` for a cycle | `private orders = inject.lazy(OrderService)`, then `this.orders()` ([Dependency injection](dependency-injection.md#two-services-that-need-each-other)) |
 | a `useFactory` with `inject: [A, B, C]` to build a list, `DiscoveryService` | `{ provide: Token, useClass: A, multi: true }` and `injectAll(Token)` ([Dependency injection](dependency-injection.md#lists-of-providers)) |
 | `app.enableVersioning()`, `@Version('2')` | `createApp({ versioning })`, and the same decorators ([Controllers](controllers.md#api-versions)) |

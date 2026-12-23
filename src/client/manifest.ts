@@ -4,7 +4,7 @@ import type { ClientManifest } from './index.js'
 
 /** With header or media-type versioning, the header that asks for the route's version. */
 function versionHeaders(app: App, version: string | undefined): { headers?: Record<string, string> } {
-  const versioning = app._versioning
+  const versioning = app.versioning
   if (version === undefined || !versioning) return {}
   if (versioning.type === 'header') return { headers: { [versioning.header]: version } }
   if (versioning.type === 'media-type') {

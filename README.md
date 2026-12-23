@@ -103,6 +103,8 @@ const response = await app.request('/users/1') // no server needed
 - **Work outside requests.** `@Cron`, `@Interval` and `@Timeout` jobs, typed in-process
   events, and typed queues (in memory, or Redis through BullMQ), with the same injected
   services. Running jobs finish before shutdown.
+- **Plugins.** Schedules, events, queues and OpenAPI are plugins, built on an interface
+  that is yours too: providers, controllers, an error mapper, and `setup`, `start`, `stop`.
 - **Testing.** `createTestApp` replaces any provider with a fake.
 - **Ready for coding agents.** An agent knows Nest and writes `@Body()`, constructor
   injection and `@Module`. Each of those fails with an error that says what to write, and

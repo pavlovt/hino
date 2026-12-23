@@ -1,5 +1,6 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { App, Plugin } from '../app.js'
+import { createEvent, EventBus } from '../events/index.js'
 import type { Logger } from '../logger.js'
 import {
   type Class,
@@ -142,12 +143,31 @@ async function validate(queue: QueueDefinition<any, any>, payload: unknown): Pro
   )
 }
 
+/** What {@link JobFailed} carries. */
+export interface FailedJobEvent {
+  queue: string
+  id: string
+  payload: unknown
+  /** The attempt that failed, which was the last. */
+  attempt: number
+  attempts: number
+  error: unknown
+}
+
+/**
+ * Emitted when a job has failed for the last time: its attempts are used up, its payload is
+ * invalid, or the consumer threw an `UnrecoverableJobError`. Listen with
+ * `@OnEvent(JobFailed)`. It is emitted only in an app that has the `events()` plugin.
+ */
+export const JobFailed = createEvent<FailedJobEvent>('queue.job.failed')
+
 /** Adds jobs to queues. Inject it in the code that produces work. */
 export class Queues {
   readonly #adapter: QueueAdapter
   readonly #handlers = new Map<string, { consumer: Consumer; run: (job: AdapterJob) => Promise<void> }>()
   #stops: Array<() => Promise<void>> = []
   #logger: Logger | undefined
+  #bus: EventBus | undefined
 
   constructor(adapter: QueueAdapter) {
     this.#adapter = adapter
@@ -171,6 +191,9 @@ export class Queues {
   /** @internal */
   _collect(app: App): void {
     this.#logger = app.logger
+    // Every plugin's providers are registered before any `setup` runs, so this finds the bus
+    // whether `events()` is listed before `queues()` or after it.
+    this.#bus = app.container.has(EventBus) ? app.get(EventBus) : undefined
     for (const instance of app.instances()) {
       if (typeof instance !== 'object' || instance === null) continue
       const cls = instance.constructor as Class
@@ -211,8 +234,20 @@ export class Queues {
                   attempts: job.attempts,
                   error,
                 }
-                if (last) this.#logger?.error('Queue job failed', fields)
-                else this.#logger?.warn('Queue job failed and will be retried', fields)
+                if (last) {
+                  this.#logger?.error('Queue job failed', fields)
+                  // Listeners are told, and the job is over for the adapter once they have run.
+                  await this.#bus?.emit(JobFailed, {
+                    queue: name,
+                    id: job.id,
+                    payload: job.payload,
+                    attempt: job.attempt,
+                    attempts: job.attempts,
+                    error,
+                  })
+                } else {
+                  this.#logger?.warn('Queue job failed and will be retried', fields)
+                }
                 throw error
               }
             },

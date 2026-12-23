@@ -39,8 +39,21 @@ export interface HealthIndicator {
 /** Extends an application: schedules, queues, OpenAPI. The core does not import plugins. */
 export interface Plugin {
   name: string
-  /** Providers the plugin adds. The app's own `providers` can override them. */
+  /**
+   * Providers the plugin adds. The app's own `providers` can override them. Two plugins that
+   * provide the same token stop the boot, unless both add to a list with `multi: true`.
+   */
   providers?: Provider[]
+  /**
+   * Controllers the plugin adds. They are part of the app like its own: they get the prefix,
+   * the app's guards and versioning, and they are in `app.routes()`.
+   */
+  controllers?: Class[]
+  /**
+   * Turns the errors the plugin knows into HTTP errors. Asked after the app's own `mapError`,
+   * in the order of `plugins`.
+   */
+  mapError?: ErrorMapper | ErrorMapper[]
   /** Runs once all singletons exist and routes are registered, before bootstrap hooks. */
   setup?(app: App): void | Promise<void>
   /** Runs after bootstrap hooks: start timers and consumers here. */
@@ -57,8 +70,12 @@ export interface AppOptions {
   guards?: GuardLike[]
   /** Middleware for every request: Hono middleware, or classes with `use(c, next)`. */
   middleware?: MiddlewareLike[]
-  /** Turns errors of your own into HTTP errors, in one place. See {@link ErrorMapper}. */
-  mapError?: ErrorMapper
+  /**
+   * Turns errors of your own into HTTP errors, in one place. See {@link ErrorMapper}. With an
+   * array, each is asked in turn and the first that returns something wins; the plugins'
+   * mappers are asked after these.
+   */
+  mapError?: ErrorMapper | ErrorMapper[]
   plugins?: Plugin[]
   /** Path prefix for all controller routes. */
   prefix?: string
@@ -133,8 +150,8 @@ export class App {
   readonly #plugins: readonly Plugin[]
   readonly #streams: Streams
   readonly #streamGrace: number
-  /** The app's `versioning` option. @internal Plugins and the client manifest read it. */
-  _versioning: Versioning | undefined
+  /** The app's `versioning` option: where a request names the API version it wants. */
+  readonly versioning: Versioning | undefined
   #routes: readonly RouteInfo[] = []
   #closing: Promise<void> | undefined
   #shuttingDown = false
@@ -147,7 +164,9 @@ export class App {
     plugins: readonly Plugin[],
     streams: Streams,
     streamGrace: number,
+    versioning?: Versioning,
   ) {
+    this.versioning = versioning
     this.hono = hono
     this.container = container
     this.logger = logger
@@ -279,6 +298,20 @@ export class App {
   }
 }
 
+/** One mapper for the app's and the plugins': the first that returns something wins. */
+function combineMappers(sources: Array<ErrorMapper | ErrorMapper[] | undefined>): ErrorMapper | undefined {
+  const mappers = sources.flatMap((source) => source ?? [])
+  // With one mapper, which is the usual case, nothing stands between it and the error.
+  if (mappers.length <= 1) return mappers[0]
+  return (error, c) => {
+    for (const mapper of mappers) {
+      const mapped = mapper(error, c)
+      if (mapped !== undefined && mapped !== null) return mapped
+    }
+    return undefined
+  }
+}
+
 /** Builds the application: creates every singleton, registers the routes, runs bootstrap hooks. */
 export async function createApp(options: AppOptions = {}): Promise<App> {
   const logger =
@@ -287,17 +320,39 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       : options.logger
         ? toLogger(options.logger)
         : new ConsoleLogger()
-  const controllers = options.controllers ?? []
   const plugins = options.plugins ?? []
+  // A plugin's controllers are the app's: one route table for all of them.
+  const controllers = [
+    ...new Set([...(options.controllers ?? []), ...plugins.flatMap((plugin) => plugin.controllers ?? [])]),
+  ]
   const container = new Container()
   const hono = options.hono ?? new Hono()
   const streams = new Streams()
-  const app = new App(hono, container, logger, plugins, streams, options.streamGrace ?? 2_000)
+  const { versioning } = options
+  const app = new App(hono, container, logger, plugins, streams, options.streamGrace ?? 2_000, versioning)
 
   container.register({ provide: Logger, useValue: logger })
   container.register({ provide: App, useValue: app })
+  // Registration replaces, so a second plugin with the same token would silently take the
+  // place of the first: `events()` listed twice would give two buses, one of them unused.
+  const providedBy = new Map<InjectionToken, string>()
   for (const plugin of plugins) {
-    for (const provider of plugin.providers ?? []) container.register(provider)
+    for (const provider of plugin.providers ?? []) {
+      const multi = typeof provider === 'object' && provider.multi === true
+      const token = typeof provider === 'function' ? provider : provider.provide
+      const first = providedBy.get(token)
+      if (first !== undefined && !multi) {
+        const name = typeof token === 'function' ? token.name : String(token)
+        throw new Error(
+          first === plugin.name
+            ? `hino: the plugin "${first}" is in \`plugins\` twice, and both provide ${name}. List it once.`
+            : `hino: the plugins "${first}" and "${plugin.name}" both provide ${name}. Remove one of them, ` +
+                'or give your own provider for it in `providers`, which replaces both.',
+        )
+      }
+      if (!multi) providedBy.set(token, plugin.name)
+      container.register(provider)
+    }
   }
   for (const provider of options.providers ?? []) container.register(provider)
 
@@ -312,8 +367,6 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       )
     }
   }
-  const { versioning } = options
-  app._versioning = versioning
   const settings = {
     prefix: options.prefix ?? '',
     guards: options.guards ?? [],
@@ -329,7 +382,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     for (const controller of controllers) container.ensure(controller)
     await container.init()
 
-    const { mapError } = options
+    const mapError = combineMappers([options.mapError, ...plugins.map((plugin) => plugin.mapError)])
     const render = (error: unknown, c: Context) => renderError(error, c, logger, mapError)
     hono.onError(render)
     hono.notFound((c) =>

@@ -32,6 +32,7 @@ for a coding agent.
 - [OpenAPI](openapi.md)
 - [Typed client](client.md)
 - [Testing](testing.md)
+- [Writing a plugin](plugins.md)
 
 ## Reference
 

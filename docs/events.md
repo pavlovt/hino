@@ -56,6 +56,9 @@ off() // stop listening
 
 ## Limits
 
+A listener for an event of a plugin, such as `JobFailed` of `hino/queue`, is called only
+in an app that has `events()`. Without it nothing is emitted, and nothing says so.
+
 Events stay inside one process and are not stored: if the process stops before a listener
 runs, the event is gone. For work that must survive a restart or run on another machine,
 use a [queue](queues.md).

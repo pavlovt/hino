@@ -12,7 +12,7 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
 M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 and M12 are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
@@ -22,7 +22,8 @@ M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day 
 It has no version of its own. M11, M12, M17 and M19 are open; see "Order of the open
 milestones".
 M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`, a
-repository layer for Drizzle) were added the same day and are not started.
+repository layer for Drizzle) were added the same day. M22 is done (0.13.0). M23 is not
+started.
 The site section was last generated before 0.6.0: the guides added since (streaming,
 middleware, Hino for agents), the examples and the new llms files are not on the site yet.
 
@@ -984,6 +985,27 @@ Not planned:
   way to reach what a plugin provides, Hono middleware is the request hook, and the
   event bus is the notification hook.
 
+Done, 0.13.0, as six steps above. What was decided while building it:
+
+- **Error mappers:** `mapError` and `Plugin.mapError` each take one function or an array.
+  With one mapper in all, it is passed on as it is; with more, one function asks each in
+  turn. A mapper that throws ends the chain: it is logged and the error is a 500, as
+  before.
+- **Controllers:** a controller that both the application and a plugin list is
+  registered once.
+- **The token check** is made while the plugins' providers are registered. A provider
+  with `multi: true` (M16) is exempt, because a list is shared on purpose. A plugin that
+  provides one token twice in its own list is not checked.
+- **`app.versioning`** is a read-only field set by `createApp`; `_versioning` is gone.
+- **`JobFailed`** carries queue, id, payload, attempt, attempts and error. It is emitted
+  for the last failure only, which includes an invalid payload and an
+  `UnrecoverableJobError`, and it is awaited, so the queue's `stop` waits for the
+  listeners whichever of the two plugins is listed first. `hino/queue` imports
+  `hino/events` for the bus class and `createEvent`; the core still imports no plugin.
+- **The example** is a plugin with a decorator (`@Audited`), a provider, a controller, an
+  event, an error mapper and a `stop` that undoes what `setup` did. It is tested with and
+  without `events()`.
+
 **M23. A repository layer for Drizzle, `hino/drizzle`.** M21 stays true: the database is
 one provider and nothing is registered for a table. This adds a base class for the
 services that read and write one table, so `findMany`, `insert` and the rest are not
@@ -1113,8 +1135,8 @@ tested on the version applications use.
    `mapError`, and it belongs in the first release, because nearly every application has
    a database.
 4. **M14** and **M15**, done.
-5. **M22** (plugin additions), before the two plugins that are still to be written, M11
-   and M12, so that they are built on the interface a third party gets.
+5. **M22** (plugin additions), done. It came before the two plugins that are still to be
+   written, M11 and M12, so that they are built on the interface a third party gets.
 6. **M23** (`hino/drizzle`), after M22: `databaseErrors()` needs its list of error
    mappers, and events after a commit follow its convention for a package's events.
    Step 1 of M23, the type prototype, depends on nothing and can be done at any time.

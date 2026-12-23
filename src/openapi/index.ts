@@ -288,7 +288,7 @@ export function createOpenApiDocument(
   options: OpenApiOptions,
 ): OpenApiDocument {
   const all = 'routes' in source ? source.routes() : source
-  const versioning = 'routes' in source ? source._versioning : undefined
+  const versioning = 'routes' in source ? source.versioning : undefined
   const routes =
     options.apiVersion === undefined
       ? all

@@ -77,6 +77,26 @@ attempt, as a warning while retries remain and as an error on the last one. Thro
 if (blocked(email.to)) throw new UnrecoverableJobError('address is blocked')
 ```
 
+When a job has failed for the last time, and the app has the [`events()`](events.md)
+plugin, the event `JobFailed` is emitted with the queue, the job's id and payload, the
+attempt and the error. Listen to it to alert someone or to store the job for a retry by
+hand:
+
+```ts
+import { OnEvent } from 'hino/events'
+import { type FailedJobEvent, JobFailed } from 'hino/queue'
+
+@Injectable()
+class Alerts {
+  @OnEvent(JobFailed)
+  onFailed(job: FailedJobEvent) {
+    console.error(`${job.queue} job ${job.id} failed after ${job.attempt} attempts`)
+  }
+}
+```
+
+List `Alerts` in `providers`. Without `events()` the failure is only logged.
+
 ## Shutdown
 
 On `app.close()`, consumers stop taking jobs and the running ones are awaited before
