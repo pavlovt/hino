@@ -1,6 +1,6 @@
 import type { Context } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { verify } from 'hono/jwt'
+import { decode, verify } from 'hono/jwt'
 import type { JWTPayload } from 'hono/utils/jwt/types'
 import type { Plugin } from '../app.js'
 import { type Authenticator, auth } from './index.js'
@@ -26,6 +26,9 @@ export interface JwtAuthOptions<T> {
   roles?: (claims: T) => readonly string[]
 }
 
+/** Hono's errors about the `alg` option and not about a token. */
+const CONFIGURATION = new Set(['JwtAlgorithmNotImplemented', 'JwtAlgorithmRequired'])
+
 /**
  * An authenticator for JSON Web Tokens, over `verify()` of `hono/jwt`. The caller is the
  * token's payload. It reads tokens and issues none: sign them with `sign()` of `hono/jwt` in
@@ -44,11 +47,18 @@ export function jwtAuth<T = JWTPayload>(options: JwtAuthOptions<T>): Plugin {
         const token = header ?? (cookie ? getCookie(c, cookie) : undefined)
         if (!token) return null
         try {
+          // `verify()` reads the claims before it checks the signature, and takes for granted
+          // that they are an object: a token whose payload is `null` would be a fault of ours.
+          const { payload } = decode(token) as { payload: unknown }
+          if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return null
           return (await verify(token, key, { ...options.verify, alg })) as T
         } catch (error) {
           // What Hono says about the token (malformed, expired, another algorithm, a wrong
-          // signature) means there is no caller. Anything else is a fault, and is not hidden.
-          if (error instanceof Error && error.name.startsWith('Jwt')) return null
+          // signature) means there is no caller. Anything else is a fault, and is not hidden:
+          // so is an algorithm that Hono does not have, which no token can be blamed for.
+          if (error instanceof Error && error.name.startsWith('Jwt') && !CONFIGURATION.has(error.name)) {
+            return null
+          }
           throw error
         }
       },

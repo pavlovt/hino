@@ -617,6 +617,33 @@ describe('paginate', () => {
     )
     await app.close()
   })
+
+  test('a cursor with values that the columns cannot hold is an InvalidCursorError', async () => {
+    const app = await build()
+    const users = await seed(app, 3)
+    // A cursor is not signed: anyone can make one of the right shape.
+    const cursor = (...values: unknown[]) => Buffer.from(JSON.stringify(values)).toString('base64url')
+
+    for (const made of [
+      cursor('abc'),
+      cursor(1.5),
+      cursor(2 ** 40),
+      cursor(true),
+      cursor({ $bigint: '1' }),
+    ]) {
+      expect(await thrown(() => users.paginate({ limit: 1, cursor: made }))).toBeInstanceOf(
+        InvalidCursorError,
+      )
+    }
+    for (const made of [cursor(5, 1), cursor('ada', 'x'), cursor('a\u0000', 1)]) {
+      expect(await thrown(() => users.paginate({ orderBy: 'name', limit: 1, cursor: made }))).toBeInstanceOf(
+        InvalidCursorError,
+      )
+    }
+    // One of the right types is a place to go on from, whoever made it.
+    expect((await users.paginate({ limit: 5, cursor: cursor(1) })).items).toHaveLength(2)
+    await app.close()
+  })
 })
 
 describe('databaseErrors and the page schemas, in an app', () => {

@@ -33,7 +33,8 @@ data: {"text":" an application layer"}
 ```
 
 `@Sse()` goes with any route decorator. Middleware, guards and validation run as on every
-route, before the stream starts. The status is `200`, also for `@Post`.
+route, before the stream starts. The status is `200`, also for `@Post`, and `@HttpCode()`
+does not change it: the stream has begun by the time a status is sent.
 
 In Nest, `@Sse()` returns an Observable. In Hino it returns an async iterable, and any
 object with `Symbol.asyncIterator` will do, so a handler can also return the stream of an

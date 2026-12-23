@@ -72,6 +72,7 @@ called.
 |---|---|
 | name | `name`, or the controller and the method: `TicketController.search` is `ticket_search` |
 | description | `description`. Say what the tool does and when to use it: the model chooses by it |
+| title | `title`: a name for people, shown by clients that list tools |
 | arguments | the route's `params`, `query` and `body`, as one object |
 | an argument's description | `.describe()` in the schema |
 | result schema | the route's `response` schema, when it is an object |
@@ -201,6 +202,9 @@ const result = await search!.execute({ status: 'open' }, { headers: { authorizat
 // { status: 200, isError: false, data: [...] }
 ```
 
+The second argument of `execute` takes `headers` for the request to the route, a `signal`
+that stops it, and `env`, the runtime's bindings for a route that reads `c.env`.
+
 `name`, `description` and `inputSchema` are what an LLM API takes as a tool definition. With
 the tool runner of the Claude SDK (`@anthropic-ai/sdk`):
 
@@ -236,8 +240,9 @@ const message = await client.beta.messages.toolRunner({
 - two tools with the same name,
 - a name used in two of `params`, `query` and `body`,
 - a `params`, `query` or `body` schema that is not an object with named fields,
-- a schema that cannot be turned into JSON Schema (Zod 4, Valibot and ArkType can; for
-  another library pass `toJsonSchema`),
+- a schema that cannot be turned into JSON Schema, with the library's reason (Zod 4 makes
+  JSON Schema, though not for a date or a transform; for a library that makes none, pass
+  `toJsonSchema`),
 - `@Tool()` on a stream (`@Sse()`), on a page (`@Render()`), on `@All()` or on a path with `*`.
 
 ## Limits

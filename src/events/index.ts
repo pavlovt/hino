@@ -50,8 +50,14 @@ export function OnEvent(event: string | EventType<any>) {
 export interface EventTransport {
   /** Sends the message to every subscriber. Whether the sender gets it too does not matter. */
   publish(message: string): void | Promise<void>
-  /** Calls `receive` for each published message, until the returned function is called. */
-  subscribe(receive: (message: string) => void): (() => unknown) | Promise<() => unknown>
+  /**
+   * Calls `receive` for each published message, until the returned function is called.
+   * `onError` is for what goes wrong with the connection afterwards: the bus logs it.
+   */
+  subscribe(
+    receive: (message: string) => void,
+    onError?: (error: unknown) => void,
+  ): (() => unknown) | Promise<() => unknown>
 }
 
 /**
@@ -93,14 +99,22 @@ export function redisTransport(redis: RedisPubSubClient, options: { channel?: st
   const channel = options.channel ?? 'hino:events'
   return {
     publish: async (message) => void (await redis.publish(channel, message)),
-    async subscribe(receive) {
+    async subscribe(receive, onError) {
       const subscriber = redis.duplicate()
-      // ioredis reconnects and subscribes again by itself; without a listener an 'error' event would crash the process.
-      subscriber.on('error', () => {})
+      // ioredis reconnects and subscribes again by itself; without a listener an 'error' event
+      // would crash the process. While the connection is down this instance hears no
+      // broadcast, so the error is passed on to be logged.
+      subscriber.on('error', (error) => onError?.(error))
       subscriber.on('message', (from, message) => {
         if (from === channel) receive(message)
       })
-      await subscriber.subscribe(channel)
+      try {
+        await subscriber.subscribe(channel)
+      } catch (error) {
+        // The connection is this function's own: nobody else would close it.
+        await subscriber.quit().catch(() => {})
+        throw error
+      }
       return () => subscriber.quit()
     },
   }
@@ -177,6 +191,7 @@ export class EventBus {
 
   /** @internal Starts to listen for what the other instances broadcast. */
   async _connect(): Promise<void> {
+    const onError = (error: unknown) => this.#logger?.warn('Event transport error', { error })
     this.#unsubscribe = await this.#transport?.subscribe((message) => {
       let parsed: { from?: unknown; event?: unknown; payload?: unknown }
       try {
@@ -191,7 +206,7 @@ export class EventBus {
       // Its own broadcast: the listeners here ran when it was made.
       if (parsed.from === this.#id) return
       void this.emit(parsed.event, parsed.payload)
-    })
+    }, onError)
   }
 
   /** @internal */
@@ -199,6 +214,7 @@ export class EventBus {
     this.#logger = app.logger
     // From here on a broadcast is published, also one made in a bootstrap hook.
     this.#transport = transport
+    app.collects((cls) => (getMembersWith(cls, LISTENERS).length > 0 ? 'listeners (@OnEvent)' : undefined))
     for (const instance of app.instances()) {
       if (typeof instance !== 'object' || instance === null) continue
       for (const [member, events] of getMembersWith(instance.constructor as Class, LISTENERS)) {
@@ -233,13 +249,19 @@ export interface EventsOptions {
  * On close, listeners that are still running are awaited.
  */
 export function events(options: EventsOptions = {}): Plugin {
-  const bus = new EventBus()
   const { transport } = options
+  // The bus belongs to the app, not to this object: the same `events()` may be given to a
+  // second app, as a shared `plugins` array of tests does.
+  const buses = new WeakMap<App, EventBus>()
   return {
     name: 'events',
-    providers: [{ provide: EventBus, useValue: bus }],
-    setup: (app) => bus._collect(app, transport),
-    start: () => bus._connect(),
-    stop: () => bus._drain(),
+    providers: [{ provide: EventBus, useFactory: () => new EventBus() }],
+    setup(app) {
+      const bus = app.get(EventBus)
+      buses.set(app, bus)
+      bus._collect(app, transport)
+    },
+    start: (app) => buses.get(app)?._connect(),
+    stop: (app) => buses.get(app)?._drain(),
   }
 }

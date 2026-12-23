@@ -15,7 +15,7 @@ for (const name of ['examples/drizzle', 'examples/repository', 'examples/better-
   const run = (...args) => {
     const result = spawnSync(process.execPath, [kit, ...args], { cwd: example, encoding: 'utf8' })
     if (result.status !== 0) {
-      console.error(`${result.stdout}${result.stderr}`)
+      console.error(result.error ? result.error.message : `${result.stdout}${result.stderr}`)
       console.error(`check-migrations: drizzle-kit ${args.join(' ')} failed in ${name}.`)
       process.exit(1)
     }

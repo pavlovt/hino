@@ -72,10 +72,38 @@ const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 
 
 function serialise(_key: string, value: unknown): unknown {
   if (value instanceof Error) {
-    return { name: value.name, message: value.message, stack: value.stack, cause: value.cause }
+    // Its own fields too: the `code` and `constraint` of a database error say what happened.
+    return {
+      ...value,
+      name: value.name,
+      message: value.message,
+      stack: value.stack,
+      cause: value.cause,
+      ...(value instanceof AggregateError ? { errors: value.errors } : {}),
+    }
   }
+  // JSON has no BigInt, and a row of a `bigint` column has one.
+  if (typeof value === 'bigint') return value.toString()
   return value
 }
+
+/**
+ * `JSON.stringify` for a value that contains itself: an object that was written before is
+ * `[Circular]` the next time.
+ */
+function stringifyOnce(value: unknown): string {
+  const seen = new WeakSet<object>()
+  return JSON.stringify(value, (key, item: unknown) => {
+    if (typeof item === 'object' && item !== null) {
+      if (seen.has(item)) return '[Circular]'
+      seen.add(item)
+    }
+    return serialise(key, item)
+  })
+}
+
+/** What a line says of itself. A field of the same name is written with `_` in front. */
+const OWN = new Set(['level', 'time', 'message'])
 
 /** Writes one JSON object per line: `info` and below to stdout, `warn` and `error` to stderr. */
 export class ConsoleLogger extends Logger {
@@ -104,7 +132,15 @@ export class ConsoleLogger extends Logger {
 
   #write(level: LogLevel, message: string, fields?: LogFields): void {
     if (ORDER[level] < this.#threshold) return
-    const line = JSON.stringify({ level, time: new Date().toISOString(), message, ...fields }, serialise)
+    const entry: Record<string, unknown> = { level, time: new Date().toISOString(), message }
+    for (const key in fields) entry[OWN.has(key) ? `_${key}` : key] = fields[key]
+    let line: string
+    try {
+      line = JSON.stringify(entry, serialise)
+    } catch {
+      // A value that contains itself. A logger that throws would turn a log line into an error.
+      line = stringifyOnce(entry)
+    }
     if (ORDER[level] >= ORDER.warn) console.error(line)
     else console.log(line)
   }

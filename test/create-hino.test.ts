@@ -96,6 +96,18 @@ describe('create-hino', () => {
     expect(await create(['--help'], cwd)).toMatchObject({ code: 0, stderr: '' })
   })
 
+  test('says in one line that the folder is a file', async () => {
+    const cwd = await scratch()
+    await writeFile(join(cwd, 'notes.txt'), 'mine')
+    const result = await create(['notes.txt'], cwd)
+
+    expect(result.code).toBe(1)
+    expect(result.stderr.trim()).toMatch(
+      /^create-hino: .*notes\.txt is a file\. Give a new folder, or an empty one\.$/,
+    )
+    expect(await readFile(join(cwd, 'notes.txt'), 'utf8')).toBe('mine')
+  })
+
   test('has the version of hino, and the template asks for the versions the repository is tested with', async () => {
     const hino = await json(join(root, 'package.json'))
     expect((await json(join(starter, 'package.json'))).version).toBe(hino.version)

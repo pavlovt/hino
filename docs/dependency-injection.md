@@ -23,9 +23,10 @@ class UserService {
 function. Anywhere else it throws, because Hino is not creating anything at that moment.
 Classes that Hino creates take no constructor arguments.
 
-Every controller is created when the app boots, and so is everything reachable from one.
-A missing provider or a circular dependency is therefore a boot error, with the chain that
-led to it:
+Every singleton controller is created when the app boots, and so is everything reachable
+from one. A missing provider or a circular dependency is therefore a boot error, with the
+chain that led to it. A request-scoped controller is created for each request, so there the
+same mistake is a `500` on the first request:
 
 ```
 hino: no provider for Mailer (needed by UserController -> UserService).
@@ -67,7 +68,10 @@ const app = await createApp({
 - A later provider for the same token replaces an earlier one. This is how
   [tests](testing.md) swap services.
 - An async `useFactory` is awaited at boot, in the order of the list. List it before the
-  providers that inject it.
+  providers that inject it. Only a singleton can have one: with `scope: Scope.REQUEST` or
+  `Scope.TRANSIENT` nothing would await it, so an `async` factory there stops the boot.
+- `{ useClass }` and `{ useFactory }` take a `scope` too:
+  `{ provide: Tenant, scope: Scope.REQUEST, useFactory: () => tenantOf(inject(CONTEXT)) }`.
 - `inject(Token, { optional: true })` returns `undefined` when nothing provides the token.
 
 ## Lists of providers

@@ -98,7 +98,6 @@ export function joinPath(...parts: string[]): string {
   return `/${segments.join('/')}`
 }
 
-/** Reads a controller's decorators into route table rows. Creates no instances. */
 /** Methods whose requests usually carry a body: the ones `createApp({ bodyLimit })` applies to. */
 const WITH_BODY = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE', 'ALL'])
 
@@ -109,6 +108,7 @@ export interface RouteSettings {
   versioning?: Versioning | undefined
 }
 
+/** Reads a controller's decorators into route table rows. Creates no instances. */
 export function collectRoutes(controller: Class, settings: RouteSettings): RouteInfo[] {
   const meta = getClassMeta(controller, CONTROLLER)
   if (!meta) {
@@ -247,7 +247,9 @@ export function onlyForVersion(
 export function assertUniqueRoutes(routes: readonly RouteInfo[]): void {
   const seen = new Map<string, RouteInfo>()
   for (const route of routes) {
-    const key = `${route.method} ${route.path} ${route.version ?? ''}`
+    // The name of a parameter does not tell two routes apart: `/users/:id` and `/users/:userId`
+    // match the same requests, and the second would never answer. Its pattern does.
+    const key = `${route.method} ${route.path.replace(/:[\w-]+/g, ':')} ${route.version ?? ''}`
     const first = seen.get(key)
     if (first) throw new Error(`hino: duplicate route ${describe(first)} and ${describe(route)}.`)
     seen.set(key, route)
@@ -291,6 +293,9 @@ function compileGuard(guard: GuardLike, container: Container): GuardFunction {
 
 type Respond = (c: Context, result: unknown) => Response | Promise<Response>
 
+/** The statuses of a response that has no body. */
+const BODILESS = new Set([101, 204, 205, 304])
+
 /** The last step of a JSON route: turns the handler's result into a response. */
 function compileJson(route: RouteInfo, deps: RouterDeps): Respond {
   const { status, emptyStatus, headers, redirect } = route
@@ -300,6 +305,9 @@ function compileJson(route: RouteInfo, deps: RouterDeps): Respond {
 
   const send = (c: Context, value: unknown, code: number, emptyCode: number): Response => {
     if (value === undefined || value === null) return c.body(null, emptyCode as 204)
+    // A status that cannot have a body: `@HttpCode(204)` on a handler that returns what its
+    // service returned. A `Response` with a body and such a status cannot be made.
+    if (BODILESS.has(code)) return c.body(null, code as 204)
     if (typeof value === 'string') return c.text(value, code as 200)
     return c.json(value as object, code as 200)
   }

@@ -242,8 +242,10 @@ class UserController {
 | `total` | `true` also counts every row that matches. It is a second query, so it is off by default |
 
 `nextCursor` is `null` on the last page. A cursor is opaque to the client, and belongs to
-one `orderBy`: one that `paginate()` did not make throws an `InvalidCursorError`, which
-`databaseErrors()` turns into a `400`. The table needs a primary key of one column. A column
+one `orderBy`. One that cannot be read, or whose values are not of the columns' types,
+throws an `InvalidCursorError`, which `databaseErrors()` turns into a `400`. A cursor is
+not signed: one that a client made by hand with values of the right types is a place to go
+on from like any other, and it shows no row that `where` leaves out. The table needs a primary key of one column. A column
 that can be `NULL` cannot order a page: `paginate()` throws for it, because its rows without
 a value would be on no page.
 

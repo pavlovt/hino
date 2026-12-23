@@ -52,6 +52,8 @@ interface ProviderRecord {
   create?: () => unknown
   alias?: InjectionToken
   isFactory?: boolean
+  /** The class that `create` makes an instance of, when it is one. */
+  cls?: Class
 }
 
 /** Instances that live for one request. */
@@ -88,6 +90,11 @@ function construct<T>(cls: Class<T>): T {
   return new cls()
 }
 
+const asyncOutsideSingleton = (token: InjectionToken, scope: Scope) =>
+  `hino: ${tokenName(token)} has an async factory, and its scope is ${scope}. Only a singleton can ` +
+  'have one: it is awaited once, at boot. Make the provider a singleton, or make the factory ' +
+  'return at once and let what it returns do the waiting.'
+
 const mixed = (token: InjectionToken) =>
   `hino: ${tokenName(token)} is provided both with and without \`multi: true\`. A token is either one ` +
   'provider or a list of them: give every provider of the token the same.'
@@ -101,6 +108,8 @@ export class Container {
   readonly #path: ProviderRecord[] = []
   /** For a token with `multi` providers: the internal token of each, in registration order. */
   readonly #multi = new Map<InjectionToken, Token<unknown>[]>()
+  /** Set once the app has booted: told of what is created or provided only afterwards. */
+  #late: ((cls: Class, scope: Scope) => void) | undefined
 
   constructor() {
     this.#records.set(CONTEXT, { token: CONTEXT, scope: Scope.REQUEST })
@@ -140,6 +149,23 @@ export class Container {
   /** Singleton instances in the order they were created. */
   instances(): readonly unknown[] {
     return this.#created
+  }
+
+  /** The classes that providers make instances of, each with its scope. */
+  classes(): Array<{ cls: Class; scope: Scope }> {
+    const classes: Array<{ cls: Class; scope: Scope }> = []
+    for (const record of this.#records.values()) {
+      if (record.cls) classes.push({ cls: record.cls, scope: record.scope })
+    }
+    return classes
+  }
+
+  /**
+   * From now on `late` is called for what the boot did not see: a singleton that is created,
+   * and a class of another scope that provides itself. Once for each.
+   */
+  watch(late: (cls: Class, scope: Scope) => void): void {
+    this.#late = late
   }
 
   /** Creates every registered singleton. Async factories are awaited in registration order. */
@@ -266,12 +292,20 @@ export class Container {
       }
       if (token === CONTEXT) return request.context
       if (request.instances.has(token)) return request.instances.get(token)
-      const value = this.#create(record, request)
+      const value = this.#sync(record, this.#create(record, request))
       request.instances.set(token, value)
       return value
     }
 
-    return this.#create(record, request)
+    return this.#sync(record, this.#create(record, request))
+  }
+
+  /** What a provider of another scope than singleton made: never a promise, which nothing awaits. */
+  #sync(record: ProviderRecord, value: unknown): unknown {
+    if (!record.isFactory || !isThenable(value)) return value
+    // The promise is dropped, so its rejection is nobody's.
+    value.then(undefined, () => {})
+    throw new Error(asyncOutsideSingleton(record.token, record.scope))
   }
 
   #lookup(token: InjectionToken): ProviderRecord | undefined {
@@ -280,7 +314,9 @@ export class Container {
     if (isClass(token) && getClassMeta(token, INJECTABLE)) {
       // Decorated classes provide themselves; no registration needed.
       this.register(token as Class)
-      return this.#records.get(token)
+      const provided = this.#records.get(token)!
+      if (provided.scope !== Scope.DEFAULT) this.#late?.(token as Class, provided.scope)
+      return provided
     }
     if (token instanceof Token && token.factory) {
       this.register({ provide: token, useFactory: token.factory })
@@ -295,6 +331,7 @@ export class Container {
         token: provider,
         scope: getClassMeta(provider, INJECTABLE)?.scope ?? Scope.DEFAULT,
         create: () => construct(provider),
+        cls: provider,
       }
     }
     const token = provider.provide
@@ -309,9 +346,15 @@ export class Container {
         token,
         scope: provider.scope ?? getClassMeta(cls, INJECTABLE)?.scope ?? Scope.DEFAULT,
         create: () => construct(cls),
+        cls,
       }
     }
-    return { token, scope: provider.scope ?? Scope.DEFAULT, create: provider.useFactory, isFactory: true }
+    const scope = provider.scope ?? Scope.DEFAULT
+    // What an `async` function returns is known before it is called.
+    if (scope !== Scope.DEFAULT && provider.useFactory.constructor.name === 'AsyncFunction') {
+      throw new Error(asyncOutsideSingleton(token, scope))
+    }
+    return { token, scope, create: provider.useFactory, isFactory: true }
   }
 
   #create(record: ProviderRecord, request: RequestScope | undefined): unknown {
@@ -339,8 +382,12 @@ export class Container {
 
   #remember(token: InjectionToken, value: unknown): void {
     this.#singletons.set(token, value)
-    if (typeof value === 'object' && value !== null && !this.#created.includes(value))
+    if (typeof value === 'object' && value !== null && !this.#created.includes(value)) {
       this.#created.push(value)
+      if (this.#late && typeof value.constructor === 'function') {
+        this.#late(value.constructor as Class, Scope.DEFAULT)
+      }
+    }
   }
 
   /**

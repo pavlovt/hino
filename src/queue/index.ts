@@ -110,8 +110,13 @@ export interface QueueAdapter {
     options: Required<ConsumeOptions>,
     handler: (job: AdapterJob) => Promise<void>,
   ): Promise<() => Promise<void>>
-  /** Releases connections. Called after every consumer has stopped. */
+  /** Releases connections. Called after every consumer has stopped, also when one failed to. */
   close?(): Promise<void>
+  /**
+   * Called once, before any consumer starts, with the app's logger: for what the adapter
+   * cannot report through a job, such as a lost connection.
+   */
+  bind?(context: { logger: Logger }): void
 }
 
 interface Consumer {
@@ -191,6 +196,8 @@ export class Queues {
   /** @internal */
   _collect(app: App): void {
     this.#logger = app.logger
+    this.#adapter.bind?.({ logger: app.logger })
+    app.collects((cls) => (getMembersWith(cls, CONSUMERS).length > 0 ? 'consumers (@Consume)' : undefined))
     // Every plugin's providers are registered before any `setup` runs, so this finds the bus
     // whether `events()` is listed before `queues()` or after it.
     this.#bus = app.container.has(EventBus) ? app.get(EventBus) : undefined
@@ -222,7 +229,10 @@ export class Queues {
                 try {
                   payload = await validate(consumer.queue, job.payload)
                 } catch (error) {
-                  throw new UnrecoverableJobError((error as Error).message, { cause: error })
+                  // A payload that does not match will not match the next time either. A schema
+                  // that failed for another reason, such as a check that asks a database, may pass then.
+                  if (!(error instanceof QueuePayloadError)) throw error
+                  throw new UnrecoverableJobError(error.message, { cause: error })
                 }
                 await method.call(instance, payload, context)
               } catch (error) {
@@ -270,8 +280,14 @@ export class Queues {
   async _stop(): Promise<void> {
     const stops = this.#stops
     this.#stops = []
-    await Promise.all(stops.map((stop) => stop()))
-    await this.#adapter.close?.()
+    try {
+      // Every consumer gets to stop, also when one of them fails to.
+      const results = await Promise.allSettled(stops.map((stop) => stop()))
+      const failed = results.find((result) => result.status === 'rejected')
+      if (failed) throw failed.reason
+    } finally {
+      await this.#adapter.close?.()
+    }
   }
 }
 
@@ -434,12 +450,18 @@ export interface QueuesOptions {
  * Consumers start after bootstrap hooks. On close they stop taking jobs and running jobs are awaited.
  */
 export function queues(options: QueuesOptions = {}): Plugin {
-  const service = new Queues(options.adapter ?? memoryQueue())
+  // One `Queues` for each app that gets this plugin. An adapter that was passed in is the
+  // caller's, and is the same for all of them; the default one is made for each.
+  const services = new WeakMap<App, Queues>()
   return {
     name: 'queues',
-    providers: [{ provide: Queues, useValue: service }],
-    setup: (app) => service._collect(app),
-    start: () => service._start(),
-    stop: () => service._stop(),
+    providers: [{ provide: Queues, useFactory: () => new Queues(options.adapter ?? memoryQueue()) }],
+    setup(app) {
+      const service = app.get(Queues)
+      services.set(app, service)
+      service._collect(app)
+    },
+    start: (app) => services.get(app)?._start(),
+    stop: (app) => services.get(app)?._stop(),
   }
 }

@@ -189,6 +189,13 @@ export function resolveError(
     return { problem: error.getResponse(), headers: error.headers }
   }
   if (error instanceof HTTPException) {
+    if (error.status >= 500) {
+      logger.forRequest(c).error(error.message || titleFor(error.status), {
+        error,
+        method: c.req.method,
+        path: c.req.path,
+      })
+    }
     if (error.res) return error.getResponse()
     const problem: ProblemDetails = {
       type: 'about:blank',

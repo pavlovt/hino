@@ -165,6 +165,9 @@ function queryOf(c: Context): Record<string, string | string[]> {
   const all = c.req.queries()
   const query: Record<string, string | string[]> = {}
   for (const key in all) {
+    // Assigning an array to `__proto__` would make it the prototype of the query: a schema
+    // would then find `sort` and `filter` on it, as functions.
+    if (key === '__proto__') continue
     const values = all[key]!
     query[key] = values.length === 1 ? values[0]! : values
   }
@@ -178,7 +181,14 @@ const JSON_TYPE = /^application\/(?:[\w.-]+\+)?json\b/i
 async function bodyOf(c: Context): Promise<unknown> {
   const type = c.req.header('content-type')?.trim()
   if (type) {
-    if (FORM.test(type)) return c.req.parseBody({ all: true })
+    if (FORM.test(type)) {
+      try {
+        return await c.req.parseBody({ all: true })
+      } catch (cause) {
+        // A multipart body without a boundary, or one that is cut short: the client's mistake.
+        throw new BadRequestException('Request body is not a valid form', { cause })
+      }
+    }
     if (!JSON_TYPE.test(type)) {
       throw new UnsupportedMediaTypeException(
         `This route takes application/json or a form, not ${type.split(';')[0]}`,

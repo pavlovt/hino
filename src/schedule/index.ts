@@ -215,6 +215,9 @@ export class Scheduler {
   /** @internal */
   _collect(app: App): void {
     this.#logger = app.logger
+    app.collects((cls) =>
+      getMembersWith(cls, JOBS).length > 0 ? 'scheduled jobs (@Cron, @Interval, @Timeout)' : undefined,
+    )
     for (const instance of app.instances()) {
       if (typeof instance !== 'object' || instance === null) continue
       const cls = instance.constructor as Class
@@ -345,12 +348,18 @@ export interface ScheduleOptions {
  * Jobs start after bootstrap hooks. On close, timers stop and running jobs are awaited.
  */
 export function schedule(options: ScheduleOptions = {}): Plugin {
-  const scheduler = new Scheduler()
+  // One scheduler for each app that gets this plugin, not one for the plugin.
+  const schedulers = new WeakMap<App, Scheduler>()
   return {
     name: 'schedule',
-    providers: [{ provide: Scheduler, useValue: scheduler }],
-    setup: (app) => scheduler._collect(app),
-    start: async () => scheduler._start(options.adapter ?? (await nodeScheduleAdapter()), options.lock),
-    stop: () => scheduler._stop(),
+    providers: [{ provide: Scheduler, useFactory: () => new Scheduler() }],
+    setup(app) {
+      const scheduler = app.get(Scheduler)
+      schedulers.set(app, scheduler)
+      scheduler._collect(app)
+    },
+    start: async (app) =>
+      schedulers.get(app)?._start(options.adapter ?? (await nodeScheduleAdapter()), options.lock),
+    stop: (app) => schedulers.get(app)?._stop(),
   }
 }

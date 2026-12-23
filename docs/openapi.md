@@ -112,7 +112,11 @@ openapi({ info, toJsonSchema: (schema) => toJsonSchema(schema as never) })
 ```
 
 A schema that cannot be converted is documented as "any value", and the plugin logs which
-route parts those are.
+route parts those are, with the library's reason when it gave one (Zod says so for a date
+and for a transform). `onUnconverted(where, reason)` is called for each.
+
+A path parameter is always required in OpenAPI, so a route with an optional one,
+`/files/:id?`, is two paths in the document: `/files` and `/files/{id}`.
 
 ## Protecting the document
 

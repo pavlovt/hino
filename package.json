@@ -1,9 +1,15 @@
 {
   "name": "hino",
-  "version": "0.21.2",
+  "version": "0.22.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pavlovt/hino.git"
+  },
+  "homepage": "https://github.com/pavlovt/hino#readme",
+  "bugs": "https://github.com/pavlovt/hino/issues",
   "keywords": [
     "hono",
     "framework",

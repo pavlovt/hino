@@ -2,6 +2,68 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.22.0
+
+Fixes from an audit of the whole project. Each has a test.
+
+Stricter, so an app that booted may now be told of a mistake:
+
+- Two routes that differ only in the name of a parameter, `/users/:id` and `/users/:userId`,
+  stop the boot: the second could never answer.
+- `@Cron`, `@Interval`, `@Timeout`, `@OnEvent` and `@Consume` on a request-scoped or transient
+  provider stop the boot. They were ignored without a word. A singleton that is first created
+  after the boot, because only a request-scoped provider injects it, logs a warning that its
+  jobs, listeners, consumers and `onApplicationBootstrap()` will not run.
+- An async `useFactory` with `scope: Scope.REQUEST` or `Scope.TRANSIENT` is an error: it
+  injected a promise.
+- A health check that takes longer than five seconds is down. `health: { timeout }` sets the limit.
+
+Fixed:
+
+- `@HttpCode(204)` on a handler that returns a value sends no body. It was a `500`.
+- A form that cannot be read (multipart without a boundary) is a `400`, not a `500`.
+- `jwtAuth()`: a token whose payload is not an object means no caller. It was a `500` that
+  anyone could cause, with an error in the log each time.
+- One plugin object of `events()`, `schedule()` or `queues()` can be given to more than one
+  app, as a shared `plugins` array of tests does. Listeners were called twice, and the other
+  two refused to boot.
+- `hino/queue/bullmq`: when a consumer cannot reach Redis, the boot fails after `readyTimeout`
+  (default 10 seconds) with the reason. It waited for ever, and logged nothing. Errors of the
+  worker's and the queue's connections are logged.
+- Queues: the adapter is closed also when a consumer fails to stop, and a payload schema
+  that throws for another reason than the payload is an attempt that failed, not the end of
+  the job.
+- `redisTransport()`: an error of the subscriber's connection is logged, and the connection
+  is closed when it cannot subscribe.
+- The console logger no longer throws for a `BigInt` or for an object that contains itself,
+  writes an error's own fields (`code`, `constraint`) and the errors of an `AggregateError`,
+  and writes a field named `level`, `time` or `message` as `_level`, `_time`, `_message`.
+- The client: a header of a call replaces a default one whose name is written in another case.
+  Both were sent.
+- An `HTTPException` of Hono with a 5xx status is logged, as Hino's own exceptions are.
+- Health: two indicators with one class name are both in the report, the second as `Name#2`.
+- `paginate()`: a cursor whose values are not of the columns' types is an
+  `InvalidCursorError`. It reached the database and came back as a `500`.
+- `?__proto__=a&__proto__=b` no longer makes a validated query fail.
+- OpenAPI: a route with an optional parameter is two paths; a validation problem can be
+  `in: cookies`; the warning for a schema without JSON Schema gives the library's reason.
+  `@Tool()` gives it too.
+- `create-hino` says in one line that the folder is a file or cannot be written.
+
+New:
+
+- `health: { timeout }`, `bullmq({ readyTimeout })`, `QueueAdapter.bind()` for the app's
+  logger, a second argument `onError` of `EventTransport.subscribe()`, and `app.collects()`
+  for a plugin that collects decorated methods.
+
+Project:
+
+- The tests have 20 seconds each: the first one of a file that starts the in-process
+  database took more than five on CI. A failed CI job no longer cancels the others.
+- `package.json` has `repository`, `homepage` and `bugs`, and the source maps carry their sources.
+- Guides: the numbers in Performance are measured again; corrections in Repositories,
+  Dependency injection, Client, Plugins, Controllers, Streaming, Lifecycle, OpenAPI and MCP.
+
 ## 0.21.2
 
 Fixes from a security review of the whole project. Each has a test.

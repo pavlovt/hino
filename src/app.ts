@@ -1,7 +1,7 @@
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { matchedRoutes } from 'hono/route'
 import { Container, type Provider } from './di/container.js'
-import type { InjectionToken } from './di/tokens.js'
+import { type InjectionToken, Scope } from './di/tokens.js'
 import { CONTROLLER } from './http/decorators.js'
 import {
   type ErrorMapper,
@@ -76,7 +76,11 @@ export interface Plugin {
   setup?(app: App): void | Promise<void>
   /** Runs after bootstrap hooks: start timers and consumers here. */
   start?(app: App): void | Promise<void>
-  /** Runs first when the app closes: stop taking new work here. */
+  /**
+   * Runs when the app closes, once its open streams have ended and before the shutdown hooks:
+   * stop taking new work here. Also called when the boot failed, whether or not `setup` and
+   * `start` ran.
+   */
   stop?(app: App): void | Promise<void>
 }
 
@@ -152,6 +156,11 @@ export interface HealthOptions {
    * sending requests when this fails.
    */
   ready?: string | boolean
+  /**
+   * Milliseconds a `checkHealth()` may take. One that takes longer is down, so that a store
+   * that does not answer cannot keep the endpoint from answering. Default 5000.
+   */
+  timeout?: number
 }
 
 type Hooks = Partial<OnApplicationBootstrap & OnApplicationShutdown & HealthIndicator>
@@ -173,6 +182,8 @@ export class App {
   #routes: readonly RouteInfo[] = []
   #closing: Promise<void> | undefined
   #shuttingDown = false
+  #healthTimeout = 5_000
+  readonly #claims: Array<(cls: Class) => string | undefined> = []
 
   /** @internal Use {@link createApp}. */
   constructor(
@@ -286,6 +297,27 @@ export class App {
     this.#routes = routes
   }
 
+  /** @internal */
+  _setHealthTimeout(ms: number): void {
+    this.#healthTimeout = ms
+  }
+
+  /**
+   * For a plugin that collects decorated methods from the singletons in `setup`: `claim`
+   * returns what the plugin would collect from a class, in words, or `undefined`. The app
+   * uses it to say so when a class has such methods and they cannot be collected: the class
+   * is not a singleton, which stops the boot, or it is first created after the boot, which
+   * is a warning.
+   */
+  collects(claim: (cls: Class) => string | undefined): void {
+    this.#claims.push(claim)
+  }
+
+  /** @internal What the plugins would have collected from the class. */
+  _claimed(cls: Class): string[] {
+    return this.#claims.flatMap((claim) => claim(cls) ?? [])
+  }
+
   /** Runs every `checkHealth()`. */
   async health(): Promise<{
     status: 'ok' | 'error'
@@ -296,10 +328,17 @@ export class App {
       .filter(
         (instance) => instance !== this && typeof (instance as Hooks).checkHealth === 'function',
       ) as Array<HealthIndicator & object>
+    const limit = this.#healthTimeout
     const results = await Promise.all(
       indicators.map(async (indicator) => {
+        let timer: ReturnType<typeof setTimeout> | undefined
         try {
-          const detail = await indicator.checkHealth()
+          const detail = await Promise.race([
+            indicator.checkHealth(),
+            new Promise<never>((_resolve, reject) => {
+              timer = setTimeout(() => reject(new Error(`The check did not answer in ${limit} ms`)), limit)
+            }),
+          ])
           if (detail === false) return { status: 'down' as const }
           return detail === undefined || detail === true
             ? { status: 'up' as const }
@@ -309,12 +348,19 @@ export class App {
           // ports and users. The log gets the error; the answer says only that the check is down.
           this.logger.warn('Health check failed', { check: nameOf(indicator), error })
           return { status: 'down' as const }
+        } finally {
+          clearTimeout(timer)
         }
       }),
     )
-    const checks = Object.fromEntries(
-      indicators.map((indicator, index) => [nameOf(indicator), results[index]!]),
-    )
+    // Two indicators may have one class name: the second is `Name#2`, so that none hides another.
+    const checks: Record<string, { status: 'up' | 'down'; detail?: unknown }> = {}
+    indicators.forEach((indicator, index) => {
+      const name = nameOf(indicator)
+      let key = name
+      for (let n = 2; key in checks; n++) key = `${name}#${n}`
+      checks[key] = results[index]!
+    })
     return { status: results.every((result) => result.status === 'up') ? 'ok' : 'error', checks }
   }
 }
@@ -484,6 +530,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
 
     if (options.health) {
       const health: HealthOptions = options.health === true ? {} : options.health
+      if (health.timeout !== undefined) app._setHealthTimeout(health.timeout)
       const pathOf = (value: string | boolean | undefined, standard: string) =>
         value ? joinPath(value === true ? standard : value) : undefined
       const live = pathOf(health.live, 'health/live')
@@ -541,10 +588,43 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     }
 
     for (const plugin of plugins) await plugin.setup?.(app)
+    // Jobs, listeners and consumers are collected from the singletons, once. On a provider of
+    // another scope they would never run, and nothing would say so.
+    for (const { cls, scope } of container.classes()) {
+      const claimed = scope === Scope.DEFAULT ? [] : app._claimed(cls)
+      if (claimed.length > 0) {
+        throw new Error(
+          `hino: ${cls.name} has ${claimed.join(' and ')}, and its scope is ${scope}. They are collected ` +
+            'at boot from the singletons, so these would never run. Move them to a singleton provider, ' +
+            'which can call a request-scoped one through `app.resolve(Token, c)` where it has a request.',
+        )
+      }
+    }
     for (const instance of [...container.instances()]) {
       if (instance !== app) await (instance as Hooks).onApplicationBootstrap?.()
     }
     for (const plugin of plugins) await plugin.start?.(app)
+    // The same for what the boot does not see: a provider that nothing listed, and that only a
+    // request-scoped provider or a lazy `inject` reaches, is created with the first request.
+    const warned = new Set<Class>()
+    container.watch((cls, scope) => {
+      if (warned.has(cls)) return
+      warned.add(cls)
+      const missed = [
+        ...(scope === Scope.DEFAULT && typeof cls.prototype?.onApplicationBootstrap === 'function'
+          ? ['onApplicationBootstrap()']
+          : []),
+        ...app._claimed(cls),
+      ]
+      if (missed.length === 0) return
+      logger.warn(
+        scope === Scope.DEFAULT
+          ? `${cls.name} was created after the app started, so ${missed.join(' and ')} will not run. ` +
+              `List ${cls.name} in \`providers\`: a listed singleton is created at boot.`
+          : `${cls.name} has ${missed.join(' and ')}, and its scope is ${scope}, so they will not run. ` +
+              'Move them to a singleton provider.',
+      )
+    })
   } catch (error) {
     // Release whatever was already created, then report the original problem.
     await app.close()

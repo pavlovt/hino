@@ -35,6 +35,10 @@ const app = await createApp({ controllers, plugins: [events()], providers: [Welc
 check: `bus.emit('cache.cleared')`, `@OnEvent('cache.cleared')`.
 
 A provider that only listens is not injected by anything, so list it in `providers`.
+Listeners are collected once, at boot, from the singletons: `@OnEvent` on a request-scoped
+or transient provider stops the boot, and a singleton that is first created by a request
+logs a warning that its listeners will not run. While the Redis connection is down, an
+instance hears no broadcast; the bus logs `Event transport error` then.
 
 ## What `emit` does
 

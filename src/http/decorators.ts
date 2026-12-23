@@ -161,7 +161,11 @@ export function Roles(...roles: string[]): ClassOrMethodDecorator {
   return SetMetadata(ROLES_KEY, roles)
 }
 
-/** Sets the status of a successful response. Defaults: 201 for POST, 204 for an empty result, else 200. */
+/**
+ * Sets the status of a successful response. Defaults: 201 for POST (200 on a `@Render()`
+ * route), 204 for an empty result, else 200. A status without a body, such as 204, sends
+ * none, whatever the handler returns. Not for `@Sse()`: a stream is a 200.
+ */
 export function HttpCode(status: number): MethodDecorator {
   return (_value, context) => setMemberMeta(context as MemberContext, HTTP_CODE, status)
 }

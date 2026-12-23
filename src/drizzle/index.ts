@@ -62,7 +62,10 @@ type IdOf<RowType, KeyColumns> = KeyColumns extends readonly (infer Column)[]
 
 export interface PageOptions<R extends AnyRelations, K extends Key<R>> {
   where?: Where<R, K>
-  /** The column to order by. The primary key breaks ties. Default: the primary key alone. */
+  /**
+   * The column to order by, which must be `NOT NULL`: `paginate` throws for one that can be
+   * `NULL`. The primary key breaks ties. Default: the primary key alone.
+   */
   orderBy?: ColumnOf<R, K>
   /** Default `asc`. */
   direction?: 'asc' | 'desc'
@@ -188,13 +191,42 @@ function decodeCursor(cursor: string, length: number): unknown[] {
   }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Whether a cursor's value can be one of the column. A cursor is not signed, so one made by
+ * hand, or for another `orderBy`, has the right shape: what tells is the type of its values.
+ * Without this check the database would refuse the value, which is a 500 for a bad request.
+ */
+function fitsColumn(column: { dataType: string }, value: unknown): boolean {
+  const [kind, detail] = column.dataType.split(' ')
+  if (kind === 'number') {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return false
+    if (detail === 'int32') return Number.isInteger(value) && Math.abs(value) <= 2 ** 31 - 1
+    return detail === 'int53' ? Number.isSafeInteger(value) : true
+  }
+  if (kind === 'bigint') return typeof value === 'bigint'
+  if (kind === 'boolean') return typeof value === 'boolean'
+  if (kind === 'object') return detail !== 'date' || (value instanceof Date && !Number.isNaN(value.getTime()))
+  if (kind !== 'string') return true
+  if (typeof value !== 'string') return false
+  if (detail === 'uuid') return UUID.test(value)
+  if (detail === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(value)
+  if (detail === 'numeric') return /^-?\d+(?:\.\d+)?$/.test(value)
+  // A string that the driver cannot send: PostgreSQL has no NUL in text.
+  return !value.includes('\0')
+}
+
 /** The name of the extra column in which `paginate` reads a timestamp as the database writes it. */
 const EXACT = '__cursor'
 /** PostgreSQL's text for a timestamp, and the ISO form of a `Date`. */
 const TIMESTAMP_TEXT =
   /^(?:-?infinity|\d{4,6}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d(?::?\d\d){0,2})?(?: BC)?)$/
 
-/** Thrown by `paginate` for a cursor it did not make. `databaseErrors()` turns it into a 400. */
+/**
+ * Thrown by `paginate` for a cursor that cannot be read, or whose values are not of the
+ * columns' types. `databaseErrors()` turns it into a 400.
+ */
 export class InvalidCursorError extends Error {
   override name = 'InvalidCursorError'
 
@@ -497,7 +529,10 @@ export function defineDatabase<R extends AnyRelations>(
             // A cursor from before 0.21.1 holds the date.
             if (value instanceof Date && !Number.isNaN(value.getTime())) value = value.toISOString()
             if (typeof value !== 'string' || !TIMESTAMP_TEXT.test(value)) throw new InvalidCursorError()
+          } else if (!fitsColumn(column, value)) {
+            throw new InvalidCursorError()
           }
+          if (order !== key && !fitsColumn(columns[key]!, values[1])) throw new InvalidCursorError()
           // Rows after the last one: a later order value, or the same one and a later key.
           filters.push(
             order === key
@@ -569,7 +604,7 @@ export type ConstraintErrors = Record<string, string | ((error: unknown) => Http
 /**
  * An error mapper for `createApp({ mapError })`. A unique violation and a foreign-key
  * violation become a `409` whose detail names no constraint and no SQL, and a cursor that
- * `paginate` did not make becomes a `400`. Give a constraint its own error by name:
+ * `paginate` cannot use becomes a `400`. Give a constraint its own error by name:
  * `databaseErrors({ users_email_unique: 'That email is already registered' })`.
  */
 export function databaseErrors(constraints: ConstraintErrors = {}): ErrorMapper {

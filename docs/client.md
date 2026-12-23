@@ -107,6 +107,10 @@ and ids of events are not passed on: where they matter, read the response yourse
 
 ## Errors
 
+A call throws a plain `Error`, before any request is made, when a path parameter is missing,
+or is `.` or `..` (in a URL those would name another route). Header names have no case: a
+header of a call replaces the default one of the same name, however each is written.
+
 Any response outside 200 to 299 throws a `ClientError`:
 
 ```ts

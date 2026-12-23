@@ -38,7 +38,20 @@ async function main() {
     return 1
   }
   const folder = resolve(target)
-  const existing = await readdir(folder).catch(() => [])
+  let existing = []
+  try {
+    existing = await readdir(folder)
+  } catch (error) {
+    // A folder that is not there yet is what is expected. Anything else is in the way.
+    if (error.code !== 'ENOENT') {
+      console.error(
+        error.code === 'ENOTDIR'
+          ? `create-hino: ${folder} is a file. Give a new folder, or an empty one.`
+          : `create-hino: ${folder} cannot be read: ${error.message}`,
+      )
+      return 1
+    }
+  }
   if (existing.length > 0) {
     console.error(`create-hino: ${folder} is not empty. Give a new folder, or an empty one.`)
     return 1
@@ -70,4 +83,8 @@ Then try http://localhost:3000/hello/Ada. README.md in the folder says what each
   return 0
 }
 
-process.exitCode = await main()
+process.exitCode = await main().catch((error) => {
+  // One line, not a stack: a folder that cannot be written is not a bug of this program.
+  console.error(`create-hino: ${error.message}`)
+  return 1
+})

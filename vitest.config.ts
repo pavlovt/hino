@@ -18,6 +18,9 @@ export default defineConfig({
     ],
   },
   test: {
+    // The first test of a file that starts the in-process database (PGlite) pays for loading
+    // it, which takes more than the default five seconds on a busy CI runner.
+    testTimeout: 20_000,
     // The starter's template is tested here too, against the source, so it cannot fall behind.
     include: ['test/**/*.test.ts', 'examples/**/*.test.ts', 'packages/create-hino/template/src/**/*.test.ts'],
   },

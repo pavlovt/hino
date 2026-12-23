@@ -105,16 +105,21 @@ function jsonSchemaOf(
   const converter = (schema['~standard'] as { jsonSchema?: Record<string, (o: object) => JsonSchema> })
     .jsonSchema
   let json: JsonSchema | undefined
+  let cause: unknown
   try {
     json = converter?.[direction]?.({ target: 'draft-2020-12' })
-  } catch {
-    json = undefined
+  } catch (error) {
+    cause = error
   }
   json ??= options.toJsonSchema?.(schema, direction)
   if (!json) {
+    // With a reason, the library can make JSON Schema and this schema is what it cannot do.
     throw new Error(
-      `hino: @Tool() on ${where} cannot be turned into JSON Schema. ` +
-        'Use a schema library that makes JSON Schema (Zod 4, Valibot, ArkType), or pass `toJsonSchema`.',
+      `hino: @Tool() on ${where} cannot be turned into JSON Schema` +
+        (cause instanceof Error
+          ? `: ${cause.message}. Change that part of the schema, or pass \`toJsonSchema\`.`
+          : '. Use a schema library that makes JSON Schema, as Zod 4 does, or pass `toJsonSchema`.'),
+      { cause },
     )
   }
   const { $schema: _dialect, ...rest } = json

@@ -260,12 +260,13 @@ export function createClient<Api extends Record<string, ControllerClass>>(
         `hino client: ${group}.${name} is not a route in the manifest. Regenerate the manifest?`,
       )
     const defaults = typeof options.headers === 'function' ? await options.headers() : options.headers
-    const headers: Record<string, string> = {
-      accept: 'application/json, text/event-stream',
-      ...defaults,
-      ...route.headers,
-      ...input.headers,
-      ...callOptions.headers,
+    // Header names have no case, so a later `authorization` replaces an earlier `Authorization`.
+    // Left as they are, both would be sent, joined with a comma.
+    const headers: Record<string, string> = { accept: 'application/json, text/event-stream' }
+    for (const source of [defaults, route.headers, input.headers, callOptions.headers]) {
+      for (const [name, value] of Object.entries(source ?? {})) {
+        if (value !== undefined && value !== null) headers[name.toLowerCase()] = String(value)
+      }
     }
     // A browser sends its own cookies and ignores this header; elsewhere this is how they travel.
     const cookies = Object.entries(input.cookies ?? {})

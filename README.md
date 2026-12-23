@@ -122,13 +122,14 @@ const response = await app.request('/users/1') // no server needed
 ## What it costs
 
 Everything is decided at boot; a request passes through one closure. Measured in-process
-against plain Hono doing the same work by hand (`pnpm bench`, Hono 5, Node 26, median of 9 rounds):
+against plain Hono doing the same work by hand (`pnpm bench`, Hino 0.22, Hono 5, Node 26, median
+of 9 rounds):
 
 | Route | plain Hono | Hino | Hino / plain |
 |---|---:|---:|---:|
-| GET, no schema | 520,894 req/s | 491,856 req/s | 94.4% |
-| POST, validated JSON body | 202,464 req/s | 188,981 req/s | 93.3% |
-| GET, guarded | 330,796 req/s | 364,455 req/s | 110.2% |
+| GET, no schema | 533,188 req/s | 496,435 req/s | 93.1% |
+| POST, validated JSON body | 205,871 req/s | 187,520 req/s | 91.1% |
+| GET, guarded | 350,156 req/s | 377,862 req/s | 107.9% |
 
 ## Documentation
 

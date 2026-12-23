@@ -61,7 +61,8 @@ use `Input<typeof schemas>`; see [Validation and contracts](validation.md).
 | `reply(status, value)` | the value as above, with that status; see [More than one response](validation.md#more-than-one-response) |
 | an async iterable, on a route with `@Sse()` | a stream of events; see [Streaming](streaming.md) |
 
-The status is `201` for `@Post` and `200` otherwise. Change it with `@HttpCode`:
+The status is `201` for `@Post` and `200` otherwise. Change it with `@HttpCode`. A status
+that has no body, such as `@HttpCode(204)`, sends none, whatever the handler returns:
 
 ```ts
 @Post('imports')
@@ -224,7 +225,7 @@ What you need to know:
 - A version on a controller or a route without `versioning` in `createApp` stops the boot.
 - Path versions cost nothing per request: they are part of the route's path. With the
   other two kinds, the routes of a path are tried in the order of declaration, and each
-  reads the header once.
+  reads the header once for the route and once for each `@Use()` middleware it has.
 
 The version is in the route table (`route.version`), in the
 [OpenAPI document](openapi.md#api-versions) and in the manifest of the

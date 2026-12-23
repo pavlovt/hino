@@ -44,7 +44,7 @@ A plugin is a function that returns this object, so it can take options. Every f
 | `mapError` | asked for each error, after the application's own `mapError`, in the order of `plugins` | turning the errors the plugin throws into HTTP errors |
 | `setup(app)` | once every singleton exists and the routes are registered; before the bootstrap hooks | looking at the application: collect decorated methods, add a plain route to `app.hono` |
 | `start(app)` | after the bootstrap hooks | starting timers and consumers: the application is ready |
-| `stop(app)` | first when the app closes, plugins in reverse order | stopping what `start` began, and waiting for work in flight |
+| `stop(app)` | when the app closes, once its open streams have ended and before the shutdown hooks; plugins in reverse order. Also after a boot that failed, whether or not `setup` and `start` ran | stopping what `start` began, and waiting for work in flight |
 
 A plugin that fails in `setup` or `start` stops the boot, and what was created is closed.
 A plugin that fails in `stop` is logged, and the others still stop.
@@ -82,6 +82,14 @@ export function audit(): Plugin {
   `providers`. A class that nothing injects and that is not listed there does not exist,
   so its decorated methods are not found. That is the same rule as for `@Cron()` and
   `@OnEvent()`.
+- Say what you collect with `app.collects((cls) => ...)` in `setup`: return a few words
+  for a class that has your decorator, such as `'audited methods (@Audited)'`, and
+  `undefined` for the rest. The app then stops the boot when such a class is request-scoped
+  or transient, and warns when one is first created after the boot. `schedule()`, `events()`
+  and `queues()` do this.
+- Keep what the plugin collects for one app, not in the plugin object: the same object may
+  be given to a second app, as a shared `plugins` array of tests does. A `WeakMap` keyed by
+  `app`, or a provider with `useFactory`, does it.
 - `getMembersWith` also finds methods that a class inherits.
 - For metadata on a route, there is no need to go through instances: `app.routes()` has
   each route's `metadata`, set with `@SetMetadata()` or `createDecorator()`.

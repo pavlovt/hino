@@ -1,9 +1,16 @@
 {
   "name": "create-hino",
-  "version": "0.21.2",
+  "version": "0.22.0",
   "description": "Starts a Hino project: pnpm create hino my-app",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pavlovt/hino.git",
+    "directory": "packages/create-hino"
+  },
+  "homepage": "https://github.com/pavlovt/hino#readme",
+  "bugs": "https://github.com/pavlovt/hino/issues",
   "keywords": [
     "hino",
     "hono",

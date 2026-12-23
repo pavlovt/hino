@@ -96,8 +96,16 @@ class Database implements HealthIndicator {
 { "status": "ok", "checks": { "Database": { "status": "up", "detail": { "pool": 4 } } } }
 ```
 
-The endpoint answers `503` when any check is down. Use `health: { path: 'healthz' }` for
-another path, or call `app.health()` yourself.
+The endpoint answers `503` when any check is down, and says which:
+
+```json
+{ "status": "error", "checks": { "Database": { "status": "down" } } }
+```
+
+A check that takes longer than five seconds is down, so a store that does not answer cannot
+keep the endpoint from answering; `health: { timeout: 2000 }` sets another limit. Two
+indicators with one class name are `Database` and `Database#2`. Use
+`health: { path: 'healthz' }` for another path, or call `app.health()` yourself.
 
 ### Liveness and readiness
 
@@ -122,7 +130,10 @@ A string in place of `true` is the path: `health: { live: 'livez', ready: 'ready
 
 The app starts to close when `listen()` gets a signal or `app.close()` is called.
 `app.closing` says so, and `app.beginShutdown()` sets it without closing anything, for
-when you serve the app another way and stop the server yourself.
+when you serve the app another way and stop the server yourself. From then on the readiness
+endpoint answers `503` with `{ "status": "closing", "checks": {} }`. `app.endStreams()` ends
+the open `@Sse()` streams: call it before you stop such a server, which would otherwise wait
+for them. `app.close()` calls both.
 
 ## Logging
 
@@ -134,6 +145,11 @@ import { ConsoleLogger, Logger } from 'hino'
 const app = await createApp({ controllers, logger: new ConsoleLogger({ level: 'debug' }) })
 const quiet = await createApp({ controllers, logger: false })
 ```
+
+The console logger writes an error with its own fields (the `code` of a database error), a
+`BigInt` as a string and an object that contains itself as `[Circular]`. A field named
+`level`, `time` or `message` is written as `_level`, `_time` or `_message`: those three are
+the line's own.
 
 To use pino or another library, pass an object with the four methods `debug`, `info`,
 `warn` and `error`, each taking a message and optional fields. A class that extends

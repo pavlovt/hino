@@ -261,7 +261,7 @@ reads `user.role` of better-auth's `admin()` plugin. See
 
 - **Users, passwords, sessions, OAuth, password reset.** Use a library that has them and
   make it the authenticator. For [better-auth](https://www.better-auth.com) that is done:
-  see below.
+  see [With better-auth](#with-better-auth).
 - **Several authenticators tried in turn**, such as a cookie for browsers and a key for
   programs. Write one authenticator that looks at both.
 - **A `@CurrentUser()` parameter.** Hino has no parameter decorators: the handler reads

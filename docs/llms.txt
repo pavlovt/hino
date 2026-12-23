@@ -39,7 +39,7 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 ## Reference
 
 - [Build tools](build-tools.md): Hino uses standard (TC39) decorators and decorator metadata. It does not use experimentalDecorators, emitDecoratorMetadata or reflect-metadata.
-- [Performance](performance.md): Hino does its work when the app boots. Per request it adds one closure on top of Hono.
+- [Performance](performance.md): Hino does its work when the app boots. Per request it adds one closure and one small object, the handler's input, on top of Hono.
 
 ## Examples
 

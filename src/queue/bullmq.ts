@@ -6,6 +6,7 @@ import {
   Worker,
   type WorkerOptions,
 } from 'bullmq'
+import type { Logger } from '../logger.js'
 import { type QueueAdapter, UnrecoverableJobError } from './index.js'
 
 export interface BullmqOptions {
@@ -15,6 +16,11 @@ export interface BullmqOptions {
   prefix?: string
   /** How many failed jobs to keep in Redis for inspection. Default 1000. */
   keepFailed?: number
+  /**
+   * Milliseconds a consumer may take to reach Redis when the app boots. After them the boot
+   * fails with the reason, where it would otherwise wait for ever. Default 10000.
+   */
+  readyTimeout?: number
   /** Extra BullMQ options. */
   queue?: Partial<QueueOptions>
   worker?: Partial<WorkerOptions>
@@ -26,16 +32,22 @@ export interface BullmqOptions {
  */
 export function bullmq(options: BullmqOptions): QueueAdapter {
   const queues = new Map<string, Queue>()
+  const readyTimeout = options.readyTimeout ?? 10_000
+  let logger: Logger | undefined
   const shared = { connection: options.connection, ...(options.prefix ? { prefix: options.prefix } : {}) }
   const queueFor = (name: string) => {
     let queue = queues.get(name)
     if (!queue) {
       queue = new Queue(name, { ...options.queue, ...shared })
+      queue.on('error', (error) => logger?.warn('Queue error', { queue: name, error }))
       queues.set(name, queue)
     }
     return queue
   }
   return {
+    bind(context) {
+      logger = context.logger
+    },
     async add(queue, payload, job) {
       const added = await queueFor(queue).add(queue, payload, {
         attempts: job.attempts,
@@ -65,9 +77,40 @@ export function bullmq(options: BullmqOptions): QueueAdapter {
         },
         { ...options.worker, ...shared, concurrency },
       )
-      // Failures are logged by Hino; without a listener an 'error' event would crash the process.
-      worker.on('error', () => {})
-      await worker.waitUntilReady()
+      // A job that fails is logged by Hino. This event is for the rest: a lost connection, a lock
+      // that could not be renewed. Without a listener it would stop the worker, and unlogged it
+      // would leave no trace of why no job runs.
+      let last: unknown
+      worker.on('error', (error) => {
+        last = error
+        logger?.warn('Queue worker error', { queue, error })
+      })
+      // The connection is retried for ever, so a Redis that is not there would keep the boot waiting.
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          worker.waitUntilReady(),
+          new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    `hino: the consumer of queue ${queue} did not reach Redis in ${readyTimeout} ms` +
+                      (last instanceof Error ? `: ${last.message}` : ''),
+                    { cause: last },
+                  ),
+                ),
+              readyTimeout,
+            )
+          }),
+        ])
+      } catch (error) {
+        // Nothing would close it: the app has no stop function for it yet.
+        void worker.close(true).catch(() => {})
+        throw error
+      } finally {
+        clearTimeout(timer)
+      }
       return () => worker.close()
     },
     async close() {

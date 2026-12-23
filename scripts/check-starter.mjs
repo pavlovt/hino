@@ -14,10 +14,13 @@ const work = mkdtempSync(join(tmpdir(), 'hino-starter-'))
 const project = join(work, 'my-app')
 const windows = process.platform === 'win32'
 
+/** The started app, while it runs: a failure must not leave it behind. */
+let running
 function fail(message, output = '') {
+  running?.kill()
   if (output) console.error(output)
   console.error(`check-starter: ${message}`)
-  rmSync(work, { recursive: true, force: true })
+  rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   process.exit(1)
 }
 
@@ -32,6 +35,8 @@ function run(step, command, args, cwd) {
           shell: true,
         })
       : spawnSync(command, args, { cwd, encoding: 'utf8' })
+  // A command that could not be started has no output and no status, only the error.
+  if (result.error) fail(`${step} could not run: ${result.error.message}`)
   if (result.status !== 0) fail(`${step} failed.`, `${result.stdout}${result.stderr}`)
   console.log(`ok   ${step}`)
 }
@@ -61,6 +66,7 @@ const server = spawn(process.execPath, ['dist/main.js'], {
   env: { ...process.env, PORT: String(port) },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
+running = server
 let log = ''
 server.stdout.on('data', (chunk) => (log += chunk))
 server.stderr.on('data', (chunk) => (log += chunk))

@@ -42,7 +42,10 @@ const app = await createApp({
 | `@Timeout(ms, options)` | once, `ms` milliseconds after boot |
 
 Jobs can live on any singleton provider or controller. They start after
-`onApplicationBootstrap`, so everything they use is ready.
+`onApplicationBootstrap`, so everything they use is ready. A job on a request-scoped or
+transient provider stops the boot: jobs are collected once, from the singletons. List the
+provider in `providers`: one that is first created by a request is created too late, and
+logs a warning that its jobs will not run.
 
 ## Overlap
 

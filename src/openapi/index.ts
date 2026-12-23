@@ -96,8 +96,11 @@ export interface OpenApiOptions {
    * Return `undefined` for a schema you cannot convert.
    */
   toJsonSchema?: (schema: StandardSchemaV1, direction: 'input' | 'output') => JsonSchema | undefined
-  /** Called for each route part that could not be converted. Such a part is documented as "any value". */
-  onUnconverted?: (where: string) => void
+  /**
+   * Called for each route part that could not be converted, with the reason when the schema's
+   * library gave one. Such a part is documented as "any value".
+   */
+  onUnconverted?: (where: string, reason?: string) => void
   /**
    * Only the routes of this API version, and the routes without a version. With header or
    * media-type versioning two versions of a route share a path and a method, which one
@@ -138,7 +141,7 @@ const VALIDATION_PROBLEM: JsonSchema = {
           items: {
             type: 'object',
             properties: {
-              in: { type: 'string', enum: ['params', 'query', 'headers', 'body'] },
+              in: { type: 'string', enum: ['params', 'query', 'headers', 'cookies', 'body'] },
               path: { type: 'string' },
               message: { type: 'string' },
             },
@@ -200,14 +203,16 @@ class Builder {
     const converter = (standard['~standard'] as { jsonSchema?: Record<string, (o: object) => JsonSchema> })
       .jsonSchema
     let json: JsonSchema | undefined
+    let reason: string | undefined
     try {
       json = converter?.[direction]?.({ target: 'draft-2020-12' })
-    } catch {
-      json = undefined
+    } catch (error) {
+      // Zod says here that a date or a transform has no JSON Schema: worth passing on.
+      reason = error instanceof Error ? error.message : String(error)
     }
     json ??= this.options.toJsonSchema?.(standard, direction)
     if (!json) {
-      this.options.onUnconverted?.(where)
+      this.options.onUnconverted?.(where, reason)
       return {}
     }
     const {
@@ -282,6 +287,23 @@ function parameters(
 
 const METHODS_OF_ALL = ['get', 'post', 'put', 'patch', 'delete']
 
+const OPTIONAL = /\/:[\w-]+(?:\{(?:[^{}]|\{[^{}]*\})*\})?\?/
+
+/**
+ * A path parameter is always required in OpenAPI, so a route with an optional one,
+ * `/files/:id?`, is two paths: `/files` and `/files/:id`.
+ */
+function withoutOptional(route: RouteInfo): RouteInfo[] {
+  const found = OPTIONAL.exec(route.path)
+  if (!found) return [route]
+  const before = route.path.slice(0, found.index)
+  const after = route.path.slice(found.index + found[0].length)
+  return [
+    { ...route, path: `${before}${after}` || '/' },
+    { ...route, path: `${before}${found[0].slice(0, -1)}${after}` },
+  ].flatMap(withoutOptional)
+}
+
 /** Builds an OpenAPI 3.1 document from the app's route table. */
 export function createOpenApiDocument(
   source: App | readonly RouteInfo[],
@@ -299,7 +321,7 @@ export function createOpenApiDocument(
   const tagNames = new Set<string>()
   const operationIds = new Set<string>()
 
-  for (const route of routes) {
+  for (const route of routes.flatMap(withoutOptional)) {
     const controller = route.controller as Class
     if (getClassMeta(controller, EXCLUDE) || getMemberMeta(controller, route.handlerName, EXCLUDE)) continue
     const name = `${controller.name}.${String(route.handlerName)}`
@@ -479,9 +501,9 @@ export function openapi(options: OpenApiPluginOptions): Plugin {
         const document = createOpenApiDocument(app, {
           ...options,
           apiVersion: apiVersion ?? options.apiVersion,
-          onUnconverted: (where) => {
-            unconverted.push(where)
-            options.onUnconverted?.(where)
+          onUnconverted: (where, reason) => {
+            unconverted.push(reason ? `${where}: ${reason}` : where)
+            options.onUnconverted?.(where, reason)
           },
         })
         if (unconverted.length) {
