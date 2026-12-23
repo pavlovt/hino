@@ -163,6 +163,7 @@ decorated class under each tool:
 ```powershell
 pnpm install
 pnpm test             # unit and integration tests, the examples, the guides' code blocks
+pnpm test:coverage    # the same, with the coverage of src; fails under the thresholds
 pnpm typecheck        # includes compile-time checks in test/types
 pnpm test:toolchains  # tsc, esbuild, tsx, SWC, Vitest
 pnpm test:e2e         # the example app over real HTTP

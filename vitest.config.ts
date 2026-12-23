@@ -23,5 +23,14 @@ export default defineConfig({
     testTimeout: 20_000,
     // The starter's template is tested here too, against the source, so it cannot fall behind.
     include: ['test/**/*.test.ts', 'examples/**/*.test.ts', 'packages/create-hino/template/src/**/*.test.ts'],
+    // `pnpm test:coverage`. Only the library is measured, not the tests and the examples.
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      reporter: ['text', 'html', 'json-summary'],
+      // A little under what a run without Redis and PostgreSQL measures, where the tests of
+      // `hino/queue/bullmq` are skipped. Raise them as the coverage grows; they only stop a fall.
+      thresholds: { lines: 96, statements: 95, functions: 95, branches: 88 },
+    },
   },
 })
