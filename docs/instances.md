@@ -1,0 +1,209 @@
+# More than one instance
+
+In production an app usually runs as two or more copies of the same process behind a load
+balancer. Each copy is a whole app: it has its own singletons, its own timers and its own
+event bus. A request needs nothing for that, because one instance answers it. This page
+lists what each instance has for itself, and what to do when that is not what you want.
+
+| What | With two instances | What to do |
+|---|---|---|
+| a request | one of them answers it | nothing |
+| a field of a singleton: a cache, a counter | each has its own | keep what must be shared in the database or in Redis; drop a cached value everywhere with [`broadcast`](#an-event-for-every-instance) |
+| `@Cron()` | runs on both | [`{ lock: true }`](#a-cron-job-that-one-instance-runs) and a lock they share |
+| `@Interval()`, `@Timeout()` | run on both | right for work on the process itself; for the rest, a cron expression with a lock |
+| `emit` | reaches the listeners of the instance that emitted | [`broadcast`](#an-event-for-every-instance) and a transport |
+| the queue in memory | each has its own, and loses it when it stops | [`bullmq()`](queues.md#bullmq) |
+| an `@Sse()` stream | open on the instance that got the request | `broadcast` the event, and let each instance write to its own streams |
+| a health endpoint | each answers for itself | nothing |
+
+## One Redis connection
+
+The lock and the transport below take the Redis client the app already has. They use
+[ioredis](https://github.com/redis/ioredis), the client BullMQ uses:
+
+```powershell
+pnpm add ioredis
+```
+
+```ts
+import { createApp } from 'hino'
+import { events, redisTransport } from 'hino/events'
+import { redisLock, schedule } from 'hino/schedule'
+import { Redis } from 'ioredis'
+
+const redis = new Redis(process.env.REDIS_URL!)
+
+const app = await createApp({
+  controllers,
+  plugins: [
+    // First in the list, so it stops last: the plugins after it use the connection until then.
+    { name: 'redis', stop: async () => void (await redis.quit()) },
+    schedule({ lock: redisLock(redis) }),
+    events({ transport: redisTransport(redis) }),
+  ],
+})
+```
+
+The app made the connection, so the app closes it: that is the first plugin. With
+[BullMQ](queues.md#bullmq) the same instance is its `connection`; make it with
+`{ maxRetriesPerRequest: null }` then, which BullMQ asks for.
+
+Two different apps on one Redis must not share keys or a channel:
+`redisLock(redis, { prefix: 'shop:lock:' })` and
+`redisTransport(redis, { channel: 'shop:events' })`. The defaults are `hino:lock:` and
+`hino:events`.
+
+## A cron job that one instance runs
+
+```ts
+import { Injectable } from 'hino'
+import { Cron } from 'hino/schedule'
+
+@Injectable()
+export class Reports {
+  @Cron('0 7 * * *', { lock: true })
+  async sendDaily() {
+    // one instance sends it
+  }
+}
+```
+
+Every instance has the timer. When it fires, each asks for the lock of that tick, which is
+named by the job and the moment the schedule gave: `Reports.sendDaily@2026-01-01T07:00:00.000Z`.
+The one that gets it runs the job, and the others leave the tick alone. So it does not
+matter how long the job takes or how far apart the clocks of the instances are, up to a
+minute.
+
+- **Without `schedule({ lock })`** the lock is in memory, which one process sees. The app
+  logs a warning at boot, because with two instances that lock stops nothing. Pass
+  `memoryLock()` yourself for an app that runs as one process on purpose.
+- **A lock that cannot be asked:** when Redis is down or does not answer in ten seconds,
+  the tick is not run, and the error is logged. A second run is what the lock is there to
+  prevent.
+- **Overlap** is still counted in each instance. When a run takes longer than the
+  schedule's period, another instance can start the next one. Give such a job a longer
+  period, or make it safe to run twice at a time.
+- **Only `@Cron()`** takes `lock`. The instances start at different moments, so their
+  `@Interval()` timers do not fire together and there is no tick to share. Write
+  `@Cron('*/30 * * * * *', { lock: true })` for "every 30 seconds, on one instance".
+- **`Scheduler.jobs()`** counts the ticks this instance left to another in `elsewhere`.
+  `Scheduler.run(name)` runs the job here without asking for the lock.
+
+A lock is one function, so another store is a few lines:
+
+```ts
+import type { LockAdapter } from 'hino/schedule'
+
+// Resolves to true for the one caller that got `name`, and to false for the others,
+// until `ttl` milliseconds have passed.
+export const databaseLock: LockAdapter = {
+  acquire: (name, ttl) => insertUnlessThere('locks', { name, until: Date.now() + ttl }),
+}
+```
+
+## An event for every instance
+
+`emit` calls the listeners of this process. `broadcast` calls them too, and publishes the
+event, so that the same listeners run in every other instance:
+
+```ts
+import { Injectable, inject } from 'hino'
+import { createEvent, EventBus, OnEvent } from 'hino/events'
+
+export const PriceChanged = createEvent<{ sku: string }>('price.changed')
+
+@Injectable()
+export class PriceCache {
+  private prices = new Map<string, number>()
+
+  // Runs in every instance, so each one drops its own copy.
+  @OnEvent(PriceChanged)
+  forget(change: { sku: string }) {
+    this.prices.delete(change.sku)
+  }
+}
+
+@Injectable()
+export class PriceService {
+  private bus = inject(EventBus)
+
+  async change(sku: string, price: number) {
+    await savePrice(sku, price)
+    await this.bus.broadcast(PriceChanged, { sku })
+  }
+}
+```
+
+- **A listener does not know the difference.** `@OnEvent(PriceChanged)` is called for an
+  `emit` here, a `broadcast` here and a `broadcast` from another instance.
+- **Every instance runs every listener.** That is right for what each instance does for
+  itself: dropping a cached value, writing to the `@Sse()` streams it has open. It is wrong
+  for work that must happen once, such as sending a mail: see below.
+- **The payload travels as JSON.** The other instances get what `JSON.parse` gives: a
+  `Date` arrives as a string. Send ids and plain values.
+- **What `broadcast` waits for:** the listeners of this instance, and the publishing. Not
+  the listeners of the others. When the event cannot be published it rejects, after the
+  listeners here have run.
+- **Nothing is stored.** An instance that is down, or that starts later, does not get the
+  event. A cache that must not be stale needs an expiry time as well.
+- **Without `events({ transport })`** `broadcast` is `emit`, so the same code runs as one
+  process and in a test.
+
+A transport is two functions. `memoryTransport()` is the one for tests, and this is all of
+it:
+
+```ts
+import type { EventTransport } from 'hino/events'
+
+export function memoryTransport(): EventTransport {
+  const receivers = new Set<(message: string) => void>()
+  return {
+    publish(message) {
+      for (const receive of [...receivers]) receive(message)
+    },
+    subscribe(receive) {
+      receivers.add(receive)
+      return () => receivers.delete(receive)
+    },
+  }
+}
+```
+
+## Work that must happen once
+
+A `broadcast` runs a listener in every instance, and an `emit` runs it in one instance but
+is lost when that process stops. For work that must happen once, and must not be lost, add
+a job to a [queue](queues.md) on BullMQ: one worker takes it, whichever instance that is,
+and it is tried again when it fails.
+
+| I want | Use |
+|---|---|
+| every instance to react | `broadcast` |
+| this instance to react | `emit` |
+| one instance to do it, once, also after a restart | a queue with `bullmq()` |
+| one instance to do it on a schedule | `@Cron(..., { lock: true })` |
+
+## Testing
+
+Two apps in one test stand for two instances. Give them one `memoryLock()` and one
+`memoryTransport()`:
+
+```ts
+import { EventBus, events, memoryTransport } from 'hino/events'
+import { createTestApp } from 'hino/testing'
+import { expect, test } from 'vitest'
+
+test('a price change reaches every instance', async () => {
+  const transport = memoryTransport()
+  const options = { plugins: [events({ transport })], providers: [PriceCache] }
+  const a = await createTestApp(options)
+  const b = await createTestApp(options)
+
+  await a.get(EventBus).broadcast(PriceChanged, { sku: 'tea' })
+
+  expect(b.get(PriceCache).has('tea')).toBe(false)
+})
+```
+
+The [instances example](../examples/instances/app.ts) has both tests, and a `main.ts` that
+runs as two processes on one Redis.

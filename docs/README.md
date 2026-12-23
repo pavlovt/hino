@@ -29,6 +29,7 @@ for a coding agent.
 - [Scheduled jobs](jobs.md)
 - [Events](events.md)
 - [Queues](queues.md)
+- [More than one instance](instances.md)
 - [OpenAPI](openapi.md)
 - [Typed client](client.md)
 - [Testing](testing.md)

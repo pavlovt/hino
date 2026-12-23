@@ -49,4 +49,4 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run test/queue
+      - run: pnpm exec vitest run test/queue test/redis

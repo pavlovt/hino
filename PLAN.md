@@ -12,14 +12,14 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
 M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 and M12 are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
-M13 is done (0.7.0). M14 is done (0.10.0). M15 is done (0.11.0). M16 is done (0.12.0). M17 to M19 are not started.
+M13 is done (0.7.0). M14 is done (0.10.0). M15 is done (0.11.0). M16 is done (0.12.0). M17 is done (0.15.0). M18 and M19 are not started.
 M20 (examples for coding agents) was added the same day and is done with M9 (0.9.0).
 M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is done.
-It has no version of its own. M11, M12, M17 and M19 are open; see "Order of the open
+It has no version of its own. M11, M12 and M19 are open; see "Order of the open
 milestones".
 M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`, a
 repository layer for Drizzle) were added the same day. M22 is done (0.13.0), and so is
@@ -655,7 +655,8 @@ Done, 0.12.0. What was decided while building it:
   `inject` became a function with a `lazy` property; the injection context is now an
   object with `resolve`, `resolveAll` and `lazy`.
 
-**M17. More than one instance.**
+**M17. More than one instance. Done, 0.15.0.** Built as the two points below, with the
+decisions that follow them.
 
 - **Cron lock:** `@Cron(expr, { lock: true })` with a `LockAdapter`
   (`acquire(name, ttl)`), so one instance runs the job. In-memory by default; a Redis
@@ -663,6 +664,45 @@ Done, 0.12.0. What was decided while building it:
 - **Events between instances:** an `EventBus` transport adapter that publishes an event to
   every instance. Work that must run once belongs in a queue (M7), and the events guide
   says so.
+
+What was decided while building it:
+
+- **The lock is per tick, and it is never given back.** Its name is the job and the
+  moment the schedule gave, `Reports.sendDaily@2026-01-01T07:00:00.000Z`, and it lasts a
+  minute. So `acquire(name, ttl)` answers `true` or `false` and that is the whole
+  adapter: no release, no renewal, no owner token. A lock by job name alone, held for the
+  run, would have needed all three, and a minimum time to hold it for clocks that differ.
+  The default adapter takes the moment from croner (`nextRun()` before the timer fires),
+  so a late timer still asks for the right tick; an adapter that does not pass it gets
+  the time of the call, rounded to a second.
+- **What the per-tick lock does not do:** stop a run on one instance while the run before
+  it is still going on another. `overlap` stays a count in each instance. The guide says
+  so.
+- **`lock` is on `@Cron` only.** Interval timers of two instances do not fire together,
+  so there is no tick to share.
+- **No shared lock given:** the lock is in memory, as planned, and the app warns at boot
+  when a job asks for a lock, because that lock stops nothing between two processes.
+  Passing `memoryLock()` says it is meant.
+- **A lock that fails or does not answer in ten seconds:** the tick is not run, and the
+  error is logged.
+- **Events:** a second method, `broadcast`, and not an option of the event or of the
+  plugin. Sending every `emit` to every instance would run each listener once per
+  instance, which is wrong for most of them; the caller knows which events are for all.
+  Without a transport `broadcast` is `emit`. The bus puts an instance id in the message
+  and skips its own, so a transport only moves strings: `publish` and `subscribe`.
+- **Where the Redis adapters are:** `redisLock` in `hino/schedule` and `redisTransport`
+  in `hino/events`, not in `hino/queue/bullmq` as planned. They take the application's
+  ioredis instance and are typed by the two or three methods they call, so they import
+  nothing. In `hino/queue/bullmq` an app with a cron lock and no queue would have had to
+  install BullMQ. BullMQ 6 also no longer hands out a client with `SET NX` or pub/sub.
+  The transport opens one more connection to subscribe (`duplicate()`) and closes that
+  one; the application closes its own.
+- **Tests:** in memory for both, with fake clients for the Redis adapters, and
+  `test/redis` against a real Redis when `REDIS_URL` is set, which the `redis` job of CI
+  now runs with `test/queue`.
+- **Docs:** a guide of its own, `docs/instances.md`, with the table of what each instance
+  has for itself; short parts in the jobs and events guides that link to it;
+  `examples/instances`.
 
 **M18. Other runtimes. After v1.** `createApp` and `app.fetch` are expected to work on Bun,
 Deno and Cloudflare Workers, but nothing tests it.
@@ -1200,7 +1240,7 @@ tested on the version applications use.
 6. **M23** (`hino/drizzle`), after M22: `databaseErrors()` needs its list of error
    mappers, and events after a commit follow its convention for a package's events.
    Step 1 of M23, the type prototype, depends on nothing and can be done at any time.
-7. **M16**, done. **M11**, **M12**, **M17** and **M19** in any order.
+7. **M16** and **M17**, done. **M11**, **M12** and **M19** in any order.
 8. **M18** after v1.
 
 ## Performance rules

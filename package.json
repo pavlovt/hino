@@ -1,6 +1,6 @@
 {
   "name": "hino",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",

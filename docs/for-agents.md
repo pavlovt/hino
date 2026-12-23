@@ -411,6 +411,7 @@ Drizzle Kit and tests on an in-memory PostgreSQL are in [Database](database.md) 
 | `@nestjs/schedule`, `ScheduleModule.forRoot()` | `@Cron()`, `@Interval()`, `@Timeout()` and the `schedule()` plugin from `hino/schedule` ([Scheduled jobs](jobs.md)) |
 | `@nestjs/event-emitter` | `createEvent()`, `@OnEvent()` and the `events()` plugin from `hino/events` ([Events](events.md)) |
 | `@nestjs/bullmq`, `@Processor()` | `createQueue()`, `@Consume()` and the `queues()` plugin from `hino/queue` ([Queues](queues.md)) |
+| a Redis lock around a `@Cron()` method, `@nestjs/microservices` with the Redis transport for events | `@Cron(expression, { lock: true })` with `redisLock(redis)`, and `EventBus.broadcast()` with `redisTransport(redis)` ([More than one instance](instances.md)) |
 | `@nestjs/typeorm`, `@nestjs/mongoose`, a Prisma module | one provider that holds the connection ([Database](database.md)) |
 | `@nestjs/swagger` | the `openapi()` plugin from `hino/openapi` ([OpenAPI](openapi.md)) |
 | `@nestjs/terminus` | a `checkHealth()` method on a provider, and `health: { live, ready }` ([Lifecycle](lifecycle.md)) |

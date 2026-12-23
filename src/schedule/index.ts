@@ -19,6 +19,12 @@ export interface JobOptions {
 export interface CronOptions extends JobOptions {
   /** IANA time zone, for example `Europe/Sofia`. Default: the system's. */
   timezone?: string
+  /**
+   * For an app that runs as more than one instance: each tick of the schedule is run by one
+   * of them, the one that takes the tick's lock first. Give `schedule({ lock })` a lock that
+   * the instances share, such as `redisLock(redis)`. Default `false`: every instance runs it.
+   */
+  lock?: boolean
 }
 
 type JobDefinition =
@@ -50,8 +56,12 @@ export function Timeout(ms: number, options: JobOptions = {}): MethodDecorator {
 
 /** Starts timers. Replace it to run schedules on another runtime, or to drive them by hand in tests. */
 export interface ScheduleAdapter {
-  /** Calls `tick` on the schedule until the returned function is called. */
-  cron(expression: string, options: { timezone?: string }, tick: () => void): () => void
+  /**
+   * Calls `tick` on the schedule until the returned function is called. Pass `tick` the
+   * moment the schedule named, when the adapter knows it: a job with `lock` uses it to tell
+   * one tick from the next. Without it, the time of the call is rounded to a second.
+   */
+  cron(expression: string, options: { timezone?: string }, tick: (scheduledFor?: Date) => void): () => void
   interval(ms: number, tick: () => void): () => void
   timeout(ms: number, tick: () => void): () => void
 }
@@ -61,7 +71,15 @@ export async function nodeScheduleAdapter(): Promise<ScheduleAdapter> {
   const { Cron: Croner } = await import('croner')
   return {
     cron(expression, options, tick) {
-      const cron = new Croner(expression, { timezone: options.timezone }, tick)
+      // The moment that is due next. When the timer fires, that is the tick it fires for,
+      // however late the event loop lets it run.
+      let due: Date | null = null
+      const cron = new Croner(expression, { timezone: options.timezone }, () => {
+        const scheduledFor = due
+        due = cron.nextRun()
+        tick(scheduledFor ?? undefined)
+      })
+      due = cron.nextRun()
       return () => cron.stop()
     },
     interval(ms, tick) {
@@ -75,6 +93,65 @@ export async function nodeScheduleAdapter(): Promise<ScheduleAdapter> {
   }
 }
 
+/**
+ * A lock that the instances of an app share, so that one of them runs a tick of a
+ * `@Cron(..., { lock: true })` job. Write one for the store you have: it is one function.
+ */
+export interface LockAdapter {
+  /**
+   * Takes the lock `name` for `ttl` milliseconds. Resolves to `true` for the one caller that
+   * got it, and to `false` for every other caller until the time is over. It is not given back.
+   */
+  acquire(name: string, ttl: number): boolean | Promise<boolean>
+}
+
+/**
+ * A lock in the memory of this process. It is the default, and it is what a test of two apps
+ * shares. Two processes do not share it: for those, use `redisLock`.
+ */
+export function memoryLock(): LockAdapter {
+  const until = new Map<string, number>()
+  return {
+    acquire(name, ttl) {
+      const now = Date.now()
+      for (const [key, end] of until) if (end <= now) until.delete(key)
+      if (until.has(name)) return false
+      until.set(name, now + ttl)
+      return true
+    },
+  }
+}
+
+/** The one command of a Redis client that `redisLock` uses. An ioredis instance fits. */
+export interface RedisLockClient {
+  set(key: string, value: string, px: 'PX', milliseconds: number, nx: 'NX'): Promise<unknown>
+}
+
+/**
+ * A lock in Redis, for instances on more than one machine:
+ * `schedule({ lock: redisLock(redis) })`, with the ioredis instance the app already has.
+ * `prefix` comes before each key; default `hino:lock:`. Two apps on one Redis need two prefixes.
+ */
+export function redisLock(redis: RedisLockClient, options: { prefix?: string } = {}): LockAdapter {
+  const prefix = options.prefix ?? 'hino:lock:'
+  return {
+    // SET with NX answers OK to the one caller that created the key, and null to the others.
+    acquire: async (name, ttl) => (await redis.set(prefix + name, '1', 'PX', ttl, 'NX')) === 'OK',
+  }
+}
+
+/**
+ * How long a tick's lock lasts. The lock is per tick, so it never stands in the way of the next
+ * one: it only has to outlast the difference between the clocks of the instances.
+ */
+const LOCK_TTL = 60_000
+
+/**
+ * How long a lock may take to answer. A client that waits for a store that is down would
+ * otherwise run the job much later, and would keep the app from closing.
+ */
+const LOCK_WAIT = 10_000
+
 export interface JobInfo {
   readonly name: string
   readonly kind: 'cron' | 'interval' | 'timeout'
@@ -84,6 +161,8 @@ export interface JobInfo {
   readonly runs: number
   /** Runs skipped because the previous one was still going. */
   readonly skipped: number
+  /** Ticks of a job with `lock` that another instance ran. */
+  readonly elsewhere: number
   readonly running: boolean
   readonly lastError: unknown
 }
@@ -94,6 +173,7 @@ interface JobState {
   invoke: () => unknown
   runs: number
   skipped: number
+  elsewhere: number
   active: Set<Promise<void>>
   lastError: unknown
 }
@@ -103,6 +183,7 @@ export class Scheduler {
   readonly #jobs = new Map<string, JobState>()
   #stops: Array<() => void> = []
   #logger: Logger | undefined
+  #lock: LockAdapter | undefined
 
   /** Every job with its counters. */
   jobs(): JobInfo[] {
@@ -112,19 +193,23 @@ export class Scheduler {
       schedule: state.definition.kind === 'cron' ? state.definition.expression : state.definition.ms,
       runs: state.runs,
       skipped: state.skipped,
+      elsewhere: state.elsewhere,
       running: state.active.size > 0,
       lastError: state.lastError,
     }))
   }
 
-  /** Runs a job now and waits for it. Errors are logged, as for a scheduled run. */
+  /**
+   * Runs a job now and waits for it. Errors are logged, as for a scheduled run. A job with
+   * `lock` runs here without asking for the lock.
+   */
   run(name: string): Promise<void> {
     const state = this.#jobs.get(name)
     if (!state)
       throw new Error(
         `hino: no scheduled job named ${name}. Known jobs: ${[...this.#jobs.keys()].join(', ')}`,
       )
-    return this.#execute(state, true)
+    return this.#execute(state, true, undefined)
   }
 
   /** @internal */
@@ -145,6 +230,7 @@ export class Scheduler {
             invoke: () => method.call(instance),
             runs: 0,
             skipped: 0,
+            elsewhere: 0,
             active: new Set(),
             lastError: undefined,
           })
@@ -154,12 +240,27 @@ export class Scheduler {
   }
 
   /** @internal */
-  _start(adapter: ScheduleAdapter): void {
+  _start(adapter: ScheduleAdapter, lock: LockAdapter | undefined): void {
+    this.#lock = lock ?? memoryLock()
+    const locked = [...this.#jobs.values()].filter((state) => wantsLock(state.definition))
+    if (!lock && locked.length > 0) {
+      this.#logger?.warn(
+        'Scheduled jobs with `lock` use the lock in memory, which this process alone sees. ' +
+          'With more than one instance, pass schedule({ lock: redisLock(redis) }).',
+        { jobs: locked.map((state) => state.name) },
+      )
+    }
     for (const state of this.#jobs.values()) {
-      const tick = () => void this.#execute(state, false)
+      const tick = () => void this.#execute(state, false, undefined)
       const { definition } = state
       if (definition.kind === 'cron') {
-        this.#stops.push(adapter.cron(definition.expression, { timezone: definition.options.timezone }, tick))
+        this.#stops.push(
+          adapter.cron(
+            definition.expression,
+            { timezone: definition.options.timezone },
+            (scheduledFor) => void this.#execute(state, false, scheduledFor),
+          ),
+        )
       } else if (definition.kind === 'interval') {
         this.#stops.push(adapter.interval(definition.ms, tick))
       } else {
@@ -175,13 +276,42 @@ export class Scheduler {
     await Promise.all([...this.#jobs.values()].flatMap((state) => [...state.active]))
   }
 
-  #execute(state: JobState, manual: boolean): Promise<void> {
+  /** Whether this instance runs the tick: `true` when it took the tick's lock. */
+  async #takes(state: JobState, scheduledFor: Date | undefined): Promise<boolean> {
+    // The instances' timers fire for the same moment of the schedule, so the moment names the tick.
+    const tick = scheduledFor ?? new Date(Math.round(Date.now() / 1000) * 1000)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const taken = await Promise.race([
+        this.#lock!.acquire(`${state.name}@${tick.toISOString()}`, LOCK_TTL),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`The lock did not answer in ${LOCK_WAIT / 1000} seconds`)),
+            LOCK_WAIT,
+          )
+        }),
+      ])
+      if (taken) return true
+      state.elsewhere++
+      this.#logger?.debug('Scheduled job left to another instance', { job: state.name })
+    } catch (error) {
+      // Not run: a second run is what the lock is there to prevent.
+      state.lastError = error
+      this.#logger?.error('Scheduled job not run: the lock could not be taken', { job: state.name, error })
+    } finally {
+      clearTimeout(timer)
+    }
+    return false
+  }
+
+  #execute(state: JobState, manual: boolean, scheduledFor: Date | undefined): Promise<void> {
     if (!manual && !state.definition.options.overlap && state.active.size > 0) {
       state.skipped++
       this.#logger?.warn('Scheduled job skipped: the previous run is still going', { job: state.name })
       return Promise.resolve()
     }
     const run = (async () => {
+      if (!manual && wantsLock(state.definition) && !(await this.#takes(state, scheduledFor))) return
       try {
         await state.invoke()
         state.lastError = undefined
@@ -197,8 +327,16 @@ export class Scheduler {
   }
 }
 
+const wantsLock = (definition: JobDefinition) =>
+  definition.kind === 'cron' && definition.options.lock === true
+
 export interface ScheduleOptions {
   adapter?: ScheduleAdapter
+  /**
+   * The lock for `@Cron(..., { lock: true })` jobs. Default: `memoryLock()`, which one process
+   * sees. With more than one instance, pass a lock they share: `redisLock(redis)`.
+   */
+  lock?: LockAdapter
 }
 
 /**
@@ -212,7 +350,7 @@ export function schedule(options: ScheduleOptions = {}): Plugin {
     name: 'schedule',
     providers: [{ provide: Scheduler, useValue: scheduler }],
     setup: (app) => scheduler._collect(app),
-    start: async () => scheduler._start(options.adapter ?? (await nodeScheduleAdapter())),
+    start: async () => scheduler._start(options.adapter ?? (await nodeScheduleAdapter()), options.lock),
     stop: () => scheduler._stop(),
   }
 }

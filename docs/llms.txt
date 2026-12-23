@@ -25,6 +25,7 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 - [Scheduled jobs](jobs.md): Hono handles requests. Most backends also run work on a clock: reports, clean-ups, syncs. The schedule plugin runs methods of your providers on a schedule, with the same injected services as your…
 - [Events](events.md): The events plugin lets one provider announce that something happened and others react, without importing each other. It works in-process.
 - [Queues](queues.md): A queue moves work out of the request: the handler stores a job and answers, and a consumer runs the job afterwards, with retries. hino/queue gives queues typed payloads and consumers the same…
+- [More than one instance](instances.md): In production an app usually runs as two or more copies of the same process behind a load balancer. Each copy is a whole app: it has its own singletons, its own timers and its own event bus. A…
 - [OpenAPI](openapi.md): Routes already carry their schemas, so the API description is generated, not written. hino/openapi builds an OpenAPI 3.1 document from the route table.
 - [Typed client](client.md): hino/client calls your API through the controllers' own methods. The input and result types come from the controller classes, so a change on the server is a compile error in the code that calls…
 - [Testing](testing.md): createTestApp is createApp with logging off and an overrides list that wins over every other provider. app.request() sends a request straight to the app.
@@ -49,6 +50,7 @@ One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test
 - [errors](../examples/errors/app.ts): Errors: exceptions become RFC 9457 problem documents, and mapError turns the errors of your own services into HTTP errors in one place.
 - [events](../examples/events/app.ts): Events: one provider says that something happened, others react, and neither imports the other. In one process only.
 - [guards](../examples/guards/app.ts): Guards: who may call a route.
+- [instances](../examples/instances/app.ts): More than one instance of the app: a cron job that one of them runs, and an event that all of them hear.
 - [jobs](../examples/jobs/app.ts): Scheduled jobs: methods that run on a clock, with the same injected services as a controller.
 - [lifecycle](../examples/lifecycle/app.ts): Lifecycle: code that runs when the app starts and when it stops, health endpoints, a graceful shutdown, and logs with the request id.
 - [middleware](../examples/middleware/app.ts): Middleware: Hono's own for CORS, security headers, request ids and ETags, and a class of your own where middleware needs a service.

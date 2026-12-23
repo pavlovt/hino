@@ -52,6 +52,8 @@ npx tsx examples/controllers/main.ts
 | run a method on a schedule (cron, interval)                          | [jobs](jobs/app.ts)                                 |
 | tell other parts of the app that something happened                  | [events](events/app.ts)                             |
 | do work after the response, with retries                             | [queues](queues/app.ts)                             |
+| run a cron job on one instance when the app runs as several          | [instances](instances/app.ts)                       |
+| tell every instance of the app that something changed                | [instances](instances/app.ts)                       |
 | write a plugin: my own decorator, routes, events and a clean stop    | [plugin](plugin/app.ts)                             |
 | publish an OpenAPI document and Swagger UI                           | [openapi](openapi/app.ts)                           |
 | call the API from TypeScript with checked types                      | [client](client/app.ts)                             |
@@ -63,7 +65,7 @@ npx tsx examples/controllers/main.ts
 ## By folder
 
 `auth-jwt`, `basic-api`, `client`, `config`, `controllers`, `dependency-injection`,
-`drizzle`, `errors`, `events`, `guards`, `jobs`, `lifecycle`, `middleware`, `openapi`, `plugin`,
+`drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `middleware`, `openapi`, `plugin`,
 `queues`, `streaming`, `testing`, `validation`, `versioning`.
 
 `drizzle` has more files than the three: its tables, its Drizzle Kit configuration and its

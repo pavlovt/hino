@@ -2,6 +2,23 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.15.0
+
+For an app that runs as more than one instance. New guide:
+[More than one instance](docs/instances.md).
+
+- `@Cron(expression, { lock: true })`: each tick of the schedule is run by one instance,
+  the one that takes the tick's lock. `schedule({ lock })` takes the lock the instances
+  share: `redisLock(redis)` for an ioredis instance, `memoryLock()` for one process and
+  for tests, or a `LockAdapter` of your own, which is one function. `Scheduler.jobs()`
+  counts the ticks left to another instance in `elsewhere`.
+- `EventBus.broadcast(event, payload)`: `emit`, and the same event in every other
+  instance. `events({ transport })` takes what carries it: `redisTransport(redis)`,
+  `memoryTransport()` for tests, or an `EventTransport` of your own. Without a transport
+  `broadcast` is `emit`.
+- A `ScheduleAdapter`'s `cron` may pass its `tick` the moment the schedule named.
+- New example: `examples/instances`.
+
 ## 0.14.0
 
 - A plugin can bring middleware (`Plugin.middleware`): Hono middleware or classes with
