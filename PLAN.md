@@ -1090,6 +1090,15 @@ Built in this order. Step 1 decides whether the rest keeps this shape.
    - The primary key, found from the table when the class is defined. A composite key
      takes an object; a table without a key gets no `byId` methods.
    - A type test in `test/types/` for each point.
+   - Found in a first probe against rc.6, by the session that built M22 (no code of it
+     is in the repository): `PgAsyncDatabase<PgQueryResultHKT, R>` from
+     `drizzle-orm/pg-core/async` accepts `drizzle()` of `node-postgres`, of `pglite` and
+     the `tx` of either, with no cast. `Db<R>['query'][K]['findMany']` keeps the
+     inference: a result follows `with` and `columns`. `R[K]['table']` is the table. The
+     primary key is not in the types: every column's `_['isPrimaryKey']` is `false`, also
+     after `.primaryKey()`. So the key's type has to come from a name the class is given
+     (`id` by default), checked when the class is defined against
+     `getTableConfig(table)`, which has the real key at run time.
 2. **`defineDatabase(relations, connect)`** returns `Database` and `Repository`, with the
    types bound once, so no service writes a generic. `Database` is M21's class, made for
    the application: `db`, `checkHealth()` (`select 1`), `onApplicationShutdown()` (the
