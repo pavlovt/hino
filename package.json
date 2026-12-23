@@ -1,6 +1,6 @@
 {
   "name": "hino",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -92,6 +92,10 @@
     "./auth/jwt": {
       "types": "./dist/auth/jwt.d.ts",
       "import": "./dist/auth/jwt.js"
+    },
+    "./better-auth": {
+      "types": "./dist/better-auth/index.d.ts",
+      "import": "./dist/better-auth/index.js"
     }
   },
   "scripts": {
@@ -118,6 +122,7 @@
     "@hono/node-server": ">=1.13.0",
     "@hono/swagger-ui": ">=0.5.0",
     "@modelcontextprotocol/sdk": ">=1.32.0",
+    "better-auth": ">=1.7.0 <2.0.0",
     "bullmq": ">=5.0.0",
     "croner": ">=9.0.0",
     "drizzle-orm": ">=1.0.0-rc.6",
@@ -158,6 +163,9 @@
   },
   "peerDependenciesMeta": {
     "@modelcontextprotocol/sdk": {
+      "optional": true
+    },
+    "better-auth": {
       "optional": true
     },
     "@braceml/html": {

@@ -86,6 +86,8 @@ factories, replacements, and classes that must exist even though nothing injects
 | `@nestjs/jwt`, `JwtModule`, `JwtService` | `sign()` and `verify()` from `hono/jwt` |
 | a `RolesGuard` of your own with `Reflector` | `RolesGuard` from `hino/auth`, with `roles: (user) => user.roles` |
 | `overrideGuard(AuthGuard).useValue(...)` in a test | `signedInAs(user)` in `overrides` |
+| `@thallesp/nestjs-better-auth`: `AuthModule.forRoot({ auth })`, its `AuthGuard` | `betterAuthPlugin({ auth })` from `hino/better-auth`, and `SignedIn` |
+| its `@AllowAnonymous()`, `@OptionalAuth()`, `@Session()` | `@Public()`; `@Public()` with `inject(Auth).find(c, Session)`; `Session.get(c)`: see [better-auth](better-auth.md) |
 | `forwardRef(() => OrderService)` | `inject.lazy(OrderService)`, which returns a getter |
 | `cookie-parser`, `request.cookies` | a `cookies` schema on the route, or `input.cookies` |
 | `@Res()`, `res.status(202).json(value)` | `return reply(202, value)`; with `responses` on the route each status has its schema |

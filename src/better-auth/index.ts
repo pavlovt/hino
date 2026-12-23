@@ -1,0 +1,149 @@
+import { isAPIError } from 'better-auth/api'
+import type { Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import type { Plugin } from '../app.js'
+import { auth as authPlugin, type CallerKey, callerKey } from '../auth/index.js'
+import { inject } from '../di/inject.js'
+import { createToken, type Token } from '../di/tokens.js'
+import { HttpException } from '../http/exceptions.js'
+
+/**
+ * What the plugin uses of a better-auth instance. The result of `betterAuth()` fits, with
+ * any options and plugins, and so does a stand-in in a test.
+ */
+export interface BetterAuthInstance {
+  /** Answers a request to one of better-auth's own routes. */
+  handler: (request: Request) => Promise<Response>
+  // `any`, because better-auth's own signature has an overload for each set of options.
+  api: { getSession: (context: any) => Promise<any> }
+  $context: Promise<{ options: object }>
+  /** Types only: `$Infer.Session` is `{ user, session }` with the fields of the instance's plugins. */
+  $Infer: { Session: unknown }
+}
+
+/** `{ user, session }` of a better-auth instance, with the fields that its plugins add. */
+export type SessionOf<A extends BetterAuthInstance> = NonNullable<A['$Infer']['Session']>
+
+/**
+ * The application's better-auth instance, made at boot by the `auth` function of
+ * `betterAuthPlugin()`. For the instance with its own type, see {@link betterAuthToken}.
+ */
+export const BetterAuth = createToken<BetterAuthInstance>('BetterAuth')
+
+/**
+ * The token of the instance, with the instance's type, for a service that calls
+ * `auth.api.*`: `export const BetterAuth = betterAuthToken<ReturnType<typeof makeAuth>>()`,
+ * then `inject(BetterAuth).api.banUser(...)`.
+ */
+export function betterAuthToken<A extends BetterAuthInstance>(): Token<A> {
+  return BetterAuth as Token<A>
+}
+
+/**
+ * The typed key that a handler reads the session with:
+ * `export const Session = sessionKey<ReturnType<typeof makeAuth>>()`, then
+ * `Session.get(c).user` on a guarded route. It is `callerKey()` of `hino/auth` with the
+ * session's type, so on a `@Public()` route it is `inject(Auth).find(c, Session)`.
+ */
+export function sessionKey<A extends BetterAuthInstance>(): CallerKey<SessionOf<A>> {
+  return callerKey<SessionOf<A>>()
+}
+
+export interface BetterAuthOptions<A extends BetterAuthInstance> {
+  /**
+   * Returns the better-auth instance. Runs once at boot in an injection context, so the
+   * database and the secret come from providers: `auth: () => makeAuth(inject(Database).db)`.
+   */
+  auth: () => A | Promise<A>
+  /**
+   * Which roles a session has, for `RolesGuard` and `@Roles()`. The default reads
+   * `user.role`, which better-auth's `admin()` plugin keeps as `admin,support`. `false` is
+   * for an application that checks `@Roles()` with a guard of its own.
+   */
+  roles?: ((session: SessionOf<A>) => readonly string[]) | false
+  /**
+   * The largest body, in bytes, that better-auth's routes read. better-auth has no limit of
+   * its own. Default 1 MB; `false` for none.
+   */
+  bodyLimit?: number | false
+}
+
+/** `user.role` as better-auth's admin plugin stores it: one role, or several with commas. */
+function rolesOfUser(session: unknown): readonly string[] {
+  const role = (session as { user?: { role?: unknown } }).user?.role
+  if (Array.isArray(role)) return role.filter((entry) => typeof entry === 'string')
+  if (typeof role !== 'string') return []
+  return role
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+}
+
+/**
+ * better-auth in a Hino application. The plugin makes the instance from the application's
+ * providers, serves better-auth's own routes under its base path, is the authenticator of
+ * `hino/auth`, so `SignedIn`, `RolesGuard`, `@Public()` and `@Roles()` work, and answers an
+ * `APIError` of an `auth.api.*` call with its status.
+ *
+ * `createApp({ plugins: [betterAuthPlugin({ auth: () => makeAuth(inject(Database).db) })],
+ * guards: [SignedIn, RolesGuard] })`
+ */
+export function betterAuthPlugin<A extends BetterAuthInstance>(options: BetterAuthOptions<A>): Plugin {
+  const { roles = rolesOfUser, bodyLimit: maxBody = 1024 * 1024 } = options
+
+  // The authenticator and the roles rule of hino/auth, so `auth()` is not listed beside this.
+  const base = authPlugin<SessionOf<A>>({
+    authenticator: () => {
+      const instance = inject(BetterAuth)
+      return {
+        async authenticate(c) {
+          // The cookie, or a token in `Authorization` with better-auth's bearer plugin: it
+          // reads both from the headers.
+          const { headers, response } = (await instance.api.getSession({
+            headers: c.req.raw.headers,
+            returnHeaders: true,
+          })) as { headers: Headers; response: SessionOf<A> | null }
+          // better-auth extends a session that is in use and renews its cookie cache, and
+          // then it has cookies to send. Without this the browser keeps the old ones.
+          for (const cookie of headers.getSetCookie()) c.header('set-cookie', cookie, { append: true })
+          return response
+        },
+      }
+    },
+    ...(roles === false ? {} : { roles }),
+  })
+
+  return {
+    name: 'better-auth',
+    providers: [{ provide: BetterAuth, useFactory: options.auth }, ...(base.providers ?? [])],
+    async setup(app) {
+      await base.setup?.(app)
+      const instance = app.get(BetterAuth)
+      // The instance's own base path. The type knows only what was passed, the value is
+      // always there.
+      const { basePath = '/api/auth' } = (await instance.$context).options as { basePath?: string }
+      const path = `${basePath.replace(/\/+$/, '')}/*`
+      // Outside the application's prefix, guards and route table: better-auth's client and
+      // its callback URLs are built from this path, and its routes decide access themselves.
+      const serve = (c: Context) => instance.handler(c.req.raw)
+      if (maxBody === false) app.hono.on(['GET', 'POST'], path, serve)
+      else {
+        const limit = bodyLimit({
+          maxSize: maxBody,
+          // In the shape of better-auth's own errors, which its client reads.
+          onError: (c) =>
+            c.json({ message: 'The request body is too large', code: 'PAYLOAD_TOO_LARGE' }, 413),
+        })
+        app.hono.on(['GET', 'POST'], path, limit, serve)
+      }
+      app.logger.info('better-auth routes', { path })
+    },
+    // A service calls `auth.api.banUser()` and writes no `try`: what better-auth refuses is
+    // answered with its status and message, and its code as a field of the problem.
+    mapError(error) {
+      if (!isAPIError(error) || error.statusCode < 400) return undefined
+      const code = (error.body as { code?: string } | undefined)?.code
+      return new HttpException({ detail: error.message, ...(code ? { code } : {}) }, error.statusCode)
+    },
+  }
+}

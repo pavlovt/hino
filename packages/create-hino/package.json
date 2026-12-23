@@ -1,6 +1,6 @@
 {
   "name": "create-hino",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "Starts a Hino project: pnpm create hino my-app",
   "type": "module",
   "license": "MIT",

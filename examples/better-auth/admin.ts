@@ -37,7 +37,7 @@ export class AdminController {
   }
 
   // better-auth ends the user's sessions too. An id it does not know is an APIError, which
-  // betterAuthRoutes() turns into the response: no `try` here.
+  // the plugin turns into the response: no `try` here.
   @Post('users/:id/ban', ban)
   @HttpCode(204)
   async ban({ params }: Input<typeof ban>, c: Context) {

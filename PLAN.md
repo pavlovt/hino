@@ -12,7 +12,7 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17, 0.16.0 for M19, 0.17.0 for M23, 0.18.0 for M11, 0.19.0 for M12, 0.17.0 for M23, 0.20.0 for M24.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17, 0.16.0 for M19, 0.17.0 for M23, 0.18.0 for M11, 0.19.0 for M12, 0.17.0 for M23, 0.20.0 for M24, 0.21.0 for M25.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
 M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 is done (0.18.0). M12 is done (0.19.0).
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
@@ -24,8 +24,7 @@ M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`,
 repository layer for Drizzle) were added the same day. M22 is done (0.13.0), and so is
 `Plugin.middleware`, which was added to it afterwards (0.14.0). M23 is done (0.17.0).
 M24 (`hino/auth`, who the caller is) and M25 (`hino/better-auth`) were added the same day.
-M24 is done (0.20.0). M25 is not started: its probe is done, and `examples/better-auth` has
-the integration written by hand.
+M24 is done (0.20.0). M25 is done (0.21.0).
 The site section was last generated before 0.6.0: the guides added since (streaming,
 middleware, Hino for agents), the examples and the new llms files are not on the site yet.
 
@@ -1520,7 +1519,7 @@ Done, 0.20.0, as the nine steps above. What was decided while building it:
 - Tests: 21 in `test/auth/`, and the type file. Not built, as planned: `firstOf()`,
   `hino/jwk`, `@Permission()`.
 
-**M25. Sign-in with better-auth: `hino/better-auth`.** Users, passwords, sessions, OAuth
+**M25. Sign-in with better-auth: `hino/better-auth`. Done, 0.21.0.** Users, passwords, sessions, OAuth
 and the rest are [better-auth](https://www.better-auth.com)'s. The plugin does four things:
 it makes the better-auth instance from the application's providers, serves its routes, is
 M24's authenticator, and maps its errors. It does not wrap better-auth's options: the
@@ -1746,6 +1745,42 @@ range more often than Hino releases.
 
 A minor version.
 
+Done, 0.21.0, as steps 2 to 8 above. What was decided while building it:
+
+- **The plugin is `auth()` of M24 with two things added**: the provider of the instance
+  in front of M24's providers, and a `setup` that runs M24's boot checks and then mounts
+  the routes. Its name is `better-auth`. `auth()` beside it stops the boot, by M22's rule.
+- **The instance's type reaches a service through `betterAuthToken<AuthInstance>()`**,
+  which the sketch above does not have. `BetterAuth` is one token, typed with the
+  plugin's own small interface; the function returns the same token with the
+  application's type, as `sessionKey()` does for the key. So `inject(BetterAuth).api
+  .banUser()` is typed and nothing is cast in the application.
+- **`sessionKey` is not in the file that better-auth's CLI reads**, as the sketch has it:
+  `hino/better-auth` imports `hino/auth`, which has decorated classes. The example keeps
+  the two typed names in `session.ts`, and the guide says why `makeAuth` is alone.
+- **`roles` may be `false`.** The default rule means the plugin always has one, and M24
+  then stops the boot for `@Roles()` on a route without `RolesGuard`. `false` is the way
+  out for an application with a roles guard of its own. The default rule also takes an
+  array, and trims the parts of `admin, support`.
+- **The body limit answers in better-auth's shape**, `{ message, code:
+  'PAYLOAD_TOO_LARGE' }` with 413, because its client reads that.
+- **A base path with a slash at the end** is taken without it.
+- **`mapError` leaves an `APIError` below 400 alone**: a redirect that an `auth.api.*`
+  call throws is not an HTTP error.
+- **No `challenge`.** A session in a cookie has no `WWW-Authenticate` scheme.
+- **The plugin imports one thing from better-auth**, `isAPIError` from
+  `better-auth/api`. The instance is typed by an interface of the plugin's own
+  (`handler`, `api.getSession`, `$context`, `$Infer`), so a stand-in fits in a test.
+- **The guide is a page of its own**, `docs/better-auth.md`, and `docs/auth.md` has a
+  short part that points to it. The page was too long to be a part. It is not marked
+  experimental: step 1 has its answers. It names the one version that was run.
+- **`examples/better-auth`**: `session.ts` went from 113 lines to the two typed names.
+  Its eight tests are unchanged and pass; a ninth uses `signedInAs()`.
+- Tests: 14 in `test/better-auth/`, on the real better-auth with its memory adapter, and
+  a type file. `vi.spyOn(auth.api, 'getSession')` counts the reads. Step 7's "leaves
+  nothing open" is a test that `app.close()` resolves; the instance has nothing to close.
+- Not run, as before: the example's `main.ts` against a PostgreSQL server.
+
 ### Open items from finished milestones
 
 - `bench/` compares Hino with plain Hono only; the comparison with Nest is missing.
@@ -1769,9 +1804,8 @@ tested on the version applications use.
    Its addition, `Plugin.middleware`, is done too.
 6. **M23** (`hino/drizzle`), done.
 7. **M16**, **M17**, **M19**, **M11** and **M12**, done.
-8. **M24** (`hino/auth`), done. Then **M25** (`hino/better-auth`), which is built on it.
-   M25 does not need M23: it takes M21's plain `Database`. Its step 1, the probe, is done,
-   and it was done before M24, so M24's key was written knowing the session's type.
+8. **M24** (`hino/auth`) and **M25** (`hino/better-auth`), done. M25's probe was done
+   before M24, so M24's key was written knowing the session's type.
 9. **M18** after v1.
 
 ## Performance rules

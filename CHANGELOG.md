@@ -2,6 +2,27 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.21.0
+
+Sign-in with better-auth. New guide: [Sign-in with better-auth](docs/better-auth.md).
+Example: `examples/better-auth`, now on the plugin.
+
+- `hino/better-auth`: `betterAuthPlugin({ auth, roles, bodyLimit })` puts
+  [better-auth](https://www.better-auth.com) in an application. `auth` is a function that
+  returns the result of `betterAuth()`; it runs at boot and can `inject()` the database.
+  `better-auth` is an optional peer dependency, `>=1.7.0 <2.0.0`.
+- The plugin serves better-auth's own routes under the instance's base path, outside the
+  application's prefix, guards and route table, with a body limit of 1 MB in front.
+- It is the authenticator of `hino/auth`: `SignedIn`, `RolesGuard`, `@Public()` and
+  `@Roles()` work with better-auth's session, which is read when a guard asks and once for
+  a request. Cookies that better-auth renews are added to the response.
+- `@Roles()` reads `user.role` of better-auth's `admin()` plugin by default.
+- `sessionKey<AuthInstance>()`: the typed key for `{ user, session }`, with the fields of
+  the instance's plugins. `betterAuthToken<AuthInstance>()`: the token of the instance, for
+  a service that calls `auth.api.*`.
+- An `APIError` of an `auth.api.*` call is answered as a problem with its status, message
+  and `code`.
+
 ## 0.20.0
 
 Who the caller is. New guide: [Authentication](docs/auth.md). Example: `examples/auth-jwt`,

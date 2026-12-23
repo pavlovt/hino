@@ -5,8 +5,9 @@ A small project: accounts, a user's own notes and an admin area.
 serves the sign-in routes. Hino's guards decide who reaches a handler. The database is
 PostgreSQL through Drizzle, shared by both.
 
-Hino has no package for better-auth yet. `session.ts` is the whole integration, written by
-hand.
+`betterAuthPlugin()` of `hino/better-auth` joins the two: it serves better-auth's routes and
+reads the session for the guards `SignedIn` and `RolesGuard` of `hino/auth`. The guide is
+[docs/better-auth.md](../../docs/better-auth.md).
 
 | File                | What it is                                                                       |
 | ------------------- | -------------------------------------------------------------------------------- |
@@ -18,10 +19,10 @@ hand.
 | `migrations/`       | written by `drizzle-kit generate`, committed, never edited by hand               |
 | `config.ts`         | the environment variables, checked at boot                                       |
 | `database.ts`       | the `Database` provider and the `Repository` base class                          |
-| `session.ts`        | the instance as a provider, the typed session, two guards, better-auth's routes  |
+| `session.ts`        | the session and the instance, with the types of this application's better-auth   |
 | `notes.ts`          | a service and a controller: the notes of the signed-in user                      |
 | `admin.ts`          | routes for admins, which call better-auth's own endpoints                        |
-| `app.ts`            | the account routes, and the application's options                                |
+| `app.ts`            | the account routes, and the application's options with the plugin                |
 | `app.test.ts`       | the same app on PGlite, PostgreSQL in memory, signing up and in as a client does |
 | `main.ts`           | starts the app                                                                   |
 
@@ -84,8 +85,10 @@ pnpm exec drizzle-kit generate --name=what_changed
 - **The session is read in a guard, not in middleware.** A public route, the health endpoint
   and a `404` cost no query. A public route that wants the session asks for it:
   `GET /status` does.
-- **The cookie that better-auth renews must reach the response.** `Sessions` in `session.ts`
-  passes it on. A test changes a session so that it is due, and checks the header.
+- **The cookie that better-auth renews must reach the response.** The plugin passes it on.
+  A test changes a session so that it is due, and checks the header.
+- **In a test that is not about sign-in, `signedInAs()` of `hino/auth` is the session**, and
+  nobody signs up. The last test does that.
 - **better-auth's routes are not in `app.routes()`**, so `requireGuards` does not look at
   them and they are not in an OpenAPI document. Their errors are better-auth's JSON, not
   problem+json.

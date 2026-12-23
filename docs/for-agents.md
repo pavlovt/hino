@@ -306,7 +306,9 @@ const app = await createApp({
 ```
 
 In a test, `signedInAs(user)` in `overrides` is the caller, with no token. Hino stores no
-users: for sign-up, passwords and sessions see `examples/better-auth`. See
+users: for sign-up, passwords and sessions use better-auth with `betterAuthPlugin()` of
+`hino/better-auth`, which is the authenticator for the same two guards
+([Sign-in with better-auth](better-auth.md), `examples/better-auth`). See
 [Authentication](auth.md) and `examples/auth-jwt`.
 
 ## `experimentalDecorators` in `tsconfig.json`

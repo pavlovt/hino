@@ -3,33 +3,39 @@
  * area. better-auth keeps the users, passwords and sessions and serves the sign-in routes;
  * Hino's guards, `@Public()` and `@Roles()` decide who reaches a handler.
  *
- * Guides: docs/guards.md, docs/plugins.md, docs/repositories.md. The files: README.md.
+ * Guides: docs/better-auth.md, docs/auth.md, docs/repositories.md. The files: README.md.
  *
  * Not like Nest: no Passport, no strategy class, no `AuthModule.forRoot()` and no
- * `@Session()` parameter. session.ts is the whole integration: a provider, a typed request
- * value, two guards and a plugin of a few lines. Hino has no package for better-auth yet.
+ * `@Session()` parameter. `betterAuthPlugin()` of `hino/better-auth` serves better-auth's
+ * routes and reads the session for the guards of `hino/auth`. better-auth's configuration
+ * stays a plain `betterAuth()` call, in auth.ts.
  */
 import { type AppOptions, Controller, createApp, Get, type Input, inject, Public } from 'hino'
+import { Auth, RolesGuard, SignedIn } from 'hino/auth'
+import { betterAuthPlugin } from 'hino/better-auth'
 import { databaseErrors } from 'hino/drizzle'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { AdminController, User } from './admin.js'
+import { makeAuth } from './auth.js'
+import { Env } from './config.js'
+import { Database } from './database.js'
 import { NoteController } from './notes.js'
-import { betterAuthRoutes, RolesGuard, Session, Sessions, SignedIn } from './session.js'
+import { Session } from './session.js'
 
 const status = { response: z.object({ signedIn: z.boolean(), name: z.string().optional() }) }
 const me = { response: User }
 
 @Controller()
 export class AccountController {
-  private sessions = inject(Sessions)
+  private auth = inject(Auth)
 
   // No guard runs for a public route, so the handler asks for the session itself.
   @Public()
   @Get('status', status)
   async status(_input: Input<typeof status>, c: Context) {
-    const session = await this.sessions.read(c)
-    return { signedIn: session !== null, name: session?.user.name }
+    const session = await this.auth.find(c, Session)
+    return { signedIn: session !== undefined, name: session?.user.name }
   }
 
   // The guard has run: the session is there, and it has a type.
@@ -41,9 +47,21 @@ export class AccountController {
 
 export const options = {
   controllers: [AccountController, NoteController, AdminController],
-  // Sign-up, sign-in and sign-out are better-auth's own routes, under /api/auth.
-  plugins: [betterAuthRoutes()],
-  // For every route that is not @Public(), in this order.
+  plugins: [
+    // Sign-up, sign-in and sign-out are better-auth's own routes, under /api/auth. The plugin
+    // serves them, and reads the session when a guard asks.
+    betterAuthPlugin({
+      // At boot, so the database and the secret come from providers.
+      auth: () => {
+        const env = inject(Env)
+        return makeAuth(inject(Database).db, { secret: env.BETTER_AUTH_SECRET, url: env.BETTER_AUTH_URL })
+      },
+      // better-auth's routes take small JSON bodies. The default is 1 MB.
+      bodyLimit: 100_000,
+    }),
+  ],
+  // For every route that is not @Public(), in this order. SignedIn answers 401 without a
+  // session, and RolesGuard checks @Roles() against `user.role`.
   guards: [SignedIn, RolesGuard],
   // Boot fails if a route has neither a guard nor @Public().
   requireGuards: true,

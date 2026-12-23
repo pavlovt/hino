@@ -36,6 +36,7 @@ const MODULES = [
   { from: 'hino/drizzle/zod' },
   { from: 'hino/auth' },
   { from: 'hino/auth/jwt' },
+  { from: 'hino/better-auth' },
   { from: 'hono', only: ['Context', 'Hono', 'MiddlewareHandler', 'Next'] },
   { from: 'zod', only: ['z'] },
 ]

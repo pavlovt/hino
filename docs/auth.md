@@ -234,11 +234,34 @@ openapi({
 })
 ```
 
+## With better-auth
+
+`betterAuthPlugin()` of `hino/better-auth` is an authenticator over better-auth's session.
+It also serves better-auth's routes for sign-up, sign-in and the rest, so the application
+has users and sessions without writing them.
+
+```ts no-check
+import { betterAuthPlugin, sessionKey } from 'hino/better-auth'
+
+export const Session = sessionKey<ReturnType<typeof makeAuth>>() // { user, session }
+
+const app = await createApp({
+  controllers,
+  plugins: [betterAuthPlugin({ auth: () => makeAuth(inject(Database).db) })],
+  guards: [SignedIn, RolesGuard],
+})
+```
+
+Everything on this page holds for it: the guards, `Session.get(c)` as the caller's key,
+`inject(Auth).find(c, Session)` on a public route, and `signedInAs()` in a test. `@Roles()`
+reads `user.role` of better-auth's `admin()` plugin. See
+[Sign-in with better-auth](better-auth.md).
+
 ## What is not here
 
 - **Users, passwords, sessions, OAuth, password reset.** Use a library that has them and
-  make it the authenticator. `examples/better-auth` does that with
-  [better-auth](https://www.better-auth.com).
+  make it the authenticator. For [better-auth](https://www.better-auth.com) that is done:
+  see below.
 - **Several authenticators tried in turn**, such as a cookie for browsers and a key for
   programs. Write one authenticator that looks at both.
 - **A `@CurrentUser()` parameter.** Hino has no parameter decorators: the handler reads

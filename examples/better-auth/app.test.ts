@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { eq } from 'drizzle-orm'
 import type { App } from 'hino'
+import { signedInAs } from 'hino/auth'
 import { testDatabase } from 'hino/drizzle'
 import { createTestApp } from 'hino/testing'
 import { expect, test, vi } from 'vitest'
@@ -193,4 +194,23 @@ test('without the secret the boot stops', async () => {
   vi.stubEnv('BETTER_AUTH_SECRET', undefined)
   await expect(createTestApp(options)).rejects.toThrow(/BETTER_AUTH_SECRET/)
   vi.unstubAllEnvs()
+})
+
+// A test that is not about sign-in puts a session in the place of the read. The fields are
+// the ones the routes use; better-auth is not asked.
+test('signedInAs() is a session without a sign-up', async () => {
+  const eve = { user: { id: 'eve', email: 'eve@example.com', name: 'eve', role: 'user', banned: false } }
+  const app = await createTestApp({
+    ...options,
+    overrides: [
+      await testDatabase(Database, { migrations }),
+      { provide: Env, useValue: env },
+      signedInAs(eve),
+    ],
+  })
+
+  expect(await (await app.request('/me')).json()).toEqual(eve.user)
+  expect(await (await app.request('/notes')).json()).toEqual([])
+  expect((await app.request('/admin/users')).status).toBe(403)
+  await app.close()
 })

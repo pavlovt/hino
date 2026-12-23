@@ -9,8 +9,8 @@ export interface AuthEnv {
   url: string
 }
 
-// A function of the database, because the database is a provider: session.ts calls this at
-// boot. The adapter reads the tables from the database's `relations`, so it takes no schema.
+// A function of the database, because the database is a provider: the plugin in app.ts calls
+// this at boot. The adapter reads the tables from the database's `relations`, so it takes no schema.
 export const makeAuth = (db: Parameters<typeof drizzleAdapter>[0], env: AuthEnv) =>
   betterAuth({
     baseURL: env.url,
@@ -25,4 +25,4 @@ export const makeAuth = (db: Parameters<typeof drizzleAdapter>[0], env: AuthEnv)
     ],
   })
 
-export type Auth = ReturnType<typeof makeAuth>
+export type AuthInstance = ReturnType<typeof makeAuth>
