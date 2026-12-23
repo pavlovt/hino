@@ -49,12 +49,13 @@
     "format": "biome check --write .",
     "test:e2e": "tsx test/e2e/smoke.ts",
     "bench": "tsx bench/run.ts",
-    "example": "tsx examples/basic-api/main.ts"
+    "example": "tsx examples/basic-api/main.ts",
+    "website": "node scripts/website.mjs"
   },
   "peerDependencies": {
-    "hono": "^4.6.0",
+    "@hono/node-server": ">=1.13.0",
     "esbuild": ">=0.21.0",
-    "@hono/node-server": ">=1.13.0"
+    "hono": "^4.6.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
@@ -63,6 +64,8 @@
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "hono": "^4.6.0",
+    "marked": "^18.4.2",
+    "shiki": "^4.7.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",

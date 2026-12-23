@@ -1,0 +1,97 @@
+# Getting started
+
+Hino adds structure to a [Hono](https://hono.dev) app: controllers, services, validation,
+guards and lifecycle. The result is still a plain Hono instance, so every Hono middleware,
+helper and deployment guide keeps working.
+
+Hino is in development and not on npm yet. This page shows the setup as it will be for 0.1.0.
+
+## Install
+
+```powershell
+pnpm add hino hono @hono/node-server zod
+```
+
+`hono` is a peer dependency. `@hono/node-server` is only needed for `hino/node`. Any
+[Standard Schema](https://standardschema.dev) library works in place of zod.
+
+## TypeScript settings
+
+Hino uses standard decorators. Leave `experimentalDecorators` and `emitDecoratorMetadata`
+off, and make sure decorators are compiled rather than passed through:
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "ESNext.Decorators"],
+    "module": "NodeNext",
+    "strict": true
+  }
+}
+```
+
+See [Build tools](build-tools.md) for esbuild, SWC and Vitest.
+
+## A first app
+
+A service is a class with `@Injectable()`. A controller is a class with `@Controller()`
+whose methods are routes. `inject()` connects them.
+
+```ts
+import { Controller, Get, Injectable, inject, createApp } from 'hino'
+import { listen } from 'hino/node'
+
+@Injectable()
+class Greetings {
+  greet(name: string) {
+    return { message: `Hello, ${name}` }
+  }
+}
+
+@Controller('hello')
+class HelloController {
+  private greetings = inject(Greetings)
+
+  @Get(':name')
+  hello({ params }: { params: { name: string } }) {
+    return this.greetings.greet(params.name)
+  }
+}
+
+const app = await createApp({ controllers: [HelloController] })
+await listen(app, { port: 3000 })
+```
+
+```powershell
+npx tsx main.ts
+```
+
+`GET /hello/Ada` now answers `{"message":"Hello, Ada"}`.
+
+## What `createApp` does
+
+1. Reads the decorators of every controller into a route table. Mistakes such as two
+   handlers for one route stop the boot here, before anything is created.
+2. Creates every singleton: the controllers and everything they inject. A missing provider
+   or a circular dependency stops the boot with the chain that led to it.
+3. Registers each route on Hono as one handler.
+4. Runs `onApplicationBootstrap()` on every provider that has it.
+
+The returned `app` has `app.hono` (the Hono instance), `app.fetch`, `app.request()` for
+tests, `app.routes()`, `app.get(Token)` and `app.close()`.
+
+## Without Node
+
+`hino/node` is a convenience. `app.fetch` is a standard fetch handler:
+
+```ts
+const app = await createApp({ controllers: [HelloController] })
+export default app.hono
+```
+
+## Next
+
+- [Controllers and routes](controllers.md)
+- [Validation and contracts](validation.md)
+- [Coming from Nest](coming-from-nest.md)

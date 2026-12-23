@@ -2,8 +2,18 @@
 
 ## 0.1.0 (unreleased)
 
-- Project scaffold, CI and a toolchain matrix for standard decorators.
-- Metadata layer on `Symbol.metadata`.
-- Dependency injection: `@Injectable`, `inject()`, tokens, value/class/factory/alias
-  providers, singleton, request and transient scopes, cycle and missing-provider errors.
+- Controllers and routes on a plain Hono instance: `@Controller`, `@Get`, `@Post`, `@Put`,
+  `@Patch`, `@Delete`, `@Options`, `@All`, `@Use`, `@HttpCode`, `@Header`, `@Redirect`.
+- Dependency injection: `@Injectable`, `inject()`, tokens, value, class, factory and alias
+  providers, singleton, request and transient scopes, with cycle and missing-provider
+  errors at boot.
+- Contracts: Standard Schema validation for params, query, headers and body, handler types
+  checked against the schemas at compile time, and response filtering.
+- Guards: `@UseGuards`, `@Public`, `@Roles`, `@SetMetadata`, `createDecorator`, global
+  guards, and `requireGuards`.
+- Errors as RFC 9457 `application/problem+json`, with the `HttpException` family.
+- `createConfig`: schema-validated configuration as an injectable token.
+- Lifecycle hooks, a health endpoint, a `Logger`, and a route table from `app.routes()`.
+- `hino/node`: `listen()` with graceful shutdown.
+- `hino/testing`: `createTestApp` with provider overrides.
 - `hino/vite`: plugin that compiles standard decorators under Vite 8 and Vitest 5.

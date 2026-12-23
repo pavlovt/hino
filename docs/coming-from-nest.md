@@ -1,0 +1,90 @@
+# Coming from Nest
+
+Hino keeps Nest's names where the idea is the same, and differs where standard decorators
+or Hono make another shape better. This page lists both.
+
+## The same
+
+| Nest | Hino |
+|---|---|
+| `@Controller('users')` | the same |
+| `@Get()`, `@Post()`, `@Put()`, `@Patch()`, `@Delete()`, `@Options()`, `@All()` | the same |
+| `@HttpCode()`, `@Header()`, `@Redirect()` | the same |
+| `@Injectable({ scope: Scope.REQUEST })` | the same |
+| `{ provide, useValue / useClass / useFactory / useExisting }` | the same |
+| `@UseGuards()`, `CanActivate`, `ExecutionContext` | the same |
+| `@SetMetadata()`, `Reflector.createDecorator()` | `@SetMetadata()`, `createDecorator()` |
+| `HttpException`, `NotFoundException`, `BadRequestException`, ... | the same |
+| `OnApplicationBootstrap`, `OnApplicationShutdown` | the same |
+
+## Different
+
+### Inputs are declared on the route, not on parameters
+
+Standard decorators have no parameter decorators, so there is no `@Body()` or `@Param()`.
+The route decorator takes the schemas, and the handler receives one `input` object and the
+Hono context.
+
+```ts
+// Nest
+@Post(':id/notes')
+create(@Param('id', ParseIntPipe) id: number, @Body() dto: CreateNoteDto) {}
+
+// Hino
+const createNote = { params: z.object({ id: z.coerce.number() }), body: CreateNote }
+
+@Post(':id/notes', createNote)
+create({ params, body }: Input<typeof createNote>, c: Context) {}
+```
+
+The types of `params` and `body` come from the schemas, and the compiler rejects a handler
+that disagrees with them. See [Validation and contracts](validation.md).
+
+### Services are injected with `inject()`
+
+Constructor injection by type needs `emitDecoratorMetadata`. Hino uses a function instead,
+in a field initialiser or in the constructor.
+
+```ts
+// Nest
+constructor(private readonly users: UserService) {}
+
+// Hino
+private users = inject(UserService)
+```
+
+### No modules
+
+A class with `@Injectable()` provides itself the first time something injects it. There is
+no `@Module`, no `imports` and no `exports`. `createApp({ providers })` is only for values,
+factories, replacements, and classes that must exist even though nothing injects them.
+
+### Pipes, interceptors and exception filters
+
+| Nest | Hino |
+|---|---|
+| `ValidationPipe`, `ParseIntPipe` | the route's schemas |
+| Interceptors | Hono middleware with `@Use()` |
+| `ClassSerializerInterceptor` | the route's `response` schema |
+| Exception filters | every error is rendered as `application/problem+json` |
+| Middleware configured in a module | `@Use()` or `createApp({ middleware })` |
+
+### `ExecutionContext`
+
+A guard reads the request from `context.c`, the Hono context. `context.getClass()`,
+`context.getHandler()` and `context.getMetadata(key)` replace `Reflector`.
+
+### `@Public()` is built in
+
+In Nest, `@Public()` is a pattern you write yourself. In Hino it is a decorator with a
+fixed meaning: no guards run for that route. See [Guards and access rules](guards.md).
+
+### Empty results
+
+A handler that returns nothing answers `204 No Content`. Nest answers `200` with an empty
+body.
+
+## Not there
+
+Modules, dynamic modules, pipes, interceptors, exception-filter classes, parameter
+decorators, WebSocket gateways, microservice transports and the CLI are not part of Hino.

@@ -1,0 +1,118 @@
+# Guards and access rules
+
+A guard decides whether a request reaches the handler. Return `true` to continue, `false`
+for a `403`, or throw an exception.
+
+```ts
+import { type CanActivate, type ExecutionContext, Injectable, inject, UnauthorizedException } from 'hino'
+
+@Injectable()
+class AuthGuard implements CanActivate {
+  private sessions = inject(SessionService)
+
+  async canActivate(context: ExecutionContext) {
+    const user = await this.sessions.userFor(context.c.req.header('authorization'))
+    if (!user) throw new UnauthorizedException('Sign in first')
+    context.c.set('user', user)
+    return true
+  }
+}
+```
+
+`context.c` is the Hono context. A guard may be a class (created by Hino, so it can
+`inject()`), an object with `canActivate`, or a plain function.
+
+## Where guards apply
+
+```ts
+const app = await createApp({ controllers, guards: [AuthGuard] }) // every route
+
+@Controller('admin')
+@UseGuards(RolesGuard) // every route of this controller
+class AdminController {
+  @Get('audit')
+  @UseGuards(AuditGuard) // this route
+  audit() {}
+}
+```
+
+They run in that order: app, controller, route. Guards run after middleware and before
+validation.
+
+## Public routes
+
+`@Public()` on a route or a controller means no guards run for it.
+
+```ts
+@Public()
+@Post('login')
+login() {}
+```
+
+## Roles and other metadata
+
+`@Roles()` records what a route needs. Hino does not know your users, so the check is a
+guard of yours:
+
+```ts
+import { ROLES_KEY, Roles } from 'hino'
+
+class RolesGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    const needed = context.getMetadata<string[]>(ROLES_KEY)
+    if (!needed) return true
+    const user = context.c.get('user')
+    return needed.some((role) => user.roles.includes(role))
+  }
+}
+
+@Controller('admin')
+@UseGuards(RolesGuard)
+@Roles('admin')
+class AdminController {
+  @Get('profile')
+  @Roles('admin', 'support') // a route value replaces the controller value
+  profile() {}
+}
+```
+
+For your own rules, `createDecorator` makes a typed decorator and `@SetMetadata` stores any
+value:
+
+```ts
+const Plan = createDecorator<'free' | 'pro'>()
+
+@Plan('pro')
+@Get('export')
+export() {}
+
+// in a guard
+context.getMetadata(Plan.KEY) // 'pro'
+```
+
+## Refuse to boot with an undeclared route
+
+With `requireGuards`, a route that has no guard and is not `@Public()` stops the app from
+starting:
+
+```ts
+const app = await createApp({ controllers, requireGuards: true })
+```
+
+```
+hino: `requireGuards` is on, and these routes have neither a guard nor @Public():
+  GET /reports/export (ReportController.export)
+```
+
+A new route can then never be open by accident.
+
+## Audit the routes
+
+Routes are data. This prints every route with its access rule:
+
+```ts
+for (const route of app.routes()) {
+  const rule = route.public ? 'public' : `${route.guards.length} guard(s)`
+  console.log(route.method, route.path, rule, route.metadata.get(ROLES_KEY) ?? '')
+}
+```

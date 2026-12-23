@@ -1,40 +1,114 @@
+<p align="center"><img src="docs/banner.png" alt="Hino: structure for Hono" width="100%"></p>
+
 # Hino
 
-An application layer for [Hono](https://hono.dev): controllers, dependency injection,
-lifecycle, guards and jobs, with Nest-style decorator names on standard (TC39) decorators.
+**An application layer for [Hono](https://hono.dev).** Controllers, dependency injection,
+validation, guards, lifecycle and jobs, with Nest's decorator names on standard (TC39)
+decorators. No `reflect-metadata`, no `experimentalDecorators`, and the result is still a
+plain Hono app.
 
-> Status: early development. The API below is the target for 0.1.0 and is not complete yet.
-> See [PLAN.md](PLAN.md) for the roadmap.
+> Status: in development, not on npm yet. Everything on this page is implemented and tested.
 
-```ts
-import { Controller, Get, Injectable, inject, createApp } from 'hino'
+```ts file=users.controller.ts
+import { Controller, Get, Injectable, type Input, inject, NotFoundException, Post } from 'hino'
+import { z } from 'zod'
+
+const User = z.object({ id: z.number(), email: z.email() })
 
 @Injectable()
-class GreetingService {
-  greet(name: string) {
-    return { message: `Hello, ${name}` }
+class UserStore {
+  private users = new Map<number, z.infer<typeof User> & { passwordHash: string }>()
+
+  find(id: number) {
+    return this.users.get(id)
+  }
+
+  create(email: string) {
+    const user = { id: this.users.size + 1, email, passwordHash: '...' }
+    this.users.set(user.id, user)
+    return user
   }
 }
 
-@Controller('hello')
-class HelloController {
-  private greetings = inject(GreetingService)
+// One declaration per route: validation, handler types and the response shape.
+const getUser = { params: z.object({ id: z.coerce.number() }), response: User }
+const createUser = { body: z.object({ email: z.email() }), response: User }
 
-  @Get(':name')
-  hello({ params }: { params: { name: string } }) {
-    return this.greetings.greet(params.name)
+@Controller('users')
+export class UserController {
+  private users = inject(UserStore)
+
+  @Get(':id', getUser)
+  get({ params }: Input<typeof getUser>) {
+    const user = this.users.find(params.id)
+    if (!user) throw new NotFoundException(`No user with id ${params.id}`)
+    return user // passwordHash is not in the response schema, so it is not sent
+  }
+
+  @Post('', createUser)
+  create({ body }: Input<typeof createUser>) {
+    return this.users.create(body.email)
   }
 }
-
-const app = await createApp({ controllers: [HelloController] })
-export default app.hono // a plain Hono instance
 ```
+
+```ts file=main.ts
+import { createApp } from 'hino'
+import { listen } from 'hino/node'
+import { UserController } from './users.controller.js'
+
+const app = await createApp({ controllers: [UserController], health: true })
+await listen(app, { port: 3000 }) // graceful shutdown on SIGTERM and SIGINT
+
+// app.hono is a plain Hono instance: mount it, export it, add routes to it.
+```
+
+```ts file=users.test.ts
+import { createTestApp } from 'hino/testing'
+
+const app = await createTestApp({
+  controllers: [UserController],
+  overrides: [{ provide: UserStore, useValue: fakeStore }],
+})
+const response = await app.request('/users/1') // no server needed
+```
+
+## What Hono does not give you, and Hino adds
+
+- **Controllers and dependency injection.** `@Injectable()` classes are created on first
+  use and wired with `inject()`. No modules, nothing to register.
+- **One contract per route.** A [Standard Schema](https://standardschema.dev) (zod, valibot,
+  arktype) validates the request, types the handler and filters the response. A handler
+  whose types disagree with its schemas does not compile.
+- **Guards you can audit.** `@UseGuards`, `@Public`, `@Roles`, and `requireGuards`, which
+  refuses to boot when a route has no access rule. `app.routes()` lists every route with
+  its guards.
+- **Errors as `application/problem+json`**, from Nest-style exception classes.
+- **Typed configuration** checked at boot, with every invalid variable listed at once.
+- **Lifecycle.** Bootstrap and shutdown hooks, a health endpoint, and graceful shutdown
+  on Node.
+- **Testing.** `createTestApp` replaces any provider with a fake.
+
+## What it costs
+
+Everything is decided at boot; a request passes through one closure. Measured in-process
+against plain Hono doing the same work by hand (`pnpm bench`, Node 26, median of 9 rounds):
+
+| Route | plain Hono | Hino | Hino / plain |
+|---|---:|---:|---:|
+| GET, no schema | 512,271 req/s | 494,068 req/s | 96.4% |
+| POST, validated JSON body | 209,767 req/s | 194,949 req/s | 92.9% |
+| GET, guarded | 353,872 req/s | 366,753 req/s | 103.6% |
+
+## Documentation
+
+Start with [Getting started](docs/getting-started.md), or see the [full index](docs/README.md).
+Coming from Nest? Read [Coming from Nest](docs/coming-from-nest.md).
 
 ## Build tools
 
-Hino uses standard decorators and decorator metadata (`Symbol.metadata`), without
-`experimentalDecorators`, `emitDecoratorMetadata` or `reflect-metadata`.
-`pnpm test:toolchains` compiles and runs the same decorated class under each tool:
+Hino uses standard decorators and decorator metadata. `pnpm test:toolchains` runs the same
+decorated class under each tool:
 
 | Tool | Works | Notes |
 |---|---|---|
@@ -42,26 +116,21 @@ Hino uses standard decorators and decorator metadata (`Symbol.metadata`), withou
 | esbuild 0.21+ | yes | `target` below `esnext` |
 | tsx | yes | no configuration |
 | SWC | yes | `jsc.transform.decoratorVersion: "2023-11"` |
-| Vitest 5 / Vite 8 | with a plugin | Oxc only compiles legacy decorators; add `decorators()` from `hino/vite` |
+| Vitest 5 / Vite 8 | with a plugin | add `decorators()` from `hino/vite` |
 | Node.js type stripping | no | Node does not run decorator syntax yet |
-
-```ts
-// vitest.config.ts
-import { defineConfig } from 'vitest/config'
-import { decorators } from 'hino/vite'
-
-export default defineConfig({ plugins: [decorators()] })
-```
 
 ## Development
 
-```sh
+```powershell
 pnpm install
-pnpm test
-pnpm typecheck
-pnpm lint
-pnpm test:toolchains
+pnpm test             # unit and integration tests
+pnpm typecheck        # includes compile-time checks in test/types
+pnpm test:toolchains  # tsc, esbuild, tsx, SWC, Vitest
+pnpm test:e2e         # the example app over real HTTP
+pnpm bench
 ```
+
+The roadmap is in [PLAN.md](PLAN.md).
 
 ## Licence
 

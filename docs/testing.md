@@ -1,0 +1,64 @@
+# Testing
+
+## Requests without a server
+
+`createTestApp` is `createApp` with logging off and an `overrides` list that wins over
+every other provider. `app.request()` sends a request straight to the app.
+
+```ts
+import { createTestApp } from 'hino/testing'
+import { expect, test } from 'vitest'
+
+test('invites a user', async () => {
+  const sent: string[] = []
+  const app = await createTestApp({
+    controllers: [InviteController],
+    overrides: [
+      { provide: Mailer, useValue: { send: (to: string) => sent.push(to) } },
+      { provide: Env, useValue: { REGION: 'test' } },
+      { provide: CLOCK, useValue: () => 0 },
+    ],
+  })
+
+  const response = await app.request('/invites', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'ada@example.com' }),
+  })
+
+  expect(response.status).toBe(201)
+  expect(sent).toEqual(['ada@example.com'])
+  await app.close()
+})
+```
+
+Anything can be replaced: classes, tokens and configuration. The real `Mailer` is never
+created.
+
+## One service
+
+A service is a plain class, so for a unit test create the app with only that provider and
+fakes for what it injects:
+
+```ts
+const app = await createTestApp({
+  providers: [UserService],
+  overrides: [{ provide: Database, useValue: fakeDb }],
+})
+const users = app.get(UserService)
+```
+
+## Vitest and Vite
+
+Vitest 5 and Vite 8 compile TypeScript with Oxc, which leaves standard decorators
+untouched, and the test fails with a syntax error. Add the plugin:
+
+```ts
+// vitest.config.ts
+import { decorators } from 'hino/vite'
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({ plugins: [decorators()] })
+```
+
+It needs `esbuild` installed. See [Build tools](build-tools.md).
