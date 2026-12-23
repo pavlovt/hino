@@ -26,7 +26,7 @@ const app = await createApp({
 |---|---|
 | path and method | the route; `:id` becomes `{id}` |
 | path, query, header and cookie parameters | the `params`, `query`, `headers` and `cookies` schemas |
-| request body | the `body` schema |
+| request body | the `body` schema, as `application/json`. As `multipart/form-data` when the schema has a file in it (`z.file()`). Not required when the schema takes a request without a body |
 | success response | the `response` schema, with the route's status (`201` for `@Post`, or `@HttpCode`) |
 | one response for each status | the `responses` map; a `null` entry is a response without a body |
 | `400` response | added when the route validates anything |
@@ -34,6 +34,7 @@ const app = await createApp({
 | `415` response | added when the route has a `body` schema |
 | `403` response | added when the route has guards |
 | `401` response and `security` | added to guarded routes when you pass `security` |
+| | a status that the route declares in `responses` keeps its own schema |
 | tag | the controller's name without `Controller` |
 | `operationId` | `ControllerName_method` |
 

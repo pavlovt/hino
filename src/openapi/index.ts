@@ -191,6 +191,38 @@ function toOpenApiPath(path: string): { path: string; params: string[] } {
   return { path: out, params }
 }
 
+/** Whether a body schema takes a request without a body, so that the body is optional. */
+function acceptsNothing(schema: StandardSchemaV1): boolean {
+  try {
+    const result = schema['~standard'].validate(undefined)
+    if (result instanceof Promise) {
+      result.catch(() => {})
+      return false
+    }
+    return !result.issues
+  } catch {
+    return false
+  }
+}
+
+/** Whether an object schema has a file among its fields: `z.file()`, or a list of them. */
+function hasFile(schema: JsonSchema, components: Record<string, JsonSchema>): boolean {
+  const resolve = (value: unknown): JsonSchema | undefined => {
+    if (typeof value !== 'object' || value === null) return undefined
+    const ref = (value as JsonSchema).$ref
+    if (typeof ref !== 'string') return value as JsonSchema
+    return components[ref.replace('#/components/schemas/', '')]
+  }
+  const isFile = (value: unknown): boolean => {
+    const field = resolve(value)
+    if (!field) return false
+    if (field.format === 'binary' || field.contentEncoding === 'binary') return true
+    return field.type === 'array' && isFile(field.items)
+  }
+  const properties = resolve(schema)?.properties
+  return typeof properties === 'object' && properties !== null && Object.values(properties).some(isFile)
+}
+
 class Builder {
   readonly schemas: Record<string, JsonSchema> = { Problem: PROBLEM, ValidationProblem: VALIDATION_PROBLEM }
 
@@ -452,7 +484,17 @@ export function createOpenApiDocument(
         ...(route.version === undefined ? {} : { 'x-api-version': route.version }),
         ...(requestParameters.length ? { parameters: requestParameters } : {}),
         ...(body
-          ? { requestBody: { required: true, content: { 'application/json': { schema: body } } } }
+          ? {
+              requestBody: {
+                required: schemas.body ? !acceptsNothing(schemas.body) : true,
+                // A file is no part of JSON: a body with one is a form, and only that.
+                content: {
+                  [hasFile(body, builder.schemas) ? 'multipart/form-data' : 'application/json']: {
+                    schema: body,
+                  },
+                },
+              },
+            }
           : {}),
         responses,
         ...(guarded && security?.length ? { security } : {}),

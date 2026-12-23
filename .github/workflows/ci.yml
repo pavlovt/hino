@@ -37,7 +37,7 @@ jobs:
       - run: pnpm test:e2e
       - run: pnpm check:migrations
       - run: pnpm check:starter
-      - run: pnpm build
+      - run: pnpm check:pack
 
   # Fails when the coverage of `src` falls under the thresholds in vitest.config.ts.
   coverage:

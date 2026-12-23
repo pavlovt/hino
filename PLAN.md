@@ -8,8 +8,10 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-23, at 0.23.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. Open: publishing to npm (nothing is
+Status on 2026-12-23, at 0.24.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. 0.23.1 and 0.24.0 are the fixes and the
+additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what of them
+was left alone is under 0.24.0 in "Open items from finished milestones". Open: publishing to npm (nothing is
 published, and it waits for a go-ahead), a benchmark against Nest, and M18. The list is
 under "Open items from finished milestones".
 
@@ -47,6 +49,7 @@ The version follows the milestones:
 | 0.21.0 | M25 |
 | 0.21.1, 0.21.2, 0.22.0 | Fixes from a review, a security review and an audit of the whole project |
 | 0.23.0 | M26 |
+| 0.23.1, 0.24.0 | Fixes and additions from a second audit and a review of the whole project |
 
 M21 has no version of its own.
 
@@ -1989,6 +1992,21 @@ relations in one call. A transaction does the last one.
 - CI runs `pnpm test:e2e`, Node 26 and the `postgres` job, and all of them pass on GitHub
   (run of 2026-12-23, at 0.23.0).
 - 0.1.0 was never published to npm; publishing still waits for a go-ahead.
+- 0.24.0: of the second audit (`AUDIT.md`), these were not done. None was reproduced as a
+  fault that an application meets in ordinary use, and each is a change of its own:
+  the `Content-Type` patterns that take `application/json-x` as JSON (M1); a stream whose
+  client never reads its first event, and a handler that ignores its signal before the
+  first event (M5); `useExisting` in a circle, and the scope of an alias for `inject.lazy`
+  (M7); the range of cursor values for `smallint`, `bigint` and dates, a `real` column as
+  the version, and the targets of `upsert()` (M8); a `$defs` name used for two different
+  schemas inside one wrapper, and `?version=` beside a pinned `apiVersion` (M9); listeners
+  for event names that are made up at run time (M11); cron expressions checked at `setup`,
+  and the lock times as options (M12); the numbers of `Queues.add()` and `@Consume()`
+  (M13); and the low ones L1 to L8. Of what it listed as missing: log redaction, signed
+  cursors, more PostgreSQL error codes, and Dependabot with `pnpm audit` in CI.
+- The dead branch in `tools()` of `hino/mcp`: "is a path parameter and a field of another
+  schema" cannot be reached, since the path's parameters are read before `query` and
+  `body` are.
 
 ### Order of the open milestones
 

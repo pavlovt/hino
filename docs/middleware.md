@@ -131,7 +131,7 @@ The size of a request body needs no middleware: `createApp({ bodyLimit })` and
 | Time limit | `timeout(ms)` from `hono/timeout` | controller or route | answers `504` |
 | Compression | `compress()` from `hono/compress` | app | |
 | ETag | `etag()` from `hono/etag` | controller or route | for `GET` routes |
-| JWT | none: `jwtAuth()` from `hino/auth/jwt` | app | an authenticator, not middleware: see [Authentication](auth.md). For keys from a JWKS URL, `jwk()` from `hono/jwk` with a guard, as below |
+| JWT | none: `jwtAuth()` from `hino/auth/jwt` | app | an authenticator, not middleware: see [Authentication](auth.md). For keys from a JWKS URL, its `jwks` option: see [Tokens of an identity provider](auth.md#tokens-of-an-identity-provider) |
 | Fixed token or password | `bearerAuth()` from `hono/bearer-auth`, `basicAuth()` from `hono/basic-auth` | controller or route | enough for an admin page or the API docs page |
 | Allow or deny addresses | `ipRestriction()` from `hono/ip-restriction` | app or controller | needs `getConnInfo` from `@hono/node-server/conninfo` |
 | `Server-Timing` header | `timing()` from `hono/timing` | app | |

@@ -169,6 +169,7 @@ pnpm test:toolchains  # tsc, esbuild, tsx, SWC, Vitest
 pnpm test:e2e         # the example app over real HTTP
 pnpm check:migrations # examples/drizzle: its migrations match its schema
 pnpm check:starter    # the project that create-hino makes installs, builds and runs
+pnpm check:pack       # the package has every file that `exports` names, and nothing else
 pnpm bench
 ```
 

@@ -181,6 +181,7 @@ mcp({
 | `middleware` | Hono middleware in front of the endpoint |
 | `allowedOrigins`, `allowedHosts` | the `Origin` and `Host` values the endpoint answers to |
 | `toJsonSchema` | JSON Schema for a schema library that does not make it itself |
+| `apiVersion` | the version of the API that the tools call, for routes with several |
 | `bodyLimit` | the largest request body the endpoint reads, in bytes. Default 1 MB; `false` for none. The app's own `bodyLimit` does not cover the endpoint |
 
 **An endpoint that a browser can reach**, on localhost too, should have `allowedOrigins`.
@@ -252,7 +253,9 @@ const message = await client.beta.messages.toolRunner({
 - **No session and no stream.** Each request to the endpoint is answered by itself, with
   JSON, so the app can run as several instances with no shared state. The server sends
   nothing on its own: no progress messages, no notice that the list of tools changed.
-- **A route with several versions is one tool**, for the first version listed.
+- **A route with several versions is one tool**, for the first version listed, or for the
+  one of `apiVersion`: `mcp({ ..., apiVersion: '2' })` and `tools(app, { apiVersion: '2' })`
+  give the tools of version 2 and of the routes without a version.
 - **Middleware of the app runs twice** for a tool call: once for the request to `/mcp` and
   once for the request to the route. A rate limit counts both.
 

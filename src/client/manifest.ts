@@ -14,17 +14,32 @@ function versionHeaders(app: App, version: string | undefined): { headers?: Reco
   return {}
 }
 
+export interface ClientManifestOptions {
+  /**
+   * The version that a handler with several is called with: its route of this version, and
+   * the routes without a version. Without it, the first version listed. As `apiVersion` of
+   * `createOpenApiDocument()`.
+   */
+  apiVersion?: string
+}
+
 /**
  * The paths and methods behind a client, for the same map of controllers the client's type uses:
  * `createClientManifest(app, { users: UserController })`. Write the result to a JSON file
  * when the client runs elsewhere.
  */
-export function createClientManifest(app: App, controllers: Record<string, Class>): ClientManifest {
+export function createClientManifest(
+  app: App,
+  controllers: Record<string, Class>,
+  options: ClientManifestOptions = {},
+): ClientManifest {
+  const { apiVersion } = options
   const manifest: ClientManifest = {}
   for (const [group, controller] of Object.entries(controllers)) {
     const routes: ClientManifest[string] = {}
     for (const route of app.routes()) {
       if (route.controller !== controller || typeof route.handlerName !== 'string') continue
+      if (apiVersion !== undefined && route.version !== undefined && route.version !== apiVersion) continue
       // A page is for a browser, not for the client.
       if (route.kind === 'view') continue
       // `@All` has no single method, and a second route of the same handler has no second name.

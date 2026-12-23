@@ -50,8 +50,25 @@ request. See [Authentication](auth.md#tests).
 
 ## One service
 
-A service is a plain class, so for a unit test create the app with only that provider and
-fakes for what it injects:
+A class with `inject()` fields cannot be made with `new UserService(fakeDb)`.
+`createService()` is that call: it makes the service with fakes for what it injects, and
+nothing else.
+
+```ts
+import { createService } from 'hino/testing'
+
+const users = createService(UserService, {
+  overrides: [{ provide: Database, useValue: fakeDb }],
+})
+expect(await users.find(1)).toEqual({ id: 1, name: 'Ada' })
+```
+
+What the service injects and no override replaces is the real provider, made the same way.
+There is no app: no routes, no plugins, and `onApplicationBootstrap()` is not called. The
+logger is silent. Every call makes a new service, so tests share nothing.
+
+It does not wait for anything, so a provider with an async factory needs an app, and so
+does a service that the lifecycle hooks or a plugin are part of:
 
 ```ts
 const app = await createTestApp({

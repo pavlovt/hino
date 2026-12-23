@@ -93,6 +93,12 @@ export interface ToolsOptions {
    * ArkType do. Called with the schema and `'input'` or `'output'`.
    */
   toJsonSchema?: (schema: StandardSchemaV1, direction: 'input' | 'output') => JsonSchema | undefined
+  /**
+   * The version that a tool of a handler with several versions calls: its route of this
+   * version. Routes without a version are tools either way. Without it, the first version
+   * listed. As `apiVersion` of `createOpenApiDocument()`.
+   */
+  apiVersion?: string
 }
 
 const describe = (route: RouteInfo) => `${route.controller.name}.${String(route.handlerName)}`
@@ -161,6 +167,8 @@ export function tools(app: App, options: ToolsOptions = {}): ToolInfo[] {
     // A handler with several versions, or several paths, has several rows. The first one is the tool.
     const handlers = seen.get(route.controller) ?? new Set()
     if (!tool || handlers.has(route.handlerName)) continue
+    const { apiVersion } = options
+    if (apiVersion !== undefined && route.version !== undefined && route.version !== apiVersion) continue
     seen.set(route.controller, handlers.add(route.handlerName))
     const where = describe(route)
 

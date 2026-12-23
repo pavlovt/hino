@@ -444,7 +444,7 @@ transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md
 | Nest | Hino |
 |---|---|
 | `ConfigModule`, `ConfigService.get('PORT')` | `createConfig(schema)`, then `inject(Env).PORT` ([Configuration](configuration.md)) |
-| `Test.createTestingModule().overrideProvider()` | `createTestApp({ controllers, overrides })` from `hino/testing` ([Testing](testing.md)) |
+| `Test.createTestingModule().overrideProvider()` | `createTestApp({ controllers, overrides })` from `hino/testing`, or `createService(UserService, { overrides })` for one service without an app ([Testing](testing.md)) |
 | `@nestjs/schedule`, `ScheduleModule.forRoot()` | `@Cron()`, `@Interval()`, `@Timeout()` and the `schedule()` plugin from `hino/schedule` ([Scheduled jobs](jobs.md)) |
 | `@nestjs/event-emitter` | `createEvent()`, `@OnEvent()` and the `events()` plugin from `hino/events` ([Events](events.md)) |
 | `@nestjs/bullmq`, `@Processor()` | `createQueue()`, `@Consume()` and the `queues()` plugin from `hino/queue` ([Queues](queues.md)) |

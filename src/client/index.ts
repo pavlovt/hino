@@ -60,9 +60,12 @@ type Declared<I> = '~schemas' extends keyof I
 
 type Simplify<T> = { [K in keyof T]: T[K] } & {}
 
+/** A body may always be a form that the caller filled in: the server reads its fields. */
+type OrForm<K, T> = K extends 'body' ? T | FormData | URLSearchParams : T
+
 type Shape<D> = Simplify<
-  { [K in keyof D as {} extends D[K] ? never : K]: D[K] } & {
-    [K in keyof D as {} extends D[K] ? K : never]?: D[K]
+  { [K in keyof D as {} extends D[K] ? never : K]: OrForm<K, D[K]> } & {
+    [K in keyof D as {} extends D[K] ? K : never]?: OrForm<K, D[K]>
   } & { [K in Exclude<PartKey, keyof D>]?: LooseInput[K] }
 >
 
@@ -185,6 +188,31 @@ function buildPath(path: string, params: Record<string, unknown> = {}): string {
   )
 }
 
+const isBlob = (value: unknown): value is Blob => typeof Blob !== 'undefined' && value instanceof Blob
+
+/**
+ * The body as a form, when it is one: a `FormData` or `URLSearchParams` as it is, and an
+ * object with a file in it as `multipart/form-data`, since JSON has no word for a file.
+ */
+function formOf(body: unknown): FormData | URLSearchParams | undefined {
+  if (typeof FormData !== 'undefined' && body instanceof FormData) return body
+  if (body instanceof URLSearchParams) return body
+  if (typeof body !== 'object' || body === null || Array.isArray(body) || isBlob(body)) return undefined
+  const entries = Object.entries(body)
+  if (!entries.some(([, value]) => isBlob(value) || (Array.isArray(value) && value.some(isBlob)))) {
+    return undefined
+  }
+  const form = new FormData()
+  for (const [name, value] of entries) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item === undefined || item === null) continue
+      if (isBlob(item)) form.append(name, item)
+      else form.append(name, typeof item === 'object' ? JSON.stringify(item) : String(item))
+    }
+  }
+  return form
+}
+
 function buildQuery(query: Record<string, unknown> = {}): string {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) {
@@ -284,8 +312,18 @@ export function createClient<Api extends Record<string, ControllerClass>>(
     }
     const init: RequestInit = { method: route.method, headers, signal: callOptions.signal }
     if (input.body !== undefined) {
-      headers['content-type'] ??= 'application/json'
-      init.body = JSON.stringify(input.body)
+      const form = formOf(input.body)
+      if (form instanceof FormData) {
+        // `fetch` writes the content type of a multipart body itself, with its boundary.
+        delete headers['content-type']
+        init.body = form
+      } else if (form) {
+        headers['content-type'] = 'application/x-www-form-urlencoded;charset=UTF-8'
+        init.body = form.toString()
+      } else {
+        headers['content-type'] ??= 'application/json'
+        init.body = JSON.stringify(input.body)
+      }
     }
     const response = await send(
       `${base}${buildPath(route.path, input.params)}${buildQuery(input.query)}`,

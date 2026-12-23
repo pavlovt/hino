@@ -1,6 +1,6 @@
 {
   "name": "hino",
-  "version": "0.23.1",
+  "version": "0.24.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -28,6 +28,7 @@
     "dist",
     "docs/*.md",
     "docs/*.txt",
+    "docs/banner.png",
     "examples"
   ],
   "exports": {
@@ -111,6 +112,7 @@
     "check:guides": "node scripts/check-guides.mjs",
     "check:migrations": "node scripts/check-migrations.mjs",
     "check:starter": "node scripts/check-starter.mjs",
+    "check:pack": "node scripts/check-pack.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

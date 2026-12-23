@@ -2,6 +2,32 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.24.0
+
+What the review and the second audit of the project named as missing (`REVIEW.md`,
+`AUDIT.md`).
+
+- `hino/testing`: `createService(UserService, { overrides })` makes one service for a unit
+  test, with fakes for what it injects. It is the constructor call that a class with
+  `inject()` fields cannot have: no app, no routes, no hooks.
+- `hino/auth/jwt`: `jwtAuth({ jwks: { url, algorithms } })` verifies tokens with the keys
+  that an identity provider publishes, by the token's `kid`. The keys are fetched with the
+  first token, kept for ten minutes, and fetched again for a `kid` they lack, so a rotated
+  key is found at once. `secret` and `alg` are as before.
+- `hino/client`: a body with a `File` or `Blob` in it is sent as `multipart/form-data`, and
+  `body` may be a `FormData` or a `URLSearchParams`. It was always sent as JSON.
+- `hino/openapi`: a body schema with a file in it is documented as `multipart/form-data`,
+  and a body that may be left out is not `required`.
+- `createClientManifest(app, controllers, { apiVersion })`, `tools(app, { apiVersion })` and
+  `mcp({ apiVersion })` choose the version of a handler that has several, as
+  `createOpenApiDocument()` does. Without it they take the first, as before.
+- `SECURITY.md`: how to report a vulnerability.
+- `pnpm check:pack`, also in CI: the package holds every file that `exports` names, and
+  nothing of the repository that is not for a user. `docs/banner.png`, which the README
+  shows, is in the package now.
+- `pnpm test:coverage`, also in CI, with thresholds a little under what is measured:
+  98% of lines and 91% of branches of `src`.
+
 ## 0.23.1
 
 Fixes for what a second audit of the whole project found (`AUDIT.md`). Each has a test in
