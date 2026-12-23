@@ -2,6 +2,11 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.6.0
+
+- Hino now needs Hono 5 (`hono ^5.0.0`) and Node 22.12 or later, which is Hono 5's own minimum.
+  An application on Hono 4 stays on Hino 0.5. Nothing in Hino's API changed.
+
 ## 0.5.0
 
 - `hino/client`: `createClient` calls routes through the controllers' methods, with input and

@@ -1,29 +1,21 @@
 # Plan: Hino, an application layer for Hono
 
-**First: move to Hono 5.** Added on 2026-12-23, not started, and it comes before every open
-milestone. Hino's peer range is `hono ^4.6.0`, so an application on Hono 5 cannot install
-it; Brace CMS is on Hono 5.0.1.
-
-- Change the peer range and the dev dependency to `hono ^5.0.0`. Open: whether `^4.6.0`
-  stays in the range as well.
-- Hono 5 needs Node >= 22.12, so `engines.node` rises from `>=22` to match.
-- Check `@hono/node-server` and `@hono/swagger-ui` against Hono 5, and raise their ranges
-  if they need it.
-- Run everything on Hono 5: `pnpm typecheck`, `pnpm test`, `pnpm test:toolchains`,
-  `pnpm test:e2e` and `pnpm bench`, then update the docs and the benchmark table.
-- Known on 2026-12-23: the unit tests pass with Hono 5.0.1 in place of Hono 4 (56 tests;
-  the BullMQ, toolchain and e2e tests were not run). The types were not checked.
-- It breaks applications on Hono 4, so it is a minor version (0.6.0).
+**Hono 5. Done on 2026-12-23, as 0.6.0.** The peer range is `hono ^5.0.0` and
+`engines.node` is `>=22.12`, Hono 5's own minimum. Hono 4 is not in the range: only one
+major version is tested, and an application on Hono 4 stays on Hino 0.5. No source file
+changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 5. On Hono
+5.0.4: `pnpm typecheck`, `pnpm test` (57 tests), `pnpm test:toolchains`, `pnpm test:e2e` and
+`pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
+under "Hono middleware for what Hino does not build" exists in Hono 5.
 
 Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts, guards,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
-Nothing is published to npm. The version follows the milestones: 0.5.0 after M8.
+Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for Hono 5.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23
 and are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day and
-are not started. M13 is the next milestone to build, after the move to Hono 5; see "Order
-of the open milestones".
+are not started. M13 is the next milestone to build; see "Order of the open milestones".
 M20 (examples for coding agents) was added the same day and is not started. It goes with M9.
 M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is not
 started. It comes right after M20.
@@ -193,7 +185,7 @@ The database guide (M21) shows Drizzle as one provider and adds no code to `src/
 Hino builds no CORS, CSRF, security headers, compression, ETag, timeouts or token checks,
 and it will not. Hono has middleware for all of them, and `@Use()` attaches any Hono
 middleware to a controller or a route. This section says how, and what to watch for. It
-was checked against Hono 4.13 on 2026-12-23. It becomes the guide `docs/middleware.md`
+was checked against Hono 4.13 on 2026-12-23, and its module names against Hono 5.0.4. It becomes the guide `docs/middleware.md`
 with M9, because an agent that knows Nest will look for a Nest package first.
 
 ### Where middleware goes
@@ -296,7 +288,7 @@ choose.
 
 ## Repository layout
 
-Single package, ESM only, Node >= 22, `hono` as a peer dependency, subpath exports.
+Single package, ESM only, Node >= 22.12, `hono` 5 as a peer dependency, subpath exports.
 
 ```
 package.json  tsconfig.json  biome.json  vitest.config.ts  README.md  CHANGELOG.md  LICENSE
@@ -755,8 +747,8 @@ class UserService {
 
 ### Order of the open milestones
 
-Before all of them comes the move to Hono 5 (at the top of this plan), so that everything
-after it is built and tested on the version applications use.
+The move to Hono 5 came before all of them and is done, so everything below is built and
+tested on the version applications use.
 
 1. **M13**, because each part is small, touches only the core and blocks real
    applications first.

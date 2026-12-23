@@ -1,6 +1,6 @@
 {
   "name": "hino",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -13,7 +13,7 @@
     "typescript"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "sideEffects": [
     "./dist/polyfill.js"
@@ -85,7 +85,7 @@
     "@hono/swagger-ui": ">=0.5.0",
     "croner": ">=9.0.0",
     "esbuild": ">=0.21.0",
-    "hono": "^4.6.0",
+    "hono": "^5.0.0",
     "bullmq": ">=5.0.0"
   },
   "devDependencies": {
@@ -98,7 +98,7 @@
     "bullmq": "^6.9.0",
     "croner": "^11.2.0",
     "esbuild": "^0.28.2",
-    "hono": "^4.6.0",
+    "hono": "^5.0.0",
     "ioredis": "^6.2.0",
     "marked": "^18.4.2",
     "shiki": "^4.7.0",

@@ -15,6 +15,8 @@ pnpm add hino hono @hono/node-server zod
 `hono` is a peer dependency. `@hono/node-server` is only needed for `hino/node`. Any
 [Standard Schema](https://standardschema.dev) library works in place of zod.
 
+Hino needs Hono 5 and Node 22.12 or later.
+
 ## TypeScript settings
 
 Hino uses standard decorators. Leave `experimentalDecorators` and `emitDecoratorMetadata`

@@ -17,10 +17,10 @@ importers:
         version: 2.6.11
       '@hono/node-server':
         specifier: ^2.1.13
-        version: 2.1.13(hono@4.13.27)
+        version: 2.1.13(hono@5.0.4)
       '@hono/swagger-ui':
         specifier: ^0.6.4
-        version: 0.6.4(hono@4.13.27)
+        version: 0.6.4(hono@5.0.4)
       '@seriousme/openapi-schema-validator':
         specifier: ^2.12.0
         version: 2.12.0
@@ -40,8 +40,8 @@ importers:
         specifier: ^0.28.2
         version: 0.28.2
       hono:
-        specifier: ^4.6.0
-        version: 4.13.27
+        specifier: ^5.0.0
+        version: 5.0.4
       ioredis:
         specifier: ^6.2.0
         version: 6.2.0
@@ -877,9 +877,9 @@ packages:
   hast-util-whitespace@3.0.0:
     resolution: {integrity: sha512-88JUN06ipLwsnv+dVn+OIYOvAuvBMy/Qoi6O7mQHxdPXpjy+Cd6xRkWwux7DKO+4sYILtLBRIKgsdpS2gQc7qw==}
 
-  hono@4.13.27:
-    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
-    engines: {node: '>=16.9.0'}
+  hono@5.0.4:
+    resolution: {integrity: sha512-W/f29eDpgufXaNC7fciTRv5kWzK8clsJ5a6iK2qqqFA/z+t+Px7XkzV57TTwwOPLZEi2eCzYBEePyJ/vHQQ4nQ==}
+    engines: {node: '>=22.12.0'}
 
   html-void-elements@3.0.0:
     resolution: {integrity: sha512-bEqo66MRXsUGxWHV5IP0PUiAWwoEjba4VCzg0LjFJBpchPaTfyfCKTG6bc5F8ucKec3q5y6qOdGyYTSBEvhCrg==}
@@ -1370,13 +1370,13 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@hono/node-server@2.1.13(hono@4.13.27)':
+  '@hono/node-server@2.1.13(hono@5.0.4)':
     dependencies:
-      hono: 4.13.27
+      hono: 5.0.4
 
-  '@hono/swagger-ui@0.6.4(hono@4.13.27)':
+  '@hono/swagger-ui@0.6.4(hono@5.0.4)':
     dependencies:
-      hono: 4.13.27
+      hono: 5.0.4
 
   '@ioredis/commands@2.4.0': {}
 
@@ -1792,7 +1792,7 @@ snapshots:
     dependencies:
       '@types/hast': 3.0.5
 
-  hono@4.13.27: {}
+  hono@5.0.4: {}
 
   html-void-elements@3.0.0: {}
 
