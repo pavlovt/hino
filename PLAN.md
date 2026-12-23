@@ -6,6 +6,8 @@ testing, config, schedule, events, OpenAPI, queues), with docs and the site sect
 Nothing is published to npm. The version follows the milestones: 0.4.0 after M7.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23
 and are not started.
+M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day and
+are not started. M13 is the next thing to build; see "Order of the open milestones".
 
 ## Context
 
@@ -123,6 +125,10 @@ const app = await createApp({
 
 Not in v1: modules, pipes, interceptors, parameter decorators, ORM, CLI generators,
 WebSockets, OpenTelemetry, non-Node adapters.
+
+Three later milestones come close to this list without changing it. Injectable middleware
+(M13) does the work of an interceptor but is Hono middleware, not a new kind of class. The
+starter (M19) is a template to copy, not a generator. Other runtimes (M18) are after v1.
 
 ## Architecture
 
@@ -308,6 +314,113 @@ Protocol endpoint (Streamable HTTP) with the routes marked
   optional peer dependency; write one only if neither fits.
 - Example `examples/mcp`.
 
+M13 to M19 were added on 2026-12-23, from a review of what the code does today against
+what an application needs. Like M9 to M12 they have no version numbers of their own: each
+is a minor version. Every design below is a first proposal; where it says "prototype
+first", the shape is not settled.
+
+**M13. Core extension points.** Four small changes to the core, each one something a real
+application needs before it needs queues or a client.
+
+- **Error mapping.** Today `renderError` is fixed: an error that is not an `HttpException`
+  is a 500. `createApp({ mapError })` takes a function `(error, c) => HttpException |
+  Response | undefined`, called only for errors that are not already an `HttpException` or
+  Hono's `HTTPException`. So `UserNotFound` becomes a 404 in one place, not in every
+  handler. `undefined` keeps the 500. The result is still rendered as problem+json, and by
+  M11's error views on HTML routes.
+- **Injectable middleware.** Today `@Use()` takes plain Hono handlers, which cannot use a
+  service. `@Use()` and `createApp({ middleware })` also accept a class with
+  `use(c, next)`, resolved from the container the way guards are. This covers timing,
+  caching, audit and transactions around a handler. A plain handler is registered as it
+  is today and costs nothing more.
+- **Typed request values.** Today a guard calls `c.set('user', user)` and a handler reads
+  `c.get('user')` with no type. `createContextKey<T>(name)` returns a key with
+  `set(c, value)`, `get(c)` (throws when not set) and `find(c)`. Prototype first: check
+  whether typing the handler's `c` as `Context<Env>` is enough before adding an API.
+- **End of request for request-scoped providers.** Today nothing tells a request-scoped
+  instance that the request is over. `onRequestEnd(error?)` is called in reverse creation
+  order when the response is finished, and when the stream ends on a `@Sse` route (M10).
+  A request that created no request-scoped instance pays nothing.
+
+**M14. Contract and routing additions.**
+
+- **Cookies:** a `cookies` schema next to `params`, `query`, `headers` and `body`, read
+  with `hono/cookie`, in `Input<S>` and in the OpenAPI document.
+- **More than one response:** `responses: { 200: A, 202: B }` as well as the single
+  `response`. The handler picks the status with a small helper whose value is checked
+  against that status's schema. OpenAPI and the typed client (M8) read the map. Prototype
+  first; errors stay thrown exceptions, not entries in the map.
+- **415:** a route with a `body` schema answers `415 Unsupported Media Type` when the
+  content type is neither JSON nor a form. Today any other type is parsed as JSON. This
+  changes behaviour, so it is a minor version before 1.0 and gets a changelog line.
+- **Body size:** `createApp({ bodyLimit })` and the same option on a route, through
+  `hono/body-limit`, answered as a 413 problem+json.
+- **Versioning:** Nest's names: `@Controller({ path, version })`, `@Version('2')` on a
+  route, and `createApp({ versioning: { type: 'path' | 'header' | 'media-type' } })`. Path
+  versions are resolved at registration and cost nothing per request. Header and media
+  type versions need one dispatching closure per path. The version is in `app.routes()`
+  and in the OpenAPI document.
+
+**M15. Operations.**
+
+- **Health:** `health: { live, ready }` gives two endpoints. Liveness answers 200 without
+  running any check. Readiness runs every `checkHealth()` and answers 503 from the moment
+  `close()` starts. `listen()` gets `shutdownDelay`, a wait between that moment and
+  closing the server, so a load balancer stops sending requests first. `health: true`
+  keeps today's single endpoint.
+- **Logging:** `Logger.child(fields)`; a logger bound to the request, carrying the request
+  id when `hono/request-id` is in use; and `createApp({ accessLog: true })`, one line per
+  request with method, path, status and duration.
+
+**M16. Dependency injection additions.**
+
+- **Multi-providers:** `{ provide, useValue, multi: true }` and `injectAll(Token)`, for
+  lists that several parts of an application add to (health checks, error mappers).
+- **Lazy injection:** `inject.lazy(Token)` returns a getter that resolves on first use, to
+  break a cycle on purpose. Boot still checks that the provider exists. An ordinary cycle
+  stays a boot error.
+
+**M17. More than one instance.**
+
+- **Cron lock:** `@Cron(expr, { lock: true })` with a `LockAdapter`
+  (`acquire(name, ttl)`), so one instance runs the job. In-memory by default; a Redis
+  adapter beside the BullMQ one in `hino/queue/bullmq`, on the same connection.
+- **Events between instances:** an `EventBus` transport adapter that publishes an event to
+  every instance. Work that must run once belongs in a queue (M7), and the events guide
+  says so.
+
+**M18. Other runtimes. After v1.** `createApp` and `app.fetch` are expected to work on Bun,
+Deno and Cloudflare Workers, but nothing tests it.
+
+- A smoke test under each runtime in CI: build the app, call a route, a validated route
+  and a guarded route.
+- A `ScheduleAdapter` for Workers Cron Triggers.
+- A page that lists what is Node-only: `hino/node`, `hino/braceml`, `hino/queue/bullmq`.
+
+**M19. Starter.** `create-hino`, so `pnpm create hino` copies a working project: a
+`tsconfig.json` set up for standard decorators, Vitest with `hino/vite`, one controller,
+one service and one test. It is a second package in the workspace. A template only: no
+generators.
+
+### Open items from finished milestones
+
+- `examples/jobs`, listed in the repository layout, does not exist; only
+  `examples/basic-api` does.
+- `bench/` compares Hino with plain Hono only; the comparison with Nest is missing.
+- CI does not run `pnpm test:e2e`, and its Node versions stop at 24 while the benchmark
+  runs on 26.
+- 0.1.0 was never published to npm; publishing still waits for a go-ahead.
+
+### Order of the open milestones
+
+1. **M13**, because each part is small, touches only the core and blocks real
+   applications first.
+2. **M10** (streaming) and **M9** (docs for agents). Both need only what is built, and M9
+   belongs in the first release.
+3. **M14** and **M15**, then **M8** (typed client), which reads M14's response map.
+4. **M11**, **M12**, **M16**, **M17** and **M19** in any order.
+5. **M18** after v1.
+
 ## Performance rules
 
 - No scanning and no reflection: controllers are listed explicitly, metadata is read once.
@@ -345,4 +458,19 @@ Protocol endpoint (Streamable HTTP) with the routes marked
 - **MCP (M12):** a client from the official SDK lists the tools and calls one; a guarded
   tool without credentials is refused; invalid input comes back as a tool error; a route
   without `@Tool` is not listed.
+- **Core extension points (M13):** a mapped domain error answers with its status as
+  problem+json; a middleware class receives an injected service; a typed key read in a
+  handler has the type the guard set (a type test); `onRequestEnd` runs once per request,
+  in reverse order, and receives the error when the handler threw.
+- **Contracts and routing (M14):** an invalid cookie is a 400; a body over the limit is a
+  413; `text/plain` to a route with a `body` schema is a 415; two versions of one route
+  answer on their own paths or headers and both appear in the OpenAPI document.
+- **Operations (M15):** readiness answers 503 after `close()` starts while liveness stays
+  200; the access log has one line per request with the request id.
+- **DI additions (M16):** `injectAll` returns every multi-provider in registration order;
+  two services that reach each other through `inject.lazy` boot and work.
+- **More than one instance (M17):** two apps sharing one lock adapter run a cron job once.
+- **Other runtimes (M18):** the smoke test passes under Bun, Deno and workerd in CI.
+- **Starter (M19):** a project made by `create-hino` installs, type-checks and passes its
+  own test in CI.
 - **Benchmark:** `pnpm bench` prints the comparison table; result recorded in the README.
