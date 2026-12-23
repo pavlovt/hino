@@ -1099,6 +1099,26 @@ Built in this order. Step 1 decides whether the rest keeps this shape.
      after `.primaryKey()`. So the key's type has to come from a name the class is given
      (`id` by default), checked when the class is defined against
      `getTableConfig(table)`, which has the real key at run time.
+   - Found the same day by a second session, which compiled that session's parked draft
+     and ran it on PGlite, with three more tables: a key called `slug`, a key of two
+     columns, and no key. It confirms the three answers above. Five things to fix before
+     the draft goes in:
+     - `R[K]['table'] & PgTable` as the table type loses the columns: the row becomes
+       `{ [x: string]: unknown }` and the insert type `{}`, so `insert`, `update` and
+       every id are unchecked. `Extract<R[K]['table'], PgTable>` keeps them.
+     - The `key` option takes any string. Constrain it to the table's columns, with
+       `Extract<'id', Column>` as the default: then `{ key: 'nope' }` does not compile,
+       and a table without an `id` column gets `never` for its id.
+     - A key of two columns fails when the class is defined: the real key is read as
+       database names (`user_id`) and compared with property names (`userId`). Match the
+       columns by `column.name`.
+     - Drizzle throws on `where: undefined`. So `exists()` with no filter and
+       `paginate()` with no `where` fail: leave the property out.
+     - The draft has two compile errors: `delete().returning()` is `unknown` on the
+       common `Db` type, and the test class is not a valid mixin.
+     - Left as it is: a table with no key but a column called `id` compiles, and
+       `findById` throws when called. Transactions held: two at once stay apart, an
+       inner one is a savepoint, and `afterCommit` runs only after the commit.
 2. **`defineDatabase(relations, connect)`** returns `Database` and `Repository`, with the
    types bound once, so no service writes a generic. `Database` is M21's class, made for
    the application: `db`, `checkHealth()` (`select 1`), `onApplicationShutdown()` (the
