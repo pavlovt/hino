@@ -198,3 +198,10 @@ at run time: `return reply(202, value)`. For a status that is always the same, u
 
 A route without schemas does no validation work at all. With schemas, the cost is the
 schema library's own; see [Performance](performance.md).
+
+## Example
+
+The [validation example](../examples/validation/app.ts) has a route for each part of this guide: a body, path
+parameters, a query string, cookies, a filtered response, several statuses and a body limit.
+
+All the examples are described in [Examples](examples.md).

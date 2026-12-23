@@ -142,4 +142,5 @@ small tested app per feature (`README.md` there is an index by task). Copy from 
 - [Controllers and routes](controllers.md)
 - [Validation and contracts](validation.md)
 - [Coming from Nest](coming-from-nest.md)
+- [Examples](examples.md): one small tested app per feature
 - [Middleware](middleware.md)

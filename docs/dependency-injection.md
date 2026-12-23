@@ -237,3 +237,10 @@ Hono route added to `app.hono` in an app without `middleware` is outside it.
 | `App` | the application |
 | `Logger` | the logger passed to `createApp`, or the default JSON console logger |
 | `CONTEXT` | the Hono context; request scope only |
+
+## Example
+
+The [dependency-injection example](../examples/dependency-injection/app.ts) has every provider shape, a list under one
+token, a request-scoped object and two services that need each other, with a test.
+
+All the examples are described in [Examples](examples.md).

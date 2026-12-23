@@ -109,7 +109,7 @@ class AccountService extends Repository('accounts', { version: 'version' }) {
 - The column must hold a whole number, be `NOT NULL` and have a default. A wrong name
   fails when the class is defined.
 
-`examples/repository` has a note with a version and a `PATCH` route that uses it.
+The [repository example](../examples/repository/app.ts) has a note with a version and a `PATCH` route that uses it.
 
 ## A transaction that is run again
 

@@ -82,7 +82,7 @@ const app = await createApp({
 - `jwtAuth()` reads tokens and issues none. Sign them with `sign()` from `hono/jwt` in your
   login route, as above.
 
-`examples/auth-jwt` is this as a tested app.
+The [auth-jwt example](../examples/auth-jwt/app.ts) is this as a tested app.
 
 ## Your own authenticator
 

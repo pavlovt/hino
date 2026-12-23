@@ -54,6 +54,7 @@ function rewrite(href, page) {
   // A file of an example: on the site an example is one markdown page with its files.
   const example = EXAMPLE_FILE.exec(href);
   if (example) return `${up}../examples/${example[1]}.md`;
+  if (href === '../examples/README.md') return `${up}${href}`;
   const found = /^([\w-]+)\.md(#.*)?$/i.exec(href);
   if (!found) return href;
   const [, name, hash = ''] = found;
@@ -325,6 +326,7 @@ const markdownOf = (name) =>
         /\]\(\.\.\/examples\/([\w-]+)\/(?:app(?:\.test)?\.ts|README\.md)\)/g,
         `](${SITE_EXAMPLES}$1.md)`,
       );
+// A link to the index of the examples stays relative: docs/ and examples/ are side by side on the site too.
 write('docs/README.md', markdownOf('README'));
 for (const { name } of pages) write(`docs/${name}.md`, markdownOf(name));
 

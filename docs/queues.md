@@ -154,3 +154,10 @@ An adapter implements `add`, `consume` and optionally `close`; see `QueueAdapter
 
 A queue has one consumer per app; a second `@Consume` for the same queue stops the boot.
 To react to one thing in several places, use [events](events.md).
+
+## Example
+
+The [queues example](../examples/queues/app.ts) has a queue, a route that adds a job and a consumer with
+retries, with a test.
+
+All the examples are described in [Examples](examples.md).

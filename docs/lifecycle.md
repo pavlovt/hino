@@ -231,3 +231,10 @@ const app = await createApp({
   accessLog: { skip: (c) => c.req.path.startsWith('/health') },
 })
 ```
+
+## Example
+
+The [lifecycle example](../examples/lifecycle/app.ts) has the two hooks, health endpoints and the access log,
+and its `main.ts` shuts down without dropping requests.
+
+All the examples are described in [Examples](examples.md).

@@ -89,3 +89,10 @@ An `emit` stays inside one process, and no event is stored: if the process stops
 listener runs, the event is gone, and a `broadcast` does not reach an instance that is
 down. For work that must survive a restart, or that one machine must do once, use a
 [queue](queues.md).
+
+## Example
+
+The [events example](../examples/events/app.ts) has a typed event, a service that emits it and listeners
+that do not import the emitter, with a test.
+
+All the examples are described in [Examples](examples.md).

@@ -2,7 +2,7 @@
 
 `hino/drizzle` gives a service the reads and writes of one table, and gives every service
 the same transaction without a `tx` argument. It also has a contract for pages and an error
-mapper for what the database refuses. `examples/repository` is all of it as a tested app.
+mapper for what the database refuses. The [repository example](../examples/repository/README.md) is all of it as a tested app.
 
 It builds on [Database](database.md): the tables, Drizzle Kit and migrations are explained
 there and stay the same. The layer is optional. Without it, a service uses

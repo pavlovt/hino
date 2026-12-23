@@ -16,7 +16,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
-const out = join(root, '.tmp/guides')
+// A folder of this run's own: two runs at once (a test run and `pnpm check:guides`) would
+// otherwise remove each other's files. Same depth as before, for the `../../` paths below.
+const out = join(root, `.tmp/guides-${process.pid}`)
 
 /**
  * Where a name that a block does not import is looked for, in this order. From Hono and zod only
@@ -83,8 +85,16 @@ const source = (block) =>
     block.member ? `class Fragment {\n${block.code}}` : block.code
   }\nexport {}\n`
 
-rmSync(out, { recursive: true, force: true })
+const remove = () => rmSync(out, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+remove()
 mkdirSync(out, { recursive: true })
+process.on('exit', () => {
+  try {
+    remove()
+  } catch {
+    // Left in .tmp, which git ignores.
+  }
+})
 writeFileSync(
   join(out, 'tsconfig.json'),
   JSON.stringify({ extends: '../../tsconfig.json', include: ['./*.ts'] }, null, 2),

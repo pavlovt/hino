@@ -88,3 +88,10 @@ application's.
 
 An unknown error never sends its message to the client, so a stack trace or a connection
 string cannot leak.
+
+## Example
+
+The [errors example](../examples/errors/app.ts) has the built-in exceptions, an error class of its own and
+`mapError`, with a test of the problem documents.
+
+All the examples are described in [Examples](examples.md).

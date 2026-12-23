@@ -231,4 +231,4 @@ Test the plugin with and without the plugins it works with, such as `events()`.
 - Use what `hino` and its subpaths export. A name that starts with `_` is internal and
   changes without notice.
 - Compile with standard decorators (no `experimentalDecorators`), as an application does.
-- The tested example is in `examples/plugin`.
+- The tested example is the [plugin example](../examples/plugin/app.ts).

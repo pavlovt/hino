@@ -75,6 +75,9 @@ npx tsx examples/controllers/main.ts
 
 ## By folder
 
+What each one shows, and what it needs to start, is in the guide
+[Examples](../docs/examples.md).
+
 `auth-jwt`, `basic-api`, `better-auth`, `client`, `config`, `controllers`, `dependency-injection`,
 `drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `mcp`, `middleware`, `openapi`, `plugin`,
 `queues`, `repository`, `site`, `streaming`, `testing`, `validation`, `versioning`.

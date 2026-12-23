@@ -144,3 +144,10 @@ writeFileSync('openapi.json', JSON.stringify(document, null, 2))
 
 Plain Hono routes added on `app.hono` are not in the route table, so they are not in the
 document.
+
+## Example
+
+The [openapi example](../examples/openapi/app.ts) has the document, the Swagger UI page and the `@Api...`
+decorators, with a test of the document.
+
+All the examples are described in [Examples](examples.md).

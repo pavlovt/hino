@@ -2,7 +2,7 @@
 
 Hino has no database module, and it needs none: a database is one provider. This guide
 shows where it goes, with [Drizzle](https://orm.drizzle.team) on PostgreSQL, and how
-Drizzle Kit's migrations fit in. `examples/drizzle` is all of it as a tested app.
+Drizzle Kit's migrations fit in. The [drizzle example](../examples/drizzle/README.md) is all of it as a tested app.
 
 If you know Nest: there is no `TypeOrmModule.forRoot()`, no `forFeature()` and no
 `@InjectRepository()`. Do not write a module for the database.

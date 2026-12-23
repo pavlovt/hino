@@ -141,3 +141,10 @@ handler may return a `Response` too, and it is sent as it is.
   one from the handler.
 - No replay. `Last-Event-ID` is a request header like any other: read it from
   `input.headers` and decide what to send.
+
+## Example
+
+The [streaming example](../examples/streaming/app.ts) has a route that sends server-sent events from an async
+generator, with a test that reads the stream.
+
+All the examples are described in [Examples](examples.md).

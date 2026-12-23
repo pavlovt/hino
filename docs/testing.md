@@ -80,3 +80,10 @@ export default defineConfig({ plugins: [decorators()] })
 ```
 
 It needs `esbuild` installed. See [Build tools](build-tools.md).
+
+## Example
+
+The [testing example](../examples/testing/app.test.ts) is a test file that replaces a service, a value behind a
+token and the configuration. Every other example has an `app.test.ts` for its own feature.
+
+All the examples are described in [Examples](examples.md).

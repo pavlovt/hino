@@ -126,3 +126,10 @@ Timers are behind a small `ScheduleAdapter` interface (`cron`, `interval`, `time
 `schedule({ adapter })` replaces the default, which uses croner and Node timers. An
 adapter's `cron` can pass its `tick` the moment the schedule named; a job with `lock`
 names the tick by it.
+
+## Example
+
+The [jobs example](../examples/jobs/app.ts) has a cron job and an interval with an injected service, and
+a test that runs a job by name.
+
+All the examples are described in [Examples](examples.md).

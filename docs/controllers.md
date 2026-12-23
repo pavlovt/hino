@@ -237,3 +237,10 @@ The version is in the route table (`route.version`), in the
 schemas, guards, whether it is public, its version, its body limit and metadata. A route
 with several versions has one row for each. Two handlers for the same method, path and
 version stop the boot.
+
+## Example
+
+The [controllers example](../examples/controllers/app.ts) is this guide as an app that starts, with a test. The
+[versioning example](../examples/versioning/app.ts) has two versions of a controller side by side.
+
+All the examples are described in [Examples](examples.md).

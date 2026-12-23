@@ -89,7 +89,7 @@ Sign-up, sign-in, sign-out and every other route of better-auth are now served u
 `/api/auth`, and `/me` needs a session. `auth()` of `hino/auth` is not listed: the plugin is
 the authenticator.
 
-`examples/better-auth` is this as a small tested project, with a database, a user's own
+The [better-auth example](../examples/better-auth/README.md) is this as a small tested project, with a database, a user's own
 notes and an admin area.
 
 | Option | |

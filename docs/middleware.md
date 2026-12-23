@@ -189,5 +189,12 @@ const app = await createApp({
 })
 ```
 
-No Passport, no `JwtModule` and no strategy classes are involved. `examples/auth-jwt` is
-sign-in with tokens as a running app, on `hino/auth/jwt`.
+No Passport, no `JwtModule` and no strategy classes are involved. The [auth-jwt example](../examples/auth-jwt/app.ts)
+is sign-in with tokens as a running app, on `hino/auth/jwt`.
+
+## Example
+
+The [middleware example](../examples/middleware/app.ts) has Hono's middleware for CORS, security headers,
+request ids and ETags, and a middleware class that uses a service, with a test.
+
+All the examples are described in [Examples](examples.md).
