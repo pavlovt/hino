@@ -29,6 +29,14 @@
     "./vite": {
       "types": "./dist/vite/index.d.ts",
       "import": "./dist/vite/index.js"
+    },
+    "./node": {
+      "types": "./dist/node/index.d.ts",
+      "import": "./dist/node/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js"
     }
   },
   "scripts": {
@@ -42,7 +50,8 @@
   },
   "peerDependencies": {
     "hono": "^4.6.0",
-    "esbuild": ">=0.21.0"
+    "esbuild": ">=0.21.0",
+    "@hono/node-server": ">=1.13.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
@@ -61,6 +70,9 @@
   },
   "peerDependenciesMeta": {
     "esbuild": {
+      "optional": true
+    },
+    "@hono/node-server": {
       "optional": true
     }
   }

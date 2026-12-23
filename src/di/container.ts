@@ -91,7 +91,8 @@ export class Container {
   }
 
   has(token: InjectionToken): boolean {
-    return this.#records.has(token) || (isClass(token) && getClassMeta(token, INJECTABLE) !== undefined)
+    if (this.#records.has(token)) return true
+    return isClass(token) ? getClassMeta(token, INJECTABLE) !== undefined : token.factory !== undefined
   }
 
   /** Scope of the provider behind a token, or `undefined` when nothing provides it. */
@@ -169,6 +170,10 @@ export class Container {
     if (isClass(token) && getClassMeta(token, INJECTABLE)) {
       // Decorated classes provide themselves; no registration needed.
       this.register(token as Class)
+      return this.#records.get(token)
+    }
+    if (token instanceof Token && token.factory) {
+      this.register({ provide: token, useFactory: token.factory })
       return this.#records.get(token)
     }
     return undefined

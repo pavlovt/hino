@@ -9,6 +9,7 @@ export {
   type OnApplicationShutdown,
   type Plugin,
 } from './app.js'
+export { ConfigError, type ConfigIssue, type ConfigOptions, createConfig, parseConfig } from './config.js'
 export * from './di/index.js'
 export * from './http/index.js'
 export { ConsoleLogger, type LogFields, Logger, type LogLevel, SilentLogger } from './logger.js'

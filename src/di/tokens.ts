@@ -4,15 +4,20 @@ import type { AbstractClass } from '../metadata.js'
 export class Token<T> {
   declare readonly __type?: T
 
-  constructor(readonly name: string) {}
+  constructor(
+    readonly name: string,
+    /** Creates the value when nothing else provides the token. May use `inject()`. */
+    readonly factory?: () => T,
+  ) {}
 
   toString(): string {
     return `Token(${this.name})`
   }
 }
 
-export function createToken<T>(name: string): Token<T> {
-  return new Token<T>(name)
+/** Creates a token. With a `factory`, the token provides itself and needs no registration. */
+export function createToken<T>(name: string, options: { factory?: () => T } = {}): Token<T> {
+  return new Token<T>(name, options.factory)
 }
 
 export type InjectionToken<T = unknown> = AbstractClass<T> | Token<T>
