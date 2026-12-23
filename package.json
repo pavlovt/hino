@@ -118,6 +118,7 @@
     "zod": ">=4.0.0"
   },
   "devDependencies": {
+    "@better-auth/drizzle-adapter": "1.7.31",
     "@biomejs/biome": "^2.6.11",
     "@braceml/html": "^0.8.1",
     "@electric-sql/pglite": "^0.6.4",
@@ -128,6 +129,7 @@
     "@swc/core": "^1.16.32",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
+    "better-auth": "1.7.31",
     "bullmq": "^6.9.0",
     "croner": "^11.2.0",
     "drizzle-kit": "1.0.0-rc.6",

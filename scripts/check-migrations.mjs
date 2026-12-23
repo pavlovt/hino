@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const kit = join(root, 'node_modules/drizzle-kit/bin.js')
 
-for (const name of ['examples/drizzle', 'examples/repository']) {
+for (const name of ['examples/drizzle', 'examples/repository', 'examples/better-auth']) {
   const example = join(root, name)
   const run = (...args) => {
     const result = spawnSync(process.execPath, [kit, ...args], { cwd: example, encoding: 'utf8' })

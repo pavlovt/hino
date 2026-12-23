@@ -45,6 +45,7 @@ One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test
 
 - [auth-jwt](../examples/auth-jwt/app.ts): Sign-in with JSON Web Tokens: Hono's jwt() middleware reads the token, a guard decides.
 - [basic-api](../examples/basic-api/app.ts): A small API that uses the features together: configuration, a service, a global guard with a public route, validated routes, a health endpoint, shutdown and OpenAPI.
+- [better-auth](../examples/better-auth/app.ts): Sign-in with better-auth, as a small project: accounts, a user's own notes and an admin area. better-auth keeps the users, passwords and sessions and serves the sign-in routes; Hino's guards, @Public() and @Roles() decide who reaches a handler.
 - [client](../examples/client/app.ts): Typed client: call the API through the controllers' own methods, with inputs and results checked by the compiler and no generated code.
 - [config](../examples/config/app.ts): Configuration: environment variables checked against a schema at boot, then injected with their types.
 - [controllers](../examples/controllers/app.ts): Controllers and routes: paths, what a handler returns, status codes, headers, redirects.

@@ -39,6 +39,9 @@ npx tsx examples/controllers/main.ts
 | check roles                                                          | [guards](guards/app.ts)                             |
 | pass the signed-in user from a guard to a handler                    | [guards](guards/app.ts)                             |
 | sign in with a JWT                                                   | [auth-jwt](auth-jwt/app.ts)                         |
+| have sign-up, sign-in and sessions done by a library (better-auth)   | [better-auth](better-auth/app.ts)                   |
+| check roles that a library keeps, and call its admin endpoints       | [better-auth](better-auth/admin.ts)                 |
+| see a small project in several files, with a database and accounts   | [better-auth](better-auth/README.md)                |
 | add CORS, security headers or a request id                           | [middleware](middleware/app.ts)                     |
 | write middleware that uses a service (Nest's interceptor)            | [middleware](middleware/app.ts)                     |
 | answer with an error                                                 | [errors](errors/app.ts)                             |
@@ -70,7 +73,7 @@ npx tsx examples/controllers/main.ts
 
 ## By folder
 
-`auth-jwt`, `basic-api`, `client`, `config`, `controllers`, `dependency-injection`,
+`auth-jwt`, `basic-api`, `better-auth`, `client`, `config`, `controllers`, `dependency-injection`,
 `drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `mcp`, `middleware`, `openapi`, `plugin`,
 `queues`, `repository`, `site`, `streaming`, `testing`, `validation`, `versioning`.
 
@@ -79,6 +82,10 @@ npx tsx examples/controllers/main.ts
 `drizzle` and `repository` have more files than the three: their tables, their Drizzle Kit
 configuration and their migrations. Their own READMEs list them
 ([drizzle](drizzle/README.md), [repository](repository/README.md)).
+
+`better-auth` is a small project and not one file: `app.ts` has the account routes and the
+options, and the rest is in files of their own, which [its README](better-auth/README.md)
+lists. It needs two more packages, `better-auth` and `@better-auth/drizzle-adapter`.
 
 The guides are in [`docs/`](../docs/README.md). If you know Nest, read
 [Hino for agents](../docs/for-agents.md) first.

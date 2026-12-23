@@ -1615,6 +1615,29 @@ Built in this order. Step 1 decides whether the rest keeps this shape.
        and puts Hono's `bodyLimit()` in front of better-auth's routes (a `bodyLimit`
        option, 1 MB by default); step 6 uses `statusCode` and keeps `code`; the guide
        in step 8 names the rate limit's two conditions.
+   - **With Hino, the same day: `examples/better-auth`**, a small project (accounts, a
+     user's own notes, an admin area) with the integration written by hand in its
+     `session.ts`: the instance as a token with a factory, `Sessions.read(c)` kept for
+     the request, `SignedIn`, `RolesGuard`, and a plugin that mounts the routes and maps
+     an `APIError`. That file is the plugin's first draft, and step 8 replaces it with
+     the plugin. Its eight tests run the real better-auth on PGlite through
+     `testDatabase()` of `hino/drizzle`. What they add to the answers above:
+     - A cookie set with `c.header()` in a guard reaches the response, because a handler's
+       result goes through `c.json()`. A test makes a session due and reads the header.
+       It does not reach an error response, which is a `Response` of its own.
+     - `$context.options` has the type of what was passed too, so reading `basePath`
+       from it needs a cast, though the value is there.
+     - better-auth's CLI (`auth generate`, the npm package `auth`) writes Drizzle 1.0
+       tables and `authRelations`, a `defineRelationsPart` that has `session.user`. The
+       application spreads it after its own `defineRelations`, and `defineDatabase()`
+       and `Repository()` accept the result. The CLI's file is committed as written and
+       is left out of Biome. The CLI and Drizzle Kit both load a file that imports
+       another with a `.js` ending.
+     - The file the CLI reads must not have a decorated class, so `makeAuth` is in a
+       file of its own that imports nothing from Hino.
+     - Banning a user ends that user's sessions at once, and a ban of an unknown id is
+       an `APIError` with 404 and the code `USER_NOT_FOUND`.
+     - Not run: `main.ts` against a PostgreSQL server.
 2. **The plugin.** `betterAuthPlugin({ auth, roles? })`. `auth` is a function that runs in
    an injection context at boot, and its result is the value of the token `BetterAuth`,
    for a service that calls `auth.api.*`. A function and not an instance, because the
