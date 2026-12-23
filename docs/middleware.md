@@ -9,7 +9,7 @@ below.
 ## Where middleware goes
 
 ```ts
-import { bodyLimit } from 'hono/body-limit'
+import { cache } from 'hono/cache'
 import { cors } from 'hono/cors'
 import { etag } from 'hono/etag'
 import { requestId } from 'hono/request-id'
@@ -20,10 +20,11 @@ import { timeout } from 'hono/timeout'
 @Use(etag()) // every route of this controller
 class ReportController {
   @Get()
+  @Use(cache({ cacheName: 'reports', cacheControl: 'max-age=60' })) // this route only
   list() {}
 
   @Post('import')
-  @Use(bodyLimit({ maxSize: 5 * 1024 * 1024 }), timeout(30_000)) // this route only
+  @Use(timeout(30_000))
   import() {}
 }
 
@@ -103,16 +104,18 @@ Where the body must be a problem document, use the middleware's own error option
 throw one of Hino's exceptions:
 
 ```ts
-import { PayloadTooLargeException } from 'hino'
-import { bodyLimit } from 'hono/body-limit'
+import { getConnInfo } from '@hono/node-server/conninfo'
+import { ForbiddenException } from 'hino'
+import { ipRestriction } from 'hono/ip-restriction'
 
-const limit = bodyLimit({
-  maxSize: 1024 * 1024,
-  onError: () => {
-    throw new PayloadTooLargeException('An upload may be 1 MB at most')
-  },
+const officeOnly = ipRestriction(getConnInfo, { allowList: ['203.0.113.0/24'] }, () => {
+  throw new ForbiddenException('This address is not allowed')
 })
 ```
+
+The size of a request body needs no middleware: `createApp({ bodyLimit })` and
+`@BodyLimit()` answer with a `413` problem document. See
+[Validation and contracts](validation.md#body-size).
 
 ## Which middleware for which need
 
@@ -123,7 +126,7 @@ const limit = bodyLimit({
 | Security headers | `secureHeaders()` from `hono/secure-headers` | app | what `helmet` does in Nest |
 | Request id | `requestId()` from `hono/request-id` | app | read it with `c.get('requestId')` |
 | Access log | `logger()` from `hono/logger` | app | |
-| Body size limit | `bodyLimit({ maxSize })` from `hono/body-limit` | app or route | |
+| Body size limit | none: `createApp({ bodyLimit })` and `@BodyLimit()` | app, controller or route | see [Body size](validation.md#body-size) |
 | Time limit | `timeout(ms)` from `hono/timeout` | controller or route | answers `504` |
 | Compression | `compress()` from `hono/compress` | app | |
 | ETag | `etag()` from `hono/etag` | controller or route | for `GET` routes |

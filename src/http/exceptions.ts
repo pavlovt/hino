@@ -123,7 +123,7 @@ export class GatewayTimeoutException extends define(504) {}
 
 export interface ValidationIssue {
   /** Which part of the request failed. */
-  in: 'params' | 'query' | 'headers' | 'body'
+  in: 'params' | 'query' | 'headers' | 'cookies' | 'body'
   /** Dotted path inside that part; empty for the part itself. */
   path: string
   message: string

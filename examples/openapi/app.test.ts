@@ -17,7 +17,7 @@ test('the document describes the routes from their schemas', async () => {
 
   const add = document.paths['/books'].post
   expect(add.security).toEqual([{ bearer: [] }])
-  expect(Object.keys(add.responses)).toEqual(['201', '400', '401', '403'])
+  expect(Object.keys(add.responses)).toEqual(['201', '400', '401', '403', '415'])
   expect(add.requestBody.content['application/json'].schema.required).toEqual(['title', 'year'])
 
   expect(document.paths['/books/{id}'].get.responses['404'].description).toBe('No book has this id')

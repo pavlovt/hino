@@ -30,8 +30,10 @@ class NoteController {
 | `params` | path parameters |
 | `query` | query string; a repeated key becomes an array |
 | `headers` | request headers, names in lower case |
+| `cookies` | the request's cookies, as an object of names and decoded values |
 | `body` | JSON, or form fields for `multipart/form-data` and `application/x-www-form-urlencoded` |
 | `response` | the value the handler returns |
+| `responses` | the value for each status, for a route with [more than one](#more-than-one-response) |
 
 ## The compiler checks the handler
 
@@ -78,6 +80,64 @@ one `400`:
 
 A body that is not valid JSON is also a `400`.
 
+## The body's content type
+
+A route with a `body` schema reads JSON (`application/json` and the types built on it, such
+as `application/merge-patch+json`) and forms. A request that names another content type,
+for example `text/plain` or `application/xml`, gets a `415 Unsupported Media Type`. A body
+without a `Content-Type` header is read as JSON.
+
+To take another format, leave the `body` schema out and read the request yourself, with
+`c.req.text()` or `c.req.arrayBuffer()`.
+
+## Body size
+
+`bodyLimit` is the largest request body in bytes. A larger one gets a
+`413 Payload Too Large` before the handler, the guards and the validation run:
+
+```ts
+const app = await createApp({ controllers, bodyLimit: 100 * 1024 })
+```
+
+The app's limit applies to `POST`, `PUT`, `PATCH`, `DELETE` and `@All` routes. `@BodyLimit()`
+sets another one for a controller or a route, and wins over the app's:
+
+```ts
+import { BodyLimit, Controller, Post } from 'hino'
+
+@Controller('files')
+class FileController {
+  @Post()
+  @BodyLimit(20 * 1024 * 1024)
+  upload() {}
+}
+```
+
+A request with a `Content-Length` header is refused by that number alone. A body without
+one is counted while it is read. Without `bodyLimit` and `@BodyLimit()` Hino sets no limit;
+the server or the proxy in front of it usually has its own.
+
+## Cookies
+
+A `cookies` schema validates the cookies of the request. Without one, `input.cookies` holds
+them all, as strings:
+
+```ts
+const withSession = { cookies: z.object({ session: z.string().min(16) }) }
+
+@Controller('me')
+class MeController {
+  @Get('', withSession)
+  me({ cookies }: Input<typeof withSession>) {
+    return { session: cookies.session }
+  }
+}
+```
+
+To set a cookie, use Hono's helper with the context, the handler's second argument:
+`setCookie(c, 'session', value, { httpOnly: true, secure: true, sameSite: 'Lax' })` from
+`hono/cookie`. A signed cookie is read with `getSignedCookie` from the same module.
+
 ## The response schema
 
 The returned value is passed through `response` before it is sent. With zod, valibot and
@@ -92,6 +152,47 @@ Turn it off for the whole app when you measure it to matter:
 ```ts
 const app = await createApp({ controllers, validateResponses: false })
 ```
+
+## More than one response
+
+A route that answers with one status and one shape uses `response`. A route with several,
+such as "created now" or "accepted for later", declares each under `responses`, and the
+handler says which one it is with `reply()`:
+
+```ts
+import { Controller, type Input, Post, reply } from 'hino'
+
+const createReport = {
+  body: z.object({ rows: z.number() }),
+  responses: {
+    201: z.object({ id: z.number(), url: z.string() }),
+    202: z.object({ jobId: z.string() }),
+    204: null, // a status without a body
+  },
+}
+
+@Controller('reports')
+class ReportController {
+  @Post('', createReport)
+  create({ body }: Input<typeof createReport>) {
+    if (body.rows === 0) return reply(204)
+    if (body.rows > 10_000) return reply(202, { jobId: 'job-1' })
+    return reply(201, { id: 1, url: '/reports/1' })
+  }
+}
+```
+
+The compiler checks each `reply()` against the schema of its status: `reply(202, { id: 1 })`,
+`reply(200, …)` and a plain `return { id: 1 }` do not compile here. When the response is
+sent, the value passes through that status's schema, as with `response`.
+
+A route cannot have both `response` and `responses`; the app does not start. Errors stay
+exceptions: `throw new NotFoundException()` needs no entry in `responses`. Document them
+with [`@ApiResponse`](openapi.md#decorators).
+
+`reply()` also works on a route with `response`, or with no schema, to choose the status
+at run time: `return reply(202, value)`. For a status that is always the same, use
+`@HttpCode()`.
 
 ## Cost
 

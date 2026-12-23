@@ -50,9 +50,10 @@ One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test
 - [guards](../examples/guards/app.ts): Guards: who may call a route.
 - [jobs](../examples/jobs/app.ts): Scheduled jobs: methods that run on a clock, with the same injected services as a controller.
 - [lifecycle](../examples/lifecycle/app.ts): Lifecycle: code that runs when the app starts and when it stops, a health endpoint, and a graceful shutdown.
-- [middleware](../examples/middleware/app.ts): Middleware: Hono's own for CORS, security headers, request ids and body limits, and a class of your own where middleware needs a service.
+- [middleware](../examples/middleware/app.ts): Middleware: Hono's own for CORS, security headers, request ids and ETags, and a class of your own where middleware needs a service.
 - [openapi](../examples/openapi/app.ts): OpenAPI: the API description is generated from the routes' schemas, with a Swagger UI page.
 - [queues](../examples/queues/app.ts): Queues: the handler stores a job and answers, and a consumer runs the job afterwards, with retries.
 - [streaming](../examples/streaming/app.ts): Streaming: a route that sends server-sent events, for text that arrives piece by piece or the progress of long work.
 - [testing](../examples/testing/app.ts): Testing: the test file next to this one is the example. This file is an ordinary small app with the things a test wants to replace: a service that talks to the outside, a value behind a token, and the configuration.
 - [validation](../examples/validation/app.ts): Validation: one set of schemas per route checks the request, types the handler and filters the response.
+- [versioning](../examples/versioning/app.ts): API versions: two versions of a controller side by side, and one route that both share.

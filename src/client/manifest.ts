@@ -2,6 +2,18 @@ import type { App } from '../app.js'
 import type { Class } from '../metadata.js'
 import type { ClientManifest } from './index.js'
 
+/** With header or media-type versioning, the header that asks for the route's version. */
+function versionHeaders(app: App, version: string | undefined): { headers?: Record<string, string> } {
+  const versioning = app._versioning
+  if (version === undefined || !versioning) return {}
+  if (versioning.type === 'header') return { headers: { [versioning.header]: version } }
+  if (versioning.type === 'media-type') {
+    const parameter = `${versioning.key ?? 'v='}${version}`
+    return { headers: { accept: `application/json;${parameter}, text/event-stream;${parameter}` } }
+  }
+  return {}
+}
+
 /**
  * The paths and methods behind a client, for the same map of controllers the client's type uses:
  * `createClientManifest(app, { users: UserController })`. Write the result to a JSON file
@@ -15,7 +27,12 @@ export function createClientManifest(app: App, controllers: Record<string, Class
       if (route.controller !== controller || typeof route.handlerName !== 'string') continue
       // `@All` has no single method, and a second route of the same handler has no second name.
       if (route.method === 'ALL' || routes[route.handlerName]) continue
-      routes[route.handlerName] = { method: route.method, path: route.path }
+      routes[route.handlerName] = {
+        method: route.method,
+        path: route.path,
+        ...versionHeaders(app, route.version),
+        ...(route.schemas.responses ? { withStatus: true as const } : {}),
+      }
     }
     if (Object.keys(routes).length === 0) {
       throw new Error(

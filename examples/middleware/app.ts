@@ -1,6 +1,6 @@
 /**
- * Middleware: Hono's own for CORS, security headers, request ids and body limits, and a
- * class of your own where middleware needs a service.
+ * Middleware: Hono's own for CORS, security headers, request ids and ETags, and a class of
+ * your own where middleware needs a service.
  *
  * Guide: docs/middleware.md
  *
@@ -11,6 +11,7 @@
  */
 import {
   type AppOptions,
+  BodyLimit,
   Controller,
   createApp,
   Get,
@@ -18,12 +19,10 @@ import {
   type Input,
   inject,
   type Middleware,
-  PayloadTooLargeException,
   Post,
   Use,
 } from 'hino'
 import type { Context, Next } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
 import { etag } from 'hono/etag'
 import { requestId } from 'hono/request-id'
@@ -45,14 +44,6 @@ export class Audit implements Middleware {
   }
 }
 
-const limit = bodyLimit({
-  maxSize: 1024,
-  // Hono's own answer is plain text. Throw, and the error is a problem document like the rest.
-  onError: () => {
-    throw new PayloadTooLargeException('An upload may be 1 KB at most')
-  },
-})
-
 // Order: app middleware, then the controller's, then the route's, then guards and the handler.
 @Controller('uploads')
 @Use(etag()) // every route of this controller
@@ -63,7 +54,8 @@ export class UploadController {
   }
 
   @Post()
-  @Use(limit, Audit) // this route only, left to right
+  @Use(Audit) // this route only
+  @BodyLimit(1024) // not middleware: Hino's own limit, answered with a 413 problem document
   async upload(_input: Input, c: Context) {
     return { bytes: (await c.req.text()).length }
   }

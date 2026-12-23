@@ -1,6 +1,7 @@
 export { type ContextKey, createContextKey } from './context-key.js'
 export {
   All,
+  BodyLimit,
   type ClassOrMethodDecorator,
   Controller,
   type ControllerOptions,
@@ -25,11 +26,12 @@ export {
   type SseDecorator,
   Use,
   UseGuards,
+  Version,
 } from './decorators.js'
 export * from './exceptions.js'
 export { type CanActivate, ExecutionContext, type GuardFunction, type GuardLike } from './guards.js'
 export type { Middleware, MiddlewareLike } from './middleware.js'
 export type { OnRequestEnd } from './request-scope.js'
-export type { RouteInfo } from './router.js'
-export type { Input, RouteSchemas } from './schema.js'
+export type { RouteInfo, Versioning } from './router.js'
+export { type Input, Reply, type RouteSchemas, reply } from './schema.js'
 export { SseMessage, sse } from './sse.js'

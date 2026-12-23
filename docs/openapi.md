@@ -25,10 +25,13 @@ const app = await createApp({
 | In the document | Taken from |
 |---|---|
 | path and method | the route; `:id` becomes `{id}` |
-| path, query and header parameters | the `params`, `query` and `headers` schemas |
+| path, query, header and cookie parameters | the `params`, `query`, `headers` and `cookies` schemas |
 | request body | the `body` schema |
 | success response | the `response` schema, with the route's status (`201` for `@Post`, or `@HttpCode`) |
+| one response for each status | the `responses` map; a `null` entry is a response without a body |
 | `400` response | added when the route validates anything |
+| `413` response | added when the route has a body limit |
+| `415` response | added when the route has a `body` schema |
 | `403` response | added when the route has guards |
 | `401` response and `security` | added to guarded routes when you pass `security` |
 | tag | the controller's name without `Controller` |
@@ -42,6 +45,19 @@ Routes marked `@Public()` get no security requirement. Error responses refer to 
 A route with `@Sse()` is documented with a `text/event-stream` response. OpenAPI 3.1 has no
 way to describe the events of a stream, so the `response` schema, which describes one
 event's data, is given as the extension `x-event-schema` of that response.
+
+## API versions
+
+With [API versions](controllers.md#api-versions), each operation has its version as the
+extension `x-api-version`.
+
+- With path versioning every version has its own path, so one document holds them all.
+- With header and media-type versioning two versions of a route share a path and a method,
+  and a document has room for one. Ask for the document of one version with
+  `GET /openapi.json?version=2`, or build it with
+  `createOpenApiDocument(app, { info, apiVersion: '2' })`. It holds the routes of that
+  version and the routes without a version. With header versioning the version header is a
+  required parameter of each versioned operation.
 
 ## Security schemes
 

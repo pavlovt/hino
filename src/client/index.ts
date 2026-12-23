@@ -5,7 +5,20 @@ import type { SseMessage } from '../http/sse.js'
 // This module has no runtime import from the rest of Hino, so it is safe to bundle for a browser.
 
 /** Where each client method goes. Made on the server with `createClientManifest`; plain JSON. */
-export type ClientManifest = Record<string, Record<string, { method: string; path: string }>>
+export type ClientManifest = Record<
+  string,
+  Record<
+    string,
+    {
+      method: string
+      path: string
+      /** Sent with every call of the route: the header that names its API version. */
+      headers?: Record<string, string>
+      /** The route has `responses`: the call resolves to the status together with the data. */
+      withStatus?: true
+    }
+  >
+>
 
 type ControllerClass = abstract new (...args: any[]) => any
 
@@ -24,6 +37,7 @@ interface LooseInput {
   params: Record<string, string | number>
   query: Record<string, unknown>
   headers: Record<string, string>
+  cookies: Record<string, string | number | boolean>
   body: unknown
 }
 
@@ -87,10 +101,25 @@ export interface CallOptions {
   headers?: Record<string, string>
 }
 
+/**
+ * For a route with `responses`: one `{ status, data }` for each declared status, so a check of
+ * `status` narrows `data`. For every other route: what the handler returns.
+ */
+type ResultOf<I, R> = '~schemas' extends keyof I
+  ? NonNullable<I['~schemas']> extends { responses: infer M }
+    ? {
+        [K in keyof M]: {
+          status: K
+          data: M[K] extends StandardSchemaV1 ? Jsonify<StandardSchemaV1.InferOutput<M[K]>> : undefined
+        }
+      }[keyof M]
+    : ClientResult<R>
+  : ClientResult<R>
+
 type Call<F> = F extends (input: infer I, ...rest: any[]) => infer R
   ? {} extends ClientInput<I>
-    ? (input?: ClientInput<I>, options?: CallOptions) => Promise<ClientResult<R>>
-    : (input: ClientInput<I>, options?: CallOptions) => Promise<ClientResult<R>>
+    ? (input?: ClientInput<I>, options?: CallOptions) => Promise<ResultOf<I, R>>
+    : (input: ClientInput<I>, options?: CallOptions) => Promise<ResultOf<I, R>>
   : never
 
 type ControllerClient<C> = { [M in keyof C as C[M] extends (...args: any[]) => any ? M : never]: Call<C[M]> }
@@ -226,8 +255,16 @@ export function createClient<Api extends Record<string, ControllerClass>>(
     const headers: Record<string, string> = {
       accept: 'application/json, text/event-stream',
       ...defaults,
+      ...route.headers,
       ...input.headers,
       ...callOptions.headers,
+    }
+    // A browser sends its own cookies and ignores this header; elsewhere this is how they travel.
+    const cookies = Object.entries(input.cookies ?? {})
+    if (cookies.length > 0) {
+      headers.cookie = cookies
+        .map(([name, value]) => `${name}=${encodeURIComponent(String(value))}`)
+        .join('; ')
     }
     const init: RequestInit = { method: route.method, headers, signal: callOptions.signal }
     if (input.body !== undefined) {
@@ -249,9 +286,10 @@ export function createClient<Api extends Record<string, ControllerClass>>(
         : undefined
       throw new ClientError(response.status, body as ClientError['problem'], response)
     }
-    if (response.status === 204 || response.status === 205) return undefined
     if (type.startsWith('text/event-stream')) return readEvents(response)
-    return isJson ? response.json() : response.text()
+    const empty = response.status === 204 || response.status === 205 || (route.withStatus && !type)
+    const data: unknown = empty ? undefined : await (isJson ? response.json() : response.text())
+    return route.withStatus ? { status: response.status, data } : data
   }
 
   const groups = new Map<string, unknown>()

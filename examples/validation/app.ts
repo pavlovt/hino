@@ -9,7 +9,18 @@
  * the handler's `input` is typed from them with `Input<typeof schemas>`. Any Standard
  * Schema library works; this example uses zod.
  */
-import { type AppOptions, Controller, createApp, Get, Injectable, type Input, inject, Post } from 'hino'
+import {
+  type AppOptions,
+  BodyLimit,
+  Controller,
+  createApp,
+  Get,
+  Injectable,
+  type Input,
+  inject,
+  Post,
+  reply,
+} from 'hino'
 import { z } from 'zod'
 
 const Task = z.object({
@@ -36,6 +47,15 @@ const getTask = { params: z.object({ id: z.coerce.number().int().positive() }), 
 const importTasks = {
   headers: z.object({ 'x-import-key': z.string().min(8) }),
   body: z.array(createTask.body).min(1),
+}
+// A route with more than one answer declares each status, and reads a cookie.
+const exportTasks = {
+  cookies: z.object({ session: z.string().min(8) }),
+  body: z.object({ format: z.enum(['json', 'csv']) }),
+  responses: {
+    200: z.object({ tasks: z.array(Task) }),
+    202: z.object({ jobId: z.string() }),
+  },
 }
 
 type StoredTask = z.infer<typeof Task> & { ownerEmail: string }
@@ -80,8 +100,18 @@ export class TaskController {
     for (const task of body) this.tasks.add(task)
     return { imported: body.length, key: headers['x-import-key'] }
   }
+
+  @Post('export', exportTasks)
+  @BodyLimit(1024) // this route's own limit, in bytes; the app's is in `options` below
+  exportAll({ body, cookies }: Input<typeof exportTasks>) {
+    // reply() says which of the declared statuses this is. Its value is checked against the
+    // schema of that status, by the compiler and when it is sent.
+    if (body.format === 'csv') return reply(202, { jobId: `export-for-${cookies.session}` })
+    return reply(200, { tasks: this.tasks.list(100) })
+  }
 }
 
-export const options = { controllers: [TaskController] } satisfies AppOptions
+// A body over 100 KB is a 413 before anything of the route runs.
+export const options = { controllers: [TaskController], bodyLimit: 100 * 1024 } satisfies AppOptions
 
 export const buildApp = () => createApp(options)

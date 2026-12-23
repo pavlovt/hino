@@ -12,7 +12,10 @@ import {
   buildHandlers,
   collectRoutes,
   joinPath,
+  onlyForVersion,
   type RouteInfo,
+  type Versioning,
+  versionReader,
 } from './http/router.js'
 import { Streams } from './http/sse.js'
 import { ConsoleLogger, Logger, SilentLogger } from './logger.js'
@@ -67,6 +70,17 @@ export interface AppOptions {
   requireGuards?: boolean
   /** Pass results through the route's `response` schema. Default `true`. */
   validateResponses?: boolean
+  /**
+   * The largest request body in bytes for routes that take one (`POST`, `PUT`, `PATCH`,
+   * `DELETE`, `@All`). A larger body is answered with `413`. `@BodyLimit()` on a controller
+   * or a route wins. Default: no limit.
+   */
+  bodyLimit?: number
+  /**
+   * Turns API versions on: `@Controller({ path, version })` and `@Version()` say which version
+   * a route is, and this says where a request names the one it wants.
+   */
+  versioning?: Versioning
   /** Adds a health endpoint that asks every provider with `checkHealth()`. `true` uses `/health`. */
   health?: boolean | { path?: string }
   /**
@@ -90,6 +104,8 @@ export class App {
   readonly #plugins: readonly Plugin[]
   readonly #streams: Streams
   readonly #streamGrace: number
+  /** The app's `versioning` option. @internal Plugins and the client manifest read it. */
+  _versioning: Versioning | undefined
   #routes: readonly RouteInfo[] = []
   #closing: Promise<void> | undefined
 
@@ -240,7 +256,14 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       )
     }
   }
-  const settings = { prefix: options.prefix ?? '', guards: options.guards ?? [] }
+  const { versioning } = options
+  app._versioning = versioning
+  const settings = {
+    prefix: options.prefix ?? '',
+    guards: options.guards ?? [],
+    bodyLimit: options.bodyLimit,
+    versioning,
+  }
   const routes = controllers.flatMap((controller) => collectRoutes(controller, settings))
   assertUniqueRoutes(routes)
   if (options.requireGuards) assertGuarded(routes)
@@ -281,8 +304,21 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       streams,
       renderError: render,
     }
-    for (const route of routes) {
-      const handlers = buildHandlers(route, deps)
+    // With a version in a header, several routes share one path. Each runs only for its own
+    // version, and a route without a version answers what is left, so it is registered last.
+    const readVersion = versioning ? versionReader(versioning) : undefined
+    const key = (route: RouteInfo) => `${route.method} ${route.path}`
+    const versioned = new Set(routes.filter((route) => route.version !== undefined).map(key))
+    const ordered = readVersion
+      ? [
+          ...routes.filter((route) => route.version !== undefined || !versioned.has(key(route))),
+          ...routes.filter((route) => route.version === undefined && versioned.has(key(route))),
+        ]
+      : routes
+    for (const route of ordered) {
+      const built = buildHandlers(route, deps)
+      const handlers =
+        readVersion && route.version !== undefined ? onlyForVersion(built, route.version, readVersion) : built
       if (route.method === 'ALL') hono.all(route.path, ...(handlers as [MiddlewareHandler]))
       else hono.on(route.method, route.path, ...(handlers as [MiddlewareHandler]))
     }

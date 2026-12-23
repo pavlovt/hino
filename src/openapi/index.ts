@@ -98,6 +98,12 @@ export interface OpenApiOptions {
   toJsonSchema?: (schema: StandardSchemaV1, direction: 'input' | 'output') => JsonSchema | undefined
   /** Called for each route part that could not be converted. Such a part is documented as "any value". */
   onUnconverted?: (where: string) => void
+  /**
+   * Only the routes of this API version, and the routes without a version. With header or
+   * media-type versioning two versions of a route share a path and a method, which one
+   * document cannot hold, so each version gets a document of its own.
+   */
+  apiVersion?: string
 }
 
 export interface OpenApiDocument {
@@ -252,7 +258,11 @@ class Builder {
   ])
 }
 
-function parameters(where: 'path' | 'query' | 'header', json: JsonSchema | undefined, pathParams: string[]) {
+function parameters(
+  where: 'path' | 'query' | 'header' | 'cookie',
+  json: JsonSchema | undefined,
+  pathParams: string[],
+) {
   const properties = (json?.properties ?? {}) as Record<string, JsonSchema>
   const required = (json?.required ?? []) as string[]
   const one = (name: string, schema: JsonSchema, isRequired: boolean) => {
@@ -277,7 +287,12 @@ export function createOpenApiDocument(
   source: App | readonly RouteInfo[],
   options: OpenApiOptions,
 ): OpenApiDocument {
-  const routes = 'routes' in source ? source.routes() : source
+  const all = 'routes' in source ? source.routes() : source
+  const versioning = 'routes' in source ? source._versioning : undefined
+  const routes =
+    options.apiVersion === undefined
+      ? all
+      : all.filter((route) => route.version === undefined || route.version === options.apiVersion)
   const builder = new Builder(options)
   const paths: OpenApiDocument['paths'] = {}
   const tagNames = new Set<string>()
@@ -297,13 +312,23 @@ export function createOpenApiDocument(
     for (const tag of tags) tagNames.add(tag)
 
     const { schemas } = route
-    const input = (part: 'params' | 'query' | 'headers' | 'body') =>
+    const input = (part: 'params' | 'query' | 'headers' | 'cookies' | 'body') =>
       schemas[part] ? builder.convert(schemas[part], 'input', `${name} ${part}`) : undefined
-    const requestParameters = [
+    const requestParameters: unknown[] = [
       ...parameters('path', input('params'), params),
       ...parameters('query', input('query'), params),
       ...parameters('header', input('headers'), params),
+      ...parameters('cookie', input('cookies'), params),
     ]
+    if (route.version !== undefined && versioning?.type === 'header') {
+      requestParameters.push({
+        name: versioning.header,
+        in: 'header',
+        required: true,
+        description: 'The API version',
+        schema: { type: 'string', enum: [route.version] },
+      })
+    }
     const body = input('body')
     const guarded = route.guards.length > 0 && !route.public
     const security =
@@ -330,6 +355,21 @@ export function createOpenApiDocument(
           },
         },
       }
+    } else if (schemas.responses) {
+      for (const [status, schema] of Object.entries(schemas.responses)) {
+        responses[status] = {
+          description: Number(status) >= 400 ? 'Error' : 'Successful response',
+          ...(schema
+            ? {
+                content: {
+                  'application/json': {
+                    schema: builder.convert(schema, 'output', `${name} response ${status}`),
+                  },
+                },
+              }
+            : {}),
+        }
+      }
     } else if (schemas.response) {
       responses[route.status] = {
         description: 'Successful response',
@@ -338,9 +378,11 @@ export function createOpenApiDocument(
         },
       }
     }
-    if (schemas.params || schemas.query || schemas.headers || schemas.body) {
+    if (schemas.params || schemas.query || schemas.headers || schemas.cookies || schemas.body) {
       responses[400] = problem('The request did not pass validation', 'ValidationProblem')
     }
+    if (route.bodyLimit !== undefined) responses[413] = problem('The request body is too large')
+    if (schemas.body) responses[415] = problem('The body is neither JSON nor a form')
     if (guarded) {
       if (security?.length) responses[401] = problem('Not authenticated')
       responses[403] = problem('Not allowed')
@@ -383,6 +425,7 @@ export function createOpenApiDocument(
         ...(meta.summary ? { summary: meta.summary } : {}),
         ...(meta.description ? { description: meta.description } : {}),
         ...(meta.deprecated ? { deprecated: true } : {}),
+        ...(route.version === undefined ? {} : { 'x-api-version': route.version }),
         ...(requestParameters.length ? { parameters: requestParameters } : {}),
         ...(body
           ? { requestBody: { required: true, content: { 'application/json': { schema: body } } } }
@@ -427,11 +470,14 @@ export function openapi(options: OpenApiPluginOptions): Plugin {
   return {
     name: 'openapi',
     async setup(app) {
-      let document: OpenApiDocument | undefined
-      const unconverted: string[] = []
-      const build = () => {
-        document = createOpenApiDocument(app, {
+      // One document for each API version that is asked for, and one for no version.
+      const documents = new Map<string | undefined, OpenApiDocument>()
+      const versions = new Set(app.routes().map((route) => route.version))
+      const build = (apiVersion: string | undefined) => {
+        const unconverted: string[] = []
+        const document = createOpenApiDocument(app, {
           ...options,
+          apiVersion: apiVersion ?? options.apiVersion,
           onUnconverted: (where) => {
             unconverted.push(where)
             options.onUnconverted?.(where)
@@ -442,11 +488,17 @@ export function openapi(options: OpenApiPluginOptions): Plugin {
             schemas: unconverted,
           })
         }
+        documents.set(apiVersion, document)
         return document
       }
       const middleware = options.middleware ?? []
       for (const handler of middleware) app.hono.use(documentPath, handler)
-      app.hono.get(documentPath, (c) => c.json(document ?? build()))
+      app.hono.get(documentPath, (c) => {
+        // `?version=2`: the document of one API version. An unknown version gets the whole one.
+        const asked = c.req.query('version')
+        const apiVersion = asked !== undefined && versions.has(asked) ? asked : undefined
+        return c.json(documents.get(apiVersion) ?? build(apiVersion))
+      })
       if (options.ui) {
         const uiPath = `/${options.ui.replace(/^\/+/, '')}`
         let swaggerUI: typeof import('@hono/swagger-ui').swaggerUI

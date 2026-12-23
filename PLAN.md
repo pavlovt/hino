@@ -12,14 +12,14 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
 M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 and M12 are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
-M13 is done (0.7.0). M14 to M19 are not started.
+M13 is done (0.7.0). M14 is done (0.10.0). M15 to M19 are not started.
 M20 (examples for coding agents) was added the same day and is done with M9 (0.9.0).
 M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is done.
-It has no version of its own. M14 and M15 are the next to build; see "Order of the open
+It has no version of its own. M15 is the next to build; see "Order of the open
 milestones".
 The site section was last generated before 0.6.0: the guides added since (streaming,
 middleware, Hino for agents), the examples and the new llms files are not on the site yet.
@@ -248,7 +248,7 @@ const app = await createApp({
 | Security headers | `secureHeaders()` from `hono/secure-headers` | app | |
 | Request id | `requestId()` from `hono/request-id` | app | read it with `c.get('requestId')` |
 | Access log | `logger()` from `hono/logger` | app | until M15 adds `accessLog` |
-| Body size limit | `bodyLimit({ maxSize })` from `hono/body-limit` | app or route | until M14 adds `bodyLimit` |
+| Body size limit | none: `createApp({ bodyLimit })` and `@BodyLimit()` (M14) | app, controller or route | |
 | Time limit | `timeout(ms)` from `hono/timeout` | controller or route | answers 504 |
 | Compression | `compress()` from `hono/compress` | app | |
 | ETag | `etag()` from `hono/etag` | controller or route | for `GET` routes |
@@ -548,6 +548,42 @@ The proposals as written before the work:
   versions are resolved at registration and cost nothing per request. Header and media
   type versions need one dispatching closure per path. The version is in `app.routes()`
   and in the OpenAPI document.
+
+Done, 0.10.0. What was decided while building it:
+
+- **Cookies** are a fifth request part. `input.cookies` is there on every route, read on
+  first access; the typed client sends the part as a `Cookie` header, which a browser
+  ignores.
+- **Responses:** the helper is `reply(status, value)`, which returns a `Reply`. The route
+  decorator's handler type is `HandlerResult<S>`: with `responses` a handler may return
+  only a reply for a declared status, a `Response`, or nothing, so a wrong status, a wrong
+  value and a plain value are compile errors. `null` in the map declares a status without
+  a body. `response` together with `responses` stops the boot. At run time an undeclared
+  status is a logged 500, like a value that breaks its schema. `reply()` also works
+  without `responses`, to choose a status at run time. The typed client resolves such a
+  route to `{ status, data }`, a union that the status narrows; the manifest marks the
+  route with `withStatus`, because the client cannot see schemas at run time.
+- **415:** only a content type that is present and is neither a form nor JSON
+  (`application/json`, `application/*+json`). No content type is still read as JSON, so a
+  quick `curl -d` without a header would be the only case to break, and that one sends a
+  form type anyway.
+- **Body size:** `bodyLimit` on the app applies to `POST`, `PUT`, `PATCH`, `DELETE` and
+  `@All`; `@BodyLimit(bytes)` on a controller or route wins and applies to any method. It
+  calls Hono's `bodyLimit` inside the route's last handler, after the route's middleware
+  and before guards and validation. A route without a limit has no extra code.
+- **Versioning:** a version is a string compared exactly; `@Version` on a route replaces
+  the controller's; an array gives one row of the route table for each version. A route
+  without a version is not versioned (Nest's `VERSION_NEUTRAL`), and `defaultVersion`
+  gives such routes one. With header and media-type versioning there is no dispatcher
+  object: each versioned route's handlers pass on (`next()`) when the request names
+  another version, and unversioned routes of the same path are registered last, so they
+  answer what is left. No route for the version is a 404. A version without
+  `versioning` stops the boot. The duplicate-route check includes the version.
+- **OpenAPI and versions:** with header and media-type versioning two versions share a
+  path and method, which one document cannot hold. `apiVersion` in the options, or
+  `?version=` on the served document, gives the document of one version.
+- **Not done:** a custom version extractor (Nest's `type: CUSTOM`), and version ranges.
+  Nobody asked; a route can list its versions.
 
 **M15. Operations.**
 
@@ -860,8 +896,7 @@ tested on the version applications use.
 3. **M21** (Drizzle), done. It uses M20's shape and CI for examples and M13's
    `mapError`, and it belongs in the first release, because nearly every application has
    a database.
-4. **M14** and **M15**. M8 (typed client) is already built, so M14 also changes the
-   client to read the response map.
+4. **M14**, done. **M15** is next.
 5. **M11**, **M12**, **M16**, **M17** and **M19** in any order.
 6. **M18** after v1.
 

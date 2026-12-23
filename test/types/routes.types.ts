@@ -98,12 +98,18 @@ export function produces(queue: Queues) {
 import type { StandardSchemaV1 as S2 } from '@standard-schema/spec'
 // Typed client: inputs and results follow the controller's methods.
 import type { Client } from '../../src/client/index.js'
-import { Controller as C2, Get as G2, type Input as I2, Post as P2 } from '../../src/index.js'
+import { Controller as C2, Get as G2, type Input as I2, Post as P2, reply } from '../../src/index.js'
 
 declare const idParams: S2<{ id: number | string }, { id: number }>
 declare const noteBody: S2<{ text: string }, { text: string }>
 const getNote = { params: idParams }
 const addNote = { params: idParams, body: noteBody }
+
+// A route with `responses`: the compiler checks each reply() against the schema of its status.
+declare const sessionCookies: S2<{ session: string }, { session: string }>
+declare const imported: S2<{ count: number }, { count: number }>
+declare const queued: S2<{ jobId: string }, { jobId: string }>
+const importNotes = { cookies: sessionCookies, responses: { 201: imported, 202: queued, 204: null } }
 
 @C2('notes')
 class NoteController {
@@ -119,6 +125,45 @@ class NoteController {
 
   @P2(':id', addNote)
   async add(_input: I2<typeof addNote>) {}
+
+  @P2('import', importNotes)
+  async import({ cookies }: I2<typeof importNotes>) {
+    const session: string = cookies.session
+    if (session === 'later') return reply(202, { jobId: 'j' })
+    if (session === 'none') return reply(204)
+    return reply(201, { count: 3 })
+  }
+}
+
+export class WrongReplies {
+  // @ts-expect-error the value of a 202 is { jobId }, not { count }
+  @P2('a', importNotes)
+  wrongValue(_input: I2<typeof importNotes>) {
+    return reply(202, { count: 1 })
+  }
+
+  // @ts-expect-error 200 is not one of the declared statuses
+  @P2('b', importNotes)
+  wrongStatus(_input: I2<typeof importNotes>) {
+    return reply(200, { count: 1 })
+  }
+
+  // @ts-expect-error a plain value has no status: use reply()
+  @P2('c', importNotes)
+  plain(_input: I2<typeof importNotes>) {
+    return { count: 1 }
+  }
+
+  // @ts-expect-error 204 is declared without a body
+  @P2('d', importNotes)
+  body(_input: I2<typeof importNotes>) {
+    return reply(204, { count: 1 })
+  }
+
+  @P2('e', importNotes)
+  async fine(_input: I2<typeof importNotes>) {
+    return new Response('raw')
+  }
 }
 
 export async function usesClient(client: Client<{ notes: typeof NoteController }>) {
@@ -136,5 +181,20 @@ export async function usesClient(client: Client<{ notes: typeof NoteController }
   void client.notes.add({ params: { id: 1 } })
   // @ts-expect-error no such method
   void client.notes.missing()
+
+  const result = await client.notes.import({ cookies: { session: 's' } })
+  if (result.status === 201) {
+    const count: number = result.data.count
+    void count
+  } else if (result.status === 202) {
+    const jobId: string = result.data.jobId
+    void jobId
+  } else {
+    const none: undefined = result.data
+    const status: 204 = result.status
+    void [none, status]
+  }
+  // @ts-expect-error the cookies are required
+  void client.notes.import()
   return [at, id, nothing]
 }

@@ -36,5 +36,5 @@ test('a body over the limit is a 413 problem document', async () => {
   const response = await app.request('/uploads', upload('x'.repeat(2000)))
   expect(response.status).toBe(413)
   expect(response.headers.get('content-type')).toBe('application/problem+json')
-  expect(await response.json()).toMatchObject({ detail: 'An upload may be 1 KB at most' })
+  expect(await response.json()).toMatchObject({ detail: 'The request body may be 1024 bytes at most' })
 })

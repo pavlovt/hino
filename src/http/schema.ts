@@ -1,6 +1,12 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from 'hono'
-import { BadRequestException, ValidationException, type ValidationIssue } from './exceptions.js'
+import { getCookie } from 'hono/cookie'
+import {
+  BadRequestException,
+  UnsupportedMediaTypeException,
+  ValidationException,
+  type ValidationIssue,
+} from './exceptions.js'
 import { requestSignal } from './request-scope.js'
 
 /** Schemas for one route. Any Standard Schema library works: zod, valibot, arktype. */
@@ -8,11 +14,56 @@ export interface RouteSchemas {
   params?: StandardSchemaV1
   query?: StandardSchemaV1
   headers?: StandardSchemaV1
+  /** The request's cookies, as an object of names and values. */
+  cookies?: StandardSchemaV1
   /** JSON body, or form fields when the request is a form. */
   body?: StandardSchemaV1
   /** Shape of the returned value. The value is passed through it before it is sent. */
   response?: StandardSchemaV1
+  /**
+   * For a route that answers with more than one status: the shape of the value for each, or
+   * `null` for a status without a body. The handler returns `reply(status, value)`. Not
+   * together with `response`.
+   */
+  responses?: { readonly [status: number]: StandardSchemaV1 | null }
 }
+
+/** A handler's result together with its status. Made with {@link reply}. */
+export class Reply<Status extends number = number, Value = unknown> {
+  constructor(
+    readonly status: Status,
+    readonly value: Value,
+  ) {}
+}
+
+/**
+ * Answers with a status of the handler's choice: `return reply(202, { jobId })`. On a route
+ * with `responses` the value is checked against the schema of that status, by the compiler
+ * and when it is sent. Without a value the response has no body.
+ */
+export function reply<const Status extends number>(status: Status): Reply<Status, undefined>
+export function reply<const Status extends number, Value>(status: Status, value: Value): Reply<Status, Value>
+export function reply(status: number, value?: unknown): Reply {
+  return new Reply(status, value)
+}
+
+type MaybePromise<T> = T | Promise<T>
+
+type Replies<R> = {
+  [K in keyof R & number]: Reply<
+    K,
+    R[K] extends StandardSchemaV1 ? StandardSchemaV1.InferInput<R[K]> : undefined
+  >
+}[keyof R & number]
+
+/**
+ * What a handler may return. With `responses` it is a `reply()` for one of the declared
+ * statuses, a `Response`, or nothing; otherwise anything.
+ */
+export type HandlerResult<S extends RouteSchemas> = S extends { responses: infer R }
+  ? // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing has the type void
+    MaybePromise<Replies<R> | Response | void | undefined>
+  : unknown
 
 type Part<S, K extends string, Fallback> =
   S extends Record<K, infer V>
@@ -29,6 +80,7 @@ export interface Input<S extends RouteSchemas = {}> {
   readonly params: Part<S, 'params', Record<string, string>>
   readonly query: Part<S, 'query', Record<string, string>>
   readonly headers: Part<S, 'headers', Record<string, string>>
+  readonly cookies: Part<S, 'cookies', Record<string, string>>
   readonly body: Part<S, 'body', undefined>
   /**
    * Aborts when the work for this request should stop. On an `@Sse()` route that is when the
@@ -44,6 +96,7 @@ export interface HandlerInput<S extends RouteSchemas> {
   readonly params: Part<S, 'params', any>
   readonly query: Part<S, 'query', any>
   readonly headers: Part<S, 'headers', any>
+  readonly cookies: Part<S, 'cookies', any>
   readonly body: Part<S, 'body', undefined>
   readonly signal: AbortSignal
 }
@@ -54,6 +107,7 @@ export class RouteInput {
   /** @internal */ _params: unknown
   /** @internal */ _query: unknown
   /** @internal */ _headers: unknown
+  /** @internal */ _cookies: unknown
   /** @internal */ _body: unknown
 
   constructor(c: Context) {
@@ -73,6 +127,11 @@ export class RouteInput {
   get headers(): unknown {
     this._headers ??= this.#c.req.header()
     return this._headers
+  }
+
+  get cookies(): unknown {
+    this._cookies ??= getCookie(this.#c)
+    return this._cookies
   }
 
   get body(): unknown {
@@ -112,11 +171,21 @@ function queryOf(c: Context): Record<string, string | string[]> {
   return query
 }
 
+const FORM = /^(?:multipart\/form-data|application\/x-www-form-urlencoded)\b/i
+/** `application/json` and the types built on it, such as `application/merge-patch+json`. */
+const JSON_TYPE = /^application\/(?:[\w.-]+\+)?json\b/i
+
 async function bodyOf(c: Context): Promise<unknown> {
-  const type = c.req.header('content-type') ?? ''
-  if (type.startsWith('multipart/form-data') || type.startsWith('application/x-www-form-urlencoded')) {
-    return c.req.parseBody({ all: true })
+  const type = c.req.header('content-type')?.trim()
+  if (type) {
+    if (FORM.test(type)) return c.req.parseBody({ all: true })
+    if (!JSON_TYPE.test(type)) {
+      throw new UnsupportedMediaTypeException(
+        `This route takes application/json or a form, not ${type.split(';')[0]}`,
+      )
+    }
   }
+  // JSON, or no content type at all: nothing claims that the body is something else.
   const text = await c.req.text()
   if (text === '') return undefined
   try {
@@ -128,14 +197,15 @@ async function bodyOf(c: Context): Promise<unknown> {
 
 /** Builds the function that validates a request, or `undefined` when the route has no request schemas. */
 export function compileInput(schemas: RouteSchemas): ((c: Context) => Promise<RouteInput>) | undefined {
-  const { params, query, headers, body } = schemas
-  if (!params && !query && !headers && !body) return undefined
+  const { params, query, headers, cookies, body } = schemas
+  if (!params && !query && !headers && !cookies && !body) return undefined
   return async (c) => {
     const input = new RouteInput(c)
     const issues: ValidationIssue[] = []
     if (params) input._params = await check(params, c.req.param(), 'params', issues)
     if (query) input._query = await check(query, queryOf(c), 'query', issues)
     if (headers) input._headers = await check(headers, c.req.header(), 'headers', issues)
+    if (cookies) input._cookies = await check(cookies, getCookie(c), 'cookies', issues)
     if (body) input._body = await check(body, await bodyOf(c), 'body', issues)
     if (issues.length > 0) throw new ValidationException(issues)
     return input

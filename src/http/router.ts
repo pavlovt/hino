@@ -1,9 +1,11 @@
-import type { Context, Handler } from 'hono'
+import type { Context, Handler, Next } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import type { Container } from '../di/container.js'
 import { type InjectionToken, Scope } from '../di/tokens.js'
 import type { Logger } from '../logger.js'
 import { type Class, getClassMeta, getMemberMeta, getMembersWith } from '../metadata.js'
 import {
+  BODY_LIMIT,
   CONTROLLER,
   CUSTOM,
   GUARDS,
@@ -15,13 +17,39 @@ import {
   REDIRECT,
   ROUTES,
   SSE,
+  VERSION,
 } from './decorators.js'
-import { ForbiddenException, InternalServerErrorException } from './exceptions.js'
+import { ForbiddenException, InternalServerErrorException, PayloadTooLargeException } from './exceptions.js'
 import { type CanActivate, ExecutionContext, type GuardFunction, type GuardLike } from './guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './middleware.js'
 import { endRequest, fail, scopeFor, settle } from './request-scope.js'
-import { checkResponse, compileInput, RouteInput, type RouteSchemas } from './schema.js'
+import { checkResponse, compileInput, Reply, RouteInput, type RouteSchemas } from './schema.js'
 import { compileSse, type Streams } from './sse.js'
+
+/**
+ * How a request says which version of the API it wants: in the path (`/v1/users`), in a
+ * header, or as a parameter of the `Accept` header (`application/json;v=1`).
+ */
+export type Versioning = (
+  | {
+      type: 'path'
+      /** What stands before the version in the path. Default `v`. */
+      prefix?: string
+    }
+  | {
+      type: 'header'
+      /** The header that holds the version, for example `x-api-version`. */
+      header: string
+    }
+  | {
+      type: 'media-type'
+      /** What stands before the version in the `Accept` header. Default `v=`. */
+      key?: string
+    }
+) & {
+  /** The version of controllers and routes that declare none. Without it they have no version. */
+  defaultVersion?: string | string[]
+}
 
 /** One row of the route table. */
 export interface RouteInfo {
@@ -38,6 +66,14 @@ export interface RouteInfo {
   readonly middleware: readonly MiddlewareLike[]
   /** What the route sends: the handler's result as JSON, or a stream of events (`@Sse()`). */
   readonly kind: 'json' | 'sse'
+  /**
+   * The API version this row answers for. A route with several versions has one row for each.
+   * `undefined` for a route without a version: with path versioning it has no version in its
+   * path, with the other kinds it answers a request that asks for no version.
+   */
+  readonly version: string | undefined
+  /** The largest request body in bytes, from `@BodyLimit()` or `createApp({ bodyLimit })`. */
+  readonly bodyLimit: number | undefined
   /** True when the route is marked `@Public()`. */
   readonly public: boolean
   /** Status of a successful response with content. */
@@ -56,10 +92,17 @@ export function joinPath(...parts: string[]): string {
 }
 
 /** Reads a controller's decorators into route table rows. Creates no instances. */
-export function collectRoutes(
-  controller: Class,
-  settings: { prefix: string; guards: readonly GuardLike[] },
-): RouteInfo[] {
+/** Methods whose requests usually carry a body: the ones `createApp({ bodyLimit })` applies to. */
+const WITH_BODY = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE', 'ALL'])
+
+export interface RouteSettings {
+  prefix: string
+  guards: readonly GuardLike[]
+  bodyLimit?: number | undefined
+  versioning?: Versioning | undefined
+}
+
+export function collectRoutes(controller: Class, settings: RouteSettings): RouteInfo[] {
   const meta = getClassMeta(controller, CONTROLLER)
   if (!meta) {
     throw new Error(
@@ -69,6 +112,8 @@ export function collectRoutes(
   const classGuards = getClassMeta(controller, GUARDS) ?? []
   const classMiddleware = getClassMeta(controller, MIDDLEWARE) ?? []
   const classCustom = getClassMeta(controller, CUSTOM)
+  const classLimit = getClassMeta(controller, BODY_LIMIT)
+  const { versioning } = settings
   const routes: RouteInfo[] = []
 
   for (const [name, definitions] of getMembersWith(controller, ROUTES)) {
@@ -80,38 +125,104 @@ export function collectRoutes(
     const guards = isPublic
       ? []
       : [...settings.guards, ...classGuards, ...(getMemberMeta(controller, name, GUARDS) ?? [])]
+    const routeLimit = getMemberMeta(controller, name, BODY_LIMIT) ?? classLimit
+
+    const declared = getMemberMeta(controller, name, VERSION) ?? meta.version
+    if (declared !== undefined && !versioning) {
+      throw new Error(
+        `hino: ${controller.name}.${String(name)} has a version, but the app has no versioning. ` +
+          "Add `versioning: { type: 'path' }` to createApp, or type 'header' or 'media-type'.",
+      )
+    }
+    const version = declared ?? versioning?.defaultVersion
+    const versions: Array<string | undefined> =
+      version === undefined ? [undefined] : Array.isArray(version) ? version : [version]
 
     for (const definition of definitions) {
-      routes.push({
-        method: definition.method,
-        path: joinPath(settings.prefix, meta.prefix, definition.path),
-        controller,
-        handlerName: name,
-        handler,
-        schemas: definition.schemas,
-        guards,
-        middleware: [...classMiddleware, ...(getMemberMeta(controller, name, MIDDLEWARE) ?? [])],
-        kind,
-        public: isPublic,
-        // A stream has begun by the time its status is sent, so a POST that streams is a 200.
-        status: kind === 'sse' ? 200 : (explicitStatus ?? (definition.method === 'POST' ? 201 : 200)),
-        emptyStatus: explicitStatus ?? 204,
-        headers: getMemberMeta(controller, name, HEADERS) ?? [],
-        redirect: getMemberMeta(controller, name, REDIRECT),
-        metadata,
-      })
+      if (definition.schemas.response && definition.schemas.responses) {
+        throw new Error(
+          `hino: ${controller.name}.${String(name)} has both \`response\` and \`responses\`. Use one: ` +
+            '`response` for a route with one status, `responses` with `reply()` for several.',
+        )
+      }
+      for (const version of versions) {
+        const inPath =
+          version !== undefined && versioning?.type === 'path' ? `${versioning.prefix ?? 'v'}${version}` : ''
+        routes.push({
+          method: definition.method,
+          path: joinPath(settings.prefix, inPath, meta.prefix, definition.path),
+          controller,
+          handlerName: name,
+          handler,
+          schemas: definition.schemas,
+          guards,
+          middleware: [...classMiddleware, ...(getMemberMeta(controller, name, MIDDLEWARE) ?? [])],
+          kind,
+          version,
+          bodyLimit: routeLimit ?? (WITH_BODY.has(definition.method) ? settings.bodyLimit : undefined),
+          public: isPublic,
+          // A stream has begun by the time its status is sent, so a POST that streams is a 200.
+          status: kind === 'sse' ? 200 : (explicitStatus ?? (definition.method === 'POST' ? 201 : 200)),
+          emptyStatus: explicitStatus ?? 204,
+          headers: getMemberMeta(controller, name, HEADERS) ?? [],
+          redirect: getMemberMeta(controller, name, REDIRECT),
+          metadata,
+        })
+      }
     }
   }
   return routes
 }
 
 const describe = (route: RouteInfo) =>
-  `${route.method} ${route.path} (${route.controller.name}.${String(route.handlerName)})`
+  `${route.method} ${route.path} (${route.controller.name}.${String(route.handlerName)}${
+    route.version === undefined ? '' : `, version ${route.version}`
+  })`
+
+/**
+ * For header and media-type versioning: the function that reads the version a request asks
+ * for. `undefined` for path versioning, where the path itself tells the versions apart.
+ */
+export function versionReader(versioning: Versioning): ((c: Context) => string | undefined) | undefined {
+  if (versioning.type === 'header') {
+    const { header } = versioning
+    return (c) => c.req.header(header)?.trim() || undefined
+  }
+  if (versioning.type === 'media-type') {
+    const key = versioning.key ?? 'v='
+    return (c) => {
+      const accept = c.req.header('accept')
+      if (!accept) return undefined
+      for (const part of accept.split(/[;,]/)) {
+        const text = part.trim()
+        if (text.startsWith(key)) return text.slice(key.length).trim() || undefined
+      }
+      return undefined
+    }
+  }
+  return undefined
+}
+
+/**
+ * Makes a route's handlers run only for requests that ask for its version. For any other
+ * request each of them passes on, so the next route registered for the path gets its turn.
+ */
+export function onlyForVersion(
+  handlers: Handler[],
+  version: string,
+  read: (c: Context) => string | undefined,
+): Handler[] {
+  return handlers.map(
+    (handler): Handler =>
+      (c, next) =>
+        read(c) === version ? handler(c, next) : (next() as unknown as Response),
+  )
+}
 
 export function assertUniqueRoutes(routes: readonly RouteInfo[]): void {
   const seen = new Map<string, RouteInfo>()
   for (const route of routes) {
-    const key = `${route.method} ${route.path}`
+    const key = `${route.method} ${route.path} ${route.version ?? ''}`
     const first = seen.get(key)
     if (first) throw new Error(`hino: duplicate route ${describe(first)} and ${describe(route)}.`)
     seen.set(key, route)
@@ -156,34 +267,78 @@ type Respond = (c: Context, result: unknown) => Response | Promise<Response>
 /** The last step of a JSON route: turns the handler's result into a response. */
 function compileJson(route: RouteInfo, deps: RouterDeps): Respond {
   const { status, emptyStatus, headers, redirect } = route
-  const schema = deps.validateResponses ? route.schemas.response : undefined
+  const { response, responses } = route.schemas
+  const validate = deps.validateResponses
+  type Schema = NonNullable<RouteSchemas['response']>
 
-  const send = (c: Context, value: unknown): Response => {
-    if (value === undefined || value === null) return c.body(null, emptyStatus as 204)
-    if (typeof value === 'string') return c.text(value, status as 200)
-    return c.json(value as object, status as 200)
+  const send = (c: Context, value: unknown, code: number, emptyCode: number): Response => {
+    if (value === undefined || value === null) return c.body(null, emptyCode as 204)
+    if (typeof value === 'string') return c.text(value, code as 200)
+    return c.json(value as object, code as 200)
   }
 
-  const checked = (c: Context, result: { value?: unknown; issues?: ReadonlyArray<{ message: string }> }) => {
+  const refuse = (message: string, fields: Record<string, unknown> = {}): never => {
+    deps.logger.error(message, { route: describe(route), ...fields })
+    throw new InternalServerErrorException()
+  }
+
+  const checked = (
+    c: Context,
+    result: { value?: unknown; issues?: ReadonlyArray<{ message: string }> },
+    code: number,
+    emptyCode: number,
+  ) => {
     if (result.issues) {
-      deps.logger.error('Response does not match the route schema', {
-        route: describe(route),
+      refuse('Response does not match the route schema', {
+        status: code,
         issues: result.issues.map((issue) => issue.message),
       })
-      throw new InternalServerErrorException()
     }
-    return send(c, result.value)
+    return send(c, result.value, code, emptyCode)
+  }
+
+  /** Passes the value through the schema, when there is one and a value, and sends it. */
+  const through = (
+    c: Context,
+    schema: Schema | undefined,
+    value: unknown,
+    code: number,
+    emptyCode: number,
+  ): Response | Promise<Response> => {
+    if (validate && schema && value !== undefined && value !== null) {
+      const result = checkResponse(schema, value)
+      return result instanceof Promise
+        ? result.then((resolved) => checked(c, resolved, code, emptyCode))
+        : checked(c, result, code, emptyCode)
+    }
+    return send(c, value, code, emptyCode)
   }
 
   const finish = (c: Context, value: unknown): Response | Promise<Response> => {
     if (value instanceof Response) return value
     for (const [name, headerValue] of headers) c.header(name, headerValue)
     if (redirect) return c.redirect(redirect.url, redirect.status as 302)
-    if (schema && value !== undefined && value !== null) {
-      const result = checkResponse(schema, value)
-      return result instanceof Promise ? result.then((resolved) => checked(c, resolved)) : checked(c, result)
+    if (value instanceof Reply) {
+      if (!responses) return through(c, response, value.value, value.status, value.status)
+      const schema = responses[value.status]
+      const filled = value.value !== undefined && value.value !== null
+      if (validate && schema === undefined) {
+        refuse(`reply(${value.status}): the route's \`responses\` does not declare that status`)
+      }
+      if (validate && schema === null && filled) {
+        refuse(`reply(${value.status}) has a value, but \`responses\` declares that status without a body`)
+      }
+      return through(c, schema ?? undefined, value.value, value.status, value.status)
     }
-    return send(c, value)
+    if (responses) {
+      // A plain value on a route with `responses` has the route's default status.
+      const schema = responses[status]
+      if (validate && !schema && value !== undefined && value !== null) {
+        refuse(`The handler returned a value without reply(), and \`responses\` has no schema for ${status}`)
+      }
+      return through(c, schema ?? undefined, value, status, emptyStatus)
+    }
+    return through(c, response, value, status, emptyStatus)
   }
   return finish
 }
@@ -281,6 +436,20 @@ export function buildHandlers(route: RouteInfo, deps: RouterDeps): Handler[] {
       }
       return respond(c, result)
     }
+  }
+
+  if (route.bodyLimit !== undefined) {
+    // Hono's own check, called directly: it compares Content-Length, or reads a body that has
+    // none up to the limit. It runs after the route's middleware and before its guards.
+    const max = route.bodyLimit
+    const limit = bodyLimit({
+      maxSize: max,
+      onError: () => {
+        throw new PayloadTooLargeException(`The request body may be ${max} bytes at most`)
+      },
+    })
+    const inner = final
+    final = (c, next) => limit(c, (() => inner(c, next)) as unknown as Next) as unknown as Promise<Response>
   }
 
   return [...middleware, final]

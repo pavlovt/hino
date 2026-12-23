@@ -80,6 +80,9 @@ const response = await app.request('/users/1') // no server needed
 - **One contract per route.** A [Standard Schema](https://standardschema.dev) (zod, valibot,
   arktype) validates the request, types the handler and filters the response. A handler
   whose types disagree with its schemas does not compile.
+- **Cookies, several responses, body limits and API versions** are part of the same
+  contract: a `cookies` schema, `responses` with `reply(202, value)`, `bodyLimit`, and
+  `@Version()` with the version in the path, a header or `Accept`.
 - **Guards you can audit.** `@UseGuards`, `@Public`, `@Roles`, and `requireGuards`, which
   refuses to boot when a route has no access rule. `app.routes()` lists every route with
   its guards.

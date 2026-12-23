@@ -26,6 +26,10 @@ npx tsx examples/controllers/main.ts
 | return `201`, `204` or a redirect                                    | [controllers](controllers/app.ts)                   |
 | validate a request body, path parameters or a query string           | [validation](validation/app.ts)                     |
 | remove fields from a response, such as a password hash               | [validation](validation/app.ts)                     |
+| read and check cookies                                               | [validation](validation/app.ts)                     |
+| answer with one of several statuses, such as `200` or `202`          | [validation](validation/app.ts)                     |
+| limit the size of a request body                                     | [validation](validation/app.ts)                     |
+| keep two versions of an API side by side                             | [versioning](versioning/app.ts)                     |
 | share a service between controllers                                  | [dependency-injection](dependency-injection/app.ts) |
 | inject a value, a factory or an interface (a token)                  | [dependency-injection](dependency-injection/app.ts) |
 | have one object per request                                          | [dependency-injection](dependency-injection/app.ts) |
@@ -33,7 +37,7 @@ npx tsx examples/controllers/main.ts
 | check roles                                                          | [guards](guards/app.ts)                             |
 | pass the signed-in user from a guard to a handler                    | [guards](guards/app.ts)                             |
 | sign in with a JWT                                                   | [auth-jwt](auth-jwt/app.ts)                         |
-| add CORS, security headers, a request id or a body size limit        | [middleware](middleware/app.ts)                     |
+| add CORS, security headers or a request id                           | [middleware](middleware/app.ts)                     |
 | write middleware that uses a service (Nest's interceptor)            | [middleware](middleware/app.ts)                     |
 | answer with an error                                                 | [errors](errors/app.ts)                             |
 | turn my own error classes into HTTP errors (Nest's exception filter) | [errors](errors/app.ts)                             |
@@ -55,7 +59,7 @@ npx tsx examples/controllers/main.ts
 
 `auth-jwt`, `basic-api`, `client`, `config`, `controllers`, `dependency-injection`,
 `drizzle`, `errors`, `events`, `guards`, `jobs`, `lifecycle`, `middleware`, `openapi`,
-`queues`, `streaming`, `testing`, `validation`.
+`queues`, `streaming`, `testing`, `validation`, `versioning`.
 
 `drizzle` has more files than the three: its tables, its Drizzle Kit configuration and its
 migrations. Its own [README](drizzle/README.md) lists them.

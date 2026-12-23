@@ -2,6 +2,28 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.10.0
+
+- **Changed:** a route with a `body` schema answers `415 Unsupported Media Type` to a
+  request whose `Content-Type` is neither JSON nor a form. Before, any body was parsed as
+  JSON, so `text/plain` with JSON in it was accepted. A body without a `Content-Type` is
+  still read as JSON.
+- A `cookies` schema next to `params`, `query`, `headers` and `body`, and `input.cookies`
+  on every route. A validation issue can have `in: 'cookies'`.
+- `responses: { 201: A, 202: B, 204: null }` for a route with more than one answer, and
+  `reply(status, value)`. The compiler checks each reply against the schema of its status.
+  `reply()` also sets the status on any other route.
+- `createApp({ bodyLimit })` and `@BodyLimit(bytes)`: a larger request body is a `413`
+  problem document.
+- API versions: `@Controller({ path, version })`, `@Version()` and
+  `createApp({ versioning })` with the version in the path, in a header or in the `Accept`
+  header. `RouteInfo.version` and `RouteInfo.bodyLimit` are new.
+- OpenAPI: cookie parameters, one response for each status of `responses`, `413` and `415`
+  responses, `x-api-version`, and `apiVersion` (or `/openapi.json?version=2`) for the
+  document of one version.
+- Typed client: a `cookies` part, `{ status, data }` for a route with `responses`, and the
+  version header of each route in the manifest.
+
 ## 0.9.0
 
 - The npm package now holds the guides (`docs/`) and one small tested app per feature

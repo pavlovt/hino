@@ -19,6 +19,7 @@ the code to write.
 | `HttpException`, `NotFoundException`, `BadRequestException`, ... | the same |
 | `OnApplicationBootstrap`, `OnApplicationShutdown` | the same |
 | `@Sse()` | the same name; the handler returns an async iterable, not an Observable |
+| `@Version()`, `@Controller({ path, version })` | the same; `createApp({ versioning })` instead of `app.enableVersioning()` |
 
 ## Different
 
@@ -80,6 +81,9 @@ factories, replacements, and classes that must exist even though nothing injects
 | Exception filters | every error is rendered as `application/problem+json`; `createApp({ mapError })` turns your own errors into HTTP errors |
 | `NestMiddleware` classes, configured in a module | a class that implements `Middleware`, in `@Use()` or `createApp({ middleware })` |
 | `request.user`, `@Req()` | `createContextKey<User>('user')`: `set(c, user)` in the guard, `get(c)` in the handler |
+| `cookie-parser`, `request.cookies` | a `cookies` schema on the route, or `input.cookies` |
+| `@Res()`, `res.status(202).json(value)` | `return reply(202, value)`; with `responses` on the route each status has its schema |
+| the body parser's `limit` | `createApp({ bodyLimit })` and `@BodyLimit()` |
 
 ### The database
 

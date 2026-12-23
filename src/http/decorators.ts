@@ -13,7 +13,7 @@ import {
 } from '../metadata.js'
 import type { GuardLike } from './guards.js'
 import type { MiddlewareLike } from './middleware.js'
-import type { HandlerInput, RouteSchemas } from './schema.js'
+import type { HandlerInput, HandlerResult, RouteSchemas } from './schema.js'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS' | 'ALL'
 
@@ -25,11 +25,14 @@ export interface RouteDefinition {
 
 export interface ControllerMeta {
   prefix: string
+  version?: string | string[]
 }
 
 export interface ControllerOptions {
   path?: string
   scope?: Scope
+  /** The API version of every route of the controller. Needs `createApp({ versioning })`. */
+  version?: string | string[]
 }
 
 export const CONTROLLER = createMetaKey<ControllerMeta>('controller')
@@ -40,6 +43,8 @@ export const HTTP_CODE = createMetaKey<number>('httpCode')
 export const HEADERS = createMetaKey<Array<[name: string, value: string]>>('headers')
 export const REDIRECT = createMetaKey<{ url: string; status: number }>('redirect')
 export const SSE = createMetaKey<true>('sse')
+export const BODY_LIMIT = createMetaKey<number>('bodyLimit')
+export const VERSION = createMetaKey<string | string[]>('version')
 export const CUSTOM = createMetaKey<Map<unknown, unknown>>('custom')
 
 /** Metadata key set by `@Public()`. */
@@ -88,8 +93,9 @@ export function Controller(
     (typeof prefixOrOptions === 'object' ? prefixOrOptions.scope : undefined) ??
     options.scope ??
     Scope.DEFAULT
+  const version = typeof prefixOrOptions === 'object' ? prefixOrOptions.version : undefined
   return <T extends AbstractClass>(_value: T, context: ClassDecoratorContext<T>): void => {
-    setClassMeta(context, CONTROLLER, { prefix })
+    setClassMeta(context, CONTROLLER, version === undefined ? { prefix } : { prefix, version })
     setClassMeta(context, INJECTABLE, { scope })
   }
 }
@@ -100,7 +106,7 @@ function route(method: HttpMethod) {
    * @param schemas Request and response schemas. The handler's first parameter must match them.
    */
   return <const S extends RouteSchemas = {}>(path = '', schemas?: S) =>
-    <This, V extends (this: This, input: HandlerInput<S>, c: Context<any, any, any>) => unknown>(
+    <This, V extends (this: This, input: HandlerInput<S>, c: Context<any, any, any>) => HandlerResult<S>>(
       _value: V,
       context: ClassMethodDecoratorContext<This, V>,
     ): void => {
@@ -157,6 +163,23 @@ export function Roles(...roles: string[]): ClassOrMethodDecorator {
 /** Sets the status of a successful response. Defaults: 201 for POST, 204 for an empty result, else 200. */
 export function HttpCode(status: number): MethodDecorator {
   return (_value, context) => setMemberMeta(context as MemberContext, HTTP_CODE, status)
+}
+
+/**
+ * The largest request body, in bytes, that a route or every route of a controller accepts. A
+ * larger one is answered with `413`. A route value wins over a controller value, and both
+ * over `createApp({ bodyLimit })`.
+ */
+export function BodyLimit(bytes: number): ClassOrMethodDecorator {
+  return classOrMethod((context) => update(context, BODY_LIMIT, () => bytes))
+}
+
+/**
+ * The API version, or versions, of one route: `@Version('2')`. It replaces the controller's
+ * version for that route. Needs `createApp({ versioning })`.
+ */
+export function Version(version: string | string[]): MethodDecorator {
+  return (_value, context) => setMemberMeta(context as MemberContext, VERSION, version)
 }
 
 /** Adds a response header. */
