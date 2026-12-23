@@ -1,5 +1,20 @@
 # Plan: Hino, an application layer for Hono
 
+**First: move to Hono 5.** Added on 2026-12-23, not started, and it comes before every open
+milestone. Hino's peer range is `hono ^4.6.0`, so an application on Hono 5 cannot install
+it; Brace CMS is on Hono 5.0.1.
+
+- Change the peer range and the dev dependency to `hono ^5.0.0`. Open: whether `^4.6.0`
+  stays in the range as well.
+- Hono 5 needs Node >= 22.12, so `engines.node` rises from `>=22` to match.
+- Check `@hono/node-server` and `@hono/swagger-ui` against Hono 5, and raise their ranges
+  if they need it.
+- Run everything on Hono 5: `pnpm typecheck`, `pnpm test`, `pnpm test:toolchains`,
+  `pnpm test:e2e` and `pnpm bench`, then update the docs and the benchmark table.
+- Known on 2026-12-23: the unit tests pass with Hono 5.0.1 in place of Hono 4 (56 tests;
+  the BullMQ, toolchain and e2e tests were not run). The types were not checked.
+- It breaks applications on Hono 4, so it is a minor version (0.6.0).
+
 Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts, guards,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
@@ -7,7 +22,8 @@ Nothing is published to npm. The version follows the milestones: 0.5.0 after M8.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23
 and are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day and
-are not started. M13 is the next thing to build; see "Order of the open milestones".
+are not started. M13 is the next milestone to build, after the move to Hono 5; see "Order
+of the open milestones".
 M20 (examples for coding agents) was added the same day and is not started. It goes with M9.
 
 ## Context
@@ -578,6 +594,9 @@ place where it looks: the installed package. Today there is one example,
 2. **M10** (streaming), then **M9** (docs for agents) and **M20** (examples for agents)
    together. All three need only what is built. M9 and M20 belong in the first release,
    and M20 after M10 means the first set of examples includes streaming.
+Before all of them comes the move to Hono 5 (at the top of this plan), so that everything
+after it is built and tested on the version applications use.
+
 3. **M14** and **M15**. M8 (typed client) is already built, so M14 also changes the
    client to read the response map.
 4. **M11**, **M12**, **M16**, **M17** and **M19** in any order.
