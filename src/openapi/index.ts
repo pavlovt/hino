@@ -287,7 +287,8 @@ export function createOpenApiDocument(
   source: App | readonly RouteInfo[],
   options: OpenApiOptions,
 ): OpenApiDocument {
-  const all = 'routes' in source ? source.routes() : source
+  // A page is not part of the API.
+  const all = ('routes' in source ? source.routes() : source).filter((route) => route.kind !== 'view')
   const versioning = 'routes' in source ? source.versioning : undefined
   const routes =
     options.apiVersion === undefined

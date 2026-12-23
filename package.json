@@ -1,6 +1,6 @@
 {
   "name": "hino",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -28,6 +28,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./braceml": {
+      "types": "./dist/braceml/index.d.ts",
+      "import": "./dist/braceml/index.js"
     },
     "./vite": {
       "types": "./dist/vite/index.d.ts",
@@ -97,6 +101,7 @@
     "website": "node scripts/website.mjs"
   },
   "peerDependencies": {
+    "@braceml/html": ">=0.8.0",
     "@electric-sql/pglite": ">=0.3.0",
     "@hono/node-server": ">=1.13.0",
     "@hono/swagger-ui": ">=0.5.0",
@@ -109,6 +114,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@braceml/html": "^0.8.1",
     "@electric-sql/pglite": "^0.6.4",
     "@hono/node-server": "^2.1.13",
     "@hono/swagger-ui": "^0.6.4",
@@ -135,6 +141,9 @@
     "@standard-schema/spec": "^1.1.0"
   },
   "peerDependenciesMeta": {
+    "@braceml/html": {
+      "optional": true
+    },
     "esbuild": {
       "optional": true
     },

@@ -15,6 +15,7 @@ import {
   IS_PUBLIC_KEY,
   MIDDLEWARE,
   REDIRECT,
+  RENDER,
   ROUTES,
   SSE,
   VERSION,
@@ -25,6 +26,7 @@ import { compileMiddleware, endingRequest, type MiddlewareLike } from './middlew
 import { endRequest, fail, scopeFor, settle } from './request-scope.js'
 import { checkResponse, compileInput, Reply, RouteInput, type RouteSchemas } from './schema.js'
 import { compileSse, type Streams } from './sse.js'
+import { compileView, type ViewRenderer } from './view.js'
 
 /**
  * How a request says which version of the API it wants: in the path (`/v1/users`), in a
@@ -64,8 +66,13 @@ export interface RouteInfo {
   readonly guards: readonly GuardLike[]
   /** Middleware of the controller, then of the route: plain Hono handlers and middleware classes. */
   readonly middleware: readonly MiddlewareLike[]
-  /** What the route sends: the handler's result as JSON, or a stream of events (`@Sse()`). */
-  readonly kind: 'json' | 'sse'
+  /**
+   * What the route sends: the handler's result as JSON, a stream of events (`@Sse()`), or a
+   * page made from the handler's result (`@Render()`).
+   */
+  readonly kind: 'json' | 'sse' | 'view'
+  /** The view of a `@Render()` route. */
+  readonly view?: string | undefined
   /**
    * The API version this row answers for. A route with several versions has one row for each.
    * `undefined` for a route without a version: with path versioning it has no version in its
@@ -121,7 +128,14 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
     const metadata = new Map([...(classCustom ?? []), ...(getMemberMeta(controller, name, CUSTOM) ?? [])])
     const isPublic = metadata.get(IS_PUBLIC_KEY) === true
     const explicitStatus = getMemberMeta(controller, name, HTTP_CODE)
-    const kind = getMemberMeta(controller, name, SSE) ? 'sse' : 'json'
+    const view = getMemberMeta(controller, name, RENDER)
+    const stream = getMemberMeta(controller, name, SSE)
+    if (view !== undefined && stream) {
+      throw new Error(
+        `hino: ${controller.name}.${String(name)} has both @Render() and @Sse(). A route sends a page or a stream.`,
+      )
+    }
+    const kind = stream ? 'sse' : view !== undefined ? 'view' : 'json'
     const guards = isPublic
       ? []
       : [...settings.guards, ...classGuards, ...(getMemberMeta(controller, name, GUARDS) ?? [])]
@@ -145,6 +159,12 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
             '`response` for a route with one status, `responses` with `reply()` for several.',
         )
       }
+      if (kind === 'view' && (definition.schemas.response || definition.schemas.responses)) {
+        throw new Error(
+          `hino: ${controller.name}.${String(name)} has @Render() and a \`response\` schema. ` +
+            "A page has no response schema: the handler's result is the view's data.",
+        )
+      }
       for (const version of versions) {
         const inPath =
           version !== undefined && versioning?.type === 'path' ? `${versioning.prefix ?? 'v'}${version}` : ''
@@ -158,11 +178,16 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
           guards,
           middleware: [...classMiddleware, ...(getMemberMeta(controller, name, MIDDLEWARE) ?? [])],
           kind,
+          view,
           version,
           bodyLimit: routeLimit ?? (WITH_BODY.has(definition.method) ? settings.bodyLimit : undefined),
           public: isPublic,
           // A stream has begun by the time its status is sent, so a POST that streams is a 200.
-          status: kind === 'sse' ? 200 : (explicitStatus ?? (definition.method === 'POST' ? 201 : 200)),
+          // A page is a 200 unless `@HttpCode()` says otherwise, also after a POST.
+          status:
+            kind === 'sse'
+              ? 200
+              : (explicitStatus ?? (kind === 'json' && definition.method === 'POST' ? 201 : 200)),
           emptyStatus: explicitStatus ?? 204,
           headers: getMemberMeta(controller, name, HEADERS) ?? [],
           redirect: getMemberMeta(controller, name, REDIRECT),
@@ -248,6 +273,8 @@ export interface RouterDeps {
   streams: Streams
   /** The app's error renderer. */
   renderError: (error: unknown, c: Context) => Response
+  /** The app's view renderer, when it has one. */
+  views: ViewRenderer | undefined
 }
 
 function compileGuard(guard: GuardLike, container: Container): GuardFunction {
@@ -362,7 +389,12 @@ function pendingOf(result: unknown): Promise<unknown> | undefined {
 
 /** Waits for the handler's result, then runs the route's last step. */
 function compileResponder(route: RouteInfo, deps: RouterDeps, endsHere: boolean): Respond {
-  const finish = route.kind === 'sse' ? compileSse(route, deps, describe(route)) : compileJson(route, deps)
+  const finish =
+    route.kind === 'sse'
+      ? compileSse(route, deps, describe(route))
+      : route.kind === 'view'
+        ? compileView(route, deps.views!, deps.logger)
+        : compileJson(route, deps)
 
   if (!endsHere) {
     return (c, result) => {

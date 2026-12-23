@@ -15,6 +15,9 @@ importers:
       '@biomejs/biome':
         specifier: ^2.6.11
         version: 2.6.11
+      '@braceml/html':
+        specifier: ^0.8.1
+        version: 0.8.1
       '@electric-sql/pglite':
         specifier: ^0.6.4
         version: 0.6.4
@@ -151,6 +154,14 @@ packages:
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [win32]
+
+  '@braceml/core@0.8.1':
+    resolution: {integrity: sha512-BWVFqt10+ceKjF0tyXdUwvDFzKESoET1a6V4M6PwMAwBuxgIStdpEXabyKI4cqhMQbq6X9mIqoaosvztlpbpuQ==}
+    engines: {node: '>=20'}
+
+  '@braceml/html@0.8.1':
+    resolution: {integrity: sha512-jJgjCmqvHyAZt87O0ZsSppfJ67+ZAp01XLlw3Yz+ytaBjox/y/D1yDkvxHPAKvjdux8SHEc8bwUgjqPKePGPCw==}
+    engines: {node: '>=20'}
 
   '@electric-sql/pglite@0.6.4':
     resolution: {integrity: sha512-iRuBmkwJ0/vjJ9YQDJC1kk5s1eZI+hiNE9bvLXF7FaO0nvLyYc31l4sek+oDmBkBYz8rJp/XK6gg3SnTdNs0vQ==}
@@ -1535,6 +1546,12 @@ snapshots:
 
   '@biomejs/cli-win32-x64@2.6.11':
     optional: true
+
+  '@braceml/core@0.8.1': {}
+
+  '@braceml/html@0.8.1':
+    dependencies:
+      '@braceml/core': 0.8.1
 
   '@electric-sql/pglite@0.6.4': {}
 

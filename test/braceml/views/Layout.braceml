@@ -1,0 +1,14 @@
+doctype html
+html lang=en {
+  head {
+    title '{title} · {site}'
+  }
+  body {
+    if user {
+      p.user 'Signed in as {user.name}'
+    }
+    main {
+      @render children()
+    }
+  }
+}

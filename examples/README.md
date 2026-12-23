@@ -63,13 +63,17 @@ npx tsx examples/controllers/main.ts
 | not write `findById`, `insert` and `update` for every table          | [repository](repository/app.ts)                     |
 | use one transaction across services, and emit an event after commit  | [repository](repository/app.ts)                     |
 | return a page with a cursor, as a contract                           | [repository](repository/app.ts)                     |
+| render HTML pages, with a layout, a form and error pages             | [site](site/app.ts)                                 |
+| serve pages and a JSON API from one app                              | [site](site/app.ts)                                 |
 | stream a response (server-sent events)                               | [streaming](streaming/app.ts)                       |
 
 ## By folder
 
 `auth-jwt`, `basic-api`, `client`, `config`, `controllers`, `dependency-injection`,
 `drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `middleware`, `openapi`, `plugin`,
-`queues`, `repository`, `streaming`, `testing`, `validation`, `versioning`.
+`queues`, `repository`, `site`, `streaming`, `testing`, `validation`, `versioning`.
+
+`site` has a `views` folder with its BraceML files beside the three.
 
 `drizzle` and `repository` have more files than the three: their tables, their Drizzle Kit
 configuration and their migrations. Their own READMEs list them

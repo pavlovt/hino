@@ -1,0 +1,8 @@
+Layout title={article.title} {
+  article {
+    h1 '{article.title}'
+    p > small '{formatDate(article.date)}'
+    p '{article.body}'
+  }
+  p > a href=/ 'All articles'
+}

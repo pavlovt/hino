@@ -43,6 +43,7 @@ export const HTTP_CODE = createMetaKey<number>('httpCode')
 export const HEADERS = createMetaKey<Array<[name: string, value: string]>>('headers')
 export const REDIRECT = createMetaKey<{ url: string; status: number }>('redirect')
 export const SSE = createMetaKey<true>('sse')
+export const RENDER = createMetaKey<string>('render')
 export const BODY_LIMIT = createMetaKey<number>('bodyLimit')
 export const VERSION = createMetaKey<string | string[]>('version')
 export const CUSTOM = createMetaKey<Map<unknown, unknown>>('custom')
@@ -209,6 +210,15 @@ export type SseDecorator = <
  */
 export function Sse(): SseDecorator {
   return (_value, context) => setMemberMeta(context as MemberContext, SSE, true)
+}
+
+/**
+ * Makes a route a page: the handler returns the view's data, an object, and the response is
+ * the view rendered with it, as `text/html`. The app needs a view renderer, such as the
+ * `braceml()` plugin of `hino/braceml`. A handler can still return a `Response`, for a redirect.
+ */
+export function Render(view: string): MethodDecorator {
+  return (_value, context) => setMemberMeta(context as MemberContext, RENDER, view)
 }
 
 /** Redirects instead of sending the handler's result. */

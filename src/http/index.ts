@@ -19,6 +19,7 @@ export {
   Public,
   Put,
   Redirect,
+  Render,
   ROLES_KEY,
   Roles,
   SetMetadata,
@@ -35,3 +36,4 @@ export type { OnRequestEnd } from './request-scope.js'
 export type { RouteInfo, Versioning } from './router.js'
 export { type Input, Reply, type RouteSchemas, reply } from './schema.js'
 export { SseMessage, sse } from './sse.js'
+export { VIEW_RENDERER, type ViewRenderer } from './view.js'

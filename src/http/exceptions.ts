@@ -152,6 +152,20 @@ export type ErrorMapper = (error: unknown, c: Context) => HttpException | Respon
 
 /** Turns any thrown value into a response. Unknown errors become a 500 without details and are logged. */
 export function renderError(error: unknown, c: Context, logger: Logger, mapError?: ErrorMapper): Response {
+  const resolved = resolveError(error, c, logger, mapError)
+  return resolved instanceof Response ? resolved : problemResponse(resolved.problem, resolved.headers)
+}
+
+/**
+ * What a thrown value comes to: a response that is ready, or the problem to send with its
+ * headers. `renderError` sends the problem as a document; a page for it can be made from this.
+ */
+export function resolveError(
+  error: unknown,
+  c: Context,
+  logger: Logger,
+  mapError?: ErrorMapper,
+): Response | { problem: ProblemDetails; headers: Record<string, string> | undefined } {
   if (mapError && !(error instanceof HttpException) && !(error instanceof HTTPException)) {
     let mapped: ReturnType<ErrorMapper>
     try {
@@ -165,14 +179,14 @@ export function renderError(error: unknown, c: Context, logger: Logger, mapError
       if (mapped.status >= 500) {
         logger.forRequest(c).error(mapped.message, { error, method: c.req.method, path: c.req.path })
       }
-      return problemResponse(mapped.getResponse(), mapped.headers)
+      return { problem: mapped.getResponse(), headers: mapped.headers }
     }
   }
   if (error instanceof HttpException) {
     if (error.status >= 500) {
       logger.forRequest(c).error(error.message, { error, method: c.req.method, path: c.req.path })
     }
-    return problemResponse(error.getResponse(), error.headers)
+    return { problem: error.getResponse(), headers: error.headers }
   }
   if (error instanceof HTTPException) {
     if (error.res) return error.getResponse()
@@ -182,8 +196,8 @@ export function renderError(error: unknown, c: Context, logger: Logger, mapError
       status: error.status,
     }
     if (error.message && error.message !== problem.title) problem.detail = error.message
-    return problemResponse(problem)
+    return { problem, headers: undefined }
   }
   logger.forRequest(c).error('Unhandled error', { error, method: c.req.method, path: c.req.path })
-  return problemResponse({ type: 'about:blank', title: titleFor(500), status: 500 })
+  return { problem: { type: 'about:blank', title: titleFor(500), status: 500 }, headers: undefined }
 }

@@ -79,6 +79,7 @@ factories, replacements, and classes that must exist even though nothing injects
 | Interceptors | middleware with `@Use()`: a Hono function, or a class with `use(c, next)` that can `inject()` |
 | `ClassSerializerInterceptor` | the route's `response` schema |
 | Exception filters | every error is rendered as `application/problem+json`; `createApp({ mapError })` turns your own errors into HTTP errors |
+| `@Render()` with a view engine set on the app | `@Render()` with the `braceml()` plugin; an error on a page is a page, from `errorViews`: see [Views](views.md) |
 | `NestMiddleware` classes, configured in a module | a class that implements `Middleware`, in `@Use()` or `createApp({ middleware })` |
 | `request.user`, `@Req()` | `createContextKey<User>('user')`: `set(c, user)` in the guard, `get(c)` in the handler |
 | `forwardRef(() => OrderService)` | `inject.lazy(OrderService)`, which returns a getter |

@@ -12,14 +12,14 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17, 0.16.0 for M19, 0.17.0 for M23.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17, 0.16.0 for M19, 0.17.0 for M23, 0.18.0 for M11, 0.17.0 for M23.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
-M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 and M12 are not started.
+M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 is done (0.18.0). M12 is not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
 M13 is done (0.7.0). M14 is done (0.10.0). M15 is done (0.11.0). M16 is done (0.12.0). M17 is done (0.15.0). M19 is done (0.16.0). M18 is not started.
 M20 (examples for coding agents) was added the same day and is done with M9 (0.9.0).
 M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is done.
-It has no version of its own. M11 and M12 are open; see "Order of the open
+It has no version of its own. M12 is open; see "Order of the open
 milestones".
 M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`, a
 repository layer for Drizzle) were added the same day. M22 is done (0.13.0), and so is
@@ -483,6 +483,39 @@ interface and the `VIEW_RENDERER` token. In `hino/braceml`:
   trusted code, and the renderer reads files, so it is Node-only until views are
   precompiled.
 - Example `examples/site`, and a Hino section in BraceML's server guide.
+
+Done, 0.18.0, except the section in BraceML's guide, which is in another repository. What
+was decided while building it:
+
+- **The renderer interface has three methods, two of them optional:**
+  `render(view, data, c)`, `check(view)` for the boot, and `errorView(status)`. The core
+  knows no template language. `@Render`, the check at boot and the error pages are in the
+  core, so another engine gets all three by providing `VIEW_RENDERER`.
+- **No change to BraceML was needed.** `compileHtmlFile` of `@braceml/html/node` compiles
+  a view without rendering it, and `braceml()` calls it at boot for every view that a
+  `@Render` or `errorViews` names. The view is compiled once more on its first request,
+  by the renderer's own cache.
+- **What the boot check does not find:** a component that is missing, because a component
+  may also come with the data, and a mistake in an expression. Both are a logged 500 when
+  the page is rendered. `strict` is passed on to BraceML for names that are not defined.
+- **Which errors are pages.** "The route has `@Render`" is decided from Hono's matched
+  routes for the request (`matchedRoutes` of `hono/route`), not from a mark the handler
+  sets. So an error thrown by app middleware or a guard on the way to a page is a page
+  too, and the routes that are not pages pay nothing. With no route matched, the
+  `Accept` header decides, as planned.
+- **An error view that fails** sends the problem document and is logged. A status with
+  no view and no `default` is a problem document.
+- **A page is a 200**, also after a POST; `@HttpCode` changes it. A handler that returns
+  a string, a number or an array is a logged 500. A `Response` is sent as it is, which
+  is how a form answers with a redirect.
+- **Boot errors:** `@Render` with `@Sse`, `@Render` with a `response` schema, and
+  `@Render` in an app without a view renderer.
+- **`resolveError()`** is new and public: what `renderError()` decides before it makes a
+  response. The error page is made from it.
+- **The client manifest** says that a controller has only pages, where it said that the
+  controller has no routes.
+- **Not built:** CSRF protection and static files are Hono's (`hono/csrf`,
+  `serveStatic`); the guide shows the second.
 
 **M12. MCP.** `hino/mcp`: `mcp({ path: '/mcp', name, version })` serves a Model Context
 Protocol endpoint (Streamable HTTP) with the routes marked
@@ -1573,7 +1606,7 @@ tested on the version applications use.
    written, M11 and M12, so that they are built on the interface a third party gets.
    Its addition, `Plugin.middleware`, is done too.
 6. **M23** (`hino/drizzle`), done.
-7. **M16**, **M17** and **M19**, done. **M11** and **M12** in any order.
+7. **M16**, **M17**, **M19** and **M11**, done. **M12** is open.
 8. **M24** (`hino/auth`), then **M25** (`hino/better-auth`), which is built on it. M24
    needs only what is built. M25 does not need M23: it takes M21's plain `Database`. Step
    1 of M25, the probe, depends on nothing and can be done at any time; do it before M24

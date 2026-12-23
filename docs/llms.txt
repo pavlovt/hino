@@ -16,9 +16,10 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 - [Dependency injection](dependency-injection.md): Any class with @Injectable() can be injected. It is created the first time something needs it and then reused.
 - [Validation and contracts](validation.md): A route's schemas are its contract. They validate the request, give the handler its types and filter the response. Any Standard Schema library works; the examples use zod.
 - [Guards and access rules](guards.md): A guard decides whether a request reaches the handler. Return true to continue, false for a 403, or throw an exception.
-- [Errors](errors.md): Throw an exception anywhere: in a handler, a service or a guard. Hino answers with RFC 9457 application/problem+json.
+- [Errors](errors.md): This page is about API routes. An error on a page, a route with @Render(), is shown as a page: see Views.
 - [Middleware](middleware.md): Hino builds no CORS, CSRF protection, security headers, compression, ETag, time limits or token checks, and it will not. Hono has middleware for all of them, and Hino attaches any Hono middleware…
 - [Streaming](streaming.md): A route with @Sse() answers with a stream of server-sent events: the text of a language model as it is written, progress of a long job, a feed of changes.
+- [Views: pages with BraceML](views.md): A route can answer with a page. @Render('home') makes the handler's result the data of a view, and the response the view's HTML. The views are BraceML templates, through the braceml() plugin.
 - [Configuration](configuration.md): createConfig turns a schema into an injectable, typed configuration object. It reads process.env by default.
 - [Database: Drizzle and Drizzle Kit](database.md): Hino has no database module, and it needs none: a database is one provider. This guide shows where it goes, with Drizzle on PostgreSQL, and how Drizzle Kit's migrations fit in. examples/drizzle is…
 - [Repositories: a layer over Drizzle](repositories.md): hino/drizzle gives a service the reads and writes of one table, and gives every service the same transaction without a tx argument. It also has a contract for pages and an error mapper for what…
@@ -59,6 +60,7 @@ One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test
 - [plugin](../examples/plugin/app.ts): A plugin of your own: a decorator, a plugin that collects the decorated methods, an event the application can listen to, a middleware, an error mapper, and a clean stop.
 - [queues](../examples/queues/app.ts): Queues: the handler stores a job and answers, and a consumer runs the job afterwards, with retries.
 - [repository](../examples/repository/app.ts): Repositories: hino/drizzle, a layer over Drizzle. A service extends Repository('users') and has findMany, getById, insert, paginate and the rest for that table, a transaction reaches every repository without a tx argument, and the database's errors and a page have a contract.
+- [site](../examples/site/app.ts): Pages: server-rendered HTML with BraceML views, beside a JSON API in the same app.
 - [streaming](../examples/streaming/app.ts): Streaming: a route that sends server-sent events, for text that arrives piece by piece or the progress of long work.
 - [testing](../examples/testing/app.ts): Testing: the test file next to this one is the example. This file is an ordinary small app with the things a test wants to replace: a service that talks to the outside, a value behind a token, and the configuration.
 - [validation](../examples/validation/app.ts): Validation: one set of schemas per route checks the request, types the handler and filters the response.

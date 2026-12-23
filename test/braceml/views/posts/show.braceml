@@ -1,0 +1,6 @@
+Layout title={post.title} {
+  article {
+    h1 '{post.title}'
+    p '{shout(post.body)}'
+  }
+}

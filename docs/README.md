@@ -23,6 +23,7 @@ for a coding agent.
 - [Errors](errors.md)
 - [Middleware](middleware.md)
 - [Streaming](streaming.md)
+- [Views: pages with BraceML](views.md)
 - [Configuration](configuration.md)
 - [Database: Drizzle and Drizzle Kit](database.md)
 - [Repositories: a layer over Drizzle](repositories.md)

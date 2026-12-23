@@ -1,0 +1,6 @@
+// The page for a 404. Its data is the problem: status, title, detail.
+Layout title="Not found" {
+  h1 'Not found'
+  p '{detail}'
+  p > a href=/ 'All articles'
+}

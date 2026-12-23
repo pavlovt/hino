@@ -1,8 +1,15 @@
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
+import { matchedRoutes } from 'hono/route'
 import { Container, type Provider } from './di/container.js'
 import type { InjectionToken } from './di/tokens.js'
 import { CONTROLLER } from './http/decorators.js'
-import { type ErrorMapper, problemResponse, renderError } from './http/exceptions.js'
+import {
+  type ErrorMapper,
+  type ProblemDetails,
+  problemResponse,
+  renderError,
+  resolveError,
+} from './http/exceptions.js'
 import type { GuardLike } from './http/guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './http/middleware.js'
 import { scopeFor } from './http/request-scope.js'
@@ -18,6 +25,7 @@ import {
   versionReader,
 } from './http/router.js'
 import { Streams } from './http/sse.js'
+import { checkViews, renderErrorView, VIEW_RENDERER } from './http/view.js'
 import { ConsoleLogger, Logger, type LoggerLike, SilentLogger, toLogger } from './logger.js'
 import { type Class, getClassMeta } from './metadata.js'
 
@@ -391,15 +399,39 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
 
     const mapError = combineMappers([options.mapError, ...plugins.map((plugin) => plugin.mapError)])
     const render = (error: unknown, c: Context) => renderError(error, c, logger, mapError)
-    hono.onError(render)
-    hono.notFound((c) =>
-      problemResponse({
-        type: 'about:blank',
-        title: 'Not Found',
-        status: 404,
-        detail: `No route for ${c.req.method} ${c.req.path}`,
-      }),
+    const noRoute = (c: Context): ProblemDetails => ({
+      type: 'about:blank',
+      title: 'Not Found',
+      status: 404,
+      detail: `No route for ${c.req.method} ${c.req.path}`,
+    })
+
+    // Pages. Every view that a route names is checked now, so a missing one stops the boot.
+    const views = container.has(VIEW_RENDERER) ? container.resolve(VIEW_RENDERER) : undefined
+    await checkViews(
+      routes.filter((route) => route.kind === 'view'),
+      views,
     )
+    // The handlers of the `@Render()` routes: an error on the way to one of them is shown as a page.
+    const pages = new WeakSet<object>()
+    if (views?.errorView) {
+      hono.onError((error, c) => {
+        const resolved = resolveError(error, c, logger, mapError)
+        if (resolved instanceof Response) return resolved
+        return matchedRoutes(c).some((matched) => pages.has(matched.handler))
+          ? renderErrorView(views, resolved.problem, resolved.headers, c, logger)
+          : problemResponse(resolved.problem, resolved.headers)
+      })
+      // No route: a page for a request that asks for one, as a browser does, and the document for the rest.
+      hono.notFound((c) =>
+        c.req.header('accept')?.includes('text/html')
+          ? renderErrorView(views, noRoute(c), undefined, c, logger)
+          : problemResponse(noRoute(c)),
+      )
+    } else {
+      hono.onError(render)
+      hono.notFound((c) => problemResponse(noRoute(c)))
+    }
     // The first one also ends the request scope, after all the others and the route have finished.
     // The app's own first, as listed. Then what the plugins bring, unless the app, or a plugin
     // before, has it already: the app moves a plugin's middleware by listing it itself.
@@ -462,6 +494,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       endsOutside: middleware.length > 0,
       streams,
       renderError: render,
+      views,
     }
     // With a version in a header, several routes share one path. Each runs only for its own
     // version, and a route without a version answers what is left, so it is registered last.
@@ -478,6 +511,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       const built = buildHandlers(route, deps)
       const handlers =
         readVersion && route.version !== undefined ? onlyForVersion(built, route.version, readVersion) : built
+      if (route.kind === 'view') for (const handler of handlers) pages.add(handler)
       if (route.method === 'ALL') hono.all(route.path, ...(handlers as [MiddlewareHandler]))
       else hono.on(route.method, route.path, ...(handlers as [MiddlewareHandler]))
     }

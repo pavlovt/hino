@@ -92,6 +92,9 @@ const response = await app.request('/users/1') // no server needed
   `use(c, next)` gets services the way a guard does.
 - **Streaming.** `@Sse()` turns an async generator into server-sent events, with an abort
   signal for a client that left and for shutdown.
+- **Pages.** `@Render('home')` makes a route a server-rendered page from a
+  [BraceML](https://github.com/pavlovt/braceml) view, with error pages, beside the API
+  routes of the same app. Every view is compiled at boot.
 - **Typed configuration** checked at boot, with every invalid variable listed at once.
 - **Lifecycle.** Bootstrap and shutdown hooks, liveness and readiness endpoints, an access
   log with request ids, and graceful shutdown

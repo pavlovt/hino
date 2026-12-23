@@ -1,0 +1,6 @@
+// A component: a file with an upper-case name. Its attributes are its data.
+p {
+  a href="/articles/{article.slug}" '{article.title}'
+  ' '
+  small '{formatDate(article.date)}'
+}

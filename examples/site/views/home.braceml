@@ -1,0 +1,21 @@
+Layout title="Articles" {
+  h1 'Articles'
+  each articles as article (article.slug) {
+    ArticleLink article={article}
+  } else {
+    p 'Nothing yet.'
+  }
+
+  h2 'Write one'
+  form method=post action=/articles {
+    label {
+      'Title '
+      input name=title required=true
+    }
+    label {
+      'Text '
+      textarea name=body required=true
+    }
+    button 'Publish'
+  }
+}

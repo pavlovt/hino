@@ -1,0 +1,8 @@
+Layout title="Posts" {
+  h1 'Posts'
+  each posts as post (post.id) {
+    p > a href="/posts/{post.id}" '{post.title}'
+  } else {
+    p.muted 'No posts yet.'
+  }
+}

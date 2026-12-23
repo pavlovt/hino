@@ -1,0 +1,4 @@
+Layout title="Not found" {
+  h1 'Not found'
+  p.detail '{detail}'
+}

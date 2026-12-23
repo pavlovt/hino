@@ -1,0 +1,13 @@
+Layout title={title} {
+  h1 '{status} {title}'
+  if detail {
+    p.detail '{detail}'
+  }
+  if errors {
+    ul {
+      each errors as issue {
+        li '{issue.in} {issue.path}: {issue.message}'
+      }
+    }
+  }
+}

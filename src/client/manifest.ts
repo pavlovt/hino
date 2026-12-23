@@ -25,6 +25,8 @@ export function createClientManifest(app: App, controllers: Record<string, Class
     const routes: ClientManifest[string] = {}
     for (const route of app.routes()) {
       if (route.controller !== controller || typeof route.handlerName !== 'string') continue
+      // A page is for a browser, not for the client.
+      if (route.kind === 'view') continue
       // `@All` has no single method, and a second route of the same handler has no second name.
       if (route.method === 'ALL' || routes[route.handlerName]) continue
       routes[route.handlerName] = {
@@ -36,7 +38,9 @@ export function createClientManifest(app: App, controllers: Record<string, Class
     }
     if (Object.keys(routes).length === 0) {
       throw new Error(
-        `hino: ${controller.name} (client group "${group}") has no routes in this app. Is it in \`controllers\`?`,
+        app.routes().some((route) => route.controller === controller && route.kind === 'view')
+          ? `hino: ${controller.name} (client group "${group}") has only pages (@Render()), which the client does not call.`
+          : `hino: ${controller.name} (client group "${group}") has no routes in this app. Is it in \`controllers\`?`,
       )
     }
     manifest[group] = routes

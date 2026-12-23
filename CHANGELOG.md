@@ -2,6 +2,26 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.18.0
+
+Pages. New guide: [Views](docs/views.md). Example: `examples/site`.
+
+- `@Render('home')`: the handler's result is the data of a view, and the response is the
+  view's HTML. A page is a `200` unless `@HttpCode()` says otherwise, and a handler can
+  still return a `Response`, such as a redirect.
+- `hino/braceml`: `braceml({ views, components, globals, errorViews })` renders the views
+  with [BraceML](https://github.com/pavlovt/braceml). `globals` may be a function of the
+  request. `@braceml/html` is an optional peer dependency.
+- Every view that a `@Render()` or `errorViews` names is compiled at boot: a missing view
+  or a syntax error stops the boot.
+- Error pages: an error on the way to a `@Render()` route, and a request that matches no
+  route and accepts `text/html`, are shown with the view for the status. API routes keep
+  the problem document.
+- `ViewRenderer` and `VIEW_RENDERER`, for another template engine.
+- `RouteInfo.kind` can be `'view'`, with `RouteInfo.view`. Pages are left out of the
+  OpenAPI document and the typed client.
+- `resolveError()`: what `renderError()` decides, before it is made a response.
+
 ## 0.17.0
 
 `hino/drizzle`, a repository layer over Drizzle for PostgreSQL. New guide:
