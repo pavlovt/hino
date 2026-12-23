@@ -412,14 +412,25 @@ function compileResponder(route: RouteInfo, deps: RouterDeps, endsHere: boolean)
           (error) => fail(c, error, logger),
         )
       : settle(c, response, undefined, logger)
+  // The last step may throw before it returns anything: a result that does not match the
+  // response schema, a view that cannot be rendered. The request ends then too.
+  const finished = (c: Context, value: unknown): Response | Promise<Response> => {
+    let response: Response | Promise<Response>
+    try {
+      response = finish(c, value)
+    } catch (error) {
+      return fail(c, error, logger)
+    }
+    return built(c, response)
+  }
   return (c, result) => {
     const pending = pendingOf(result)
     return pending
       ? pending.then(
-          (value) => built(c, finish(c, value)),
+          (value) => finished(c, value),
           (error) => fail(c, error, logger),
         )
-      : built(c, finish(c, result))
+      : finished(c, result)
   }
 }
 
@@ -447,8 +458,10 @@ export function buildHandlers(route: RouteInfo, deps: RouterDeps): Handler[] {
   if (singleton && guards.length === 0 && !readInput) {
     // Fast path: one closure, no promise unless the handler returns one.
     const instance = container.resolve(route.controller) as Instance
-    const invoke: (c: Context) => unknown =
-      route.handler.length === 0 ? () => instance[name]!() : (c) => instance[name]!(new RouteInput(c), c)
+    // The input is always passed. The number of parameters a handler declares does not say
+    // whether it reads them: a method that a decorator wrapped, `(...args) => method.apply(this, args)`,
+    // declares none. The input reads the request only when a part of it is asked for.
+    const invoke = (c: Context): unknown => instance[name]!(new RouteInput(c), c)
     const call = prepare
       ? (c: Context) => {
           prepare(c)

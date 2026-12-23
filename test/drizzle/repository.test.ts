@@ -64,6 +64,8 @@ class OrgService extends Repository('orgs', { key: 'slug' }) {}
 class MembershipService extends Repository('memberships', { key: ['userId', 'orgSlug'] }) {}
 @Injectable()
 class LogService extends Repository('logs') {}
+@Injectable()
+class TagService extends Repository('tags') {}
 
 type Client = { exec(text: string): Promise<unknown>; closed: boolean }
 const clientOf = (app: App) => (app.get(Database).root as unknown as { $client: Client }).$client
@@ -531,6 +533,70 @@ describe('paginate', () => {
       'day 3',
     ])
     expect(new Set([...first.items, ...second.items].map((note) => note.id)).size).toBe(4)
+    await app.close()
+  })
+
+  test('a timestamp with microseconds: every row once, in both directions', async () => {
+    const app = await build()
+    const notes = app.get(NoteService)
+    const ada = await app
+      .get(UserService)
+      .insert({ email: 'ada@example.com', name: 'ada', passwordHash: 'x' })
+    // What `now()` stores, and a `Date` cannot hold: three moments within one millisecond.
+    await clientOf(app).exec(`insert into notes (user_id, text, created_at) values
+      (${ada.id}, 'b', '2026-01-01 00:00:00.000200+00'),
+      (${ada.id}, 'a', '2026-01-01 00:00:00.000100+00'),
+      (${ada.id}, 'c', '2026-01-01 00:00:00.000300+00'),
+      (${ada.id}, 'd', '2026-01-01 00:00:00.000300+00')`)
+
+    for (const direction of ['asc', 'desc'] as const) {
+      const seen: string[] = []
+      let cursor: string | undefined
+      do {
+        const page = await notes.paginate({ orderBy: 'createdAt', direction, limit: 1, cursor })
+        expect(page.items.every((note) => Object.keys(note).join() === 'id,userId,text,createdAt')).toBe(true)
+        seen.push(...page.items.map((note) => note.text))
+        cursor = page.nextCursor ?? undefined
+      } while (cursor && seen.length < 10)
+      expect(seen).toEqual(direction === 'asc' ? ['a', 'b', 'c', 'd'] : ['d', 'c', 'b', 'a'])
+    }
+    await app.close()
+  })
+
+  test('a cursor that holds a date, as before 0.21.1, still pages; another value does not', async () => {
+    const app = await build()
+    const notes = app.get(NoteService)
+    const ada = await app
+      .get(UserService)
+      .insert({ email: 'ada@example.com', name: 'ada', passwordHash: 'x' })
+    for (const day of [1, 2]) {
+      await notes.insert({ userId: ada.id, text: `day ${day}`, createdAt: new Date(Date.UTC(2026, 0, day)) })
+    }
+    const cursorOf = (values: unknown[]) => Buffer.from(JSON.stringify(values)).toString('base64url')
+
+    const page = await notes.paginate({
+      orderBy: 'createdAt',
+      limit: 5,
+      cursor: cursorOf([{ $date: '2026-01-01T00:00:00.000Z' }, 1]),
+    })
+    expect(page.items.map((note) => note.text)).toEqual(['day 2'])
+    for (const value of ["2026-01-01'; drop table notes; --", 5, { $date: 'never' }]) {
+      expect(
+        await thrown(() => notes.paginate({ orderBy: 'createdAt', limit: 5, cursor: cursorOf([value, 1]) })),
+      ).toBeInstanceOf(InvalidCursorError)
+    }
+    await app.close()
+  })
+
+  test('a column that can be NULL cannot order a page', async () => {
+    const app = await build()
+    const tags = app.get(TagService)
+    await tags.insertMany([{ id: 1, label: 'a' }, { id: 2 }])
+
+    expect((await thrown(() => tags.paginate({ orderBy: 'label', limit: 1 }))).message).toMatch(
+      /tags\.label can be NULL/,
+    )
+    expect((await tags.paginate({ limit: 5 })).items).toHaveLength(2)
     await app.close()
   })
 

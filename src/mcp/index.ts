@@ -147,14 +147,15 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 export function tools(app: App, options: ToolsOptions = {}): ToolInfo[] {
   const list: ToolInfo[] = []
   const taken = new Map<string, RouteInfo>()
-  const seen = new Set<unknown>()
+  // By the class itself: two controllers may have the same name.
+  const seen = new Map<unknown, Set<string | symbol>>()
 
   for (const route of app.routes()) {
     const tool = getMemberMeta(route.controller, route.handlerName, TOOL)
     // A handler with several versions, or several paths, has several rows. The first one is the tool.
-    const handler = `${route.controller.name}\u0000${String(route.handlerName)}`
-    if (!tool || seen.has(handler)) continue
-    seen.add(handler)
+    const handlers = seen.get(route.controller) ?? new Set()
+    if (!tool || handlers.has(route.handlerName)) continue
+    seen.set(route.controller, handlers.add(route.handlerName))
     const where = describe(route)
 
     if (route.kind !== 'json') {

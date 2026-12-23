@@ -41,7 +41,13 @@ export const logs = pgTable('logs', {
   line: text().notNull(),
 })
 
-export const relations = defineRelations({ users, notes, orgs, memberships, logs }, (r) => ({
+/** A column that can be NULL. */
+export const tags = pgTable('tags', {
+  id: integer().primaryKey(),
+  label: text(),
+})
+
+export const relations = defineRelations({ users, notes, orgs, memberships, logs, tags }, (r) => ({
   users: { notes: r.many.notes() },
   notes: { author: r.one.users({ from: r.notes.userId, to: r.users.id }) },
 }))
@@ -57,4 +63,5 @@ export const createTables = `
   create table memberships (user_id integer not null, org_slug text not null, role text not null,
     primary key (user_id, org_slug));
   create table logs (id integer not null, line text not null);
+  create table tags (id integer primary key, label text);
 `

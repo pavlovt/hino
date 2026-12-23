@@ -2,7 +2,7 @@ import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import type { Logger } from '../logger.js'
 import { InternalServerErrorException, ServiceUnavailableException } from './exceptions.js'
-import { holdRequest, releaseRequest, setRequestSignal } from './request-scope.js'
+import { holdRequest, releaseRequest, requestSignal, setRequestSignal } from './request-scope.js'
 import type { RouteInfo } from './router.js'
 import { checkResponse } from './schema.js'
 
@@ -43,6 +43,11 @@ interface OpenStream {
 export class Streams {
   readonly #open = new Set<OpenStream>()
   readonly #controllers = new WeakMap<Context, AbortController>()
+  /**
+   * Aborts when the app starts to close. It is part of every stream's signal, so a handler
+   * that still waits for its first event, and so is not among the open streams, hears it too.
+   */
+  readonly #closing = new AbortController()
   #ending: Promise<void> | undefined
 
   /** Called before the handler, so that `input.signal` exists when the handler reads it. */
@@ -54,7 +59,8 @@ export class Streams {
     if (request.aborted) controller.abort()
     else request.addEventListener('abort', () => controller.abort(), { once: true })
     this.#controllers.set(c, controller)
-    setRequestSignal(c, controller.signal)
+    // `AbortSignal.any` does not keep the request alive from the app's signal, as a listener would.
+    setRequestSignal(c, AbortSignal.any([controller.signal, this.#closing.signal]))
   }
 
   controllerOf(c: Context): AbortController {
@@ -79,6 +85,7 @@ export class Streams {
 
   async #end(grace: number): Promise<void> {
     // Not async before this point: `#ending` must be set before anything else can run.
+    this.#closing.abort()
     if (this.#open.size === 0) return
     const open = [...this.#open]
     for (const stream of open) stream.controller.abort()
@@ -182,6 +189,8 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
     }
 
     const controller = streams.controllerOf(c)
+    // What the handler reads as `input.signal`: the stream's own abort, or the app's.
+    const signal = requestSignal(c)
     let stopped = false
     let wake: (() => void) | undefined
     const stop = () => {
@@ -232,7 +241,7 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
         }
       } catch (error) {
         // After an abort, an error is how most handlers notice that they should stop.
-        if (!controller.signal.aborted) {
+        if (!signal.aborted) {
           failure = error
           const told = stream.writeSSE({ event: 'error', data: await problemOf(error, c) })
           // A client that is not reading must not keep the stream, and so `close()`, waiting.

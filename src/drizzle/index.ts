@@ -188,6 +188,12 @@ function decodeCursor(cursor: string, length: number): unknown[] {
   }
 }
 
+/** The name of the extra column in which `paginate` reads a timestamp as the database writes it. */
+const EXACT = '__cursor'
+/** PostgreSQL's text for a timestamp, and the ISO form of a `Date`. */
+const TIMESTAMP_TEXT =
+  /^(?:-?infinity|\d{4,6}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d(?::?\d\d){0,2})?(?: BC)?)$/
+
 /** Thrown by `paginate` for a cursor it did not make. `databaseErrors()` turns it into a 400. */
 export class InvalidCursorError extends Error {
   override name = 'InvalidCursorError'
@@ -458,36 +464,74 @@ export function defineDatabase<R extends AnyRelations>(
         }
         const key = keys[0]!
         const order = (page.orderBy as string | undefined) ?? key
-        if (!(order in columns)) throw new Error(`hino: paginate(): ${tableName} has no column ${order}.`)
+        const column = columns[order]
+        if (!column) throw new Error(`hino: paginate(): ${tableName} has no column ${order}.`)
+        // "After the last row" is a comparison, and no comparison is true for NULL: the rows
+        // without a value would be on no page.
+        if (order !== key && !column.notNull) {
+          throw new Error(
+            `hino: paginate(): ${tableName}.${order} can be NULL, and a page by key cannot be ordered by ` +
+              'such a column: its rows without a value would be left out. Order by a column that is NOT NULL.',
+          )
+        }
         const direction = page.direction ?? 'asc'
         const after = direction === 'asc' ? 'gt' : 'lt'
+        // PostgreSQL keeps microseconds and a `Date` milliseconds. A cursor made from the
+        // `Date` would stand before its own row, which would then be on the next page again.
+        // So the cursor of a timestamp is the database's own text for it.
+        const sqlType = column.getSQLType()
+        const exact = /^timestamp/i.test(sqlType)
+        const signs = { gt: '>', lt: '<', eq: '=' } as const
+        const orderIs = (operator: keyof typeof signs, value: unknown) =>
+          exact
+            ? {
+                RAW: (aliased: Record<string, Column>) =>
+                  sql`${aliased[order]} ${sql.raw(signs[operator])} ${value}::${sql.raw(sqlType)}`,
+              }
+            : { [order]: operator === 'eq' ? value : { [operator]: value } }
         const filters: unknown[] = page.where === undefined ? [] : [page.where]
         if (page.cursor !== undefined) {
           const values = decodeCursor(page.cursor, order === key ? 1 : 2)
+          let value = values[0]
+          if (exact) {
+            // A cursor from before 0.21.1 holds the date.
+            if (value instanceof Date && !Number.isNaN(value.getTime())) value = value.toISOString()
+            if (typeof value !== 'string' || !TIMESTAMP_TEXT.test(value)) throw new InvalidCursorError()
+          }
           // Rows after the last one: a later order value, or the same one and a later key.
           filters.push(
             order === key
-              ? { [key]: { [after]: values[0] } }
+              ? orderIs(after, value)
               : {
                   OR: [
-                    { [order]: { [after]: values[0] } },
-                    { [order]: values[0], [key]: { [after]: values[1] } },
+                    orderIs(after, value),
+                    { AND: [orderIs('eq', value), { [key]: { [after]: values[1] } }] },
                   ],
                 },
           )
         }
         const rows = await this.query.findMany({
           ...filtered(filters.length > 1 ? { AND: filters } : filters[0]),
+          ...(exact
+            ? {
+                extras: {
+                  [EXACT]: (aliased: Record<string, Column>) => sql<string>`${aliased[order]}::text`,
+                },
+              }
+            : {}),
           orderBy: order === key ? { [key]: direction } : { [order]: direction, [key]: direction },
           limit: page.limit + 1,
         })
         const more = rows.length > page.limit
         const items = more ? rows.slice(0, page.limit) : rows
         const last = items.at(-1) as Record<string, unknown> | undefined
+        const orderValue = last?.[exact ? EXACT : order]
+        // The extra column is for the cursor, not for the caller.
+        if (exact) for (const item of items) delete (item as Record<string, unknown>)[EXACT]
         const result: Page<unknown> = {
           items,
           nextCursor:
-            more && last ? encodeCursor(order === key ? [last[key]] : [last[order], last[key]]) : null,
+            more && last ? encodeCursor(order === key ? [orderValue] : [orderValue, last[key]]) : null,
         }
         if (page.total) result.total = await this.count(page.where as object | undefined)
         return result

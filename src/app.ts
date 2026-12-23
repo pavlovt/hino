@@ -412,13 +412,26 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       routes.filter((route) => route.kind === 'view'),
       views,
     )
-    // The handlers of the `@Render()` routes: an error on the way to one of them is shown as a page.
-    const pages = new WeakSet<object>()
+    // With a version in a header, several routes share one path, and each runs only for its own.
+    const readVersion = versioning ? versionReader(versioning) : undefined
+    // An error on the way to a `@Render()` route is shown as a page. Which route a request was
+    // on the way to is asked of Hono, since middleware in front of the route may have thrown:
+    // it is the first of the app's routes among those that match, as that one answers. Any
+    // later match is no measure: `/posts/:slug` matches the path of a JSON route `/posts/feed`.
+    const firstHandlers = new Map<unknown, RouteInfo>()
+    const answering = (c: Context): RouteInfo | undefined => {
+      const asked = readVersion?.(c)
+      for (const matched of matchedRoutes(c)) {
+        const route = firstHandlers.get(matched.handler)
+        if (route && (!readVersion || route.version === undefined || route.version === asked)) return route
+      }
+      return undefined
+    }
     if (views?.errorView) {
       hono.onError((error, c) => {
         const resolved = resolveError(error, c, logger, mapError)
         if (resolved instanceof Response) return resolved
-        return matchedRoutes(c).some((matched) => pages.has(matched.handler))
+        return answering(c)?.kind === 'view'
           ? renderErrorView(views, resolved.problem, resolved.headers, c, logger)
           : problemResponse(resolved.problem, resolved.headers)
       })
@@ -498,7 +511,6 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     }
     // With a version in a header, several routes share one path. Each runs only for its own
     // version, and a route without a version answers what is left, so it is registered last.
-    const readVersion = versioning ? versionReader(versioning) : undefined
     const key = (route: RouteInfo) => `${route.method} ${route.path}`
     const versioned = new Set(routes.filter((route) => route.version !== undefined).map(key))
     const ordered = readVersion
@@ -511,7 +523,13 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       const built = buildHandlers(route, deps)
       const handlers =
         readVersion && route.version !== undefined ? onlyForVersion(built, route.version, readVersion) : built
-      if (route.kind === 'view') for (const handler of handlers) pages.add(handler)
+      if (views?.errorView) {
+        // A function of the route's own in front, so that it names this route alone: a plain
+        // middleware function can be the first handler of many routes.
+        const first = handlers[0]!
+        handlers[0] = (c, next) => first(c, next)
+        firstHandlers.set(handlers[0], route)
+      }
       if (route.method === 'ALL') hono.all(route.path, ...(handlers as [MiddlewareHandler]))
       else hono.on(route.method, route.path, ...(handlers as [MiddlewareHandler]))
     }

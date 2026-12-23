@@ -115,7 +115,7 @@ export class Container {
     const record = this.#toRecord(provider)
     if (this.#multi.has(record.token)) throw new Error(mixed(record.token))
     this.#records.set(record.token, record)
-    this.#singletons.delete(record.token)
+    this.#forget(record.token)
     if (typeof provider === 'object' && 'useValue' in provider)
       this.#remember(record.token, provider.useValue)
     return this
@@ -341,6 +341,20 @@ export class Container {
     this.#singletons.set(token, value)
     if (typeof value === 'object' && value !== null && !this.#created.includes(value))
       this.#created.push(value)
+  }
+
+  /**
+   * Drops the instance of a token that is being replaced, also from the lifecycle: a value
+   * that nothing can inject any more must not get hooks, jobs or listeners. It stays when
+   * another token still gives the same object.
+   */
+  #forget(token: InjectionToken): void {
+    if (!this.#singletons.has(token)) return
+    const value = this.#singletons.get(token)
+    this.#singletons.delete(token)
+    for (const other of this.#singletons.values()) if (other === value) return
+    const index = this.#created.indexOf(value)
+    if (index >= 0) this.#created.splice(index, 1)
   }
 
   #trail(): string {

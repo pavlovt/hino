@@ -301,8 +301,10 @@ export function createClient<Api extends Record<string, ControllerClass>>(
         proxy = new Proxy(
           {},
           {
+            // Not `then`: an object that has it is a promise to `await` and to an async
+            // function's `return`, which would call it as a route and wait for ever.
             get: (_methods, name) =>
-              typeof name === 'string'
+              typeof name === 'string' && name !== 'then'
                 ? (input?: Partial<LooseInput>, callOptions?: CallOptions) =>
                     call(group, name, input, callOptions)
                 : undefined,

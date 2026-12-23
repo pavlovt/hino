@@ -236,14 +236,16 @@ class UserController {
 |---|---|
 | `limit` | the size of the page. `pageQuery({ default: 20, max: 100 })` sets what a request may ask for |
 | `cursor` | `nextCursor` of the page before. Without it, the first page |
-| `orderBy` | one column. The primary key breaks ties. Default: the primary key |
+| `orderBy` | one column that is `NOT NULL`. The primary key breaks ties. Default: the primary key |
 | `direction` | `'asc'` (default) or `'desc'` |
 | `where` | the filter that `findMany` takes |
 | `total` | `true` also counts every row that matches. It is a second query, so it is off by default |
 
 `nextCursor` is `null` on the last page. A cursor is opaque to the client, and belongs to
 one `orderBy`: one that `paginate()` did not make throws an `InvalidCursorError`, which
-`databaseErrors()` turns into a `400`. The table needs a primary key of one column.
+`databaseErrors()` turns into a `400`. The table needs a primary key of one column. A column
+that can be `NULL` cannot order a page: `paginate()` throws for it, because its rows without
+a value would be on no page.
 
 ## Errors
 

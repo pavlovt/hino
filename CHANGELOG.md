@@ -2,6 +2,29 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.21.1
+
+Fixes from a review of the whole project. Each has a test.
+
+- Error pages: an error on a JSON route is a problem document again when a `@Render()` route
+  matches the same path (`/posts/:slug` beside `/posts/feed`), or shares a middleware
+  function with it. The page is for the route that would have answered the request.
+- `paginate()` ordered by a timestamp no longer repeats the last row of a page on the next
+  one: the cursor holds the database's own text for the value, with its microseconds. A
+  cursor made before this version still works.
+- `paginate()` throws for an `orderBy` column that can be `NULL`, where it left the rows
+  without a value out.
+- `onRequestEnd` is called also when the result does not match the response schema, or a
+  view fails to render, on a route with no middleware in front of it.
+- A handler that a decorator wrapped gets its input and the context on a route without
+  guards and schemas too. Hino no longer reads the number of parameters a handler declares.
+- A `useValue` provider that another provider replaces takes no part in the lifecycle: no
+  hooks, health checks, jobs, listeners or consumers of the replaced object run.
+- `close()` and `endStreams()` abort `input.signal` of an `@Sse()` handler that has not sent
+  its first event yet. It waited for the server's shutdown timeout before.
+- The client: a group, `client.users`, can be awaited and returned from an async function.
+- `tools()` and `mcp()` list the tools of two controllers that have the same class name.
+
 ## 0.21.0
 
 Sign-in with better-auth. New guide: [Sign-in with better-auth](docs/better-auth.md).
