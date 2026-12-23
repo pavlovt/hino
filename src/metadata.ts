@@ -34,11 +34,14 @@ export interface MemberContext extends MetaContext {
 }
 
 function ownStore(context: MetaContext): Store {
-  const metadata = context.metadata as Record<PropertyKey, unknown> | undefined
+  // With legacy decorators the second argument is a name or nothing, not a context object.
+  const metadata = (context as MetaContext | undefined)?.metadata as Record<PropertyKey, unknown> | undefined
   if (!metadata) {
     throw new Error(
-      "hino: decorator metadata is not available. Import 'hino' before the decorated class is defined, " +
-        'and compile decorators as standard (not experimental) decorators.',
+      'hino: a decorator was called without standard decorator metadata. Hino uses standard decorators, ' +
+        'not the legacy ones that Nest uses: remove `experimentalDecorators` and `emitDecoratorMetadata` ' +
+        "from tsconfig.json, and import 'hino' before the decorated class is defined. With Vite or " +
+        'Vitest, add the `decorators()` plugin from hino/vite.',
     )
   }
   if (!Object.hasOwn(metadata, STORE)) {

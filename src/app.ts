@@ -1,6 +1,7 @@
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { Container, type Provider } from './di/container.js'
 import type { InjectionToken } from './di/tokens.js'
+import { CONTROLLER } from './http/decorators.js'
 import { type ErrorMapper, problemResponse, renderError } from './http/exceptions.js'
 import type { GuardLike } from './http/guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './http/middleware.js'
@@ -15,7 +16,7 @@ import {
 } from './http/router.js'
 import { Streams } from './http/sse.js'
 import { ConsoleLogger, Logger, SilentLogger } from './logger.js'
-import type { Class } from './metadata.js'
+import { type Class, getClassMeta } from './metadata.js'
 
 /** Implement on a provider to run code once the whole application is built. */
 export interface OnApplicationBootstrap {
@@ -229,6 +230,16 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   for (const provider of options.providers ?? []) container.register(provider)
 
   // The route table needs no instances, so configuration mistakes surface before anything is created.
+  for (const provider of options.providers ?? []) {
+    const cls =
+      typeof provider === 'function' ? provider : 'useClass' in provider ? provider.useClass : undefined
+    if (cls && getClassMeta(cls, CONTROLLER) && !controllers.includes(cls)) {
+      throw new Error(
+        `hino: ${cls.name} has @Controller() but is listed in \`providers\`. List it in \`controllers\`: ` +
+          'that is what registers its routes. There are no modules.',
+      )
+    }
+  }
   const settings = { prefix: options.prefix ?? '', guards: options.guards ?? [] }
   const routes = controllers.flatMap((controller) => collectRoutes(controller, settings))
   assertUniqueRoutes(routes)

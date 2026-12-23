@@ -67,6 +67,19 @@ function isClass(token: InjectionToken): token is AbstractClass {
   return typeof token === 'function'
 }
 
+/** Hino calls a constructor without arguments, so one that expects some was written for Nest. */
+function construct<T>(cls: Class<T>): T {
+  if (cls.length > 0) {
+    throw new Error(
+      `hino: the constructor of ${cls.name} takes parameters, and hino passes none. Hino does not ` +
+        'inject through the constructor: write each dependency as a field, ' +
+        '`private users = inject(UserService)`. For a class that needs real arguments, use ' +
+        '`{ provide, useFactory }`.',
+    )
+  }
+  return new cls()
+}
+
 export class Container {
   readonly #records = new Map<InjectionToken, ProviderRecord>()
   readonly #singletons = new Map<InjectionToken, unknown>()
@@ -130,7 +143,11 @@ export class Container {
       if (options?.optional) return undefined
       throw new Error(
         `hino: no provider for ${tokenName(token)}${this.#trail()}. ` +
-          'Decorate the class with @Injectable() or add it to `providers`.',
+          (isClass(token)
+            ? `Add @Injectable() to the class ${tokenName(token)}, or give a replacement in \`providers\`. ` +
+              'There are no modules: a decorated class provides itself.'
+            : 'Add `{ provide, useValue }` or `{ provide, useFactory }` for it to `providers`, or give ' +
+              'the token a `factory`.'),
       )
     }
     if (record.alias) return this.resolve(record.alias, options, request)
@@ -189,7 +206,7 @@ export class Container {
       return {
         token: provider,
         scope: getClassMeta(provider, INJECTABLE)?.scope ?? Scope.DEFAULT,
-        create: () => new provider(),
+        create: () => construct(provider),
       }
     }
     const token = provider.provide
@@ -203,7 +220,7 @@ export class Container {
       return {
         token,
         scope: provider.scope ?? getClassMeta(cls, INJECTABLE)?.scope ?? Scope.DEFAULT,
-        create: () => new cls(),
+        create: () => construct(cls),
       }
     }
     return { token, scope: provider.scope ?? Scope.DEFAULT, create: provider.useFactory, isFactory: true }

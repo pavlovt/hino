@@ -64,7 +64,8 @@ export interface ClassOrMethodDecorator {
 type Target = ClassDecoratorContext | ClassMethodDecoratorContext
 
 function update<T>(context: Target, key: MetaKey<T>, change: (current: T | undefined) => T): void {
-  if (context.kind === 'class') updateClassMeta(context, key, change)
+  // `context` is missing under legacy decorators; the metadata functions then say what to change.
+  if (context?.kind === 'class') updateClassMeta(context, key, change)
   else updateMemberMeta(context as MemberContext, key, change)
 }
 

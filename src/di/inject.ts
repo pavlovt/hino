@@ -21,8 +21,10 @@ export function inject<T>(
 export function inject<T>(token: InjectionToken<T>, options?: InjectOptions): T | undefined {
   if (!current) {
     throw new Error(
-      'hino: inject() was called outside an injection context. Use it in a field initialiser or ' +
-        'constructor of a class that hino creates, or inside a useFactory function.',
+      'hino: inject() was called outside an injection context. It works while hino creates a class: ' +
+        'in a field initialiser (`private users = inject(UserService)`), in the constructor, or in a ' +
+        'useFactory function. It does not work inside a method or a handler: keep the field and use ' +
+        'it there. For a request-scoped provider in a handler, use `app.resolve(Token, c)`.',
     )
   }
   return current(token, options) as T | undefined
