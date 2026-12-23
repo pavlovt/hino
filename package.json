@@ -37,6 +37,14 @@
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js"
+    },
+    "./schedule": {
+      "types": "./dist/schedule/index.d.ts",
+      "import": "./dist/schedule/index.js"
+    },
+    "./events": {
+      "types": "./dist/events/index.d.ts",
+      "import": "./dist/events/index.js"
     }
   },
   "scripts": {
@@ -55,13 +63,15 @@
   "peerDependencies": {
     "@hono/node-server": ">=1.13.0",
     "esbuild": ">=0.21.0",
-    "hono": "^4.6.0"
+    "hono": "^4.6.0",
+    "croner": ">=9.0.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
     "@hono/node-server": "^2.1.13",
     "@swc/core": "^1.16.32",
     "@types/node": "^26.6.12",
+    "croner": "^11.2.0",
     "esbuild": "^0.28.2",
     "hono": "^4.6.0",
     "marked": "^18.4.2",
@@ -79,6 +89,9 @@
       "optional": true
     },
     "@hono/node-server": {
+      "optional": true
+    },
+    "croner": {
       "optional": true
     }
   }

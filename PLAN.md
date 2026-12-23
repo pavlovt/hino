@@ -1,6 +1,8 @@
 # Plan: Hino, an application layer for Hono
 
-Status on 2026-12-23: M0 and M1 are done. Next is M2.
+Status on 2026-12-23: M0 to M5 are done (core, HTTP, contracts, guards, lifecycle, Node,
+testing, config, schedule, events), with docs and the site section. Next is M6 (OpenAPI).
+Nothing is published to npm; the version stays 0.1.0 until the first release.
 
 ## Context
 

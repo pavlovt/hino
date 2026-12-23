@@ -18,6 +18,8 @@ decorators. These pages describe what is implemented today.
 - [Errors](errors.md)
 - [Configuration](configuration.md)
 - [Lifecycle, health and shutdown](lifecycle.md)
+- [Scheduled jobs](jobs.md)
+- [Events](events.md)
 - [Testing](testing.md)
 
 ## Reference

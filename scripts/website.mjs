@@ -253,6 +253,7 @@ ${sample('users.test.ts')}
     <li><strong><a href="docs/errors/">Errors</a></strong> as <code>application/problem+json</code>.</li>
     <li><strong><a href="docs/configuration/">Typed configuration</a></strong> checked at boot.</li>
     <li><strong><a href="docs/lifecycle/">Lifecycle:</a></strong> startup and shutdown hooks, a health endpoint and graceful shutdown.</li>
+    <li><strong><a href="docs/jobs/">Scheduled jobs</a> and <a href="docs/events/">events:</a></strong> <code>@Cron</code>, <code>@Interval</code> and typed in-process events, with the same injected services.</li>
     <li><strong><a href="docs/performance/">Close to plain Hono:</a></strong> 93% to 100% of its speed in the repository's benchmark, because the work is done at boot.</li>
   </ul>
   <p>Hino uses standard decorators, which build tools support unevenly. Check <a href="docs/build-tools/">Build tools</a> before you start; Vitest 5 and Vite 8 need a one-line plugin.</p>

@@ -52,3 +52,23 @@ export class Notes {
   @Get('wrong-context')
   wrongContext(_input: Input, _c: string) {}
 }
+
+// Events: the listener's parameter is checked against the event's payload type.
+import { createEvent, type EventBus, OnEvent } from '../../src/events/index.js'
+
+const UserCreated = createEvent<{ id: number }>('user.created')
+
+export class Listeners {
+  @OnEvent(UserCreated)
+  ok(_user: { id: number }) {}
+
+  // @ts-expect-error the payload has no `email`
+  @OnEvent(UserCreated)
+  wrong(_user: { id: number; email: string }) {}
+}
+
+export function emits(bus: EventBus) {
+  void bus.emit(UserCreated, { id: 1 })
+  // @ts-expect-error the payload is required and typed
+  void bus.emit(UserCreated, { id: 'one' })
+}
