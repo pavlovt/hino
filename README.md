@@ -10,7 +10,7 @@ plain Hono app.
 > Status: in development, not on npm yet. Everything on this page is implemented and tested.
 
 ```ts file=users.controller.ts
-import { Controller, Get, Injectable, type Input, inject, NotFoundException, Post } from 'hino'
+import { Controller, Get, Injectable, type Input, inject, NotFoundException, Post } from 'hinojs'
 import { z } from 'zod'
 
 const User = z.object({ id: z.number(), email: z.email() })
@@ -53,8 +53,8 @@ export class UserController {
 ```
 
 ```ts file=main.ts
-import { createApp } from 'hino'
-import { listen } from 'hino/node'
+import { createApp } from 'hinojs'
+import { listen } from 'hinojs/node'
 import { UserController } from './users.controller.js'
 
 const app = await createApp({ controllers: [UserController], health: true })
@@ -64,7 +64,7 @@ await listen(app, { port: 3000 }) // graceful shutdown on SIGTERM and SIGINT
 ```
 
 ```ts file=users.test.ts
-import { createTestApp } from 'hino/testing'
+import { createTestApp } from 'hinojs/testing'
 
 const app = await createTestApp({
   controllers: [UserController],
@@ -134,8 +134,8 @@ of 9 rounds):
 ## Documentation
 
 Start with [Getting started](docs/getting-started.md), or see the [full index](docs/README.md).
-`pnpm create hino my-app` copies a small working project, from
-[`packages/create-hino`](packages/create-hino/README.md).
+`pnpm create hinojs my-app` copies a small working project, from
+[`packages/create-hinojs`](packages/create-hinojs/README.md).
 Coming from Nest? Read [Coming from Nest](docs/coming-from-nest.md).
 
 [`examples/`](examples/README.md) has one small app per feature, each with a test, and an
@@ -155,7 +155,7 @@ decorated class under each tool:
 | esbuild 0.21+ | yes | `target` below `esnext` |
 | tsx | yes | no configuration |
 | SWC | yes | `jsc.transform.decoratorVersion: "2023-11"` |
-| Vitest 5 / Vite 8 | with a plugin | add `decorators()` from `hino/vite` |
+| Vitest 5 / Vite 8 | with a plugin | add `decorators()` from `hinojs/vite` |
 | Node.js type stripping | no | Node does not run decorator syntax yet |
 
 ## Development
@@ -168,7 +168,7 @@ pnpm typecheck        # includes compile-time checks in test/types
 pnpm test:toolchains  # tsc, esbuild, tsx, SWC, Vitest
 pnpm test:e2e         # the example app over real HTTP
 pnpm check:migrations # examples/drizzle: its migrations match its schema
-pnpm check:starter    # the project that create-hino makes installs, builds and runs
+pnpm check:starter    # the project that create-hinojs makes installs, builds and runs
 pnpm check:pack       # the package has every file that `exports` names, and nothing else
 pnpm bench
 ```

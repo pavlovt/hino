@@ -32,8 +32,8 @@ the code to write. The errors quoted here are tested, so they are the ones you w
 The guides and the examples are in the installed package, so they match the version in
 use:
 
-- `node_modules/hino/docs/`: one guide per feature. `llms.txt` there lists them.
-- `node_modules/hino/examples/`: one small app per feature, each with a test.
+- `node_modules/hinojs/docs/`: one guide per feature. `llms.txt` there lists them.
+- `node_modules/hinojs/examples/`: one small app per feature, each with a test.
   `examples/README.md` is an index by task. Copy from an example before writing from
   memory.
 
@@ -46,13 +46,13 @@ create(@Param('id', ParseIntPipe) id: number, @Body() dto: CreateNoteDto) {}
 ```
 
 What happens: it does not compile. Hino exports no `Body` or `Param`
-(`Module '"hino"' has no exported member 'Body'`), and standard decorators do not allow a
+(`Module '"hinojs"' has no exported member 'Body'`), and standard decorators do not allow a
 decorator on a parameter (`TS1206: Decorators are not valid here`). A handler with Nest's
 positional arguments, `create(id: number, dto: CreateNoteDto)`, does not compile either:
 the route decorator rejects it.
 
 ```ts
-import { Controller, type Input, Post } from 'hino'
+import { Controller, type Input, Post } from 'hinojs'
 import type { Context } from 'hono'
 import { z } from 'zod'
 
@@ -293,8 +293,8 @@ class AccountController {
 ```
 
 For sign-in there is no Passport, `JwtModule`, strategy class or `AuthGuard('jwt')`.
-`hino/auth` has the guards `SignedIn` and `RolesGuard`, and `callerKey<User>()` is the typed
-`request.user`. `jwtAuth()` of `hino/auth/jwt` checks tokens, and `sign()` of `hono/jwt`
+`hinojs/auth` has the guards `SignedIn` and `RolesGuard`, and `callerKey<User>()` is the typed
+`request.user`. `jwtAuth()` of `hinojs/auth/jwt` checks tokens, and `sign()` of `hono/jwt`
 issues them in your login route:
 
 ```ts
@@ -307,7 +307,7 @@ const app = await createApp({
 
 In a test, `signedInAs(user)` in `overrides` is the caller, with no token. Hino stores no
 users: for sign-up, passwords and sessions use better-auth with `betterAuthPlugin()` of
-`hino/better-auth`, which is the authenticator for the same two guards
+`hinojs/better-auth`, which is the authenticator for the same two guards
 ([Sign-in with better-auth](better-auth.md), `examples/better-auth`). See
 [Authentication](auth.md) and `examples/auth-jwt`.
 
@@ -324,8 +324,8 @@ With a tool that does not type-check (esbuild, SWC, tsx), the app fails when it 
 ```
 hino: a decorator was called without standard decorator metadata. Hino uses standard
 decorators, not the legacy ones that Nest uses: remove `experimentalDecorators` and
-`emitDecoratorMetadata` from tsconfig.json, and import 'hino' before the decorated class is
-defined. With Vite or Vitest, add the `decorators()` plugin from hino/vite.
+`emitDecoratorMetadata` from tsconfig.json, and import 'hinojs' before the decorated class is
+defined. With Vite or Vitest, add the `decorators()` plugin from hinojs/vite.
 ```
 
 Remove both options, and do not install or import `reflect-metadata`:
@@ -358,7 +358,7 @@ What happens: it does not compile. Hino has no `ApiProperty` and uses no class-v
 The schema that validates the request is also what the document is built from:
 
 ```ts
-import { ApiOperation, openapi } from 'hino/openapi'
+import { ApiOperation, openapi } from 'hinojs/openapi'
 
 const User = z.object({ id: z.number(), email: z.email() })
 const createUser = {
@@ -381,7 +381,7 @@ const app = await createApp({
 })
 ```
 
-`@ApiTags`, `@ApiOperation`, `@ApiResponse` and `@ApiSecurity` exist, in `hino/openapi`,
+`@ApiTags`, `@ApiOperation`, `@ApiResponse` and `@ApiSecurity` exist, in `hinojs/openapi`,
 for what a schema cannot say. See [OpenAPI](openapi.md) and `examples/openapi`.
 
 ## The database: `TypeOrmModule`, `@InjectRepository()`
@@ -397,7 +397,7 @@ class UserService {
 }
 ```
 
-What happens: it does not compile, and there is no `hino/typeorm` to import in its place.
+What happens: it does not compile, and there is no `hinojs/typeorm` to import in its place.
 Do not write a database module, and do not register a table anywhere. The database is one
 provider, a class of about fifteen lines that holds the connection, and a service takes it
 with `inject()`:
@@ -444,19 +444,19 @@ transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md
 | Nest | Hino |
 |---|---|
 | `ConfigModule`, `ConfigService.get('PORT')` | `createConfig(schema)`, then `inject(Env).PORT` ([Configuration](configuration.md)) |
-| `Test.createTestingModule().overrideProvider()` | `createTestApp({ controllers, overrides })` from `hino/testing`, or `createService(UserService, { overrides })` for one service without an app ([Testing](testing.md)) |
-| `@nestjs/schedule`, `ScheduleModule.forRoot()` | `@Cron()`, `@Interval()`, `@Timeout()` and the `schedule()` plugin from `hino/schedule` ([Scheduled jobs](jobs.md)) |
-| `@nestjs/event-emitter` | `createEvent()`, `@OnEvent()` and the `events()` plugin from `hino/events` ([Events](events.md)) |
-| `@nestjs/bullmq`, `@Processor()` | `createQueue()`, `@Consume()` and the `queues()` plugin from `hino/queue` ([Queues](queues.md)) |
+| `Test.createTestingModule().overrideProvider()` | `createTestApp({ controllers, overrides })` from `hinojs/testing`, or `createService(UserService, { overrides })` for one service without an app ([Testing](testing.md)) |
+| `@nestjs/schedule`, `ScheduleModule.forRoot()` | `@Cron()`, `@Interval()`, `@Timeout()` and the `schedule()` plugin from `hinojs/schedule` ([Scheduled jobs](jobs.md)) |
+| `@nestjs/event-emitter` | `createEvent()`, `@OnEvent()` and the `events()` plugin from `hinojs/events` ([Events](events.md)) |
+| `@nestjs/bullmq`, `@Processor()` | `createQueue()`, `@Consume()` and the `queues()` plugin from `hinojs/queue` ([Queues](queues.md)) |
 | a Redis lock around a `@Cron()` method, `@nestjs/microservices` with the Redis transport for events | `@Cron(expression, { lock: true })` with `redisLock(redis)`, and `EventBus.broadcast()` with `redisTransport(redis)` ([More than one instance](instances.md)) |
 | `@nestjs/typeorm`, `@nestjs/mongoose`, a Prisma module | one provider that holds the connection ([Database](database.md)) |
-| `@nestjs/swagger` | the `openapi()` plugin from `hino/openapi` ([OpenAPI](openapi.md)) |
+| `@nestjs/swagger` | the `openapi()` plugin from `hinojs/openapi` ([OpenAPI](openapi.md)) |
 | `@nestjs/terminus` | a `checkHealth()` method on a provider, and `health: { live, ready }` ([Lifecycle](lifecycle.md)) |
 | `new Logger(MyService.name)`, `nestjs-pino` | `inject(Logger).child({ part: 'my-service' })`, `logger.forRequest(c)`, `createApp({ accessLog: true })` ([Lifecycle](lifecycle.md#logging)) |
-| `@Render('index')` with `app.setViewEngine('hbs')` and `app.setBaseViewsDir()` | `@Render('index')` and the `braceml({ views })` plugin from `hino/braceml`; the views are BraceML files ([Views](views.md)) |
-| an MCP server module, or a second set of handlers for an agent | `@Tool()` on the route and the `mcp()` plugin from `hino/mcp` ([MCP](mcp.md)) |
+| `@Render('index')` with `app.setViewEngine('hbs')` and `app.setBaseViewsDir()` | `@Render('index')` and the `braceml({ views })` plugin from `hinojs/braceml`; the views are BraceML files ([Views](views.md)) |
+| an MCP server module, or a second set of handlers for an agent | `@Tool()` on the route and the `mcp()` plugin from `hinojs/mcp` ([MCP](mcp.md)) |
 | `@Sse()` that returns an Observable | `@Sse()` on an async generator ([Streaming](streaming.md)) |
-| `NestFactory.create(AppModule)`, `app.listen(3000)` | `createApp({ controllers })`, `listen(app, { port: 3000 })` from `hino/node` |
+| `NestFactory.create(AppModule)`, `app.listen(3000)` | `createApp({ controllers })`, `listen(app, { port: 3000 })` from `hinojs/node` |
 | `helmet`, `app.enableCors()`, `@nestjs/throttler`, `compression` | Hono middleware ([Middleware](middleware.md)) |
 | a dynamic module (`forRoot()`), `DiscoveryService`, `OnModuleInit` in a library | a plugin: an object with `providers`, `controllers`, `setup`, `start`, `stop` ([Writing a plugin](plugins.md)) |
 | several `@Catch()` filters | `mapError: [a, b]`, and a plugin's own `mapError` ([Errors](errors.md#errors-of-your-own)) |

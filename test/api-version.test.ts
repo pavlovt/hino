@@ -1,9 +1,9 @@
 // One version of the API for the client and for the tools, as for the OpenAPI document.
 
-import { Controller, createApp, Get, Version, type Versioning } from 'hino'
-import { createClient } from 'hino/client'
-import { createClientManifest } from 'hino/client/manifest'
-import { mcp, Tool, tools } from 'hino/mcp'
+import { Controller, createApp, Get, Version, type Versioning } from 'hinojs'
+import { createClient } from 'hinojs/client'
+import { createClientManifest } from 'hinojs/client/manifest'
+import { mcp, Tool, tools } from 'hinojs/mcp'
 import { expect, test } from 'vitest'
 
 @Controller('things')

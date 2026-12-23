@@ -1,6 +1,6 @@
 # Authentication: who the caller is
 
-`hino/auth` answers one question, "who sent this request?", and has the two guards that
+`hinojs/auth` answers one question, "who sent this request?", and has the two guards that
 use the answer. It stores no users, checks no passwords and issues no tokens: an
 **authenticator** is the place where a token check, or a library that keeps users, comes in.
 
@@ -17,7 +17,7 @@ use the answer. It stores no users, checks no passwords and issues no tokens: an
 
 ## JSON Web Tokens
 
-`jwtAuth()` from `hino/auth/jwt` is an authenticator over Hono's own `verify()`. The caller
+`jwtAuth()` from `hinojs/auth/jwt` is an authenticator over Hono's own `verify()`. The caller
 is the token's payload.
 
 ```ts
@@ -161,7 +161,7 @@ const app = await createApp({
 
 The authenticator is asked **when a guard asks, and once for a request**, however many
 guards ask. There is no middleware. So a `@Public()` route, the health endpoint and a `404`
-read no token and make no query, and an application without `hino/auth` pays nothing.
+read no token and make no query, and an application without `hinojs/auth` pays nothing.
 
 ## The caller in a handler
 
@@ -227,7 +227,7 @@ checked at boot.
 signs no token and needs no user in a database.
 
 ```ts
-import { createTestApp } from 'hino/testing'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 
 test('an admin reads the audit log', async () => {
@@ -273,12 +273,12 @@ openapi({
 
 ## With better-auth
 
-`betterAuthPlugin()` of `hino/better-auth` is an authenticator over better-auth's session.
+`betterAuthPlugin()` of `hinojs/better-auth` is an authenticator over better-auth's session.
 It also serves better-auth's routes for sign-up, sign-in and the rest, so the application
 has users and sessions without writing them.
 
 ```ts no-check
-import { betterAuthPlugin, sessionKey } from 'hino/better-auth'
+import { betterAuthPlugin, sessionKey } from 'hinojs/better-auth'
 
 export const Session = sessionKey<ReturnType<typeof makeAuth>>() // { user, session }
 

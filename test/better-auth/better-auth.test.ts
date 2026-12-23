@@ -283,7 +283,7 @@ test('`roles: false` leaves @Roles() to a guard of the application', async () =>
   expect((await app.request('/reports', { headers: admin.cookie })).status).toBe(200)
   expect((await app.request('/reports', { headers: bo.cookie })).status).toBe(403)
 
-  // Without it, @Roles() that RolesGuard does not guard stops the boot, as in hino/auth.
+  // Without it, @Roles() that RolesGuard does not guard stops the boot, as in hinojs/auth.
   await expect(build({ guards: [SignedIn, OwnRoles] })).rejects.toThrow(/RolesGuard does not guard them/)
 })
 
@@ -397,7 +397,7 @@ test('the instance may be made by an async function, and closing the app leaves 
   await expect(app.close()).resolves.toBeUndefined()
 })
 
-test('auth() of hino/auth beside the plugin stops the boot: the plugin is the authenticator', async () => {
+test('auth() of hinojs/auth beside the plugin stops the boot: the plugin is the authenticator', async () => {
   const { auth } = await import('../../src/auth/index.js')
   const second = auth({ authenticator: () => ({ authenticate: () => null }) })
   await expect(

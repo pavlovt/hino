@@ -1,7 +1,7 @@
-import { createApp } from 'hino'
-import { redisTransport } from 'hino/events'
-import { listen } from 'hino/node'
-import { redisLock } from 'hino/schedule'
+import { createApp } from 'hinojs'
+import { redisTransport } from 'hinojs/events'
+import { listen } from 'hinojs/node'
+import { redisLock } from 'hinojs/schedule'
 import { Redis } from 'ioredis'
 import { options } from './app.js'
 

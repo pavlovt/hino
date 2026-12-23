@@ -9,9 +9,9 @@
  * the instances share is given to the two plugins: `memoryLock()` and `memoryTransport()`
  * here and in tests, `redisLock(redis)` and `redisTransport(redis)` in production.
  */
-import { type AppOptions, Controller, createApp, Delete, Get, Injectable, type Input, inject } from 'hino'
-import { createEvent, EventBus, type EventTransport, events, OnEvent } from 'hino/events'
-import { Cron, type LockAdapter, schedule } from 'hino/schedule'
+import { type AppOptions, Controller, createApp, Delete, Get, Injectable, type Input, inject } from 'hinojs'
+import { createEvent, EventBus, type EventTransport, events, OnEvent } from 'hinojs/events'
+import { Cron, type LockAdapter, schedule } from 'hinojs/schedule'
 import { z } from 'zod'
 
 export const PriceChanged = createEvent<{ sku: string }>('price.changed')

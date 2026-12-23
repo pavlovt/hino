@@ -1,6 +1,6 @@
 # A Hino app
 
-Made with `create-hino`. [Hino](https://github.com/pavlovt/hino) adds controllers,
+Made with `create-hinojs`. [Hino](https://github.com/pavlovt/hino) adds controllers,
 dependency injection, validation and lifecycle to a [Hono](https://hono.dev) app.
 
 ## Commands
@@ -37,8 +37,8 @@ Try it: `GET http://localhost:3000/hello/Ada` answers `{"message":"Hello, Ada"}`
 
 The guides and one small tested app per feature come with the package:
 
-- `node_modules/hino/docs/README.md` lists the guides.
-- `node_modules/hino/examples/README.md` lists the examples by task.
+- `node_modules/hinojs/docs/README.md` lists the guides.
+- `node_modules/hinojs/examples/README.md` lists the examples by task.
 
 To add a route, write a method in a controller. To add a controller, write the class and
 put it in the list in `src/app.ts`. A service needs no list.

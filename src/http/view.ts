@@ -6,7 +6,7 @@ import { InternalServerErrorException, type ProblemDetails, problemResponse } fr
 
 /**
  * Turns a view's name and its data into HTML. `@Render()` and error pages use the one the app
- * provides under `VIEW_RENDERER`; the `braceml()` plugin of `hino/braceml` provides one.
+ * provides under `VIEW_RENDERER`; the `braceml()` plugin of `hinojs/braceml` provides one.
  */
 export interface ViewRenderer {
   /** The HTML of the view `view` with `data`. `c` is the request, for values such as the signed-in user. */
@@ -50,7 +50,7 @@ export async function checkViews(
   if (!renderer) {
     throw new Error(
       `hino: ${describe(first)} has @Render('${first.view}'), but the app has no view renderer. ` +
-        'Add the braceml() plugin from hino/braceml, or a provider for VIEW_RENDERER.',
+        'Add the braceml() plugin from hinojs/braceml, or a provider for VIEW_RENDERER.',
     )
   }
   const checked = new Set<string>()

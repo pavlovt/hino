@@ -1,7 +1,7 @@
 // End-to-end check of the example app over real HTTP, including a graceful shutdown on SIGTERM.
 // Run with `pnpm test:e2e`. Exits non-zero on the first failed expectation.
-import { type LogFields, Logger } from 'hino'
-import { listen } from 'hino/node'
+import { type LogFields, Logger } from 'hinojs'
+import { listen } from 'hinojs/node'
 import { buildApp } from '../../examples/basic-api/app.js'
 
 class RecordingLogger extends Logger {

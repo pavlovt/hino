@@ -1,4 +1,4 @@
-# The root is `hino`. `create-hino` is the starter, which `pnpm create hino` runs.
+# The root is `hinojs`. `create-hinojs` is the starter, which `pnpm create hinojs` runs.
 packages:
   - packages/*
 

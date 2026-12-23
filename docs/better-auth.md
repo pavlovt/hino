@@ -1,12 +1,12 @@
 # Sign-in with better-auth
 
 [better-auth](https://www.better-auth.com) keeps users, passwords, sessions, OAuth and the
-rest, and serves the routes for them. `hino/better-auth` puts it in a Hino application. The
+rest, and serves the routes for them. `hinojs/better-auth` puts it in a Hino application. The
 plugin does four things:
 
 - it makes the better-auth instance at boot, from the application's providers,
 - it serves better-auth's own routes under its base path,
-- it is the authenticator of [`hino/auth`](auth.md), so `SignedIn`, `RolesGuard`,
+- it is the authenticator of [`hinojs/auth`](auth.md), so `SignedIn`, `RolesGuard`,
   `@Public()` and `@Roles()` work with better-auth's session,
 - it answers an error of an `auth.api.*` call with that error's status.
 
@@ -48,20 +48,20 @@ Two names carry the types of that instance to the rest of the application:
 
 ```ts no-check
 // session.ts
-import { betterAuthToken, sessionKey } from 'hino/better-auth'
+import { betterAuthToken, sessionKey } from 'hinojs/better-auth'
 import type { AuthInstance } from './auth.js'
 
 export const Session = sessionKey<AuthInstance>() // { user, session }
 export const BetterAuth = betterAuthToken<AuthInstance>() // the instance, for a service
 ```
 
-The application lists the plugin, and the guards of `hino/auth`:
+The application lists the plugin, and the guards of `hinojs/auth`:
 
 ```ts
 // app.ts
-import { Controller, createApp, Get, type Input, inject } from 'hino'
-import { RolesGuard, SignedIn } from 'hino/auth'
-import { betterAuthPlugin } from 'hino/better-auth'
+import { Controller, createApp, Get, type Input, inject } from 'hinojs'
+import { RolesGuard, SignedIn } from 'hinojs/auth'
+import { betterAuthPlugin } from 'hinojs/better-auth'
 import type { Context } from 'hono'
 
 @Controller()
@@ -86,7 +86,7 @@ const app = await createApp({
 ```
 
 Sign-up, sign-in, sign-out and every other route of better-auth are now served under
-`/api/auth`, and `/me` needs a session. `auth()` of `hino/auth` is not listed: the plugin is
+`/api/auth`, and `/me` needs a session. `auth()` of `hinojs/auth` is not listed: the plugin is
 the authenticator.
 
 The [better-auth example](../examples/better-auth/README.md) is this as a small tested project, with a database, a user's own
@@ -166,7 +166,7 @@ class AccountController {
 }
 ```
 
-`sessionKey<AuthInstance>()` is `callerKey()` of `hino/auth` with the type of better-auth's
+`sessionKey<AuthInstance>()` is `callerKey()` of `hinojs/auth` with the type of better-auth's
 session: `{ user, session }`, with the fields that the instance's plugins and
 `additionalFields` add. Without `admin()`, `user.role` does not compile.
 
@@ -279,11 +279,11 @@ Behind https the cookie is `__Secure-better-auth.session_token`. The instance ha
 
 ## Tests
 
-For a test that is not about sign-in, `signedInAs()` of `hino/auth` is the session, and
+For a test that is not about sign-in, `signedInAs()` of `hinojs/auth` is the session, and
 better-auth is not asked:
 
 ```ts
-import { createTestApp } from 'hino/testing'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 
 test('a member does not see the admin area', async () => {
@@ -311,7 +311,7 @@ expect((await app.request('/me', { headers: { cookie } })).status).toBe(200)
 ```
 
 The database for such a test is PGlite through `testDatabase()` of
-[`hino/drizzle`](repositories.md), as in `examples/better-auth`, or better-auth's
+[`hinojs/drizzle`](repositories.md), as in `examples/better-auth`, or better-auth's
 `memoryAdapter` when the application has no tables of its own.
 
 ## What is not here

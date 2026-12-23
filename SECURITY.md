@@ -21,7 +21,7 @@ on `main`; older versions are not patched.
 
 ## What counts
 
-A problem in Hino itself: in `src/`, in the starter that `create-hino` writes, or in
+A problem in Hino itself: in `src/`, in the starter that `create-hinojs` writes, or in
 what the guides tell you to do. For example a route that can be reached past its guards, a
 response that leaks what its schema leaves out, or a default that is unsafe.
 

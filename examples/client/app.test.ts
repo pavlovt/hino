@@ -1,5 +1,5 @@
-import { ClientError } from 'hino/client'
-import { createTestApp } from 'hino/testing'
+import { ClientError } from 'hinojs/client'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 import { clientFor, manifestOf, options } from './app.js'
 

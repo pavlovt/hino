@@ -1,10 +1,10 @@
 // A body that is a form, in the client and in the OpenAPI document. The server has read forms
 // since the start: these are the two places that did not know.
 
-import { Controller, createApp, type Input, Post, Put } from 'hino'
-import { createClient } from 'hino/client'
-import { createClientManifest } from 'hino/client/manifest'
-import { createOpenApiDocument } from 'hino/openapi'
+import { Controller, createApp, type Input, Post, Put } from 'hinojs'
+import { createClient } from 'hinojs/client'
+import { createClientManifest } from 'hinojs/client/manifest'
+import { createOpenApiDocument } from 'hinojs/openapi'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 

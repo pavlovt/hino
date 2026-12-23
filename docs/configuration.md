@@ -4,7 +4,7 @@
 `process.env` by default.
 
 ```ts
-import { createConfig, Injectable, inject } from 'hino'
+import { createConfig, Injectable, inject } from 'hinojs'
 import { z } from 'zod'
 
 export const Env = createConfig(

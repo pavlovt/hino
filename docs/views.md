@@ -10,8 +10,8 @@ pnpm add @braceml/html
 
 ```ts
 import { fileURLToPath } from 'node:url'
-import { Controller, createApp, Get, inject, Render } from 'hino'
-import { braceml } from 'hino/braceml'
+import { Controller, createApp, Get, inject, Render } from 'hinojs'
+import { braceml } from 'hinojs/braceml'
 
 @Controller()
 export class PageController {
@@ -107,7 +107,7 @@ helper functions. Give a function for values of the request, such as the signed-
 may be `async`.
 
 ```ts
-import { braceml } from 'hino/braceml'
+import { braceml } from 'hinojs/braceml'
 
 braceml({
   views,
@@ -128,7 +128,7 @@ An error on a page should be a page. `errorViews` names the view for a status, a
 `default` the view for the rest:
 
 ```ts
-import { braceml } from 'hino/braceml'
+import { braceml } from 'hinojs/braceml'
 
 braceml({ views, errorViews: { 404: 'not-found', default: 'error' } })
 ```
@@ -207,7 +207,7 @@ app.hono.use('/static/*', serveStatic({ root: './public' }))
 `app.request()` returns the page, and a service can be replaced as in any test:
 
 ```ts
-import { createTestApp } from 'hino/testing'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 
 test('the home page lists the articles', async () => {
@@ -228,7 +228,7 @@ test('the home page lists the articles', async () => {
 `braceml()` provides it; for another engine, provide your own:
 
 ```ts
-import { createApp, VIEW_RENDERER, type ViewRenderer } from 'hino'
+import { createApp, VIEW_RENDERER, type ViewRenderer } from 'hinojs'
 
 const renderer: ViewRenderer = {
   // The HTML of a view. `c` is the request.

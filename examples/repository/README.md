@@ -1,6 +1,6 @@
 # Example: repositories over Drizzle
 
-`hino/drizzle`: a base class for the services that read and write one table, transactions
+`hinojs/drizzle`: a base class for the services that read and write one table, transactions
 without a `tx` argument, and a contract for pages and for the database's errors. The guide
 is [docs/repositories.md](../../docs/repositories.md). The same app without the layer is
 [examples/drizzle](../drizzle/README.md), and Drizzle Kit is explained there.
@@ -30,5 +30,5 @@ pnpm exec drizzle-kit migrate
 npx tsx main.ts
 ```
 
-`hino/drizzle` is experimental while Drizzle 1.0 is a release candidate (`drizzle-orm@rc`,
+`hinojs/drizzle` is experimental while Drizzle 1.0 is a release candidate (`drizzle-orm@rc`,
 `drizzle-kit@rc`). It is for PostgreSQL.

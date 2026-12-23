@@ -4,7 +4,7 @@ Hino is an application layer for [Hono](https://hono.dev): controllers, dependen
 injection, validation, guards, lifecycle and jobs, with Nest's decorator names on standard
 decorators. These pages describe what is implemented today.
 
-The same pages are in the npm package, in `node_modules/hino/docs`, next to one small app
+The same pages are in the npm package, in `node_modules/hinojs/docs`, next to one small app
 per feature in [`examples`](../examples/README.md). `llms.txt` in this folder lists both
 for a coding agent.
 

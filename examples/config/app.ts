@@ -8,7 +8,7 @@
  * with a type you promise by hand. `createConfig(schema)` returns a token; `inject(Env)`
  * gives the validated object, and a wrong variable stops the boot with every problem listed.
  */
-import { type AppOptions, Controller, createApp, createConfig, Get, Injectable, inject } from 'hino'
+import { type AppOptions, Controller, createApp, createConfig, Get, Injectable, inject } from 'hinojs'
 import { z } from 'zod'
 
 export const EnvSchema = z.object({

@@ -49,7 +49,7 @@ export const relations = defineRelations({ users, notes }, (r) => ({
 ```
 
 **The schema file imports nothing from the application.** Drizzle Kit loads it by itself,
-with its own loader and without your `tsconfig.json`. A schema file that imports `hino`, a
+with its own loader and without your `tsconfig.json`. A schema file that imports `hinojs`, a
 service or a path alias can fail there, with an error that does not name the cause. Tables
 and relations only.
 
@@ -71,7 +71,7 @@ export default defineConfig({
 // database.ts
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { createConfig, type HealthIndicator, Injectable, inject, type OnApplicationShutdown } from 'hino'
+import { createConfig, type HealthIndicator, Injectable, inject, type OnApplicationShutdown } from 'hinojs'
 import { z } from 'zod'
 import { relations } from './schema.js'
 
@@ -267,7 +267,7 @@ import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { migrate } from 'drizzle-orm/pglite/migrator'
-import { createTestApp } from 'hino/testing'
+import { createTestApp } from 'hinojs/testing'
 
 class TestDatabase implements OnApplicationBootstrap, OnApplicationShutdown {
   readonly client = new PGlite()
@@ -294,7 +294,7 @@ every service that injects `Database` gets the test one. See [Testing](testing.m
 ## A repository layer
 
 Everything above is Drizzle and one provider, and that is enough. When the same
-`findById`, `insert` and `update` are written in service after service, `hino/drizzle`
+`findById`, `insert` and `update` are written in service after service, `hinojs/drizzle`
 has them as a base class: `class UserService extends Repository('users')`. It also gives
 every service one transaction without the `tx` argument, a contract for pages and an
 error mapper for the codes above. It is optional, for PostgreSQL, and described in

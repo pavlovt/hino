@@ -2,7 +2,7 @@
 // that a test can put another one in its place.
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { createConfig, type HealthIndicator, Injectable, inject, type OnApplicationShutdown } from 'hino'
+import { createConfig, type HealthIndicator, Injectable, inject, type OnApplicationShutdown } from 'hinojs'
 import { z } from 'zod'
 import { relations } from './schema.js'
 

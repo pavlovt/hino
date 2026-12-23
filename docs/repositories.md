@@ -1,6 +1,6 @@
 # Repositories: a layer over Drizzle
 
-`hino/drizzle` gives a service the reads and writes of one table, and gives every service
+`hinojs/drizzle` gives a service the reads and writes of one table, and gives every service
 the same transaction without a `tx` argument. It also has a contract for pages and an error
 mapper for what the database refuses. The [repository example](../examples/repository/README.md) is all of it as a tested app.
 
@@ -28,8 +28,8 @@ schema are bound here, once, so no service writes a generic.
 ```ts
 // database.ts
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { createConfig, inject } from 'hino'
-import { defineDatabase } from 'hino/drizzle'
+import { createConfig, inject } from 'hinojs'
+import { defineDatabase } from 'hinojs/drizzle'
 import { z } from 'zod'
 import { relations } from './schema.js'
 
@@ -216,7 +216,7 @@ runs `fn` once the outermost transaction has committed, and never after a rollba
 a transaction it runs at once.
 
 ```ts
-import { createEvent, EventBus } from 'hino/events'
+import { createEvent, EventBus } from 'hinojs/events'
 
 const UserRegistered = createEvent<{ id: number }>('user.registered')
 
@@ -246,13 +246,13 @@ and "a row changed" is rarely what a listener wants to know: emit what happened.
 `paginate()` returns one page and a cursor for the next. It pages by key, not by offset:
 a row that is added in between moves nothing, and page 500 is as fast as page 1.
 
-`hino/drizzle/zod` has the two schemas that make a page a [contract](validation.md), so
+`hinojs/drizzle/zod` has the two schemas that make a page a [contract](validation.md), so
 validation, the response filter, the [OpenAPI document](openapi.md) and the
 [typed client](client.md) follow:
 
 ```ts
 import { createSelectSchema } from 'drizzle-orm/zod'
-import { pageOf, pageQuery } from 'hino/drizzle/zod'
+import { pageOf, pageQuery } from 'hinojs/drizzle/zod'
 
 const User = createSelectSchema(users).omit({ passwordHash: true })
 const listUsers = { query: pageQuery(), response: pageOf(User) }
@@ -292,7 +292,7 @@ A screen with page numbers needs the count of all rows and a jump to page 7.
 `paginateByOffset()` does that:
 
 ```ts
-import { pageNumberQuery, pagesOf } from 'hino/drizzle/zod'
+import { pageNumberQuery, pagesOf } from 'hinojs/drizzle/zod'
 
 const User = createSelectSchema(users).omit({ passwordHash: true })
 const listUsers = { query: pageNumberQuery(), response: pagesOf(User) }
@@ -343,7 +343,7 @@ the loop has reached is not seen. The table needs a primary key of one column.
 `databaseErrors()` is an [error mapper](errors.md#errors-of-your-own):
 
 ```ts
-import { databaseErrors } from 'hino/drizzle'
+import { databaseErrors } from 'hinojs/drizzle'
 
 const app = await createApp({
   controllers: [UserController],
@@ -377,8 +377,8 @@ with another connection, so transactions and repositories behave as in productio
 
 ```ts
 import { fileURLToPath } from 'node:url'
-import { testDatabase } from 'hino/drizzle'
-import { createTestApp } from 'hino/testing'
+import { testDatabase } from 'hinojs/drizzle'
+import { createTestApp } from 'hinojs/testing'
 
 const migrations = fileURLToPath(new URL('./migrations', import.meta.url))
 
@@ -433,7 +433,7 @@ use.
 Hino's [logger](lifecycle.md), at debug level:
 
 ```ts
-import { defineDatabase, queryLogger } from 'hino/drizzle'
+import { defineDatabase, queryLogger } from 'hinojs/drizzle'
 
 export const { Database, Repository } = defineDatabase(relations, () =>
   drizzle(inject(Env).DATABASE_URL, { relations, logger: queryLogger() }),
@@ -452,7 +452,7 @@ export const { Database, Repository } = defineDatabase(relations, () =>
 ## One database for several tenants
 
 When every row belongs to a customer, a filter in each query is easy to forget once, and
-one forgotten filter shows a customer another's data. `hino/drizzle` has no tenant option
+one forgotten filter shows a customer another's data. `hinojs/drizzle` has no tenant option
 for that reason: let PostgreSQL keep the rule, with row-level security. The policy is in
 a custom migration:
 

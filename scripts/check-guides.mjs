@@ -26,25 +26,25 @@ const out = join(root, `.tmp/guides-${process.pid}`)
  * for things of its own.
  */
 const MODULES = [
-  { from: 'hino' },
-  { from: 'hino/node' },
-  { from: 'hino/testing' },
-  { from: 'hino/schedule' },
-  { from: 'hino/events' },
-  { from: 'hino/queue' },
-  { from: 'hino/openapi' },
-  { from: 'hino/client' },
-  { from: 'hino/drizzle' },
-  { from: 'hino/drizzle/zod' },
-  { from: 'hino/auth' },
-  { from: 'hino/auth/jwt' },
-  { from: 'hino/better-auth' },
+  { from: 'hinojs' },
+  { from: 'hinojs/node' },
+  { from: 'hinojs/testing' },
+  { from: 'hinojs/schedule' },
+  { from: 'hinojs/events' },
+  { from: 'hinojs/queue' },
+  { from: 'hinojs/openapi' },
+  { from: 'hinojs/client' },
+  { from: 'hinojs/drizzle' },
+  { from: 'hinojs/drizzle/zod' },
+  { from: 'hinojs/auth' },
+  { from: 'hinojs/auth/jwt' },
+  { from: 'hinojs/better-auth' },
   { from: 'hono', only: ['Context', 'Hono', 'MiddlewareHandler', 'Next'] },
   { from: 'zod', only: ['z'] },
 ]
 /** Names a guide uses without declaring them, and what they are. */
 const AMBIENT = {
-  app: "declare const app: import('hino').App",
+  app: "declare const app: import('hinojs').App",
   // What an application's `defineDatabase()` returns, over the tables of the tests: a class
   // that extends it has its methods, with their types.
   Repository: "import { Repository } from '../../test/drizzle/fixture.js'",

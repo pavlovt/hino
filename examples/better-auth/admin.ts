@@ -1,6 +1,6 @@
 // For admins only. The routes call better-auth's own endpoints, as the caller.
 import { createSelectSchema } from 'drizzle-orm/zod'
-import { Controller, Get, HttpCode, type Input, inject, Post, Roles } from 'hino'
+import { Controller, Get, HttpCode, type Input, inject, Post, Roles } from 'hinojs'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { NoteService } from './notes.js'

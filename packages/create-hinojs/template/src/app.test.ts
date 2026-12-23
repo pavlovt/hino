@@ -1,4 +1,4 @@
-import { createTestApp } from 'hino/testing'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 import { options } from './app.js'
 import { GreetingService } from './greeting.service.js'

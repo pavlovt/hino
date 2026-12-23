@@ -22,7 +22,7 @@ import {
   Post,
   Put,
   Redirect,
-} from 'hino'
+} from 'hinojs'
 import type { Context } from 'hono'
 
 interface Note {

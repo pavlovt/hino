@@ -5,7 +5,7 @@ and filter the response. Any [Standard Schema](https://standardschema.dev) libra
 the examples use zod.
 
 ```ts
-import { Controller, type Input, Post } from 'hino'
+import { Controller, type Input, Post } from 'hinojs'
 import { z } from 'zod'
 
 const createNote = {
@@ -103,7 +103,7 @@ The app's limit applies to `POST`, `PUT`, `PATCH`, `DELETE` and `@All` routes. `
 sets another one for a controller or a route, and wins over the app's:
 
 ```ts
-import { BodyLimit, Controller, Post } from 'hino'
+import { BodyLimit, Controller, Post } from 'hinojs'
 
 @Controller('files')
 class FileController {
@@ -160,7 +160,7 @@ such as "created now" or "accepted for later", declares each under `responses`, 
 handler says which one it is with `reply()`:
 
 ```ts
-import { Controller, type Input, Post, reply } from 'hino'
+import { Controller, type Input, Post, reply } from 'hinojs'
 
 const createReport = {
   body: z.object({ rows: z.number() }),

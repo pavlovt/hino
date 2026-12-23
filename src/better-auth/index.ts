@@ -42,7 +42,7 @@ export function betterAuthToken<A extends BetterAuthInstance>(): Token<A> {
 /**
  * The typed key that a handler reads the session with:
  * `export const Session = sessionKey<ReturnType<typeof makeAuth>>()`, then
- * `Session.get(c).user` on a guarded route. It is `callerKey()` of `hino/auth` with the
+ * `Session.get(c).user` on a guarded route. It is `callerKey()` of `hinojs/auth` with the
  * session's type, so on a `@Public()` route it is `inject(Auth).find(c, Session)`.
  */
 export function sessionKey<A extends BetterAuthInstance>(): CallerKey<SessionOf<A>> {
@@ -101,7 +101,7 @@ function rolesOfUser(session: unknown): readonly string[] {
 /**
  * better-auth in a Hino application. The plugin makes the instance from the application's
  * providers, serves better-auth's own routes under its base path, is the authenticator of
- * `hino/auth`, so `SignedIn`, `RolesGuard`, `@Public()` and `@Roles()` work, and answers an
+ * `hinojs/auth`, so `SignedIn`, `RolesGuard`, `@Public()` and `@Roles()` work, and answers an
  * `APIError` of an `auth.api.*` call with its status.
  *
  * `createApp({ plugins: [betterAuthPlugin({ auth: () => makeAuth(inject(Database).db) })],
@@ -110,7 +110,7 @@ function rolesOfUser(session: unknown): readonly string[] {
 export function betterAuthPlugin<A extends BetterAuthInstance>(options: BetterAuthOptions<A>): Plugin {
   const { roles = rolesOfUser, bodyLimit: maxBody = 1024 * 1024 } = options
 
-  // The authenticator and the roles rule of hino/auth, so `auth()` is not listed beside this.
+  // The authenticator and the roles rule of hinojs/auth, so `auth()` is not listed beside this.
   const base = authPlugin<SessionOf<A>>({
     authenticator: () => {
       const instance = inject(BetterAuth)

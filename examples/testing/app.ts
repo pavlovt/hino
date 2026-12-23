@@ -19,7 +19,7 @@ import {
   type Input,
   inject,
   Post,
-} from 'hino'
+} from 'hinojs'
 import { z } from 'zod'
 
 export const Env = createConfig(z.object({ INVITE_FROM: z.email() }), { name: 'environment' })

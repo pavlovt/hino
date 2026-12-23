@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
-import { testDatabase } from 'hino/drizzle'
-import { createTestApp } from 'hino/testing'
+import { testDatabase } from 'hinojs/drizzle'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test, vi } from 'vitest'
 import { Mailer, NoteService, options, UserService } from './app.js'
 import { Database } from './database.js'

@@ -1,12 +1,12 @@
 # Queues
 
 A queue moves work out of the request: the handler stores a job and answers, and a
-consumer runs the job afterwards, with retries. `hino/queue` gives queues typed payloads
+consumer runs the job afterwards, with retries. `hinojs/queue` gives queues typed payloads
 and consumers the same injected services as controllers.
 
 ```ts
-import { createApp, Controller, Injectable, inject, Post } from 'hino'
-import { Consume, createQueue, type JobContext, Queues, queues } from 'hino/queue'
+import { createApp, Controller, Injectable, inject, Post } from 'hinojs'
+import { Consume, createQueue, type JobContext, Queues, queues } from 'hinojs/queue'
 import { z } from 'zod'
 
 export const Emails = createQueue('emails', z.object({ to: z.email(), template: z.string() }), {
@@ -85,8 +85,8 @@ attempt and the error. Listen to it to alert someone or to store the job for a r
 hand:
 
 ```ts
-import { OnEvent } from 'hino/events'
-import { type FailedJobEvent, JobFailed } from 'hino/queue'
+import { OnEvent } from 'hinojs/events'
+import { type FailedJobEvent, JobFailed } from 'hinojs/queue'
 
 @Injectable()
 class Alerts {
@@ -112,7 +112,7 @@ The default. Jobs live in the process's memory: right for development and tests,
 acceptable for a single process that can lose queued work on a restart.
 
 ```ts
-import { memoryQueue, queues } from 'hino/queue'
+import { memoryQueue, queues } from 'hinojs/queue'
 
 const adapter = memoryQueue()
 const app = await createTestApp({ plugins: [queues({ adapter })], providers: [Mailer] })
@@ -131,8 +131,8 @@ pnpm add bullmq ioredis
 ```
 
 ```ts
-import { queues } from 'hino/queue'
-import { bullmq } from 'hino/queue/bullmq'
+import { queues } from 'hinojs/queue'
+import { bullmq } from 'hinojs/queue/bullmq'
 
 queues({ adapter: bullmq({ connection: { host: 'localhost', port: 6379 } }) })
 ```

@@ -4,8 +4,8 @@ The events plugin lets one provider announce that something happened and others 
 without importing each other. It works in-process.
 
 ```ts
-import { createApp, Injectable, inject } from 'hino'
-import { createEvent, EventBus, events, OnEvent } from 'hino/events'
+import { createApp, Injectable, inject } from 'hinojs'
+import { createEvent, EventBus, events, OnEvent } from 'hinojs/events'
 
 export const UserCreated = createEvent<{ id: number; email: string }>('user.created')
 
@@ -57,7 +57,7 @@ On `app.close()`, listeners that are still running are awaited.
 instance, `broadcast` reaches the listeners of all of them:
 
 ```ts
-import { events, redisTransport } from 'hino/events'
+import { events, redisTransport } from 'hinojs/events'
 
 const app = await createApp({
   plugins: [events({ transport: redisTransport(redis) })],
@@ -82,7 +82,7 @@ off() // stop listening
 
 ## Limits
 
-A listener for an event of a plugin, such as `JobFailed` of `hino/queue`, is called only
+A listener for an event of a plugin, such as `JobFailed` of `hinojs/queue`, is called only
 in an app that has `events()`. Without it nothing is emitted, and nothing says so.
 
 An `emit` stays inside one process, and no event is stored: if the process stops before a

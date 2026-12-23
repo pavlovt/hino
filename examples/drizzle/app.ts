@@ -22,7 +22,7 @@ import {
   inject,
   NotFoundException,
   Post,
-} from 'hino'
+} from 'hinojs'
 import { z } from 'zod'
 import { Database } from './database.js'
 import { notes, users } from './schema.js'

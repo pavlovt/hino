@@ -1,15 +1,15 @@
-# create-hino
+# create-hinojs
 
 Starts a [Hino](https://github.com/pavlovt/hino) project.
 
 ```sh
-pnpm create hino my-app
+pnpm create hinojs my-app
 cd my-app
 pnpm install
 pnpm dev
 ```
 
-`npm create hino my-app`, `yarn create hino my-app` and `bun create hino my-app` do the
+`npm create hinojs my-app`, `yarn create hinojs my-app` and `bun create hinojs my-app` do the
 same. The folder must be new or empty.
 
 It copies a small project and asks nothing:

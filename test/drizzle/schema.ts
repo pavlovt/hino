@@ -1,4 +1,4 @@
-// Tables for the tests of hino/drizzle: the example's two, three more for the key cases, and one with a version.
+// Tables for the tests of hinojs/drizzle: the example's two, three more for the key cases, and one with a version.
 import { defineRelations } from 'drizzle-orm'
 import { integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 

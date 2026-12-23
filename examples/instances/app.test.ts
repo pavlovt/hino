@@ -1,6 +1,6 @@
-import { memoryTransport } from 'hino/events'
-import { memoryLock, Scheduler } from 'hino/schedule'
-import { createTestApp } from 'hino/testing'
+import { memoryTransport } from 'hinojs/events'
+import { memoryLock, Scheduler } from 'hinojs/schedule'
+import { createTestApp } from 'hinojs/testing'
 import { afterEach, expect, test, vi } from 'vitest'
 import { options, PriceCache, Reports } from './app.js'
 

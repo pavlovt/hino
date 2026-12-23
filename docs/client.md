@@ -1,6 +1,6 @@
 # Typed client
 
-`hino/client` calls your API through the controllers' own methods. The input and result
+`hinojs/client` calls your API through the controllers' own methods. The input and result
 types come from the controller classes, so a change on the server is a compile error in
 the code that calls it. There is no code generation step for the types.
 
@@ -15,7 +15,7 @@ export type Api = typeof api
 
 ```ts
 // web/client.ts
-import { createClient } from 'hino/client'
+import { createClient } from 'hinojs/client'
 import type { Api } from '../server/api.js'
 import manifest from './api-manifest.json' with { type: 'json' }
 
@@ -36,7 +36,7 @@ the route table.
 
 ```ts
 // server/scripts/write-manifest.ts
-import { createClientManifest } from 'hino/client/manifest'
+import { createClientManifest } from 'hinojs/client/manifest'
 
 const app = await createApp({ controllers: Object.values(api), logger: false })
 writeFileSync('web/api-manifest.json', JSON.stringify(createClientManifest(app, api), null, 2))
@@ -138,7 +138,7 @@ header of a call replaces the default one of the same name, however each is writ
 Any response outside 200 to 299 throws a `ClientError`:
 
 ```ts
-import { ClientError } from 'hino/client'
+import { ClientError } from 'hinojs/client'
 
 try {
   await client.users.create({ body: { email: 'taken@example.com' } })

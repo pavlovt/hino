@@ -1,11 +1,11 @@
 # OpenAPI
 
 Routes already carry their schemas, so the API description is generated, not written.
-`hino/openapi` builds an OpenAPI 3.1 document from the route table.
+`hinojs/openapi` builds an OpenAPI 3.1 document from the route table.
 
 ```ts
-import { createApp } from 'hino'
-import { openapi } from 'hino/openapi'
+import { createApp } from 'hinojs'
+import { openapi } from 'hinojs/openapi'
 
 const app = await createApp({
   controllers,
@@ -75,7 +75,7 @@ openapi({
 For what the schemas cannot say:
 
 ```ts
-import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from 'hino/openapi'
+import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from 'hinojs/openapi'
 
 @Controller('users')
 @ApiTags('Accounts')
@@ -137,7 +137,7 @@ Options: `path` (default `openapi.json`), `ui`, `middleware`, `servers`, `tags`.
 `createOpenApiDocument` returns the document, for example to write it to a file in CI:
 
 ```ts
-import { createOpenApiDocument } from 'hino/openapi'
+import { createOpenApiDocument } from 'hinojs/openapi'
 
 const document = createOpenApiDocument(app, { info: { title: 'Shop API', version: '1.0.0' } })
 writeFileSync('openapi.json', JSON.stringify(document, null, 2))

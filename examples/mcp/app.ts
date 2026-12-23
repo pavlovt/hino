@@ -24,8 +24,8 @@ import {
   Post,
   UnauthorizedException,
   UseGuards,
-} from 'hino'
-import { mcp, Tool } from 'hino/mcp'
+} from 'hinojs'
+import { mcp, Tool } from 'hinojs/mcp'
 import type { Context } from 'hono'
 import { z } from 'zod'
 

@@ -9,8 +9,8 @@ pnpm add @modelcontextprotocol/sdk
 ```
 
 ```ts
-import { Controller, createApp, Get, type Input, inject, Post } from 'hino'
-import { mcp, Tool } from 'hino/mcp'
+import { Controller, createApp, Get, type Input, inject, Post } from 'hinojs'
+import { mcp, Tool } from 'hinojs/mcp'
 import { z } from 'zod'
 
 const search = {
@@ -98,7 +98,7 @@ Give `annotations` in `@Tool()` when the method says the wrong thing, such as a 
 that only searches:
 
 ```ts
-import { Tool } from 'hino/mcp'
+import { Tool } from 'hinojs/mcp'
 
 @Controller('tickets')
 export class TicketController {
@@ -128,11 +128,11 @@ the `detail` of an exception for a reader who will act on it.
 
 A tool call carries the `Authorization` header of the client's request, so a guarded
 route sees the caller as it does over HTTP, with no more code. That holds for the guards
-of [`hino/auth`](auth.md) too: `jwtAuth()` reads the token from that header.
+of [`hinojs/auth`](auth.md) too: `jwtAuth()` reads the token from that header.
 
 ```ts
-import { UseGuards } from 'hino'
-import { Tool } from 'hino/mcp'
+import { UseGuards } from 'hinojs'
+import { Tool } from 'hinojs/mcp'
 
 @Controller('tickets')
 export class TicketController {
@@ -151,7 +151,7 @@ Without the header the call comes back as a `401` error result. `forward` names 
 headers to pass on, in place of the default:
 
 ```ts
-import { mcp } from 'hino/mcp'
+import { mcp } from 'hinojs/mcp'
 
 mcp({ name: 'support-desk', version: '1.0.0', forward: ['authorization', 'x-api-key'] })
 ```
@@ -160,7 +160,7 @@ The list of tools itself is open: anyone who reaches the endpoint can read the n
 schemas. To close the endpoint, put middleware in front of it:
 
 ```ts
-import { mcp } from 'hino/mcp'
+import { mcp } from 'hinojs/mcp'
 import { bearerAuth } from 'hono/bearer-auth'
 
 mcp({
@@ -193,7 +193,7 @@ When your own code calls a model, it does not need the protocol. `tools(app)` re
 same list, each with an `execute` that calls the route:
 
 ```ts
-import { tools } from 'hino/mcp'
+import { tools } from 'hinojs/mcp'
 
 for (const tool of tools(app)) {
   console.log(tool.name, tool.description, tool.inputSchema)
@@ -213,7 +213,7 @@ the tool runner of the Claude SDK (`@anthropic-ai/sdk`):
 ```ts no-check
 import Anthropic from '@anthropic-ai/sdk'
 import { betaTool } from '@anthropic-ai/sdk/helpers/beta/json-schema'
-import { tools } from 'hino/mcp'
+import { tools } from 'hinojs/mcp'
 
 const client = new Anthropic()
 
@@ -265,8 +265,8 @@ Call the route as in any test: that covers the tool's logic. To test the tool it
 `tools(app)`:
 
 ```ts
-import { tools } from 'hino/mcp'
-import { createTestApp } from 'hino/testing'
+import { tools } from 'hinojs/mcp'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 
 test('the search tool finds open tickets', async () => {

@@ -1,25 +1,25 @@
 {
-  "name": "create-hino",
-  "version": "0.25.0",
-  "description": "Starts a Hino project: pnpm create hino my-app",
+  "name": "create-hinojs",
+  "version": "0.26.0",
+  "description": "Starts a Hino project: pnpm create hinojs my-app",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/pavlovt/hino.git",
-    "directory": "packages/create-hino"
+    "directory": "packages/create-hinojs"
   },
   "homepage": "https://github.com/pavlovt/hino#readme",
   "bugs": "https://github.com/pavlovt/hino/issues",
   "keywords": [
-    "hino",
+    "hinojs",
     "hono",
     "create",
     "starter",
     "template"
   ],
   "bin": {
-    "create-hino": "./index.js"
+    "create-hinojs": "./index.js"
   },
   "files": [
     "index.js",

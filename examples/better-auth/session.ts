@@ -1,6 +1,6 @@
 // The two names that the application's code uses of better-auth, with the types of this
 // application's instance. The plugin itself is listed in app.ts.
-import { betterAuthToken, sessionKey } from 'hino/better-auth'
+import { betterAuthToken, sessionKey } from 'hinojs/better-auth'
 import type { AuthInstance } from './auth.js'
 
 /**

@@ -1,5 +1,5 @@
-import { parseConfig } from 'hino'
-import { listen } from 'hino/node'
+import { parseConfig } from 'hinojs'
+import { listen } from 'hinojs/node'
 import { buildApp, EnvSchema } from './app.js'
 
 // Start it with: PUBLIC_URL=http://localhost:3000 pnpm tsx examples/config/main.ts

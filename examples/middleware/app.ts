@@ -21,7 +21,7 @@ import {
   type Middleware,
   Post,
   Use,
-} from 'hino'
+} from 'hinojs'
 import type { Context, Next } from 'hono'
 import { cors } from 'hono/cors'
 import { etag } from 'hono/etag'

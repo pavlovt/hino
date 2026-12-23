@@ -1,5 +1,5 @@
 /**
- * Repositories: `hino/drizzle`, a layer over Drizzle. A service extends `Repository('users')`
+ * Repositories: `hinojs/drizzle`, a layer over Drizzle. A service extends `Repository('users')`
  * and has `findMany`, `getById`, `insert`, `paginate` and the rest for that table, a
  * transaction reaches every repository without a `tx` argument, and the database's errors
  * and a page have a contract. A note has a version, so two edits of it cannot undo each other.
@@ -23,10 +23,10 @@ import {
   NotFoundException,
   Patch,
   Post,
-} from 'hino'
-import { databaseErrors } from 'hino/drizzle'
-import { pageOf, pageQuery } from 'hino/drizzle/zod'
-import { createEvent, EventBus, events, OnEvent } from 'hino/events'
+} from 'hinojs'
+import { databaseErrors } from 'hinojs/drizzle'
+import { pageOf, pageQuery } from 'hinojs/drizzle/zod'
+import { createEvent, EventBus, events, OnEvent } from 'hinojs/events'
 import { z } from 'zod'
 import { Repository } from './database.js'
 import { notes, users } from './schema.js'

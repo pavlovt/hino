@@ -5,11 +5,11 @@
  * Guide: docs/jobs.md
  *
  * Not like Nest: no `ScheduleModule.forRoot()` and no `SchedulerRegistry`. The decorators
- * have Nest's names but come from `hino/schedule`; `schedule()` is a plugin of `createApp`,
+ * have Nest's names but come from `hinojs/schedule`; `schedule()` is a plugin of `createApp`,
  * and `Scheduler` lists the jobs and runs one by name. Install `croner` for `@Cron`.
  */
-import { type AppOptions, Controller, createApp, Get, Injectable, inject } from 'hino'
-import { Cron, Interval, Scheduler, schedule, Timeout } from 'hino/schedule'
+import { type AppOptions, Controller, createApp, Get, Injectable, inject } from 'hinojs'
+import { Cron, Interval, Scheduler, schedule, Timeout } from 'hinojs/schedule'
 
 @Injectable()
 export class Sessions {

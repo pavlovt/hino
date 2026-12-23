@@ -258,7 +258,7 @@ describe("a plugin's events", () => {
     return { failed: app.get(Alerts).failed, id: added.id }
   }
 
-  test('hino/queue emits JobFailed when a job has used its last attempt', async () => {
+  test('hinojs/queue emits JobFailed when a job has used its last attempt', async () => {
     const { failed, id } = await failedOnce([events(), queues()])
     expect(failed.map((job) => [job.queue, job.attempt, job.attempts, (job.error as Error).message])).toEqual(
       [

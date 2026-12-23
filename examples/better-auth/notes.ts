@@ -10,7 +10,7 @@ import {
   inject,
   NotFoundException,
   Post,
-} from 'hino'
+} from 'hinojs'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { Repository } from './database.js'

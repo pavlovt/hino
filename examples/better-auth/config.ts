@@ -1,5 +1,5 @@
 // The environment, checked at boot: a missing or short value stops the application there.
-import { createConfig } from 'hino'
+import { createConfig } from 'hinojs'
 import { z } from 'zod'
 
 export const Env = createConfig(

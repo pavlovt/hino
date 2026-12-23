@@ -4,7 +4,7 @@ A controller is a class with `@Controller()`. Each method with a route decorator
 one route on Hono.
 
 ```ts
-import { Controller, Delete, Get, type Input, Post } from 'hino'
+import { Controller, Delete, Get, type Input, Post } from 'hinojs'
 import type { Context } from 'hono'
 
 @Controller('articles')
@@ -118,7 +118,7 @@ and it goes wherever a function goes: `@Use()` and `createApp({ middleware })`.
 
 ```ts
 import type { Context, Next } from 'hono'
-import { Injectable, inject, type Middleware, Use } from 'hino'
+import { Injectable, inject, type Middleware, Use } from 'hinojs'
 
 @Injectable()
 class Audit implements Middleware {
@@ -178,7 +178,7 @@ class CatController extends CrudController {
 Turn versions on with `versioning`, and say which version a controller or a route is:
 
 ```ts
-import { Controller, createApp, Get, Version } from 'hino'
+import { Controller, createApp, Get, Version } from 'hinojs'
 
 @Controller({ path: 'users', version: '1' })
 class UsersV1Controller {

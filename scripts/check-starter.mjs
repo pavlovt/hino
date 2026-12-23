@@ -1,5 +1,5 @@
-// Checks the project that `pnpm create hino` makes, as someone who runs it gets it:
-//   - packs hino and makes a project from packages/create-hino in a temporary folder,
+// Checks the project that `pnpm create hinojs` makes, as someone who runs it gets it:
+//   - packs hino and makes a project from packages/create-hinojs in a temporary folder,
 //   - installs it with the packed hino (the other packages come from the registry),
 //   - runs its `typecheck`, `test` and `build`, then starts the built app and calls it.
 // Run with `pnpm check:starter`. It needs the network, and takes about a minute.
@@ -68,13 +68,13 @@ await run('pack hino', 'pnpm', ['pack', '--pack-destination', work], root)
 const tarball = readdirSync(work).find((name) => name.endsWith('.tgz'))
 if (!tarball) await fail('pnpm pack wrote no tarball.')
 
-await run('create the project', process.execPath, [join(root, 'packages/create-hino/index.js'), project], work)
+await run('create the project', process.execPath, [join(root, 'packages/create-hinojs/index.js'), project], work)
 const manifestPath = join(project, 'package.json')
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-if (manifest.dependencies.hino !== `^${version}`) await fail(`the project asks for hino ${manifest.dependencies.hino}.`)
+if (manifest.dependencies.hinojs !== `^${version}`) await fail(`the project asks for hino ${manifest.dependencies.hinojs}.`)
 // Not published yet, and the check is of this commit: install the tarball in its place.
-manifest.dependencies.hino = `file:${join(work, tarball).replaceAll('\\', '/')}`
+manifest.dependencies.hinojs = `file:${join(work, tarball).replaceAll('\\', '/')}`
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
 
 await run('install', 'pnpm', ['install'], project)

@@ -1,5 +1,5 @@
-import { Scheduler } from 'hino/schedule'
-import { createTestApp } from 'hino/testing'
+import { Scheduler } from 'hinojs/schedule'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 import { options, Rates, Sessions } from './app.js'
 

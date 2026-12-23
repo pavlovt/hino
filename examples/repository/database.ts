@@ -1,8 +1,8 @@
 // One call makes the `Database` provider and the `Repository` base class, with the types of
 // the schema bound once. `Database` has the health check, the shutdown and `transaction()`.
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { createConfig, inject } from 'hino'
-import { defineDatabase } from 'hino/drizzle'
+import { createConfig, inject } from 'hinojs'
+import { defineDatabase } from 'hinojs/drizzle'
 import { z } from 'zod'
 import { relations } from './schema.js'
 

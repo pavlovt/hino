@@ -17,7 +17,7 @@ import {
   inject,
   Version,
   type Versioning,
-} from 'hino'
+} from 'hinojs'
 
 @Injectable()
 export class UserStore {

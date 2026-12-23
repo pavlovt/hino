@@ -1,5 +1,5 @@
 // The schemas of a page, for a route's contract. In a module of their own, so that
-// `hino/drizzle` itself imports no schema library.
+// `hinojs/drizzle` itself imports no schema library.
 import { z } from 'zod'
 
 export interface PageQueryOptions {

@@ -7,7 +7,7 @@ Throw an exception anywhere: in a handler, a service or a guard. Hino answers wi
 [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/problem+json`.
 
 ```ts
-import { ConflictException, NotFoundException } from 'hino'
+import { ConflictException, NotFoundException } from 'hinojs'
 
 throw new NotFoundException(`No user with id ${id}`)
 ```
@@ -47,7 +47,7 @@ A service should not know about HTTP. Let it throw its own errors, and say once 
 of them means:
 
 ```ts
-import { ConflictException, createApp, NotFoundException } from 'hino'
+import { ConflictException, createApp, NotFoundException } from 'hinojs'
 
 class UserNotFound extends Error {}
 class EmailTaken extends Error {}
@@ -86,7 +86,7 @@ document: a thrown exception, a request that fails its schemas, a guard that ref
 body over the limit, and a path with no route.
 
 ```ts
-import { createApp, ValidationException } from 'hino'
+import { createApp, ValidationException } from 'hinojs'
 
 const codes = new Map([
   [400, 'invalid'],

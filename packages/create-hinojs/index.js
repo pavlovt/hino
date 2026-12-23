@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Copies the template in ./template to a new folder: `pnpm create hino my-app`.
+// Copies the template in ./template to a new folder: `pnpm create hinojs my-app`.
 // A template only: it asks nothing and generates nothing.
 import { cp, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
-const usage = `Usage: create-hino <folder>
+const usage = `Usage: create-hinojs <folder>
 
 Copies a small Hino project to <folder>: a controller, a service and a test, with
 TypeScript and Vitest set up for standard decorators. The folder must be empty or new.`
@@ -46,14 +46,14 @@ async function main() {
     if (error.code !== 'ENOENT') {
       console.error(
         error.code === 'ENOTDIR'
-          ? `create-hino: ${folder} is a file. Give a new folder, or an empty one.`
-          : `create-hino: ${folder} cannot be read: ${error.message}`,
+          ? `create-hinojs: ${folder} is a file. Give a new folder, or an empty one.`
+          : `create-hinojs: ${folder} cannot be read: ${error.message}`,
       )
       return 1
     }
   }
   if (existing.length > 0) {
-    console.error(`create-hino: ${folder} is not empty. Give a new folder, or an empty one.`)
+    console.error(`create-hinojs: ${folder} is not empty. Give a new folder, or an empty one.`)
     return 1
   }
 
@@ -67,7 +67,7 @@ async function main() {
   const manifestPath = join(folder, 'package.json')
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
   manifest.name = packageName(folder)
-  manifest.dependencies.hino = `^${own.version}`
+  manifest.dependencies.hinojs = `^${own.version}`
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
 
   const { install, run } = commands()
@@ -85,6 +85,6 @@ Then try http://localhost:3000/hello/Ada. README.md in the folder says what each
 
 process.exitCode = await main().catch((error) => {
   // One line, not a stack: a folder that cannot be written is not a bug of this program.
-  console.error(`create-hino: ${error.message}`)
+  console.error(`create-hinojs: ${error.message}`)
   return 1
 })

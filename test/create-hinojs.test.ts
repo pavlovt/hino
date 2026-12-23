@@ -7,11 +7,11 @@ import { promisify } from 'node:util'
 import { afterAll, describe, expect, test } from 'vitest'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const starter = join(root, 'packages/create-hino')
+const starter = join(root, 'packages/create-hinojs')
 const json = async (path: string) => JSON.parse(await readFile(path, 'utf8'))
 const run = promisify(execFile)
 
-/** Runs the starter as `pnpm create hino <folder>` would. */
+/** Runs the starter as `pnpm create hinojs <folder>` would. */
 async function create(args: string[], cwd: string, agent = 'pnpm/12.0.0 node/v26.0.0') {
   // On Windows the name of a variable has no case, so the one of this test run is taken out first.
   const env = Object.fromEntries(
@@ -29,10 +29,10 @@ async function create(args: string[], cwd: string, agent = 'pnpm/12.0.0 node/v26
   }
 }
 
-describe('create-hino', () => {
+describe('create-hinojs', () => {
   const folders: string[] = []
   const scratch = async () => {
-    const folder = await mkdtemp(join(tmpdir(), 'create-hino-'))
+    const folder = await mkdtemp(join(tmpdir(), 'create-hinojs-'))
     folders.push(folder)
     return folder
   }
@@ -71,7 +71,7 @@ describe('create-hino', () => {
     const manifest = await json(join(project, 'package.json'))
     const { version } = await json(join(root, 'package.json'))
     expect(manifest.name).toBe('my-app')
-    expect(manifest.dependencies.hino).toBe(`^${version}`)
+    expect(manifest.dependencies.hinojs).toBe(`^${version}`)
     expect(await readFile(join(project, '.gitignore'), 'utf8')).toContain('node_modules/')
   })
 
@@ -92,7 +92,7 @@ describe('create-hino', () => {
 
     const none = await create([], cwd)
     expect(none.code).toBe(1)
-    expect(none.stderr).toContain('Usage: create-hino <folder>')
+    expect(none.stderr).toContain('Usage: create-hinojs <folder>')
     expect(await create(['--help'], cwd)).toMatchObject({ code: 0, stderr: '' })
   })
 
@@ -103,7 +103,7 @@ describe('create-hino', () => {
 
     expect(result.code).toBe(1)
     expect(result.stderr.trim()).toMatch(
-      /^create-hino: .*notes\.txt is a file\. Give a new folder, or an empty one\.$/,
+      /^create-hinojs: .*notes\.txt is a file\. Give a new folder, or an empty one\.$/,
     )
     expect(await readFile(join(cwd, 'notes.txt'), 'utf8')).toBe('mine')
   })
@@ -115,7 +115,7 @@ describe('create-hino', () => {
     const template = await json(join(starter, 'template/package.json'))
     const tested = { ...hino.devDependencies, ...hino.dependencies }
     for (const [name, range] of Object.entries({ ...template.dependencies, ...template.devDependencies })) {
-      if (name === 'hino') continue // set when the template is copied
+      if (name === 'hinojs') continue // set when the template is copied
       expect(`${name} ${range}`).toBe(`${name} ${tested[name]}`)
     }
     expect(template.engines).toEqual(hino.engines)

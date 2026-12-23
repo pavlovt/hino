@@ -219,7 +219,7 @@ export function Sse(): SseDecorator {
 /**
  * Makes a route a page: the handler returns the view's data, an object, and the response is
  * the view rendered with it, as `text/html`. The app needs a view renderer, such as the
- * `braceml()` plugin of `hino/braceml`. A handler can still return a `Response`, for a redirect.
+ * `braceml()` plugin of `hinojs/braceml`. A handler can still return a `Response`, for a redirect.
  */
 export function Render(view: string): MethodDecorator {
   return (_value, context) => setMemberMeta(context as MemberContext, RENDER, view)

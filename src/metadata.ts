@@ -40,8 +40,8 @@ function ownStore(context: MetaContext): Store {
     throw new Error(
       'hino: a decorator was called without standard decorator metadata. Hino uses standard decorators, ' +
         'not the legacy ones that Nest uses: remove `experimentalDecorators` and `emitDecoratorMetadata` ' +
-        "from tsconfig.json, and import 'hino' before the decorated class is defined. With Vite or " +
-        'Vitest, add the `decorators()` plugin from hino/vite.',
+        "from tsconfig.json, and import 'hinojs' before the decorated class is defined. With Vite or " +
+        'Vitest, add the `decorators()` plugin from hinojs/vite.',
     )
   }
   if (!Object.hasOwn(metadata, STORE)) {

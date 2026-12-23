@@ -82,11 +82,11 @@ factories, replacements, and classes that must exist even though nothing injects
 | `@Render()` with a view engine set on the app | `@Render()` with the `braceml()` plugin; an error on a page is a page, from `errorViews`: see [Views](views.md) |
 | `NestMiddleware` classes, configured in a module | a class that implements `Middleware`, in `@Use()` or `createApp({ middleware })` |
 | `request.user`, `@Req()` | `createContextKey<User>('user')`: `set(c, user)` in the guard, `get(c)` in the handler |
-| `@nestjs/passport`, a strategy class, `AuthGuard('jwt')` | an authenticator and the guard `SignedIn` from `hino/auth`; for tokens `jwtAuth()` from `hino/auth/jwt` |
+| `@nestjs/passport`, a strategy class, `AuthGuard('jwt')` | an authenticator and the guard `SignedIn` from `hinojs/auth`; for tokens `jwtAuth()` from `hinojs/auth/jwt` |
 | `@nestjs/jwt`, `JwtModule`, `JwtService` | `sign()` and `verify()` from `hono/jwt` |
-| a `RolesGuard` of your own with `Reflector` | `RolesGuard` from `hino/auth`, with `roles: (user) => user.roles` |
+| a `RolesGuard` of your own with `Reflector` | `RolesGuard` from `hinojs/auth`, with `roles: (user) => user.roles` |
 | `overrideGuard(AuthGuard).useValue(...)` in a test | `signedInAs(user)` in `overrides` |
-| `@thallesp/nestjs-better-auth`: `AuthModule.forRoot({ auth })`, its `AuthGuard` | `betterAuthPlugin({ auth })` from `hino/better-auth`, and `SignedIn` |
+| `@thallesp/nestjs-better-auth`: `AuthModule.forRoot({ auth })`, its `AuthGuard` | `betterAuthPlugin({ auth })` from `hinojs/better-auth`, and `SignedIn` |
 | its `@AllowAnonymous()`, `@OptionalAuth()`, `@Session()` | `@Public()`; `@Public()` with `inject(Auth).find(c, Session)`; `Session.get(c)`: see [better-auth](better-auth.md) |
 | `forwardRef(() => OrderService)` | `inject.lazy(OrderService)`, which returns a getter |
 | `cookie-parser`, `request.cookies` | a `cookies` schema on the route, or `input.cookies` |
@@ -104,7 +104,7 @@ that needs no `manager`, a service can extend a base class for its table:
 |---|---|
 | `TypeOrmModule.forRoot()`, `forFeature()` | one `Database` provider; nothing to register for a table |
 | `@InjectRepository(User)` | `inject(Database).db` and the table from `schema.ts` |
-| `Repository<User>` and its `find()`, `save()` | `class UserService extends Repository('users')` from `hino/drizzle` |
+| `Repository<User>` and its `find()`, `save()` | `class UserService extends Repository('users')` from `hinojs/drizzle` |
 | `@VersionColumn()`, `setLock('pessimistic_write')` | `Repository('users', { version: 'version' })`, `getById(id, { lock: 'update' })`: see [Concurrency](concurrency.md) |
 | `dataSource.transaction((manager) => ...)` | `this.transaction(() => ...)`; nothing is passed on |
 | entity classes with decorators | tables in `schema.ts`, with no decorators |

@@ -25,8 +25,8 @@ import {
   NotFoundException,
   type Plugin,
   setMemberMeta,
-} from 'hino'
-import { createEvent, EventBus, events, OnEvent } from 'hino/events'
+} from 'hinojs'
+import { createEvent, EventBus, events, OnEvent } from 'hinojs/events'
 import type { Context, Next } from 'hono'
 
 // ---- The plugin. In a package of its own these would be the exports. ----

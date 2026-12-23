@@ -9,8 +9,8 @@ pnpm add croner
 ```
 
 ```ts
-import { createApp, Injectable, inject } from 'hino'
-import { Cron, Interval, schedule, Timeout } from 'hino/schedule'
+import { createApp, Injectable, inject } from 'hinojs'
+import { Cron, Interval, schedule, Timeout } from 'hinojs/schedule'
 
 @Injectable()
 class Maintenance {
@@ -60,7 +60,7 @@ one instance should run, ask for a lock, and give the plugin a lock that the ins
 share:
 
 ```ts
-import { Cron, redisLock, schedule } from 'hino/schedule'
+import { Cron, redisLock, schedule } from 'hinojs/schedule'
 
 @Injectable()
 export class Reports {
@@ -95,7 +95,7 @@ connection until it finishes.
 `Scheduler` lists jobs and runs one on demand:
 
 ```ts
-import { Scheduler } from 'hino/schedule'
+import { Scheduler } from 'hinojs/schedule'
 
 const scheduler = app.get(Scheduler)
 scheduler.jobs() // [{ name: 'Maintenance.purgeExpiredSessions', kind: 'cron', schedule: '0 3 * * *', runs, skipped, elsewhere, running, lastError }]

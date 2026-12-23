@@ -2,7 +2,7 @@
 
 Two requests that read a row, change it and write it back can undo each other's work:
 both read a balance of 100, both take 30 away, and the balance is 70, not 40. This guide
-shows the three ways `hino/drizzle` has against that, and the limits that keep one slow
+shows the three ways `hinojs/drizzle` has against that, and the limits that keep one slow
 query from holding a connection.
 
 It builds on [Repositories](repositories.md). All of it is for PostgreSQL.

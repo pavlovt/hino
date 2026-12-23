@@ -1,8 +1,8 @@
 // One call makes the `Database` provider and the `Repository` base class. better-auth gets
 // the same connection: see session.ts.
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { inject } from 'hino'
-import { defineDatabase } from 'hino/drizzle'
+import { inject } from 'hinojs'
+import { defineDatabase } from 'hinojs/drizzle'
 import { Env } from './config.js'
 import { relations } from './schema.js'
 

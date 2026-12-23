@@ -220,7 +220,7 @@ describe('@Render() at boot', () => {
   test('a page without a view renderer stops the boot', async () => {
     await expect(createApp({ controllers: [PostController], logger: false })).rejects.toThrow(
       "hino: GET /posts (PostController.list) has @Render('posts/list'), but the app has no view renderer. " +
-        'Add the braceml() plugin from hino/braceml, or a provider for VIEW_RENDERER.',
+        'Add the braceml() plugin from hinojs/braceml, or a provider for VIEW_RENDERER.',
     )
     // An app without pages needs none.
     await createApp({ controllers: [ApiController], logger: false })

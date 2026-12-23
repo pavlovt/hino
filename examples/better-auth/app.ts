@@ -6,14 +6,14 @@
  * Guides: docs/better-auth.md, docs/auth.md, docs/repositories.md. The files: README.md.
  *
  * Not like Nest: no Passport, no strategy class, no `AuthModule.forRoot()` and no
- * `@Session()` parameter. `betterAuthPlugin()` of `hino/better-auth` serves better-auth's
- * routes and reads the session for the guards of `hino/auth`. better-auth's configuration
+ * `@Session()` parameter. `betterAuthPlugin()` of `hinojs/better-auth` serves better-auth's
+ * routes and reads the session for the guards of `hinojs/auth`. better-auth's configuration
  * stays a plain `betterAuth()` call, in auth.ts.
  */
-import { type AppOptions, Controller, createApp, Get, type Input, inject, Public } from 'hino'
-import { Auth, RolesGuard, SignedIn } from 'hino/auth'
-import { betterAuthPlugin } from 'hino/better-auth'
-import { databaseErrors } from 'hino/drizzle'
+import { type AppOptions, Controller, createApp, Get, type Input, inject, Public } from 'hinojs'
+import { Auth, RolesGuard, SignedIn } from 'hinojs/auth'
+import { betterAuthPlugin } from 'hinojs/better-auth'
+import { databaseErrors } from 'hinojs/drizzle'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { AdminController, User } from './admin.js'

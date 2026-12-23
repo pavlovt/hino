@@ -22,7 +22,7 @@ import {
   inject,
   injectAll,
   Scope,
-} from 'hino'
+} from 'hinojs'
 import { z } from 'zod'
 
 // A class is its own token. Nothing registers it: it is created when something injects it.

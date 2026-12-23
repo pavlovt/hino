@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
-    "hino": "^0.0.0",
+    "hinojs": "^0.0.0",
     "hono": "^5.0.0",
     "zod": "^4.6.7"
   },

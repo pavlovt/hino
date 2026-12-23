@@ -12,7 +12,7 @@ compile it. The repository runs one decorated class under each of these on every
 | esbuild 0.21 and later | yes | `target` below `esnext` |
 | tsx | yes | nothing |
 | SWC | yes | `jsc.transform.decoratorVersion: "2023-11"` |
-| Vitest 5, Vite 8 | with a plugin | `decorators()` from `hino/vite` |
+| Vitest 5, Vite 8 | with a plugin | `decorators()` from `hinojs/vite` |
 | Node.js running `.ts` files itself | no | use tsx, or build first |
 
 ## TypeScript
@@ -47,7 +47,7 @@ Oxc, the transformer in Vite 8, compiles only the legacy form of decorators. The
 compiles the standard form with esbuild first.
 
 ```ts
-import { decorators } from 'hino/vite'
+import { decorators } from 'hinojs/vite'
 
 export default defineConfig({ plugins: [decorators()] })
 ```
@@ -58,5 +58,5 @@ Options: `include` (a regular expression of files, by default TypeScript outside
 ## `Symbol.metadata`
 
 Decorator metadata is stored under `Symbol.metadata`, which engines do not define yet.
-Importing `hino` defines it. Because your decorated classes import their decorators from
-`hino`, this always happens before a class is defined.
+Importing `hinojs` defines it. Because your decorated classes import their decorators from
+`hinojs`, this always happens before a class is defined.

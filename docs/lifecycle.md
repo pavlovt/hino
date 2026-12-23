@@ -5,7 +5,7 @@
 A provider can take part in startup and shutdown by implementing a method.
 
 ```ts
-import { Injectable, type OnApplicationBootstrap, type OnApplicationShutdown } from 'hino'
+import { Injectable, type OnApplicationBootstrap, type OnApplicationShutdown } from 'hinojs'
 
 @Injectable()
 class Database implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -34,7 +34,7 @@ request. See [Dependency injection](dependency-injection.md#the-end-of-a-request
 ## Serving on Node
 
 ```ts
-import { listen } from 'hino/node'
+import { listen } from 'hinojs/node'
 
 const server = await listen(app, { port: 3000 })
 ```
@@ -145,7 +145,7 @@ for them. `app.close()` calls both.
 `inject(Logger)` gives the app's logger. The default writes one JSON object per line.
 
 ```ts
-import { ConsoleLogger, Logger } from 'hino'
+import { ConsoleLogger, Logger } from 'hinojs'
 
 const app = await createApp({ controllers, logger: new ConsoleLogger({ level: 'debug' }) })
 const quiet = await createApp({ controllers, logger: false })

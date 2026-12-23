@@ -1,4 +1,4 @@
-import { type AppOptions, createApp } from 'hino'
+import { type AppOptions, createApp } from 'hinojs'
 import { HelloController } from './hello.controller.js'
 
 /** The app's options, apart from `main.ts`, so that a test builds the same app. */

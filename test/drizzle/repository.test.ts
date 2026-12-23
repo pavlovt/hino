@@ -1,4 +1,4 @@
-// hino/drizzle on PostgreSQL in memory: the Database provider, repositories, transactions,
+// hinojs/drizzle on PostgreSQL in memory: the Database provider, repositories, transactions,
 // paging, the error mapper and the test database.
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'

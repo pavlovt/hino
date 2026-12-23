@@ -1,5 +1,5 @@
-import { EventBus } from 'hino/events'
-import { createTestApp } from 'hino/testing'
+import { EventBus } from 'hinojs/events'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 import { options, Statistics, UserCreated, WelcomeMailer } from './app.js'
 

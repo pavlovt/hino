@@ -9,8 +9,8 @@
  * listener accepts. `emit` returns a promise for all listeners. For work that must
  * survive a restart, use a queue (examples/queues).
  */
-import { type AppOptions, Controller, createApp, Injectable, type Input, inject, Post } from 'hino'
-import { createEvent, EventBus, events, OnEvent } from 'hino/events'
+import { type AppOptions, Controller, createApp, Injectable, type Input, inject, Post } from 'hinojs'
+import { createEvent, EventBus, events, OnEvent } from 'hinojs/events'
 import { z } from 'zod'
 
 interface User {

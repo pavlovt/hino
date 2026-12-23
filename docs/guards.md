@@ -4,7 +4,7 @@ A guard decides whether a request reaches the handler. Return `true` to continue
 for a `403`, or throw an exception.
 
 ```ts
-import { type CanActivate, type ExecutionContext, Injectable, inject, UnauthorizedException } from 'hino'
+import { type CanActivate, type ExecutionContext, Injectable, inject, UnauthorizedException } from 'hinojs'
 
 @Injectable()
 class AuthGuard implements CanActivate {
@@ -23,7 +23,7 @@ class AuthGuard implements CanActivate {
 `inject()`), an object with `canActivate`, or a plain function.
 
 The two guards that most applications write, "is there a caller" and "does the caller
-have the role", are in `hino/auth`, with a typed key for the caller and an authenticator
+have the role", are in `hinojs/auth`, with a typed key for the caller and an authenticator
 for JSON Web Tokens: see [Authentication](auth.md). This page is about guards themselves.
 
 ## Passing the user to the handler
@@ -32,7 +32,7 @@ for JSON Web Tokens: see [Authentication](auth.md). This page is about guards th
 checks what the guard stored. A context key gives both sides one type:
 
 ```ts
-import { createContextKey } from 'hino'
+import { createContextKey } from 'hinojs'
 
 export const CurrentUser = createContextKey<User>('user')
 
@@ -92,12 +92,12 @@ login() {}
 
 ## Roles and other metadata
 
-`@Roles()` records what a route needs. `RolesGuard` of [`hino/auth`](auth.md#roles) checks
-it against the caller's roles. The core does not know your users, so without `hino/auth`
+`@Roles()` records what a route needs. `RolesGuard` of [`hinojs/auth`](auth.md#roles) checks
+it against the caller's roles. The core does not know your users, so without `hinojs/auth`
 the check is a guard of yours:
 
 ```ts
-import { ROLES_KEY, Roles } from 'hino'
+import { ROLES_KEY, Roles } from 'hinojs'
 
 class RolesGuard implements CanActivate {
   canActivate(context: ExecutionContext) {
@@ -169,6 +169,6 @@ for (const route of app.routes()) {
 ## Example
 
 The [guards example](../examples/guards/app.ts) has a guard, public routes, roles and a typed key for the
-user, with a test. The [auth-jwt example](../examples/auth-jwt/app.ts) does the same with the guards of `hino/auth`.
+user, with a test. The [auth-jwt example](../examples/auth-jwt/app.ts) does the same with the guards of `hinojs/auth`.
 
 All the examples are described in [Examples](examples.md).

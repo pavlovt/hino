@@ -16,7 +16,7 @@ const CALLER = 'caller'
 const READ = 'hino.auth.read'
 
 /**
- * Says who sent a request. `hino/auth` stores no users and checks no passwords: an
+ * Says who sent a request. `hinojs/auth` stores no users and checks no passwords: an
  * authenticator is where a library that does, or a token check of your own, comes in.
  */
 export interface Authenticator<T = unknown> {
@@ -34,7 +34,7 @@ export interface Authenticator<T = unknown> {
 export const AUTHENTICATOR = createToken<Authenticator>('Authenticator')
 
 type RolesOf<T = any> = (caller: T) => readonly string[]
-const ROLES = createToken<RolesOf>('hino/auth roles')
+const ROLES = createToken<RolesOf>('hinojs/auth roles')
 
 /** A typed key for the caller. See {@link callerKey}. */
 export interface CallerKey<T> extends ContextKey<T> {
@@ -53,8 +53,8 @@ export function callerKey<T>(): CallerKey<T> {
 }
 
 const NO_AUTHENTICATOR =
-  'hino/auth: there is no authenticator. Add `auth({ authenticator })` from hino/auth, or ' +
-  '`jwtAuth()` from hino/auth/jwt, to `plugins`.'
+  'hinojs/auth: there is no authenticator. Add `auth({ authenticator })` from hinojs/auth, or ' +
+  '`jwtAuth()` from hinojs/auth/jwt, to `plugins`.'
 
 /** Asks the authenticator who the caller is: once for a request, and only when something asks. */
 @Injectable()
@@ -136,7 +136,7 @@ export class RolesGuard implements CanActivate {
 }
 
 const NO_ROLES =
-  'hino/auth: RolesGuard is used, but nothing says which roles a caller has. Give `roles` to ' +
+  'hinojs/auth: RolesGuard is used, but nothing says which roles a caller has. Give `roles` to ' +
   'auth() or jwtAuth(), for example `roles: (caller) => caller.roles`.'
 
 export interface AuthOptions<T> {
@@ -183,7 +183,7 @@ function checkRoles(app: App, hasRoles: boolean): void {
   )
   if (unchecked.length) {
     throw new Error(
-      'hino/auth: these routes have @Roles(), but RolesGuard does not guard them, so their roles ' +
+      'hinojs/auth: these routes have @Roles(), but RolesGuard does not guard them, so their roles ' +
         `would not be checked:\n${unchecked.map(describe).join('\n')}\n` +
         'Add RolesGuard to the `guards` of createApp, or to @UseGuards() of the controller or the route.',
     )

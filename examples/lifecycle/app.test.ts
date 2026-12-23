@@ -1,5 +1,5 @@
-import { type LogFields, Logger } from 'hino'
-import { createTestApp } from 'hino/testing'
+import { type LogFields, Logger } from 'hinojs'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 import { Cache, Database, options } from './app.js'
 

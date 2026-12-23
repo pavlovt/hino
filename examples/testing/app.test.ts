@@ -1,5 +1,5 @@
-import type { Provider } from 'hino'
-import { createService, createTestApp } from 'hino/testing'
+import type { Provider } from 'hinojs'
+import { createService, createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 import { Env, InviteService, Mailer, NOW, options } from './app.js'
 

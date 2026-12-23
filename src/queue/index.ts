@@ -93,7 +93,7 @@ export interface AdapterJob {
   attempts: number
 }
 
-/** Where jobs are stored and how they reach consumers. See `memoryQueue()` and `hino/queue/bullmq`. */
+/** Where jobs are stored and how they reach consumers. See `memoryQueue()` and `hinojs/queue/bullmq`. */
 export interface QueueAdapter {
   add(
     queue: string,
@@ -457,7 +457,7 @@ export function memoryQueue(): MemoryQueueAdapter {
 }
 
 export interface QueuesOptions {
-  /** Default: `memoryQueue()`. Use `bullmq()` from `hino/queue/bullmq` for Redis. */
+  /** Default: `memoryQueue()`. Use `bullmq()` from `hinojs/queue/bullmq` for Redis. */
   adapter?: QueueAdapter
 }
 

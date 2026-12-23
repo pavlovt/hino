@@ -6,7 +6,7 @@
  *
  * Not like Nest: no `SwaggerModule.setup()`, no `DocumentBuilder`, and no `@ApiProperty()`
  * on DTO classes. The schemas a route already has are the description. The `@Api...`
- * decorators only add what a schema cannot say. They come from `hino/openapi`.
+ * decorators only add what a schema cannot say. They come from `hinojs/openapi`.
  */
 import {
   type AppOptions,
@@ -19,8 +19,8 @@ import {
   Post,
   Public,
   UseGuards,
-} from 'hino'
-import { ApiExcludeEndpoint, ApiOperation, ApiResponse, ApiTags, openapi } from 'hino/openapi'
+} from 'hinojs'
+import { ApiExcludeEndpoint, ApiOperation, ApiResponse, ApiTags, openapi } from 'hinojs/openapi'
 import { z } from 'zod'
 
 // `.meta({ id })` gives a schema a name, so the document has it once under components.

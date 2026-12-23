@@ -6,7 +6,7 @@ Any class with `@Injectable()` can be injected. It is created the first time som
 needs it and then reused.
 
 ```ts
-import { Injectable, inject } from 'hino'
+import { Injectable, inject } from 'hinojs'
 
 @Injectable()
 class Database {
@@ -38,7 +38,7 @@ hino: circular dependency: A -> B -> A.
 For things that are not classes, create a token. A token with a `factory` provides itself.
 
 ```ts
-import { createToken } from 'hino'
+import { createToken } from 'hinojs'
 
 export const CLOCK = createToken<() => number>('CLOCK', { factory: () => Date.now })
 
@@ -81,7 +81,7 @@ exporters, handlers for a kind of file. Give each provider `multi: true`, and ta
 list with `injectAll()`:
 
 ```ts
-import { createApp, createToken, Injectable, injectAll } from 'hino'
+import { createApp, createToken, Injectable, injectAll } from 'hinojs'
 
 interface Exporter {
   format: string
@@ -152,7 +152,7 @@ This is Nest's `forwardRef()`.
 ## Scopes
 
 ```ts
-import { Injectable, Scope } from 'hino'
+import { Injectable, Scope } from 'hinojs'
 
 @Injectable({ scope: Scope.REQUEST })
 class CurrentUser {
@@ -200,7 +200,7 @@ A request-scoped provider that holds something for the request, such as a databa
 connection or a transaction, gives it back in `onRequestEnd`:
 
 ```ts
-import { Injectable, inject, type OnRequestEnd, Scope } from 'hino'
+import { Injectable, inject, type OnRequestEnd, Scope } from 'hinojs'
 
 @Injectable({ scope: Scope.REQUEST })
 class Connection implements OnRequestEnd {

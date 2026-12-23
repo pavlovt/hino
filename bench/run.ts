@@ -9,7 +9,7 @@ import {
   type Input,
   Post,
   UseGuards,
-} from 'hino'
+} from 'hinojs'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
@@ -102,7 +102,7 @@ console.log(
   `${ITERATIONS.toLocaleString('en-US')} requests x ${ROUNDS} rounds per case, median requests/second\n`,
 )
 console.log(
-  `${'case'.padEnd(28)}${'plain Hono'.padStart(12)}${'hino'.padStart(12)}${'hino/plain'.padStart(12)}`,
+  `${'case'.padEnd(28)}${'plain Hono'.padStart(12)}${'hinojs'.padStart(12)}${'hinojs/plain'.padStart(12)}`,
 )
 for (const { name, request, status } of cases) {
   const results = { plain: [] as number[], hino: [] as number[] }

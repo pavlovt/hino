@@ -7,10 +7,19 @@
  * Not like Nest: no `BullModule.registerQueue()`, no `@InjectQueue('emails')`, no
  * `@Processor` class with `@Process` methods. A queue is a typed constant from
  * `createQueue`; `Queues.add` stores a job and `@Consume(queue)` on a method runs it. The
- * default adapter keeps jobs in memory; `hino/queue/bullmq` keeps them in Redis.
+ * default adapter keeps jobs in memory; `hinojs/queue/bullmq` keeps them in Redis.
  */
-import { type AppOptions, Controller, createApp, HttpCode, Injectable, type Input, inject, Post } from 'hino'
-import { Consume, createQueue, type JobContext, Queues, queues, UnrecoverableJobError } from 'hino/queue'
+import {
+  type AppOptions,
+  Controller,
+  createApp,
+  HttpCode,
+  Injectable,
+  type Input,
+  inject,
+  Post,
+} from 'hinojs'
+import { Consume, createQueue, type JobContext, Queues, queues, UnrecoverableJobError } from 'hinojs/queue'
 import { z } from 'zod'
 
 const Email = z.object({ to: z.email(), template: z.enum(['invite', 'receipt']) })

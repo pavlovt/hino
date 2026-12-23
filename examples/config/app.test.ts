@@ -1,5 +1,5 @@
-import { ConfigError, parseConfig } from 'hino'
-import { createTestApp } from 'hino/testing'
+import { ConfigError, parseConfig } from 'hinojs'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 import { Env, EnvSchema, options } from './app.js'
 

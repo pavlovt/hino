@@ -1,5 +1,5 @@
-import { memoryQueue, queues } from 'hino/queue'
-import { createTestApp } from 'hino/testing'
+import { memoryQueue, queues } from 'hinojs/queue'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 import { options, Smtp } from './app.js'
 

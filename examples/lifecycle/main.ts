@@ -1,4 +1,4 @@
-import { listen } from 'hino/node'
+import { listen } from 'hinojs/node'
 import { buildApp } from './app.js'
 
 // On SIGTERM or SIGINT, listen() first makes GET /health/ready answer 503 and waits

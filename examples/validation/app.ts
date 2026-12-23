@@ -20,7 +20,7 @@ import {
   inject,
   Post,
   reply,
-} from 'hino'
+} from 'hinojs'
 import { z } from 'zod'
 
 const Task = z.object({

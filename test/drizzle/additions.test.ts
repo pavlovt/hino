@@ -1,4 +1,4 @@
-// hino/drizzle, the additions of M26, on PostgreSQL in memory: a transaction that is run again,
+// hinojs/drizzle, the additions of M26, on PostgreSQL in memory: a transaction that is run again,
 // row locks, a version column, writes by filter, batches, pages by number and the query logger.
 // What needs two connections at once is in server.test.ts.
 import { sql } from 'drizzle-orm'

@@ -1,6 +1,6 @@
 /**
- * Sign-in with JSON Web Tokens: `jwtAuth()` of `hino/auth/jwt` reads the token, and the
- * guards `SignedIn` and `RolesGuard` of `hino/auth` decide.
+ * Sign-in with JSON Web Tokens: `jwtAuth()` of `hinojs/auth/jwt` reads the token, and the
+ * guards `SignedIn` and `RolesGuard` of `hinojs/auth` decide.
  *
  * Guides: docs/auth.md, docs/guards.md
  *
@@ -21,9 +21,9 @@ import {
   Public,
   Roles,
   UnauthorizedException,
-} from 'hino'
-import { callerKey, RolesGuard, SignedIn } from 'hino/auth'
-import { jwtAuth } from 'hino/auth/jwt'
+} from 'hinojs'
+import { callerKey, RolesGuard, SignedIn } from 'hinojs/auth'
+import { jwtAuth } from 'hinojs/auth/jwt'
 import type { Context } from 'hono'
 import { sign } from 'hono/jwt'
 import { z } from 'zod'

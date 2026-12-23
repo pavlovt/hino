@@ -15,7 +15,7 @@ your own plugin cannot use.
 ## The interface
 
 ```ts
-import type { App, Plugin } from 'hino'
+import type { App, Plugin } from 'hinojs'
 
 export function audit(options: { keep?: number } = {}): Plugin {
   return {
@@ -54,7 +54,7 @@ A plugin that fails in `stop` is logged, and the others still stop.
 A decorator stores a value under a key, and `setup` finds every method that has one:
 
 ```ts
-import { type Class, createMetaKey, getMembersWith, type MemberContext, type Plugin, setMemberMeta } from 'hino'
+import { type Class, createMetaKey, getMembersWith, type MemberContext, type Plugin, setMemberMeta } from 'hinojs'
 
 const AUDITED = createMetaKey<string>('audit.action')
 
@@ -113,7 +113,7 @@ A plugin tells the application that something happened with an event. An event i
 value that the plugin exports, not something to register:
 
 ```ts
-import { createEvent, EventBus } from 'hino/events'
+import { createEvent, EventBus } from 'hinojs/events'
 
 export const AuditRecorded = createEvent<{ action: string }>('audit.recorded')
 
@@ -137,7 +137,7 @@ export class AuditLog {
 
 The application listens with `@OnEvent(AuditRecorded)`. In an app without `events()` that
 listener is never called, and nothing says so: the core does not know the plugin. Say it
-in your plugin's documentation. `hino/queue` works this way with
+in your plugin's documentation. `hinojs/queue` works this way with
 [`JobFailed`](queues.md#failures).
 
 ## Middleware
@@ -147,7 +147,7 @@ enough:
 
 ```ts
 import type { Context, Next } from 'hono'
-import { Injectable, inject, type Middleware, type Plugin } from 'hino'
+import { Injectable, inject, type Middleware, type Plugin } from 'hinojs'
 
 @Injectable()
 export class AuditHeader implements Middleware {
@@ -211,7 +211,7 @@ page, is added in `setup` with `app.hono.get(path, handler)`.
 ## Testing a plugin
 
 ```ts
-import { createTestApp } from 'hino/testing'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 
 test('records the decorated method', async () => {
@@ -226,9 +226,9 @@ Test the plugin with and without the plugins it works with, such as `events()`.
 
 ## Packaging a plugin
 
-- `hino` is a **peer dependency**, not a dependency: two copies of Hino in one application
+- `hinojs` is a **peer dependency**, not a dependency: two copies of Hino in one application
   are two sets of metadata keys and two `Logger` classes, and nothing is found.
-- Use what `hino` and its subpaths export. A name that starts with `_` is internal and
+- Use what `hinojs` and its subpaths export. A name that starts with `_` is internal and
   changes without notice.
 - Compile with standard decorators (no `experimentalDecorators`), as an application does.
 - The tested example is the [plugin example](../examples/plugin/app.ts).

@@ -20,8 +20,8 @@ import {
   NotFoundException,
   Post,
   Render,
-} from 'hino'
-import { braceml } from 'hino/braceml'
+} from 'hinojs'
+import { braceml } from 'hinojs/braceml'
 import type { Context } from 'hono'
 import { z } from 'zod'
 

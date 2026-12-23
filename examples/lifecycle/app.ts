@@ -22,7 +22,7 @@ import {
   Logger,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
-} from 'hino'
+} from 'hinojs'
 import type { Context } from 'hono'
 import { requestId } from 'hono/request-id'
 

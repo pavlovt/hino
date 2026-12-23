@@ -26,9 +26,9 @@ pnpm add ioredis
 ```
 
 ```ts
-import { createApp } from 'hino'
-import { events, redisTransport } from 'hino/events'
-import { redisLock, schedule } from 'hino/schedule'
+import { createApp } from 'hinojs'
+import { events, redisTransport } from 'hinojs/events'
+import { redisLock, schedule } from 'hinojs/schedule'
 import { Redis } from 'ioredis'
 
 const redis = new Redis(process.env.REDIS_URL!)
@@ -56,8 +56,8 @@ Two different apps on one Redis must not share keys or a channel:
 ## A cron job that one instance runs
 
 ```ts
-import { Injectable } from 'hino'
-import { Cron } from 'hino/schedule'
+import { Injectable } from 'hinojs'
+import { Cron } from 'hinojs/schedule'
 
 @Injectable()
 export class Reports {
@@ -92,7 +92,7 @@ minute.
 A lock is one function, so another store is a few lines:
 
 ```ts
-import type { LockAdapter } from 'hino/schedule'
+import type { LockAdapter } from 'hinojs/schedule'
 
 // Resolves to true for the one caller that got `name`, and to false for the others,
 // until `ttl` milliseconds have passed.
@@ -107,8 +107,8 @@ export const databaseLock: LockAdapter = {
 event, so that the same listeners run in every other instance:
 
 ```ts
-import { Injectable, inject } from 'hino'
-import { createEvent, EventBus, OnEvent } from 'hino/events'
+import { Injectable, inject } from 'hinojs'
+import { createEvent, EventBus, OnEvent } from 'hinojs/events'
 
 export const PriceChanged = createEvent<{ sku: string }>('price.changed')
 
@@ -153,7 +153,7 @@ A transport is two functions. `memoryTransport()` is the one for tests, and this
 it:
 
 ```ts
-import type { EventTransport } from 'hino/events'
+import type { EventTransport } from 'hinojs/events'
 
 export function memoryTransport(): EventTransport {
   const receivers = new Set<(message: string) => void>()
@@ -189,8 +189,8 @@ Two apps in one test stand for two instances. Give them one `memoryLock()` and o
 `memoryTransport()`:
 
 ```ts
-import { EventBus, events, memoryTransport } from 'hino/events'
-import { createTestApp } from 'hino/testing'
+import { EventBus, events, memoryTransport } from 'hinojs/events'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 
 test('a price change reaches every instance', async () => {

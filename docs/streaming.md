@@ -5,7 +5,7 @@ A route with `@Sse()` answers with a stream of
 text of a language model as it is written, progress of a long job, a feed of changes.
 
 ```ts
-import { Controller, type Input, inject, Post, Sse } from 'hino'
+import { Controller, type Input, inject, Post, Sse } from 'hinojs'
 
 const byId = { params: z.object({ id: z.coerce.number() }) }
 
@@ -45,7 +45,7 @@ SDK as it is.
 `sse()` gives an event a name, an id or a retry time:
 
 ```ts
-import { Controller, Get, Sse, sse } from 'hino'
+import { Controller, Get, Sse, sse } from 'hinojs'
 
 @Controller('chat')
 class ChatController {

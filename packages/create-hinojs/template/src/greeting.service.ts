@@ -1,4 +1,4 @@
-import { Injectable } from 'hino'
+import { Injectable } from 'hinojs'
 
 /** A service: a class that other classes get with `inject()`. One instance for the app. */
 @Injectable()

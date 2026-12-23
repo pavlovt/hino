@@ -1,5 +1,5 @@
 // One test for each bug that the second audit of the whole project found (0.23.1). What it
-// found in `hino/drizzle` is in test/drizzle/additions.test.ts, and the shutdown timer of
+// found in `hinojs/drizzle` is in test/drizzle/additions.test.ts, and the shutdown timer of
 // `listen()` in test/node/signals.test.ts.
 
 import {
@@ -13,15 +13,15 @@ import {
   Render,
   reply,
   VIEW_RENDERER,
-} from 'hino'
-import { RolesGuard, SignedIn } from 'hino/auth'
-import { type BetterAuthInstance, betterAuthPlugin } from 'hino/better-auth'
-import { createClient } from 'hino/client'
-import { mcp, Tool, tools } from 'hino/mcp'
-import { createOpenApiDocument } from 'hino/openapi'
-import { memoryQueue } from 'hino/queue'
-import { Interval, Timeout } from 'hino/schedule'
-import { createTestApp } from 'hino/testing'
+} from 'hinojs'
+import { RolesGuard, SignedIn } from 'hinojs/auth'
+import { type BetterAuthInstance, betterAuthPlugin } from 'hinojs/better-auth'
+import { createClient } from 'hinojs/client'
+import { mcp, Tool, tools } from 'hinojs/mcp'
+import { createOpenApiDocument } from 'hinojs/openapi'
+import { memoryQueue } from 'hinojs/queue'
+import { Interval, Timeout } from 'hinojs/schedule'
+import { createTestApp } from 'hinojs/testing'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 

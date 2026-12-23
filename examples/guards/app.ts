@@ -24,7 +24,7 @@ import {
   ROLES_KEY,
   Roles,
   UnauthorizedException,
-} from 'hino'
+} from 'hinojs'
 import type { Context } from 'hono'
 
 interface User {

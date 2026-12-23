@@ -19,7 +19,7 @@ import {
   NotFoundException,
   Post,
   UnprocessableEntityException,
-} from 'hino'
+} from 'hinojs'
 import { z } from 'zod'
 
 // Services throw errors that say what went wrong in their own terms. They know no HTTP.

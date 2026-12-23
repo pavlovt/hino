@@ -1,4 +1,4 @@
-// Compile-time checks of hino/drizzle. This file is type-checked by `pnpm typecheck` and never run.
+// Compile-time checks of hinojs/drizzle. This file is type-checked by `pnpm typecheck` and never run.
 import { PGlite } from '@electric-sql/pglite'
 import { sql } from 'drizzle-orm'
 import { drizzle as pgDrizzle } from 'drizzle-orm/node-postgres'

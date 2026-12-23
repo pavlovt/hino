@@ -1,4 +1,4 @@
-import { Controller, Get, type Input, inject } from 'hino'
+import { Controller, Get, type Input, inject } from 'hinojs'
 import { z } from 'zod'
 import { GreetingService } from './greeting.service.js'
 

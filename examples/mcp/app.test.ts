@@ -1,8 +1,8 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { App } from 'hino'
-import { tools } from 'hino/mcp'
-import { createTestApp } from 'hino/testing'
+import type { App } from 'hinojs'
+import { tools } from 'hinojs/mcp'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 import { options } from './app.js'
 

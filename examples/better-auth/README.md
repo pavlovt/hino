@@ -5,8 +5,8 @@ A small project: accounts, a user's own notes and an admin area.
 serves the sign-in routes. Hino's guards decide who reaches a handler. The database is
 PostgreSQL through Drizzle, shared by both.
 
-`betterAuthPlugin()` of `hino/better-auth` joins the two: it serves better-auth's routes and
-reads the session for the guards `SignedIn` and `RolesGuard` of `hino/auth`. The guide is
+`betterAuthPlugin()` of `hinojs/better-auth` joins the two: it serves better-auth's routes and
+reads the session for the guards `SignedIn` and `RolesGuard` of `hinojs/auth`. The guide is
 [docs/better-auth.md](../../docs/better-auth.md).
 
 | File                | What it is                                                                       |
@@ -87,7 +87,7 @@ pnpm exec drizzle-kit generate --name=what_changed
   `GET /status` does.
 - **The cookie that better-auth renews must reach the response.** The plugin passes it on.
   A test changes a session so that it is due, and checks the header.
-- **In a test that is not about sign-in, `signedInAs()` of `hino/auth` is the session**, and
+- **In a test that is not about sign-in, `signedInAs()` of `hinojs/auth` is the session**, and
   nobody signs up. The last test does that.
 - **better-auth's routes are not in `app.routes()`**, so `requireGuards` does not look at
   them and they are not in an OpenAPI document. Their errors are better-auth's JSON, not

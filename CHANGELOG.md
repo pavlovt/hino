@@ -2,6 +2,15 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.26.0
+
+The package is `hinojs` on npm, and the starter is `create-hinojs`: npm refuses the name
+`hino` as too close to existing packages.
+
+- Imports are `from 'hinojs'` and `from 'hinojs/<part>'`; a project starts with
+  `pnpm create hinojs my-app`. Entries below this one name the package as it was called then.
+- The framework is still Hino, and the texts of its errors still begin with `hino:`.
+
 ## 0.25.0
 
 Found while moving a large application (brace-cms) onto Hino.

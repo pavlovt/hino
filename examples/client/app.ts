@@ -18,9 +18,9 @@ import {
   type Input,
   NotFoundException,
   Post,
-} from 'hino'
-import { type ClientOptions, createClient } from 'hino/client'
-import { createClientManifest } from 'hino/client/manifest'
+} from 'hinojs'
+import { type ClientOptions, createClient } from 'hinojs/client'
+import { createClientManifest } from 'hinojs/client/manifest'
 import { z } from 'zod'
 
 const Todo = z.object({ id: z.number(), title: z.string(), done: z.boolean() })

@@ -2,7 +2,7 @@
 
 Hino comes with 25 small apps, one per feature, in [`examples`](../examples/README.md).
 Each is complete, type-checked and tested with the package, so it matches the version it
-comes with. They are in the npm package too, in `node_modules/hino/examples`.
+comes with. They are in the npm package too, in `node_modules/hinojs/examples`.
 
 A guide explains a feature and shows fragments. The example is the same feature as an app
 that starts, with its imports and a test. Read the guide to understand, and copy from the
@@ -41,8 +41,8 @@ The first starts the app on `http://localhost:3000`, and the second runs its tes
 needs a server, a database or Redis. Most apps start with nothing else; the ones that need
 something say so in the "To start it" column below.
 
-In a project of your own, copy the folder from `node_modules/hino/examples` and change it.
-The imports are the ones an application writes (`hino`, `hino/node`, `hino/testing`), so
+In a project of your own, copy the folder from `node_modules/hinojs/examples` and change it.
+The imports are the ones an application writes (`hinojs`, `hinojs/node`, `hinojs/testing`), so
 they work as they are.
 
 ## Start here
@@ -78,7 +78,7 @@ The other examples show one feature each.
 | Example | What it shows | To start it | Guide |
 | --- | --- | --- | --- |
 | [guards](../examples/guards/app.ts) | A guard of your own, public routes, roles, and the signed-in user passed from the guard to the handler. | | [Guards and access rules](guards.md) |
-| [auth-jwt](../examples/auth-jwt/app.ts) | Sign-in with a JSON Web Token: `jwtAuth()` reads the token, and the guards of `hino/auth` decide. Its test calls a guarded route without a token. | | [Authentication](auth.md) |
+| [auth-jwt](../examples/auth-jwt/app.ts) | Sign-in with a JSON Web Token: `jwtAuth()` reads the token, and the guards of `hinojs/auth` decide. Its test calls a guarded route without a token. | | [Authentication](auth.md) |
 | [better-auth](../examples/better-auth/README.md) | A small project in several files: accounts, a user's own notes and an admin area. better-auth keeps the users, passwords and sessions. | PostgreSQL with the migrations applied, and `DATABASE_URL`, `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL`. It needs two more packages, `better-auth` and `@better-auth/drizzle-adapter`. | [Sign-in with better-auth](better-auth.md) |
 
 ## Database
@@ -86,7 +86,7 @@ The other examples show one feature each.
 | Example | What it shows | To start it | Guide |
 | --- | --- | --- | --- |
 | [drizzle](../examples/drizzle/README.md) | Drizzle on PostgreSQL: a provider for the connection, tables that give the routes their schemas, a transaction, and migrations by Drizzle Kit. | PostgreSQL with the migrations applied, and `DATABASE_URL`. | [Database](database.md) |
-| [repository](../examples/repository/README.md) | The same app on `hino/drizzle`: services that extend `Repository`, a transaction across services, an event after commit, a page with a cursor, and a note with a version, so two edits cannot undo each other. | PostgreSQL with the migrations applied, and `DATABASE_URL`. | [Repositories](repositories.md), [Concurrency](concurrency.md) |
+| [repository](../examples/repository/README.md) | The same app on `hinojs/drizzle`: services that extend `Repository`, a transaction across services, an event after commit, a page with a cursor, and a note with a version, so two edits cannot undo each other. | PostgreSQL with the migrations applied, and `DATABASE_URL`. | [Repositories](repositories.md), [Concurrency](concurrency.md) |
 
 Each of the two has its tables in `schema.ts`, the connection in `database.ts`, a
 `drizzle.config.ts` and a `migrations` folder. Their tests run on PGlite, PostgreSQL in

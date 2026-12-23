@@ -7,14 +7,14 @@ const src = (path: string) => fileURLToPath(new URL(`./src/${path}`, import.meta
 export default defineConfig({
   plugins: [decorators()],
   resolve: {
-    // The examples import `hino` as an application does. Same map as `paths` in tsconfig.json.
+    // The examples import `hinojs` as an application does. Same map as `paths` in tsconfig.json.
     alias: [
-      { find: /^hino$/, replacement: src('index.ts') },
-      { find: /^hino\/client\/manifest$/, replacement: src('client/manifest.ts') },
-      { find: /^hino\/queue\/bullmq$/, replacement: src('queue/bullmq.ts') },
-      { find: /^hino\/drizzle\/zod$/, replacement: src('drizzle/zod.ts') },
-      { find: /^hino\/auth\/jwt$/, replacement: src('auth/jwt.ts') },
-      { find: /^hino\/([\w-]+)$/, replacement: src('$1/index.ts') },
+      { find: /^hinojs$/, replacement: src('index.ts') },
+      { find: /^hinojs\/client\/manifest$/, replacement: src('client/manifest.ts') },
+      { find: /^hinojs\/queue\/bullmq$/, replacement: src('queue/bullmq.ts') },
+      { find: /^hinojs\/drizzle\/zod$/, replacement: src('drizzle/zod.ts') },
+      { find: /^hinojs\/auth\/jwt$/, replacement: src('auth/jwt.ts') },
+      { find: /^hinojs\/([\w-]+)$/, replacement: src('$1/index.ts') },
     ],
   },
   test: {
@@ -22,14 +22,18 @@ export default defineConfig({
     // it, which takes more than the default five seconds on a busy CI runner.
     testTimeout: 20_000,
     // The starter's template is tested here too, against the source, so it cannot fall behind.
-    include: ['test/**/*.test.ts', 'examples/**/*.test.ts', 'packages/create-hino/template/src/**/*.test.ts'],
+    include: [
+      'test/**/*.test.ts',
+      'examples/**/*.test.ts',
+      'packages/create-hinojs/template/src/**/*.test.ts',
+    ],
     // `pnpm test:coverage`. Only the library is measured, not the tests and the examples.
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
       reporter: ['text', 'html', 'json-summary'],
       // A little under what a run without Redis and PostgreSQL measures, where the tests of
-      // `hino/queue/bullmq` are skipped. Raise them as the coverage grows; they only stop a fall.
+      // `hinojs/queue/bullmq` are skipped. Raise them as the coverage grows; they only stop a fall.
       thresholds: { lines: 97, statements: 96, functions: 96, branches: 90 },
     },
   },

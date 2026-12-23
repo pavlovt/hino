@@ -1,4 +1,4 @@
-// hino/drizzle against a PostgreSQL server: what needs two connections at once. PGlite has one
+// hinojs/drizzle against a PostgreSQL server: what needs two connections at once. PGlite has one
 // connection, so two transactions never run at the same time in it, and it has no statement
 // timeout.
 // Needs a server: POSTGRES_URL=postgres://postgres:hino@127.0.0.1:5432/postgres pnpm test
@@ -31,7 +31,7 @@ const codeOf = (error: unknown) => ((error as Error).cause as { code?: string } 
 const statusOf = (error: unknown) =>
   (databaseErrors()(error, undefined as never) as HttpException | undefined)?.status
 
-describe.skipIf(!url)('hino/drizzle on a PostgreSQL server', () => {
+describe.skipIf(!url)('hinojs/drizzle on a PostgreSQL server', () => {
   let app: App
   let accounts: AccountService
   let ada: number

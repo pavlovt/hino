@@ -29,8 +29,8 @@ import {
   Post,
   Public,
   UnauthorizedException,
-} from 'hino'
-import { openapi } from 'hino/openapi'
+} from 'hinojs'
+import { openapi } from 'hinojs/openapi'
 import { requestId } from 'hono/request-id'
 import { z } from 'zod'
 

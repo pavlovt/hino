@@ -6,7 +6,7 @@
 every other provider. `app.request()` sends a request straight to the app.
 
 ```ts
-import { createTestApp } from 'hino/testing'
+import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 
 test('invites a user', async () => {
@@ -37,7 +37,7 @@ created.
 
 ## A signed-in caller
 
-With [`hino/auth`](auth.md), `signedInAs()` puts a caller in the place of the
+With [`hinojs/auth`](auth.md), `signedInAs()` puts a caller in the place of the
 authenticator, so a test of a guarded route signs no token:
 
 ```ts
@@ -55,7 +55,7 @@ A class with `inject()` fields cannot be made with `new UserService(fakeDb)`.
 nothing else.
 
 ```ts
-import { createService } from 'hino/testing'
+import { createService } from 'hinojs/testing'
 
 const users = createService(UserService, {
   overrides: [{ provide: Database, useValue: fakeDb }],
@@ -80,7 +80,7 @@ const users = app.get(UserService)
 
 ## A typed client in tests
 
-[`hino/client`](client.md) can call the app in-process, so requests and results in a test are
+[`hinojs/client`](client.md) can call the app in-process, so requests and results in a test are
 checked against the controllers.
 
 ## Vitest and Vite
@@ -90,7 +90,7 @@ untouched, and the test fails with a syntax error. Add the plugin:
 
 ```ts
 // vitest.config.ts
-import { decorators } from 'hino/vite'
+import { decorators } from 'hinojs/vite'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({ plugins: [decorators()] })

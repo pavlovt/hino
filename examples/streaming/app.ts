@@ -20,7 +20,7 @@ import {
   Post,
   Sse,
   sse,
-} from 'hino'
+} from 'hinojs'
 import { z } from 'zod'
 
 @Injectable()
