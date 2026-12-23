@@ -1350,7 +1350,8 @@ Not in this milestone, and only if asked: soft delete and a tenant filter as opt
 `Repository` (a filter that must also reach nested `with` relations is easy to get
 wrong), MySQL, and paging by offset. Not planned: a filter language over Drizzle's,
 CRUD controllers generated from a table, a transaction per request, and migrations at
-boot. M21 gives the reasons for the last two.
+boot. M21 gives the reasons for the last two. M26 takes up paging by offset, and tenants
+and soft delete as parts of the guide.
 
 M24 and M25 were added on 2026-12-23. The core has the decorators for access rules, but
 nothing says who the caller is, and Hino is not going to store users: see "Decisions
@@ -1781,6 +1782,146 @@ Done, 0.21.0, as steps 2 to 8 above. What was decided while building it:
   nothing open" is a test that `app.close()` resolves; the instance has nothing to close.
 - Not run, as before: the example's `main.ts` against a PostgreSQL server.
 
+**M26. Database additions: concurrency, writes by filter, and what a query costs.** Added
+on 2026-12-23, after `hino/drizzle` was compared with Prisma, Active Record, Django's ORM,
+Ecto and Eloquent. Nothing basic is missing: the schema, the migrations, the typed queries
+and the relations are Drizzle's, and M23 added the transaction without a `tx` argument,
+`afterCommit`, pages by key, the error mapper and the test database. Lazy loading does
+not exist in Drizzle, so there are no N+1 queries to find. What follows is what those
+libraries have and `hino/drizzle` does not. All of it is in `hino/drizzle`, for
+PostgreSQL, and stays optional and experimental as M23 is.
+
+Steps 2 and 3 matter most, because they are about correct data and an application cannot
+add them well from outside: a retry has to run the whole `transaction(fn)` again and drop
+its `afterCommit` callbacks.
+
+```ts
+@Injectable()
+class AccountService extends Repository('accounts', { version: 'version' }) {
+  // step 2: run again when PostgreSQL refuses the transaction for a concurrent one
+  transfer(from: number, to: number, amount: number) {
+    return this.transaction(
+      async () => {
+        const source = await this.getById(from, { lock: 'update' }) // step 3
+        if (source.balance < amount) throw new ConflictException('Not enough money')
+        await this.update(from, { balance: source.balance - amount })
+        await this.updateMany({ id: to }, { balance: sql`${this.table.balance} + ${amount}` }) // step 5
+      },
+      { isolationLevel: 'serializable', retry: 3 },
+    )
+  }
+
+  // step 4: a 409 when someone else changed the row since it was read
+  rename(id: number, name: string, version: number) {
+    return this.update(id, { name }, { version })
+  }
+}
+```
+
+1. **Find out first.** Four answers decide the shape of the steps below:
+   - Does Drizzle 1.0's relational query take a row lock? If not, a locked read is a
+     `db.select().from(table).where(byId).for('update')`, which step 3 can do for the
+     methods by id.
+   - Does Drizzle 1.0 have a hook that knows how long a query took? Its `logger` option
+     is called with the SQL and the parameters, and as far as is known before the query
+     runs. Step 7 depends on it. Look also for tracing of its own.
+   - PGlite has one connection, so two transactions never run at once in it. Tests of
+     locks and of a serialization failure then need a PostgreSQL server: a service
+     container in CI, and tests that are skipped without `DATABASE_URL`. This would be
+     the first time the project's tests run against a server. Check also what PGlite
+     does with `statement_timeout` and with row-level security.
+   - Does what Drizzle's `withReplicas()` returns fit the type that `connect` returns?
+2. **A transaction that is run again.** `transaction(fn, { retry: 3 })` runs `fn` again
+   when PostgreSQL refuses the transaction with a serialization failure (`40001`) or a
+   deadlock (`40P01`).
+   - Only the outermost transaction is run again. A savepoint cannot be: after one of
+     these errors the whole transaction is lost. `retry` on an inner `transaction()` is
+     an error that says so.
+   - The `afterCommit` callbacks of a failed attempt are dropped, as after any rollback.
+   - A short random wait before each new attempt. After the last one the error goes on.
+   - The default is no retry: `fn` runs more than once, and the guide says what that
+     means. Everything `fn` does outside the database belongs in `afterCommit`.
+   - `databaseErrors()` turns a `40001` or `40P01` that is left into a `409` without
+     detail. Today it is a `500`, while the guide offers `isolationLevel: 'serializable'`.
+3. **Row locks.** `findById(id, { lock })` and `getById(id, { lock })`, with `'update'`
+   or `'share'`: `select ... for update`. Outside a transaction it throws, because the
+   lock would be given back at once and protect nothing. A lock on several rows is a
+   query on `this.db` with `.for('update')`, and the guide shows one, with `skipLocked`
+   for a table that is used as a queue.
+4. **A version column.** `Repository('posts', { version: 'version' })` names an integer
+   column. `update(id, patch, { version })` then changes the row only when the column
+   still has that value, and adds one to it. When the row exists with another version it
+   throws a `StaleRowError`, which `databaseErrors()` turns into a `409`. When there is
+   no row it returns `undefined`, as today. Without `{ version }` the update is as today
+   and still adds one. The column's name is checked when the class is defined, as `key`
+   is.
+5. **Writes by filter.** `updateMany(where, patch)` and `deleteMany(where)` take the
+   filter of `findMany`, so a service has one way to write a filter and not two. They
+   return the number of rows. The rows are found the way `count(where)` finds them: the
+   relational query is a subquery, and the write is `where key in (...)`, so a filter on
+   a relation works. `where` is required, and an empty one is refused: a write to every
+   row is a query on `this.db`, where it can be seen for what it is. A table without a
+   primary key has neither method.
+6. **Rows in batches.** `batches({ where, orderBy, size })` is an async iterator over
+   `paginate()`: `for await (const rows of this.batches({ size: 500 }))`. It is for a job
+   that goes through a whole table without holding it in memory. The guide says that the
+   batches are separate queries and not one snapshot.
+7. **What a query costs.**
+   - `queryLogger()` is a value for Drizzle's own `logger` option:
+     `drizzle(url, { relations, logger: queryLogger() })`. It runs in `connect`'s
+     injection context, so it writes to Hino's `Logger`, at debug level. The parameters
+     are left out unless `{ params: true }` is given, because they hold what users typed.
+   - A warning for a slow query, `queryLogger({ slow: 200 })`, only if step 1 finds a
+     hook that knows the duration. Without one, the guide points to PostgreSQL's
+     `log_min_duration_statement` and nothing is built.
+   - The request's id is not on the line: the core keeps no current request in a global
+     (M15), and this milestone does not change that.
+8. **Limits.** A part of the guide for the settings that stop a query or a transaction
+   from holding a connection for ever: `statement_timeout`, `lock_timeout` and
+   `idle_in_transaction_session_timeout`, and where the driver takes them.
+   `databaseErrors()` turns a cancelled query (`57014`) and a lock that was not given
+   (`55P03`) into a `503` without detail. Decide while building whether
+   `transaction(fn, { timeout })` is worth having: PostgreSQL 17 has
+   `transaction_timeout`, and older versions have only the limit for one statement.
+9. **Pages by number.** `paginateByOffset({ page, limit, where, orderBy })` returns
+   `{ items, total, page, pages }`, with `pageNumberQuery()` and `pagesOf(User)` in
+   `hino/drizzle/zod`. It is for an admin screen with page numbers. The guide keeps
+   `paginate()` as the one to use for everything else and says why. M23 left this for
+   when it is asked for.
+10. **Guide only: seeds and test data.** A `seed.ts` that is run by hand and uses the
+    application's own `Database`, and for tests a plain function for each table that
+    inserts a row with defaults (`aUser({ email })`). Look at the state of Drizzle's own
+    seeding package then, and name it if it is usable. M21's custom migration stays the
+    way for data that production needs.
+11. **Guide only: tenants and soft delete.**
+    - Tenants by row-level security, not by a filter in `Repository`, which M23 left
+      out because it would not reach nested `with` relations. The policy is in a custom
+      migration, and the tenant is set at the start of the transaction with
+      `set_config('app.tenant', id, true)`, which the transaction of M23 makes possible
+      in one place. The guide names the traps: the role that owns the table is not held
+      by the policy, and a query outside a transaction has no tenant, so the policy must
+      refuse it. That means a transaction for each piece of work on such a table, which
+      is the price, and it is not the transaction per request that M21 decided against.
+    - Soft delete stays in the service's own methods. The guide shows the column, the
+      filter and the partial unique index that it needs.
+12. **Tests, docs and example.** Each step has tests in `test/drizzle/` and a type file
+    for the new options. `docs/repositories.md` gets the parts, and its table of methods
+    the new rows; if it passes 500 lines, concurrency becomes a page of its own.
+    `examples/repository` gets one route that uses a version column. `docs/for-agents.md`
+    and `docs/coming-from-nest.md` get the rows: TypeORM's `@VersionColumn()` and
+    `setLock('pessimistic_write')`.
+
+Order: steps 1 to 5 together, as one minor version. Then 7 and 8. Then 6 and 9, and the
+guide parts of 10 and 11 whenever there is time, since they need no code.
+
+Not in this milestone, and only if asked: read replicas (step 1 finds out whether they
+already work, and then the guide gets a line that a read inside a transaction goes to the
+primary), MySQL and SQLite, as M23 says.
+
+Not planned, in addition to M23's list: callbacks on writes, validation in the layer (a
+route's contract validates), rows that know what changed in them, and writes of nested
+relations in one call. A transaction does the last one.
+
 ### Open items from finished milestones
 
 - `bench/` compares Hino with plain Hono only; the comparison with Nest is missing.
@@ -1806,7 +1947,8 @@ tested on the version applications use.
 7. **M16**, **M17**, **M19**, **M11** and **M12**, done.
 8. **M24** (`hino/auth`) and **M25** (`hino/better-auth`), done. M25's probe was done
    before M24, so M24's key was written knowing the session's type.
-9. **M18** after v1.
+9. **M26** (database additions), open. Its steps 1 to 5 come first.
+10. **M18** after v1.
 
 ## Performance rules
 
