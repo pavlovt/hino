@@ -403,7 +403,35 @@ describe('writes by filter', () => {
     expect(
       (await thrown(() => loose.deleteMany({ OR: [{ id: 1 }, { userId: undefined }] }))).message,
     ).toMatch(/a value that is undefined/)
+    // And an object with nothing in it, which is what optional input comes to when none is given.
+    for (const where of [
+      { text: {} },
+      { NOT: {} },
+      { OR: [{ id: 1 }, { text: {} }] },
+      { author: { email: {} } },
+    ]) {
+      expect((await thrown(() => loose.deleteMany(where))).message).toMatch(/an empty object in it/)
+      expect((await thrown(() => loose.updateMany(where, { text: 'x' }))).message).toMatch(
+        /an empty object in it/,
+      )
+    }
     expect(await notes.count()).toBe(3)
+    // A list with nothing in it is a value: no row has an id among none.
+    expect(await loose.deleteMany({ id: { in: [] } })).toBe(0)
+    expect(await notes.count()).toBe(3)
+
+    for (const limit of [0, -1, 1.5, Number.NaN]) {
+      expect((await thrown(() => notes.paginate({ limit }))).message).toBe(
+        'hino: paginate(): `limit` is a whole number from 1.',
+      )
+      expect(
+        (
+          await thrown(async () => {
+            for await (const _ of notes.batches({ size: limit })) break
+          })
+        ).message,
+      ).toBe('hino: batches(): `size` is a whole number from 1.')
+    }
 
     const logs = app.get(LogService) as unknown as typeof loose
     expect((await thrown(() => logs.deleteMany({ id: 1 }))).message).toMatch(/logs has no primary key/)

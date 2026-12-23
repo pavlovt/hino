@@ -547,6 +547,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       // The single endpoint stays unless the two take its place.
       if (health.path !== undefined || (!live && !ready)) {
         hono.get(joinPath(health.path ?? 'health'), async (c) => {
+          // As the readiness endpoint: what the checks look at may be gone already.
+          if (app.closing) return c.json({ status: 'closing', checks: {} }, 503)
           const report = await app.health()
           return c.json(report, report.status === 'ok' ? 200 : 503)
         })

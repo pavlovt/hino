@@ -1,5 +1,5 @@
 import { isAPIError } from 'better-auth/api'
-import type { Context } from 'hono'
+import type { Context, MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { Plugin } from '../app.js'
 import { auth as authPlugin, type CallerKey, callerKey } from '../auth/index.js'
@@ -68,6 +68,25 @@ export interface BetterAuthOptions<A extends BetterAuthInstance> {
   bodyLimit?: number | false
 }
 
+/** Where the cookies of a renewed session wait for the response, on the request's context. */
+const RENEWED = 'hino.better-auth.cookies'
+
+/** Adds the cookies of a renewed session to a response that does not have them yet. */
+const sendRenewed: MiddlewareHandler = async (c, next) => {
+  await next()
+  const cookies = c.get(RENEWED) as string[] | undefined
+  if (!cookies) return
+  const sent = new Set(c.res.headers.getSetCookie())
+  const missing = cookies.filter((cookie) => !sent.has(cookie))
+  if (missing.length === 0) return
+  // A copy: the headers of a response that came from `fetch` cannot be changed.
+  const response = new Response(c.res.body, c.res)
+  for (const cookie of missing) response.headers.append('set-cookie', cookie)
+  // Hono merges the headers of the response it has into a new one. It is to have these only.
+  c.res = undefined
+  c.res = response
+}
+
 /** `user.role` as better-auth's admin plugin stores it: one role, or several with commas. */
 function rolesOfUser(session: unknown): readonly string[] {
   const role = (session as { user?: { role?: unknown } }).user?.role
@@ -105,7 +124,11 @@ export function betterAuthPlugin<A extends BetterAuthInstance>(options: BetterAu
           })) as { headers: Headers; response: SessionOf<A> | null }
           // better-auth extends a session that is in use and renews its cookie cache, and
           // then it has cookies to send. Without this the browser keeps the old ones.
-          for (const cookie of headers.getSetCookie()) c.header('set-cookie', cookie, { append: true })
+          const cookies = headers.getSetCookie()
+          for (const cookie of cookies) c.header('set-cookie', cookie, { append: true })
+          // A response that the handler makes itself, and the answer to an error, do not
+          // take the headers of `c`. The plugin's middleware adds the cookies to those.
+          if (cookies.length > 0) c.set(RENEWED, cookies)
           return response
         },
       }
@@ -116,6 +139,7 @@ export function betterAuthPlugin<A extends BetterAuthInstance>(options: BetterAu
   return {
     name: 'better-auth',
     providers: [{ provide: BetterAuth, useFactory: options.auth }, ...(base.providers ?? [])],
+    middleware: [sendRenewed],
     async setup(app) {
       await base.setup?.(app)
       const instance = app.get(BetterAuth)
@@ -141,7 +165,9 @@ export function betterAuthPlugin<A extends BetterAuthInstance>(options: BetterAu
     // A service calls `auth.api.banUser()` and writes no `try`: what better-auth refuses is
     // answered with its status and message, and its code as a field of the problem.
     mapError(error) {
-      if (!isAPIError(error) || error.statusCode < 400) return undefined
+      // What better-auth could not do is not the client's to read: a 5xx is left to the
+      // application, which logs it and answers a 500 without the message.
+      if (!isAPIError(error) || error.statusCode < 400 || error.statusCode >= 500) return undefined
       const code = (error.body as { code?: string } | undefined)?.code
       return new HttpException({ detail: error.message, ...(code ? { code } : {}) }, error.statusCode)
     },

@@ -110,10 +110,9 @@ export async function renderErrorView(
   if (view !== undefined) {
     try {
       const html = await renderer.render(view, { ...problem }, c)
-      return new Response(html, {
-        status: problem.status,
-        headers: { ...headers, 'content-type': 'text/html; charset=UTF-8' },
-      })
+      const merged = new Headers(headers)
+      merged.set('content-type', 'text/html; charset=UTF-8')
+      return new Response(html, { status: problem.status, headers: merged })
     } catch (error) {
       logger
         .forRequest(c)

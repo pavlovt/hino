@@ -86,9 +86,16 @@ export class HttpException extends Error {
 
   /** The problem document sent to the client. */
   getResponse(): ProblemDetails {
-    const problem: ProblemDetails = { type: this.type, title: titleFor(this.status), status: this.status }
+    // The extensions first: a field named `status`, `type` or `title` among them does not
+    // replace what the exception says, and `status` is the status that is sent.
+    const problem: ProblemDetails = {
+      ...this.extensions,
+      type: this.type,
+      title: titleFor(this.status),
+      status: this.status,
+    }
     if (this.detail !== undefined) problem.detail = this.detail
-    return Object.assign(problem, this.extensions)
+    return problem
   }
 }
 
@@ -137,10 +144,10 @@ export class ValidationException extends BadRequestException {
 }
 
 export function problemResponse(problem: ProblemDetails, headers?: Record<string, string>): Response {
-  return new Response(JSON.stringify(problem), {
-    status: problem.status,
-    headers: { ...headers, 'content-type': 'application/problem+json' },
-  })
+  // `Headers` knows that `Content-Type` and `content-type` are one header.
+  const merged = new Headers(headers)
+  merged.set('content-type', 'application/problem+json')
+  return new Response(JSON.stringify(problem), { status: problem.status, headers: merged })
 }
 
 /**

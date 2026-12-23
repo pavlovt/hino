@@ -241,6 +241,8 @@ test('mapError answers only for an APIError that is an error', () => {
   expect(map(new Error('not from better-auth'))).toBeUndefined()
   // A redirect is thrown as an APIError too, and is not a problem to report.
   expect(map(new APIError('FOUND', { message: 'elsewhere' }))).toBeUndefined()
+  // What better-auth could not do is left a 500, which is logged and sent without its message.
+  expect(map(new APIError('INTERNAL_SERVER_ERROR', { message: 'the database said no' }))).toBeUndefined()
 
   const plain = map(new APIError('BAD_REQUEST', { message: 'No such thing' })) as HttpException
   expect(plain).toBeInstanceOf(HttpException)

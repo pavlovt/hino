@@ -401,14 +401,15 @@ export function createOpenApiDocument(
         },
       }
     }
+    // `??=`: a status that the route declares itself, in `responses`, keeps its own schema.
     if (schemas.params || schemas.query || schemas.headers || schemas.cookies || schemas.body) {
-      responses[400] = problem('The request did not pass validation', 'ValidationProblem')
+      responses[400] ??= problem('The request did not pass validation', 'ValidationProblem')
     }
-    if (route.bodyLimit !== undefined) responses[413] = problem('The request body is too large')
-    if (schemas.body) responses[415] = problem('The body is neither JSON nor a form')
+    if (route.bodyLimit !== undefined) responses[413] ??= problem('The request body is too large')
+    if (schemas.body) responses[415] ??= problem('The body is neither JSON nor a form')
     if (guarded) {
-      if (security?.length) responses[401] = problem('Not authenticated')
-      responses[403] = problem('Not allowed')
+      if (security?.length) responses[401] ??= problem('Not authenticated')
+      responses[403] ??= problem('Not allowed')
     }
     const declared = [
       ...(getClassMeta(controller, RESPONSES) ?? []),

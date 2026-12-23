@@ -300,6 +300,9 @@ interface MemoryJob extends AdapterJob {
   backoff: number
 }
 
+/** A job's id in the set of ids that are taken: no queue name has a line break in it. */
+const keyOf = (queue: string, id: string) => `${queue}\n${id}`
+
 interface MemoryQueue {
   waiting: MemoryJob[]
   running: Set<Promise<void>>
@@ -314,7 +317,8 @@ export class MemoryQueueAdapter implements QueueAdapter {
   /** Jobs that used up their attempts, newest last. At most 1000 are kept. */
   readonly failed: FailedJob[] = []
   readonly #queues = new Map<string, MemoryQueue>()
-  readonly #timers = new Set<ReturnType<typeof setTimeout>>()
+  /** The timers of delayed jobs, each with the key of its job's id. */
+  readonly #timers = new Map<ReturnType<typeof setTimeout>, string>()
   readonly #ids = new Set<string>()
   #idle: Array<() => void> = []
   #next = 1
@@ -324,9 +328,14 @@ export class MemoryQueueAdapter implements QueueAdapter {
     payload: unknown,
     options: Required<QueueDefaults> & Pick<AddOptions, 'delay' | 'id'>,
   ) {
-    const id = options.id ?? String(this.#next++)
-    if (this.#ids.has(id)) return { id }
-    this.#ids.add(id)
+    // An id belongs to its queue, as it does in BullMQ. A job with an id that is waiting or
+    // running is not added again; a number given here never takes the id of another job.
+    let id = options.id
+    if (id === undefined) {
+      do id = String(this.#next++)
+      while (this.#ids.has(keyOf(queue, id)))
+    } else if (this.#ids.has(keyOf(queue, id))) return { id }
+    this.#ids.add(keyOf(queue, id))
     const job: MemoryJob = {
       id,
       payload: structuredClone(payload),
@@ -353,8 +362,15 @@ export class MemoryQueueAdapter implements QueueAdapter {
   }
 
   async close(): Promise<void> {
-    for (const timer of this.#timers) clearTimeout(timer)
+    // The delayed jobs are gone with their timers: their ids are free, and nothing waits for them.
+    for (const [timer, key] of this.#timers) {
+      clearTimeout(timer)
+      this.#ids.delete(key)
+    }
     this.#timers.clear()
+    if (this.#isIdle()) {
+      for (const resolve of this.#idle.splice(0)) resolve()
+    }
   }
 
   /** Resolves when nothing is waiting, delayed or running. For tests: `await adapter.idle()`. */
@@ -387,7 +403,7 @@ export class MemoryQueueAdapter implements QueueAdapter {
       this.#timers.delete(timer)
       this.#enqueue(queue, job, 0)
     }, delay)
-    this.#timers.add(timer)
+    this.#timers.set(timer, keyOf(queue, job.id))
   }
 
   #pump(queue: string): void {
@@ -398,13 +414,13 @@ export class MemoryQueueAdapter implements QueueAdapter {
       job.attempt++
       const run = handler({ id: job.id, payload: job.payload, attempt: job.attempt, attempts: job.attempts })
         .then(
-          () => void this.#ids.delete(job.id),
+          () => void this.#ids.delete(keyOf(queue, job.id)),
           (error: unknown) => {
             if (!(error instanceof UnrecoverableJobError) && job.attempt < job.attempts) {
               this.#enqueue(queue, job, job.backoff * 2 ** (job.attempt - 1))
               return
             }
-            this.#ids.delete(job.id)
+            this.#ids.delete(keyOf(queue, job.id))
             this.failed.push({
               queue,
               id: job.id,

@@ -44,13 +44,25 @@ export function Cron(expression: string, options: CronOptions = {}): MethodDecor
   return job({ kind: 'cron', expression, options })
 }
 
+const checkDelay = (decorator: string, ms: number): void => {
+  // A timer takes a 32-bit number of milliseconds. Node runs a longer one after 1 ms.
+  if (!Number.isFinite(ms) || ms < 1 || ms > 2_147_483_647) {
+    throw new Error(
+      `hino: @${decorator}(${ms}): the time is a number of milliseconds from 1 to 2147483647, ` +
+        'which is about 24 days. For a longer one, use @Cron().',
+    )
+  }
+}
+
 /** Runs the method every `ms` milliseconds, starting one interval after boot. */
 export function Interval(ms: number, options: JobOptions = {}): MethodDecorator {
+  checkDelay('Interval', ms)
   return job({ kind: 'interval', ms, options })
 }
 
 /** Runs the method once, `ms` milliseconds after boot. */
 export function Timeout(ms: number, options: JobOptions = {}): MethodDecorator {
+  checkDelay('Timeout', ms)
   return job({ kind: 'timeout', ms, options })
 }
 

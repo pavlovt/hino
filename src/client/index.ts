@@ -172,6 +172,13 @@ function buildPath(path: string, params: Record<string, unknown> = {}): string {
           `hino client: the path parameter ${name ?? 'path'} for ${path} cannot be "." or "..", or have such a segment`,
         )
       }
+      // An empty segment makes `//`. At the start of a path that is another host
+      // (`//example.com/x`), and anywhere else it is the path of another route.
+      if (segments.some((segment) => segment === '') && !(match === '*' && segments.length === 1)) {
+        throw new Error(
+          `hino client: the path parameter ${name ?? 'path'} for ${path} cannot be empty, or start or end with "/", or have "//" in it`,
+        )
+      }
       if (match === '*') return segments.map(encodeURIComponent).join('/')
       return `${slash ?? ''}${encodeURIComponent(segments[0]!)}`
     },

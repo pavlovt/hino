@@ -10,6 +10,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { MiddlewareHandler } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import type { App, Plugin } from '../app.js'
 import type { MethodDecorator } from '../http/decorators.js'
 import type { RouteInfo } from '../http/router.js'
@@ -283,22 +284,21 @@ export function tools(app: App, options: ToolsOptions = {}): ToolInfo[] {
         }
         // A URL drops "." and takes ".." as "one segment up", so such an argument would send
         // the request to another route: one that may not be a tool at all.
-        const dots = Object.entries(inParams).find(([, value]) => value === '.' || value === '..')
-        if (dots) {
-          return {
-            status: 400,
-            isError: true,
-            data: {
-              type: 'about:blank',
-              title: 'Bad Request',
-              status: 400,
-              detail: `The argument "${dots[0]}" cannot be "." or "..": it is a part of the path`,
-            },
-          }
-        }
+        const refused = (detail: string): ToolResult => ({
+          status: 400,
+          isError: true,
+          data: { type: 'about:blank', title: 'Bad Request', status: 400, detail },
+        })
+        const absent = (value: unknown) => value === undefined || value === null || String(value) === ''
+        const dots = Object.entries(inParams).find(([, value]) => ['.', '..'].includes(String(value)))
+        if (dots) return refused(`The argument "${dots[0]}" cannot be "." or "..": it is a part of the path`)
+        // Without its segment the path is the path of another route, and so is a path with an
+        // empty one. Only a parameter that the route marks with `?` may be left out.
+        const missing = inPath.find((parameter) => !parameter.optional && absent(inParams[parameter.name]))
+        if (missing) return refused(`The argument "${missing.name}" is required: it is a part of the path`)
         const path = route.path.replace(/\/:([\w-]+)(?:\{[^/]*\})?(\?)?/g, (_match, key: string) => {
           const value = inParams[key]
-          return value === undefined || value === null ? '' : `/${encodeURIComponent(String(value))}`
+          return absent(value) ? '' : `/${encodeURIComponent(String(value))}`
         })
         const queryString = search.toString()
         const response = await app.fetch(
@@ -352,6 +352,12 @@ export interface McpOptions extends ToolsOptions {
   allowedHosts?: string[]
   /** Hono middleware in front of the endpoint, for example `bearerAuth()`. The tools' own guards run either way. */
   middleware?: MiddlewareHandler[]
+  /**
+   * The largest request body, in bytes, that the endpoint reads. The endpoint is not a route
+   * of the application, so `createApp({ bodyLimit })` does not cover it. Default 1 MB;
+   * `false` for none.
+   */
+  bodyLimit?: number | false
 }
 
 /**
@@ -364,6 +370,7 @@ export interface McpOptions extends ToolsOptions {
 export function mcp(options: McpOptions): Plugin {
   const { path = '/mcp', name, version, instructions, forward = ['authorization'] } = options
   const protect = options.allowedOrigins !== undefined || options.allowedHosts !== undefined
+  const maxBody = options.bodyLimit ?? 1024 * 1024
   return {
     name: 'mcp',
     setup(app) {
@@ -379,6 +386,24 @@ export function mcp(options: McpOptions): Plugin {
       }))
 
       for (const handler of options.middleware ?? []) app.hono.use(path, handler)
+      if (maxBody !== false) {
+        app.hono.use(
+          path,
+          bodyLimit({
+            maxSize: maxBody,
+            // In the shape of the endpoint's other errors, which a client of MCP reads.
+            onError: (c) =>
+              c.json(
+                {
+                  jsonrpc: '2.0',
+                  error: { code: -32600, message: 'The request body is too large.' },
+                  id: null,
+                },
+                413,
+              ),
+          }),
+        )
+      }
       // The endpoint offers no stream of its own and keeps no session, so only POST is answered.
       app.hono.on(['GET', 'DELETE'], path, (c) =>
         c.json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null }, 405, {

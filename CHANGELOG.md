@@ -2,6 +2,44 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.23.1
+
+Fixes for what a second audit of the whole project found (`AUDIT.md`). Each has a test in
+`test/audit-0.23.1.test.ts`.
+
+- `hino/mcp`: a tool call without a required path argument, or with an empty one, is
+  answered with a `400`. It was sent to the path without that segment, which can be another
+  route, and one that is not a tool.
+- `hino/mcp`: the endpoint reads a body of 1 MB at most. New option `bodyLimit`, in bytes or
+  `false`. `createApp({ bodyLimit })` never covered it.
+- `hino/client`: a path parameter that is empty, or a wildcard that starts or ends with `/`
+  or has `//` in it, is refused. With no `baseUrl`, `//host/path` was a request to another
+  host, with the client's headers.
+- `hino/drizzle`: `updateMany()` and `deleteMany()` refuse a filter with an empty object in
+  it, such as `{ status: {} }`. Drizzle leaves such a condition out, so every row matched.
+- `hino/drizzle`: `paginate({ limit })` and `batches({ size })` take a whole number from 1.
+  Zero and negative numbers returned nothing, without an error.
+- A field named `status`, `type` or `title` in an exception's object no longer replaces the
+  problem's own, so `new BadRequestException({ status: 200 })` is a `400` again. A
+  `Content-Type` among an exception's headers no longer makes two content types.
+- `hino/better-auth`: an `APIError` with a `5xx` status is left to the application, which
+  logs it and answers a `500` without the message. The cookie of a renewed session is sent
+  also with a `Response` that the handler made itself, and with the answer to an error.
+- `hino/node`: the timer that ends the process after a signal is cleared when the shutdown
+  ends, and it leaves the app `closeTimeout` milliseconds to close (new option, default
+  10000) where it left two seconds.
+- `ConsoleLogger` does not throw for a field with a getter or a `toJSON` that throws, and
+  writes only an object's own fields.
+- The single `/health` endpoint answers `503` with `closing` once the shutdown began, as
+  `/health/ready` does.
+- `hino/queue`: in the memory adapter a job's id belongs to its queue, a job without an id
+  never gets one that is taken, and `close()` frees the ids of delayed jobs. Jobs were
+  dropped without a word.
+- `hino/schedule`: `@Interval()` and `@Timeout()` refuse a time that a timer cannot keep:
+  under 1 ms, not a number, or over 2147483647 ms, which Node runs after 1 ms.
+- `hino/openapi`: a `400`, `401`, `403`, `413` or `415` that the route declares in
+  `responses` keeps its schema.
+
 ## 0.23.0
 
 Database additions in `hino/drizzle`, after a comparison with Prisma, Active Record and

@@ -56,7 +56,8 @@ test('a signal shuts the app down, and its listener is removed', async () => {
   const { logger, lines } = recordingLogger()
   const app = await createApp({ providers: [Db], logger })
   const before = process.listenerCount(SIGNAL)
-  const timer = lastResort(100 + 2_000)
+  const timer = lastResort(100 + 10_000)
+  const cleared = vi.spyOn(globalThis, 'clearTimeout')
   const server = await listen(app, {
     port: 0,
     hostname: '127.0.0.1',
@@ -68,6 +69,10 @@ test('a signal shuts the app down, and its listener is removed', async () => {
   send()
   // The same shutdown as the one the signal began.
   await server.close()
+  await new Promise((done) => setTimeout(done, 10))
+  // A shutdown that ended is not one that timed out: the last resort is called off.
+  expect(timer.timers).toHaveLength(1)
+  expect(cleared).toHaveBeenCalledWith(timer.timers[0]!.handle)
   timer.clear()
 
   expect(events).toEqual([`db:down:${SIGNAL}`])
@@ -91,7 +96,7 @@ test('`signals: false` installs no listener', async () => {
 test('a shutdown that fails is logged and the process is to exit with 1', async () => {
   const { logger, lines } = recordingLogger()
   const app = await createApp({ logger })
-  const timer = lastResort(100 + 2_000)
+  const timer = lastResort(100 + 10_000)
   const server = await listen(app, {
     port: 0,
     hostname: '127.0.0.1',
@@ -115,14 +120,15 @@ test('a shutdown that fails is logged and the process is to exit with 1', async 
 test('a shutdown that does not end in time exits the process', async () => {
   const { logger, lines } = recordingLogger()
   const app = await createApp({ logger })
-  // The delay, the timeout for requests in flight, and two seconds more.
-  const timer = lastResort(30 + 100 + 2_000)
+  // The delay, the timeout for requests in flight, and the time the app has to close.
+  const timer = lastResort(30 + 100 + 400)
   const server = await listen(app, {
     port: 0,
     hostname: '127.0.0.1',
     signals: [SIGNAL],
     shutdownTimeout: 100,
     shutdownDelay: 30,
+    closeTimeout: 400,
   })
   const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
 

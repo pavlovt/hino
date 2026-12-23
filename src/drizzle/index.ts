@@ -351,6 +351,16 @@ function hasUndefined(value: unknown): boolean {
   return Object.values(value).some(hasUndefined)
 }
 
+/** Whether a filter has an object with nothing in it. Drizzle leaves such a condition out too. */
+function hasEmptyObject(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasEmptyObject)
+  if (typeof value !== 'object' || value === null) return false
+  const prototype: unknown = Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) return false
+  const values = Object.values(value)
+  return values.length === 0 || values.some(hasEmptyObject)
+}
+
 /**
  * Makes the application's `Database` provider and its `Repository` base class, with the
  * types of `relations` bound once:
@@ -678,6 +688,14 @@ export function defineDatabase<R extends AnyRelations>(
               'left out and match more rows than meant. Leave the property out, or use null.',
           )
         }
+        // The same for `{ status: {} }`, which is what a filter built from optional input
+        // comes to when none of it was given.
+        if (hasEmptyObject(where)) {
+          throw new Error(
+            `hino: ${method}() on ${tableName}: the filter has an empty object in it, which would be ` +
+              'left out and match more rows than meant. Leave the property out.',
+          )
+        }
         const found = this.query.findMany({
           where,
           columns: Object.fromEntries(keys.map((key) => [key, true])),
@@ -747,6 +765,9 @@ export function defineDatabase<R extends AnyRelations>(
           throw new Error(
             `hino: paginate() needs a primary key of one column; ${tableName} has ${keys.length}.`,
           )
+        }
+        if (!Number.isInteger(page.limit) || page.limit < 1) {
+          throw new Error('hino: paginate(): `limit` is a whole number from 1.')
         }
         const key = keys[0]!
         const order = (page.orderBy as string | undefined) ?? key
@@ -865,6 +886,8 @@ export function defineDatabase<R extends AnyRelations>(
 
       async *batches(options: BatchOptions<R, Key<R>> = {}): AsyncGenerator<unknown[], void, undefined> {
         const { size = 500, ...rest } = options
+        if (!Number.isInteger(size) || size < 1)
+          throw new Error('hino: batches(): `size` is a whole number from 1.')
         let cursor: string | undefined
         do {
           const page = await this.paginate({ ...rest, limit: size, cursor })

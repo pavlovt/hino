@@ -13,6 +13,11 @@ import { listen } from '../../src/node/index.js'
 
 test('listen() serves the app and shuts down gracefully', async () => {
   const events: string[] = []
+  // Settles when the request has reached its handler: only then is it a request in flight.
+  let arrived!: () => void
+  const inHandler = new Promise<void>((resolve) => {
+    arrived = resolve
+  })
   @Injectable()
   class Db implements OnApplicationShutdown {
     onApplicationShutdown(signal?: string) {
@@ -25,6 +30,7 @@ test('listen() serves the app and shuts down gracefully', async () => {
 
     @Get('slow')
     async slow() {
+      arrived()
       await new Promise((done) => setTimeout(done, 150))
       events.push('slow:done')
       return { done: true }
@@ -35,7 +41,7 @@ test('listen() serves the app and shuts down gracefully', async () => {
   expect(server.port).toBeGreaterThan(0)
 
   const inFlight = fetch(`http://127.0.0.1:${server.port}/slow`)
-  await new Promise((done) => setTimeout(done, 30))
+  await inHandler
   const closed = server.close('SIGTERM')
 
   // The request that was already running still completes.

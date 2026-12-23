@@ -133,13 +133,23 @@ export class ConsoleLogger extends Logger {
   #write(level: LogLevel, message: string, fields?: LogFields): void {
     if (ORDER[level] < this.#threshold) return
     const entry: Record<string, unknown> = { level, time: new Date().toISOString(), message }
-    for (const key in fields) entry[OWN.has(key) ? `_${key}` : key] = fields[key]
+    for (const key of Object.keys(fields ?? {})) entry[OWN.has(key) ? `_${key}` : key] = fields![key]
     let line: string
     try {
       line = JSON.stringify(entry, serialise)
     } catch {
       // A value that contains itself. A logger that throws would turn a log line into an error.
-      line = stringifyOnce(entry)
+      try {
+        line = stringifyOnce(entry)
+      } catch (error) {
+        // A getter or a `toJSON` that throws. The line is written without its fields.
+        line = JSON.stringify({
+          level,
+          time: entry.time,
+          message,
+          logError: `The fields could not be written: ${error instanceof Error ? error.message : String(error)}`,
+        })
+      }
     }
     if (ORDER[level] >= ORDER.warn) console.error(line)
     else console.log(line)

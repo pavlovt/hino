@@ -17,6 +17,12 @@ export interface ListenOptions {
    * seconds: a little more than the readiness probe's period.
    */
   shutdownDelay?: number
+  /**
+   * Milliseconds that the app has to close after the server stopped: open streams, queue
+   * consumers, shutdown hooks. After a signal, a shutdown that takes longer than the delay,
+   * the timeout and this ends the process with code 1. Default 10000.
+   */
+  closeTimeout?: number
 }
 
 export interface Listening {
@@ -35,6 +41,7 @@ export function listen(app: App, options: ListenOptions = {}): Promise<Listening
   const signals = options.signals === false ? [] : (options.signals ?? ['SIGTERM', 'SIGINT'])
   const timeout = options.shutdownTimeout ?? 10_000
   const delay = options.shutdownDelay ?? 0
+  const closeTimeout = options.closeTimeout ?? 10_000
 
   return new Promise((resolve, reject) => {
     let closing: Promise<void> | undefined
@@ -65,18 +72,23 @@ export function listen(app: App, options: ListenOptions = {}): Promise<Listening
 
     const onSignal = (signal: NodeJS.Signals): void => {
       app.logger.info('Shutting down', { signal })
-      // Last resort if something keeps the process alive after a clean shutdown was attempted.
-      setTimeout(
+      // Last resort if the shutdown itself does not end: the delay, the requests in flight,
+      // and then the app's own closing.
+      const lastResort = setTimeout(
         () => {
           app.logger.error('Shutdown timed out; exiting')
           process.exit(1)
         },
-        delay + timeout + 2_000,
-      ).unref()
-      close(signal).catch((error) => {
-        app.logger.error('Shutdown failed', { error })
-        process.exitCode = 1
-      })
+        delay + timeout + closeTimeout,
+      )
+      lastResort.unref()
+      close(signal)
+        .catch((error) => {
+          app.logger.error('Shutdown failed', { error })
+          process.exitCode = 1
+        })
+        // A shutdown that ended is not one that timed out, whatever keeps the process alive.
+        .finally(() => clearTimeout(lastResort))
     }
 
     const server = serve(

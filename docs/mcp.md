@@ -181,6 +181,7 @@ mcp({
 | `middleware` | Hono middleware in front of the endpoint |
 | `allowedOrigins`, `allowedHosts` | the `Origin` and `Host` values the endpoint answers to |
 | `toJsonSchema` | JSON Schema for a schema library that does not make it itself |
+| `bodyLimit` | the largest request body the endpoint reads, in bytes. Default 1 MB; `false` for none. The app's own `bodyLimit` does not cover the endpoint |
 
 **An endpoint that a browser can reach**, on localhost too, should have `allowedOrigins`.
 Without it, a page of another site that is open in the same browser can call the endpoint.
