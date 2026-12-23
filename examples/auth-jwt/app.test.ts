@@ -1,3 +1,4 @@
+import { signedInAs } from 'hino/auth'
 import { createTestApp } from 'hino/testing'
 import { expect, test } from 'vitest'
 import { Env, options } from './app.js'
@@ -35,4 +36,39 @@ test('no token and a bad token are both refused', async () => {
 
   const forged = await app.request('/me', { headers: { authorization: 'Bearer not.a.token' } })
   expect(forged.status).toBe(401)
+})
+
+test('@Roles() is checked against the role in the token', async () => {
+  const app = await build()
+  const tokenFor = async (email: string) => {
+    const response = await app.request('/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'correct horse' }),
+    })
+    return ((await response.json()) as { token: string }).token
+  }
+
+  const member = await app.request('/audit', {
+    headers: { authorization: `Bearer ${await tokenFor('ada@example.com')}` },
+  })
+  expect(member.status).toBe(403)
+  const admin = await app.request('/audit', {
+    headers: { authorization: `Bearer ${await tokenFor('admin@example.com')}` },
+  })
+  expect(admin.status).toBe(200)
+})
+
+// A test that is not about tokens puts a caller in the authenticator's place and signs nothing.
+test('signedInAs() is a caller without a token', async () => {
+  const app = await createTestApp({
+    ...options,
+    overrides: [
+      { provide: Env, useValue: { JWT_SECRET: 'a-secret-for-tests-only' } },
+      signedInAs({ sub: 'eve@example.com', role: 'admin', exp: 0 }),
+    ],
+  })
+
+  expect(await (await app.request('/me')).json()).toEqual({ email: 'eve@example.com', role: 'admin' })
+  expect((await app.request('/audit')).status).toBe(200)
 })

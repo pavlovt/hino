@@ -13,6 +13,7 @@ export default defineConfig({
       { find: /^hino\/client\/manifest$/, replacement: src('client/manifest.ts') },
       { find: /^hino\/queue\/bullmq$/, replacement: src('queue/bullmq.ts') },
       { find: /^hino\/drizzle\/zod$/, replacement: src('drizzle/zod.ts') },
+      { find: /^hino\/auth\/jwt$/, replacement: src('auth/jwt.ts') },
       { find: /^hino\/([\w-]+)$/, replacement: src('$1/index.ts') },
     ],
   },

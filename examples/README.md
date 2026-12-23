@@ -39,6 +39,8 @@ npx tsx examples/controllers/main.ts
 | check roles                                                          | [guards](guards/app.ts)                             |
 | pass the signed-in user from a guard to a handler                    | [guards](guards/app.ts)                             |
 | sign in with a JWT                                                   | [auth-jwt](auth-jwt/app.ts)                         |
+| check roles from a token, with the guards of `hino/auth`             | [auth-jwt](auth-jwt/app.ts)                         |
+| test a guarded route without a token                                 | [auth-jwt](auth-jwt/app.test.ts)                    |
 | have sign-up, sign-in and sessions done by a library (better-auth)   | [better-auth](better-auth/app.ts)                   |
 | check roles that a library keeps, and call its admin endpoints       | [better-auth](better-auth/admin.ts)                 |
 | see a small project in several files, with a database and accounts   | [better-auth](better-auth/README.md)                |

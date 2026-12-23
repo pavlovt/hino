@@ -35,6 +35,19 @@ test('invites a user', async () => {
 Anything can be replaced: classes, tokens and configuration. The real `Mailer` is never
 created.
 
+## A signed-in caller
+
+With [`hino/auth`](auth.md), `signedInAs()` puts a caller in the place of the
+authenticator, so a test of a guarded route signs no token:
+
+```ts
+const app = await createTestApp({ ...options, overrides: [signedInAs({ id: 1, roles: ['admin'] })] })
+expect((await app.request('/audit')).status).toBe(200)
+```
+
+`signedInAs(null)` is nobody, and a function of the request chooses a caller for each
+request. See [Authentication](auth.md#tests).
+
 ## One service
 
 A service is a plain class, so for a unit test create the app with only that provider and

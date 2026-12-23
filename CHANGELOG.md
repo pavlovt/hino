@@ -2,6 +2,32 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.20.0
+
+Who the caller is. New guide: [Authentication](docs/auth.md). Example: `examples/auth-jwt`,
+rewritten on it.
+
+- `hino/auth`: an authenticator says who sent a request, and two guards use the answer.
+  `auth({ authenticator, roles })` registers it; the function that returns the
+  authenticator runs at boot and can `inject()`. Hino still stores no users and issues no
+  tokens.
+- `SignedIn`: a guard that answers `401` without a caller, with the authenticator's
+  `WWW-Authenticate` challenge.
+- `RolesGuard`: the guard that reads `@Roles()`. A caller without the role is a `403`.
+  `RolesGuard` without the `roles` option stops the boot, and so does `@Roles()` on a
+  route that `RolesGuard` does not guard.
+- `callerKey<T>()`: the typed key a handler reads the caller with. On a `@Public()` route,
+  `inject(Auth).find(c, Caller)`.
+- The authenticator is asked when a guard asks and once for a request. There is no
+  middleware, so a public route, the health endpoint and a `404` read no credentials.
+- `hino/auth/jwt`: `jwtAuth({ secret, alg, cookie, verify, roles })`, an authenticator over
+  `verify()` of `hono/jwt`. It reads tokens from the `Authorization` header or a cookie.
+- `signedInAs(caller)`: an override for `createTestApp` that puts a caller in the
+  authenticator's place.
+
+Also since 0.19.0, with no version of its own: `examples/better-auth`, sign-in with
+[better-auth](https://www.better-auth.com) as a small project.
+
 ## 0.19.0
 
 Tools for AI agents. New guide: [MCP](docs/mcp.md). Example: `examples/mcp`.

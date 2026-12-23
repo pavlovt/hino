@@ -124,7 +124,8 @@ the `detail` of an exception for a reader who will act on it.
 ## Who is calling
 
 A tool call carries the `Authorization` header of the client's request, so a guarded
-route sees the caller as it does over HTTP, with no more code:
+route sees the caller as it does over HTTP, with no more code. That holds for the guards
+of [`hino/auth`](auth.md) too: `jwtAuth()` reads the token from that header.
 
 ```ts
 import { UseGuards } from 'hino'

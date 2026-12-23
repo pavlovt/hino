@@ -16,6 +16,7 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 - [Dependency injection](dependency-injection.md): Any class with @Injectable() can be injected. It is created the first time something needs it and then reused.
 - [Validation and contracts](validation.md): A route's schemas are its contract. They validate the request, give the handler its types and filter the response. Any Standard Schema library works; the examples use zod.
 - [Guards and access rules](guards.md): A guard decides whether a request reaches the handler. Return true to continue, false for a 403, or throw an exception.
+- [Authentication: who the caller is](auth.md): hino/auth answers one question, "who sent this request?", and has the two guards that use the answer. It stores no users, checks no passwords and issues no tokens: an authenticator is the place…
 - [Errors](errors.md): This page is about API routes. An error on a page, a route with @Render(), is shown as a page: see Views.
 - [Middleware](middleware.md): Hino builds no CORS, CSRF protection, security headers, compression, ETag, time limits or token checks, and it will not. Hono has middleware for all of them, and Hino attaches any Hono middleware…
 - [Streaming](streaming.md): A route with @Sse() answers with a stream of server-sent events: the text of a language model as it is written, progress of a long job, a feed of changes.
@@ -43,7 +44,7 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 
 One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test.ts`. [By task](../examples/README.md): which example to copy for what.
 
-- [auth-jwt](../examples/auth-jwt/app.ts): Sign-in with JSON Web Tokens: Hono's jwt() middleware reads the token, a guard decides.
+- [auth-jwt](../examples/auth-jwt/app.ts): Sign-in with JSON Web Tokens: jwtAuth() of hino/auth/jwt reads the token, and the guards SignedIn and RolesGuard of hino/auth decide.
 - [basic-api](../examples/basic-api/app.ts): A small API that uses the features together: configuration, a service, a global guard with a public route, validated routes, a health endpoint, shutdown and OpenAPI.
 - [better-auth](../examples/better-auth/app.ts): Sign-in with better-auth, as a small project: accounts, a user's own notes and an admin area. better-auth keeps the users, passwords and sessions and serves the sign-in routes; Hino's guards, @Public() and @Roles() decide who reaches a handler.
 - [client](../examples/client/app.ts): Typed client: call the API through the controllers' own methods, with inputs and results checked by the compiler and no generated code.

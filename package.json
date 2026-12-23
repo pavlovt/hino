@@ -1,6 +1,6 @@
 {
   "name": "hino",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -84,6 +84,14 @@
     "./drizzle/zod": {
       "types": "./dist/drizzle/zod.d.ts",
       "import": "./dist/drizzle/zod.js"
+    },
+    "./auth": {
+      "types": "./dist/auth/index.d.ts",
+      "import": "./dist/auth/index.js"
+    },
+    "./auth/jwt": {
+      "types": "./dist/auth/jwt.d.ts",
+      "import": "./dist/auth/jwt.js"
     }
   },
   "scripts": {

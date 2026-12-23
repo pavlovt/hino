@@ -292,9 +292,22 @@ class AccountController {
 }
 ```
 
-For sign-in with tokens there is no Passport, `JwtModule` or `AuthGuard('jwt')`: Hono's
-`jwt()` middleware reads the token and a guard of yours decides. See
-[Guards and access rules](guards.md) and `examples/auth-jwt`.
+For sign-in there is no Passport, `JwtModule`, strategy class or `AuthGuard('jwt')`.
+`hino/auth` has the guards `SignedIn` and `RolesGuard`, and `callerKey<User>()` is the typed
+`request.user`. `jwtAuth()` of `hino/auth/jwt` checks tokens, and `sign()` of `hono/jwt`
+issues them in your login route:
+
+```ts
+const app = await createApp({
+  controllers,
+  plugins: [jwtAuth<Claims>({ secret: () => inject(Env).JWT_SECRET, alg: 'HS256' })],
+  guards: [SignedIn],
+})
+```
+
+In a test, `signedInAs(user)` in `overrides` is the caller, with no token. Hino stores no
+users: for sign-up, passwords and sessions see `examples/better-auth`. See
+[Authentication](auth.md) and `examples/auth-jwt`.
 
 ## `experimentalDecorators` in `tsconfig.json`
 

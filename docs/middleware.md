@@ -131,7 +131,7 @@ The size of a request body needs no middleware: `createApp({ bodyLimit })` and
 | Time limit | `timeout(ms)` from `hono/timeout` | controller or route | answers `504` |
 | Compression | `compress()` from `hono/compress` | app | |
 | ETag | `etag()` from `hono/etag` | controller or route | for `GET` routes |
-| JWT | `jwt({ secret, alg })` from `hono/jwt`, `jwk()` from `hono/jwk` | app or controller | with a guard: see below. Sets `c.get('jwtPayload')`; `alg` is required |
+| JWT | none: `jwtAuth()` from `hino/auth/jwt` | app | an authenticator, not middleware: see [Authentication](auth.md). For keys from a JWKS URL, `jwk()` from `hono/jwk` with a guard, as below |
 | Fixed token or password | `bearerAuth()` from `hono/bearer-auth`, `basicAuth()` from `hono/basic-auth` | controller or route | enough for an admin page or the API docs page |
 | Allow or deny addresses | `ipRestriction()` from `hono/ip-restriction` | app or controller | needs `getConnInfo` from `@hono/node-server/conninfo` |
 | `Server-Timing` header | `timing()` from `hono/timing` | app | |
@@ -148,9 +148,13 @@ Two needs have no answer in Hono on Node:
 
 ## Authentication: middleware and a guard together
 
-Middleware reads the token, a guard decides. `@Public()`, `@Roles()`, `requireGuards` and
-the route table only know guards, so a token check that is middleware alone leaves them
-blind.
+For JSON Web Tokens, or a check of your own, use `hino/auth`: an authenticator reads the
+credentials when a guard asks, so there is no middleware. See [Authentication](auth.md).
+
+This part is for a Hono middleware that already does the check and that you want to keep,
+such as `jwk()`. Middleware reads the token, a guard decides. `@Public()`, `@Roles()`,
+`requireGuards` and the route table only know guards, so a token check that is middleware
+alone leaves them blind.
 
 ```ts
 import type { Context, Next } from 'hono'
@@ -185,5 +189,5 @@ const app = await createApp({
 })
 ```
 
-`examples/auth-jwt` is this code as a running app with a login route and tests. No
-Passport, no `JwtModule` and no strategy classes are involved.
+No Passport, no `JwtModule` and no strategy classes are involved. `examples/auth-jwt` is
+sign-in with tokens as a running app, on `hino/auth/jwt`.

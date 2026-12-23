@@ -20,6 +20,7 @@ for a coding agent.
 - [Dependency injection](dependency-injection.md)
 - [Validation and contracts](validation.md)
 - [Guards and access rules](guards.md)
+- [Authentication: who the caller is](auth.md)
 - [Errors](errors.md)
 - [Middleware](middleware.md)
 - [Streaming](streaming.md)

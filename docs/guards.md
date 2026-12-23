@@ -22,6 +22,10 @@ class AuthGuard implements CanActivate {
 `context.c` is the Hono context. A guard may be a class (created by Hino, so it can
 `inject()`), an object with `canActivate`, or a plain function.
 
+The two guards that most applications write, "is there a caller" and "does the caller
+have the role", are in `hino/auth`, with a typed key for the caller and an authenticator
+for JSON Web Tokens: see [Authentication](auth.md). This page is about guards themselves.
+
 ## Passing the user to the handler
 
 `c.set('user', user)` has no type: the handler's `c.get('user')` is `any`, and nothing
@@ -88,8 +92,9 @@ login() {}
 
 ## Roles and other metadata
 
-`@Roles()` records what a route needs. Hino does not know your users, so the check is a
-guard of yours:
+`@Roles()` records what a route needs. `RolesGuard` of [`hino/auth`](auth.md#roles) checks
+it against the caller's roles. The core does not know your users, so without `hino/auth`
+the check is a guard of yours:
 
 ```ts
 import { ROLES_KEY, Roles } from 'hino'

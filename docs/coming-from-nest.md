@@ -82,6 +82,10 @@ factories, replacements, and classes that must exist even though nothing injects
 | `@Render()` with a view engine set on the app | `@Render()` with the `braceml()` plugin; an error on a page is a page, from `errorViews`: see [Views](views.md) |
 | `NestMiddleware` classes, configured in a module | a class that implements `Middleware`, in `@Use()` or `createApp({ middleware })` |
 | `request.user`, `@Req()` | `createContextKey<User>('user')`: `set(c, user)` in the guard, `get(c)` in the handler |
+| `@nestjs/passport`, a strategy class, `AuthGuard('jwt')` | an authenticator and the guard `SignedIn` from `hino/auth`; for tokens `jwtAuth()` from `hino/auth/jwt` |
+| `@nestjs/jwt`, `JwtModule`, `JwtService` | `sign()` and `verify()` from `hono/jwt` |
+| a `RolesGuard` of your own with `Reflector` | `RolesGuard` from `hino/auth`, with `roles: (user) => user.roles` |
+| `overrideGuard(AuthGuard).useValue(...)` in a test | `signedInAs(user)` in `overrides` |
 | `forwardRef(() => OrderService)` | `inject.lazy(OrderService)`, which returns a getter |
 | `cookie-parser`, `request.cookies` | a `cookies` schema on the route, or `input.cookies` |
 | `@Res()`, `res.status(202).json(value)` | `return reply(202, value)`; with `responses` on the route each status has its schema |

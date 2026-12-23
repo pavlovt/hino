@@ -12,7 +12,7 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17, 0.16.0 for M19, 0.17.0 for M23, 0.18.0 for M11, 0.19.0 for M12, 0.17.0 for M23.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17, 0.16.0 for M19, 0.17.0 for M23, 0.18.0 for M11, 0.19.0 for M12, 0.17.0 for M23, 0.20.0 for M24.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
 M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 is done (0.18.0). M12 is done (0.19.0).
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
@@ -24,7 +24,8 @@ M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`,
 repository layer for Drizzle) were added the same day. M22 is done (0.13.0), and so is
 `Plugin.middleware`, which was added to it afterwards (0.14.0). M23 is done (0.17.0).
 M24 (`hino/auth`, who the caller is) and M25 (`hino/better-auth`) were added the same day.
-Neither is started.
+M24 is done (0.20.0). M25 is not started: its probe is done, and `examples/better-auth` has
+the integration written by hand.
 The site section was last generated before 0.6.0: the guides added since (streaming,
 middleware, Hino for agents), the examples and the new llms files are not on the site yet.
 
@@ -1357,7 +1358,7 @@ nothing says who the caller is, and Hino is not going to store users: see "Decis
 already made". M24 is the place where that answer comes in, and M25 is the first library
 that gives it.
 
-**M24. Who the caller is: `hino/auth`.** The core has `@Public()`, `@Roles()`,
+**M24. Who the caller is: `hino/auth`. Done, 0.20.0.** The core has `@Public()`, `@Roles()`,
 `requireGuards` and typed request values. Two things are missing. No guard reads
 `@Roles()`, so every application writes one. And every application writes the pair "read
 the credentials, refuse without them" again, as `examples/auth-jwt` does. This adds one
@@ -1480,6 +1481,44 @@ middleware for every request; and a `@CurrentUser()` parameter decorator, becaus
 no parameter decorators.
 
 A minor version.
+
+Done, 0.20.0, as the nine steps above. What was decided while building it:
+
+- **Step 1: the fixed classes hold, and `defineAuth()` was not needed.** Nothing in an
+  application is cast. `callerKey<T>()` returns a `CallerKey<T>`, a `ContextKey<T>` with a
+  mark, so that `Auth.find(c, key)` refuses the key of another request value when it is
+  compiled. `roles` gets the caller's type from the `authenticator` function with no
+  generic written. `test/types/auth.types.ts` pins each point.
+- **`Auth`** has three methods: `caller(c)` (the caller or `null`), `find(c, Caller)` (with
+  the key's type, for a public route) and `require(c)` (the caller, or the 401). The
+  guards use `require`. The answer of the first call is kept as a Hono variable, the
+  promise itself, so two guards that ask at the same moment ask once.
+- **`authenticate` may return `undefined` as well as `null`**, and both are "nobody". It
+  saves a `?? null` in every authenticator that looks a caller up in a map.
+- **The roles rule is a token of its own**, and not exported. A test that replaces the
+  authenticator with `signedInAs()` keeps it, as planned.
+- **The second boot check leaves `@Public()` routes out.** A controller with `@Roles()`
+  may have one public route, and nobody is asked for a role there.
+- **Without the plugin there is no `setup` to check in.** An application that provides
+  `AUTHENTICATOR` itself, or has only `signedInAs()`, and uses `RolesGuard` on a route
+  with `@Roles()` gets the same message as a 500 for that request. A guard with no
+  authenticator at all stops the boot, and the error says what to add.
+- **`jwtAuth()`** has one option more than planned, `verify`, for the other checks of
+  Hono's `verify()` (`iss`, `aud`, `typ`). An error whose name begins with `Jwt` is Hono
+  saying something about the token, and means nobody; any other error is thrown, so a
+  fault is not answered as a 401. The header wins over the cookie. Its plugin is named
+  `auth/jwt`, so the error for two authenticators tells the two apart.
+- **`examples/auth-jwt`** is on `hino/auth/jwt`. Its two tests are unchanged and pass.
+  A route with `@Roles('admin')` was added, with a test for it and one for
+  `signedInAs()`. `examples/guards` keeps the hand-written guards: it is the example for
+  guards themselves.
+- **`docs/middleware.md`** keeps the pair "middleware and a guard", now for a Hono
+  middleware that an application wants to keep, such as `jwk()`. Its table names
+  `jwtAuth()` for JWT.
+- **For M25:** `sessionKey<Auth>()` is `callerKey` with the session's type, and the
+  plugin is `auth()` with its own authenticator and `roles`, with a new name.
+- Tests: 21 in `test/auth/`, and the type file. Not built, as planned: `firstOf()`,
+  `hino/jwk`, `@Permission()`.
 
 **M25. Sign-in with better-auth: `hino/better-auth`.** Users, passwords, sessions, OAuth
 and the rest are [better-auth](https://www.better-auth.com)'s. The plugin does four things:
@@ -1730,10 +1769,9 @@ tested on the version applications use.
    Its addition, `Plugin.middleware`, is done too.
 6. **M23** (`hino/drizzle`), done.
 7. **M16**, **M17**, **M19**, **M11** and **M12**, done.
-8. **M24** (`hino/auth`), then **M25** (`hino/better-auth`), which is built on it. M24
-   needs only what is built. M25 does not need M23: it takes M21's plain `Database`. Step
-   1 of M25, the probe, depends on nothing and can be done at any time; do it before M24
-   is finished, because what it finds about the session's type may change M24's key.
+8. **M24** (`hino/auth`), done. Then **M25** (`hino/better-auth`), which is built on it.
+   M25 does not need M23: it takes M21's plain `Database`. Its step 1, the probe, is done,
+   and it was done before M24, so M24's key was written knowing the session's type.
 9. **M18** after v1.
 
 ## Performance rules

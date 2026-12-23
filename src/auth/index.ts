@@ -1,0 +1,205 @@
+import type { Context } from 'hono'
+import type { App, Plugin } from '../app.js'
+import type { ValueProvider } from '../di/container.js'
+import { Injectable } from '../di/decorators.js'
+import { inject } from '../di/inject.js'
+import { createToken } from '../di/tokens.js'
+import { type ContextKey, createContextKey } from '../http/context-key.js'
+import { ROLES_KEY } from '../http/decorators.js'
+import { UnauthorizedException } from '../http/exceptions.js'
+import type { CanActivate, ExecutionContext } from '../http/guards.js'
+import type { RouteInfo } from '../http/router.js'
+
+/** The Hono variable that holds the caller. Every key from `callerKey()` reads it. */
+const CALLER = 'caller'
+/** The Hono variable that holds the pending or finished read, so a request asks once. */
+const READ = 'hino.auth.read'
+
+/**
+ * Says who sent a request. `hino/auth` stores no users and checks no passwords: an
+ * authenticator is where a library that does, or a token check of your own, comes in.
+ */
+export interface Authenticator<T = unknown> {
+  /**
+   * The caller of this request, or `null` when there is none: no credentials, or credentials
+   * that are wrong or expired. Do not throw for those, because a public route asks too, and
+   * there a bad token is an anonymous request.
+   */
+  authenticate(c: Context): T | null | undefined | Promise<T | null | undefined>
+  /** The `WWW-Authenticate` header of the 401, for example `Bearer`. */
+  readonly challenge?: string
+}
+
+/** The application's authenticator. `auth()` provides it, and a test replaces it with `signedInAs()`. */
+export const AUTHENTICATOR = createToken<Authenticator>('Authenticator')
+
+type RolesOf<T = any> = (caller: T) => readonly string[]
+const ROLES = createToken<RolesOf>('hino/auth roles')
+
+/** A typed key for the caller. See {@link callerKey}. */
+export interface CallerKey<T> extends ContextKey<T> {
+  readonly caller: true
+}
+
+/**
+ * The typed key that a handler reads the caller with: `export const Caller = callerKey<User>()`,
+ * then `Caller.get(c)` on a route that `SignedIn` guards. On a `@Public()` route no guard has
+ * run: use `inject(Auth).find(c, Caller)`.
+ *
+ * `T` is what the application's authenticator returns. Every key reads the same value.
+ */
+export function callerKey<T>(): CallerKey<T> {
+  return { ...createContextKey<T>(CALLER), caller: true }
+}
+
+const NO_AUTHENTICATOR =
+  'hino/auth: there is no authenticator. Add `auth({ authenticator })` from hino/auth, or ' +
+  '`jwtAuth()` from hino/auth/jwt, to `plugins`.'
+
+/** Asks the authenticator who the caller is: once for a request, and only when something asks. */
+@Injectable()
+export class Auth {
+  readonly #authenticator: Authenticator
+
+  constructor() {
+    const authenticator = inject(AUTHENTICATOR, { optional: true })
+    if (!authenticator) throw new Error(NO_AUTHENTICATOR)
+    this.#authenticator = authenticator
+  }
+
+  /** The caller of this request, or `null`. The guards call this; so can a `@Public()` route. */
+  caller(c: Context): Promise<unknown> {
+    let read = c.get(READ) as Promise<unknown> | undefined
+    if (!read) {
+      read = this.#ask(c)
+      c.set(READ, read)
+    }
+    return read
+  }
+
+  /** The caller with the key's type, or `undefined`: `await this.auth.find(c, Caller)`. */
+  async find<T>(c: Context, key: CallerKey<T>): Promise<T | undefined> {
+    await this.caller(c)
+    return key.find(c)
+  }
+
+  /** The caller, or a 401 with the authenticator's challenge. */
+  async require(c: Context): Promise<unknown> {
+    const caller = await this.caller(c)
+    if (caller !== null) return caller
+    const { challenge } = this.#authenticator
+    throw new UnauthorizedException(
+      'Sign in first',
+      challenge ? { headers: { 'www-authenticate': challenge } } : {},
+    )
+  }
+
+  async #ask(c: Context): Promise<unknown> {
+    const caller = (await this.#authenticator.authenticate(c)) ?? null
+    if (caller !== null) c.set(CALLER, caller)
+    return caller
+  }
+}
+
+/**
+ * A guard that passes a request with a caller and answers `401` without one. List it in the
+ * app's `guards`, or in `@UseGuards()`.
+ */
+@Injectable()
+export class SignedIn implements CanActivate {
+  readonly #auth = inject(Auth)
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    await this.#auth.require(context.c)
+    return true
+  }
+}
+
+/**
+ * A guard that checks `@Roles()`: the caller needs one of the route's roles. A route without
+ * `@Roles()` passes. No caller is a `401`, a caller without the role a `403`. Which roles a
+ * caller has is the `roles` option of `auth()`.
+ */
+@Injectable()
+export class RolesGuard implements CanActivate {
+  readonly #auth = inject(Auth)
+  readonly #roles = inject(ROLES, { optional: true })
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const needed = context.getMetadata<readonly string[]>(ROLES_KEY)
+    if (!needed) return true
+    const caller = await this.#auth.require(context.c)
+    if (!this.#roles) throw new Error(NO_ROLES)
+    const has = this.#roles(caller)
+    return needed.some((role) => has.includes(role))
+  }
+}
+
+const NO_ROLES =
+  'hino/auth: RolesGuard is used, but nothing says which roles a caller has. Give `roles` to ' +
+  'auth() or jwtAuth(), for example `roles: (caller) => caller.roles`.'
+
+export interface AuthOptions<T> {
+  /**
+   * Returns the authenticator. Runs once at boot in an injection context, so it can
+   * `inject()` a service or the checked configuration.
+   */
+  authenticator: () => Authenticator<T> | Promise<Authenticator<T>>
+  /**
+   * Which roles a caller has, for `RolesGuard` and `@Roles()`. Leave it out when the
+   * application has no roles, or checks them with a guard of its own.
+   */
+  roles?: (caller: T) => readonly string[]
+}
+
+/**
+ * Registers the application's authenticator: `createApp({ plugins: [auth({ authenticator })],
+ * guards: [SignedIn] })`. The guards are listed by the application, in `guards` or
+ * `@UseGuards()`.
+ */
+export function auth<T>(options: AuthOptions<T>): Plugin {
+  return {
+    name: 'auth',
+    providers: [
+      { provide: AUTHENTICATOR, useFactory: options.authenticator },
+      ...(options.roles ? [{ provide: ROLES, useValue: options.roles }] : []),
+    ],
+    setup: (app) => checkRoles(app, options.roles !== undefined),
+  }
+}
+
+const describe = (route: RouteInfo) =>
+  `  ${route.method} ${route.path} (${route.controller.name}.${String(route.handlerName)})`
+
+/** `@Roles()` must never be ignored without a word: both ways of getting that stop the boot. */
+function checkRoles(app: App, hasRoles: boolean): void {
+  const routes = app.routes()
+  if (!hasRoles) {
+    if (routes.some((route) => route.guards.includes(RolesGuard))) throw new Error(NO_ROLES)
+    return
+  }
+  const unchecked = routes.filter(
+    (route) => !route.public && route.metadata.has(ROLES_KEY) && !route.guards.includes(RolesGuard),
+  )
+  if (unchecked.length) {
+    throw new Error(
+      'hino/auth: these routes have @Roles(), but RolesGuard does not guard them, so their roles ' +
+        `would not be checked:\n${unchecked.map(describe).join('\n')}\n` +
+        'Add RolesGuard to the `guards` of createApp, or to @UseGuards() of the controller or the route.',
+    )
+  }
+}
+
+/**
+ * For a test: the override that puts a caller in the place of the authenticator, so no token
+ * is signed and no database is asked. `createTestApp({ ...options, overrides: [signedInAs(ada)] })`.
+ * Pass `null` for nobody, or a function of the request for a test with several callers. The
+ * application's `roles` rule stays.
+ */
+export function signedInAs<T>(
+  caller: T | null | ((c: Context) => T | null | Promise<T | null>),
+): ValueProvider<Authenticator> {
+  const authenticate =
+    typeof caller === 'function' ? (caller as (c: Context) => T | null | Promise<T | null>) : () => caller
+  return { provide: AUTHENTICATOR, useValue: { authenticate } }
+}
