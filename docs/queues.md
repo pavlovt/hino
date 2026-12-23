@@ -1,0 +1,131 @@
+# Queues
+
+A queue moves work out of the request: the handler stores a job and answers, and a
+consumer runs the job afterwards, with retries. `hino/queue` gives queues typed payloads
+and consumers the same injected services as controllers.
+
+```ts
+import { createApp, Controller, Injectable, inject, Post } from 'hino'
+import { Consume, createQueue, type JobContext, Queues, queues } from 'hino/queue'
+import { z } from 'zod'
+
+export const Emails = createQueue('emails', z.object({ to: z.email(), template: z.string() }), {
+  attempts: 3,
+})
+
+@Controller('invites')
+class InviteController {
+  private queues = inject(Queues)
+
+  @Post()
+  async invite() {
+    await this.queues.add(Emails, { to: 'ada@example.com', template: 'invite' })
+    return { queued: true }
+  }
+}
+
+@Injectable()
+class Mailer {
+  private smtp = inject(Smtp)
+
+  @Consume(Emails, { concurrency: 5 })
+  async send(email: { to: string; template: string }, job: JobContext) {
+    await this.smtp.send(email.to, email.template)
+  }
+}
+
+const app = await createApp({
+  controllers: [InviteController],
+  plugins: [queues()],
+  providers: [Mailer], // nothing injects a consumer, so list it
+})
+```
+
+## Payloads
+
+`createQueue(name, schema, defaults)` ties a payload type to the queue name.
+
+- `queues.add` checks the payload before storing it. An invalid payload throws
+  `QueuePayloadError` in the producer, where the bug is.
+- The consumer's payload is checked again, because a job may have been stored by an older
+  version of the app. An invalid stored job fails without retries.
+- The compiler checks both sides. Producers pass the schema's input type and consumers
+  receive its output type, so `z.coerce.date()` is a string when added and a `Date` when
+  consumed.
+
+Without a schema, give the type yourself: `createQueue<{ id: number }>('reports')`.
+
+Payloads must be JSON values.
+
+## Options
+
+| Where | Option | Meaning |
+|---|---|---|
+| `createQueue`, `add` | `attempts` | tries before the job counts as failed; default `1` |
+| `createQueue`, `add` | `backoff` | wait before the second try, in ms; doubles each time; default `1000` |
+| `add` | `delay` | wait before the first try, in ms |
+| `add` | `id` | your own job id; adding an id that is still queued does nothing |
+| `@Consume` | `concurrency` | jobs of this queue running at once in this process; default `1` |
+
+## Failures
+
+A consumer that throws fails the attempt. Hino logs it with the queue, the job id and the
+attempt, as a warning while retries remain and as an error on the last one. Throw
+`UnrecoverableJobError` when trying again cannot help:
+
+```ts
+if (blocked(email.to)) throw new UnrecoverableJobError('address is blocked')
+```
+
+## Shutdown
+
+On `app.close()`, consumers stop taking jobs and the running ones are awaited before
+shutdown hooks run. Jobs that have not started stay in the queue.
+
+## Adapters
+
+### Memory
+
+The default. Jobs live in the process's memory: right for development and tests, and
+acceptable for a single process that can lose queued work on a restart.
+
+```ts
+import { memoryQueue, queues } from 'hino/queue'
+
+const adapter = memoryQueue()
+const app = await createTestApp({ plugins: [queues({ adapter })], providers: [Mailer] })
+
+await app.get(Queues).add(Emails, { to: 'ada@example.com', template: 'invite' })
+await adapter.idle() // every job has run
+expect(adapter.failed).toEqual([])
+```
+
+### BullMQ
+
+Jobs live in Redis, survive restarts and can be consumed by other processes.
+
+```powershell
+pnpm add bullmq ioredis
+```
+
+```ts
+import { queues } from 'hino/queue'
+import { bullmq } from 'hino/queue/bullmq'
+
+queues({ adapter: bullmq({ connection: { host: 'localhost', port: 6379 } }) })
+```
+
+Options: `connection`, `prefix`, `keepFailed` (failed jobs kept in Redis, default 1000),
+and `queue` and `worker` for BullMQ's own options.
+
+A web process and a worker process are two apps that share the queue definitions: the web
+app lists no consumers and only adds jobs; the worker app lists the consumer providers.
+
+### Your own
+
+An adapter implements `add`, `consume` and optionally `close`; see `QueueAdapter`.
+
+## One consumer per queue
+
+A queue has one consumer per app; a second `@Consume` for the same queue stops the boot.
+To react to one thing in several places, use [events](events.md).

@@ -72,3 +72,25 @@ export function emits(bus: EventBus) {
   // @ts-expect-error the payload is required and typed
   void bus.emit(UserCreated, { id: 'one' })
 }
+
+// Queues: producers and consumers are checked against the queue's payload types.
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+import { Consume, createQueue, type JobContext, type Queues } from '../../src/queue/index.js'
+
+declare const emailSchema: StandardSchemaV1<{ to: string; at: string }, { to: string; at: Date }>
+const Emails = createQueue('emails', emailSchema)
+
+export class Consumers {
+  @Consume(Emails)
+  ok(_email: { to: string; at: Date }, _job: JobContext) {}
+
+  // @ts-expect-error the consumer receives the schema's output: `at` is a Date
+  @Consume(Emails)
+  wrong(_email: { to: string; at: string }) {}
+}
+
+export function produces(queue: Queues) {
+  void queue.add(Emails, { to: 'a@b.c', at: '2027-01-01' })
+  // @ts-expect-error producers pass the schema's input: `at` is a string
+  void queue.add(Emails, { to: 'a@b.c', at: new Date() })
+}

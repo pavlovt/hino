@@ -254,6 +254,7 @@ ${sample('users.test.ts')}
     <li><strong><a href="docs/configuration/">Typed configuration</a></strong> checked at boot.</li>
     <li><strong><a href="docs/lifecycle/">Lifecycle:</a></strong> startup and shutdown hooks, a health endpoint and graceful shutdown.</li>
     <li><strong><a href="docs/jobs/">Scheduled jobs</a> and <a href="docs/events/">events:</a></strong> <code>@Cron</code>, <code>@Interval</code> and typed in-process events, with the same injected services.</li>
+    <li><strong><a href="docs/queues/">Queues</a></strong> with typed payloads and retries, in memory or in Redis through BullMQ.</li>
     <li><strong><a href="docs/openapi/">OpenAPI 3.1</a></strong> generated from the same route schemas, with a Swagger UI page.</li>
     <li><strong><a href="docs/performance/">Close to plain Hono:</a></strong> 93% to 100% of its speed in the repository's benchmark, because the work is done at boot.</li>
   </ul>

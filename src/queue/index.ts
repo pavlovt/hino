@@ -1,0 +1,410 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+import type { App, Plugin } from '../app.js'
+import type { Logger } from '../logger.js'
+import {
+  type Class,
+  createMetaKey,
+  getMembersWith,
+  type MemberContext,
+  updateMemberMeta,
+} from '../metadata.js'
+
+export interface QueueDefaults {
+  /** How many times a job is tried before it counts as failed. Default 1. */
+  attempts?: number
+  /** Wait before the second attempt, in milliseconds; it doubles for each attempt after that. Default 1000. */
+  backoff?: number
+}
+
+export interface AddOptions extends QueueDefaults {
+  /** Wait this long before the job can run, in milliseconds. */
+  delay?: number
+  /** A job id of your own. Adding a job whose id is still waiting or running does nothing. */
+  id?: string
+}
+
+export interface ConsumeOptions {
+  /** How many jobs of this queue run at once in this process. Default 1. */
+  concurrency?: number
+}
+
+/** A named queue with a typed payload. `In` is what producers add, `Out` what the consumer receives. */
+export class QueueDefinition<In = unknown, Out = In> {
+  declare readonly __types?: [In, Out]
+
+  constructor(
+    readonly name: string,
+    readonly schema: StandardSchemaV1 | undefined,
+    readonly defaults: QueueDefaults,
+  ) {}
+}
+
+/**
+ * Declares a queue. With a schema, payloads are validated when added and again when consumed:
+ * `const Emails = createQueue('emails', z.object({ to: z.email() }), { attempts: 3 })`.
+ */
+export function createQueue<S extends StandardSchemaV1>(
+  name: string,
+  schema: S,
+  defaults?: QueueDefaults,
+): QueueDefinition<StandardSchemaV1.InferInput<S>, StandardSchemaV1.InferOutput<S>>
+export function createQueue<T>(
+  name: string,
+  schema?: undefined,
+  defaults?: QueueDefaults,
+): QueueDefinition<T, T>
+export function createQueue(name: string, schema?: StandardSchemaV1, defaults: QueueDefaults = {}) {
+  return new QueueDefinition(name, schema, defaults)
+}
+
+/** What a consumer learns about the job besides its payload. */
+export interface JobContext {
+  readonly id: string
+  readonly queue: string
+  /** 1 for the first try. */
+  readonly attempt: number
+  readonly attempts: number
+}
+
+/** Throw this from a consumer when trying again cannot help. The job fails at once. */
+export class UnrecoverableJobError extends Error {
+  override name = 'UnrecoverableJobError'
+}
+
+export class QueuePayloadError extends Error {
+  override name = 'QueuePayloadError'
+
+  constructor(
+    queue: string,
+    readonly issues: ReadonlyArray<{ path: string; message: string }>,
+  ) {
+    super(
+      `hino: invalid payload for queue ${queue}:\n${issues.map((issue) => `  ${issue.path || '(payload)'}: ${issue.message}`).join('\n')}`,
+    )
+  }
+}
+
+/** A job as an adapter hands it to Hino. */
+export interface AdapterJob {
+  id: string
+  payload: unknown
+  attempt: number
+  attempts: number
+}
+
+/** Where jobs are stored and how they reach consumers. See `memoryQueue()` and `hino/queue/bullmq`. */
+export interface QueueAdapter {
+  add(
+    queue: string,
+    payload: unknown,
+    options: Required<QueueDefaults> & Pick<AddOptions, 'delay' | 'id'>,
+  ): Promise<{ id: string }>
+  /**
+   * Starts giving jobs of `queue` to `handler`. A rejected handler means the attempt failed;
+   * `UnrecoverableJobError` means do not retry. Resolves to a function that stops taking jobs
+   * and waits for the running ones.
+   */
+  consume(
+    queue: string,
+    options: Required<ConsumeOptions>,
+    handler: (job: AdapterJob) => Promise<void>,
+  ): Promise<() => Promise<void>>
+  /** Releases connections. Called after every consumer has stopped. */
+  close?(): Promise<void>
+}
+
+interface Consumer {
+  queue: QueueDefinition<any, any>
+  options: ConsumeOptions
+}
+
+const CONSUMERS = createMetaKey<Consumer[]>('queue.consumers')
+
+/** Makes the method the consumer of a queue. It receives the payload and a `JobContext`. */
+export function Consume<In, Out>(queue: QueueDefinition<In, Out>, options: ConsumeOptions = {}) {
+  return <This, V extends (this: This, payload: Out, job: JobContext) => unknown>(
+    _value: V,
+    context: ClassMethodDecoratorContext<This, V>,
+  ): void =>
+    updateMemberMeta(context as MemberContext, CONSUMERS, (current = []) => [{ queue, options }, ...current])
+}
+
+async function validate(queue: QueueDefinition<any, any>, payload: unknown): Promise<unknown> {
+  if (!queue.schema) return payload
+  const result = await queue.schema['~standard'].validate(payload)
+  if (!result.issues) return result.value
+  throw new QueuePayloadError(
+    queue.name,
+    result.issues.map((issue) => ({
+      path: (issue.path ?? []).map((part) => String(typeof part === 'object' ? part.key : part)).join('.'),
+      message: issue.message,
+    })),
+  )
+}
+
+/** Adds jobs to queues. Inject it in the code that produces work. */
+export class Queues {
+  readonly #adapter: QueueAdapter
+  readonly #handlers = new Map<string, { consumer: Consumer; run: (job: AdapterJob) => Promise<void> }>()
+  #stops: Array<() => Promise<void>> = []
+  #logger: Logger | undefined
+
+  constructor(adapter: QueueAdapter) {
+    this.#adapter = adapter
+  }
+
+  /** Validates the payload and stores a job. Resolves once the job is stored, not once it has run. */
+  async add<In>(
+    queue: QueueDefinition<In, any>,
+    payload: In,
+    options: AddOptions = {},
+  ): Promise<{ id: string }> {
+    await validate(queue, payload)
+    return this.#adapter.add(queue.name, payload, {
+      attempts: options.attempts ?? queue.defaults.attempts ?? 1,
+      backoff: options.backoff ?? queue.defaults.backoff ?? 1000,
+      delay: options.delay,
+      id: options.id,
+    })
+  }
+
+  /** @internal */
+  _collect(app: App): void {
+    this.#logger = app.logger
+    for (const instance of app.instances()) {
+      if (typeof instance !== 'object' || instance === null) continue
+      const cls = instance.constructor as Class
+      for (const [member, consumers] of getMembersWith(cls, CONSUMERS)) {
+        const method = (instance as Record<string | symbol, (payload: unknown, job: JobContext) => unknown>)[
+          member
+        ]!
+        for (const consumer of consumers) {
+          const { name } = consumer.queue
+          if (this.#handlers.has(name)) {
+            throw new Error(
+              `hino: queue ${name} has two consumers. A queue has one consumer per app (${cls.name}.${String(member)} is the second).`,
+            )
+          }
+          this.#handlers.set(name, {
+            consumer,
+            run: async (job) => {
+              const context: JobContext = {
+                id: job.id,
+                queue: name,
+                attempt: job.attempt,
+                attempts: job.attempts,
+              }
+              try {
+                let payload: unknown
+                try {
+                  payload = await validate(consumer.queue, job.payload)
+                } catch (error) {
+                  throw new UnrecoverableJobError((error as Error).message, { cause: error })
+                }
+                await method.call(instance, payload, context)
+              } catch (error) {
+                const last = error instanceof UnrecoverableJobError || job.attempt >= job.attempts
+                const fields = {
+                  queue: name,
+                  job: job.id,
+                  attempt: job.attempt,
+                  attempts: job.attempts,
+                  error,
+                }
+                if (last) this.#logger?.error('Queue job failed', fields)
+                else this.#logger?.warn('Queue job failed and will be retried', fields)
+                throw error
+              }
+            },
+          })
+        }
+      }
+    }
+  }
+
+  /** @internal */
+  async _start(): Promise<void> {
+    for (const [name, { consumer, run }] of this.#handlers) {
+      this.#stops.push(
+        await this.#adapter.consume(name, { concurrency: consumer.options.concurrency ?? 1 }, run),
+      )
+    }
+  }
+
+  /** @internal Stops consumers, waits for running jobs, then closes the adapter. */
+  async _stop(): Promise<void> {
+    const stops = this.#stops
+    this.#stops = []
+    await Promise.all(stops.map((stop) => stop()))
+    await this.#adapter.close?.()
+  }
+}
+
+export interface FailedJob extends AdapterJob {
+  queue: string
+  error: unknown
+}
+
+interface MemoryJob extends AdapterJob {
+  backoff: number
+}
+
+interface MemoryQueue {
+  waiting: MemoryJob[]
+  running: Set<Promise<void>>
+  consumer: { concurrency: number; handler: (job: AdapterJob) => Promise<void> } | undefined
+}
+
+/**
+ * Keeps jobs in this process's memory: for development, tests and single-process apps that
+ * can lose queued work on a restart.
+ */
+export class MemoryQueueAdapter implements QueueAdapter {
+  /** Jobs that used up their attempts, newest last. At most 1000 are kept. */
+  readonly failed: FailedJob[] = []
+  readonly #queues = new Map<string, MemoryQueue>()
+  readonly #timers = new Set<ReturnType<typeof setTimeout>>()
+  readonly #ids = new Set<string>()
+  #idle: Array<() => void> = []
+  #next = 1
+
+  async add(
+    queue: string,
+    payload: unknown,
+    options: Required<QueueDefaults> & Pick<AddOptions, 'delay' | 'id'>,
+  ) {
+    const id = options.id ?? String(this.#next++)
+    if (this.#ids.has(id)) return { id }
+    this.#ids.add(id)
+    const job: MemoryJob = {
+      id,
+      payload: structuredClone(payload),
+      attempt: 0,
+      attempts: options.attempts,
+      backoff: options.backoff,
+    }
+    this.#enqueue(queue, job, options.delay ?? 0)
+    return { id }
+  }
+
+  async consume(
+    queue: string,
+    options: Required<ConsumeOptions>,
+    handler: (job: AdapterJob) => Promise<void>,
+  ) {
+    const state = this.#queue(queue)
+    state.consumer = { concurrency: options.concurrency, handler }
+    this.#pump(queue)
+    return async () => {
+      state.consumer = undefined
+      await Promise.all([...state.running])
+    }
+  }
+
+  async close(): Promise<void> {
+    for (const timer of this.#timers) clearTimeout(timer)
+    this.#timers.clear()
+  }
+
+  /** Resolves when nothing is waiting, delayed or running. For tests: `await adapter.idle()`. */
+  idle(): Promise<void> {
+    if (this.#isIdle()) return Promise.resolve()
+    return new Promise((resolve) => this.#idle.push(resolve))
+  }
+
+  /** Jobs waiting for a consumer or a delay, per queue. */
+  size(queue: string): number {
+    return this.#queues.get(queue)?.waiting.length ?? 0
+  }
+
+  #queue(name: string): MemoryQueue {
+    let state = this.#queues.get(name)
+    if (!state) {
+      state = { waiting: [], running: new Set(), consumer: undefined }
+      this.#queues.set(name, state)
+    }
+    return state
+  }
+
+  #enqueue(queue: string, job: MemoryJob, delay: number): void {
+    if (delay <= 0) {
+      this.#queue(queue).waiting.push(job)
+      this.#pump(queue)
+      return
+    }
+    const timer = setTimeout(() => {
+      this.#timers.delete(timer)
+      this.#enqueue(queue, job, 0)
+    }, delay)
+    this.#timers.add(timer)
+  }
+
+  #pump(queue: string): void {
+    const state = this.#queue(queue)
+    while (state.consumer && state.running.size < state.consumer.concurrency && state.waiting.length > 0) {
+      const job = state.waiting.shift()!
+      const { handler } = state.consumer
+      job.attempt++
+      const run = handler({ id: job.id, payload: job.payload, attempt: job.attempt, attempts: job.attempts })
+        .then(
+          () => void this.#ids.delete(job.id),
+          (error: unknown) => {
+            if (!(error instanceof UnrecoverableJobError) && job.attempt < job.attempts) {
+              this.#enqueue(queue, job, job.backoff * 2 ** (job.attempt - 1))
+              return
+            }
+            this.#ids.delete(job.id)
+            this.failed.push({
+              queue,
+              id: job.id,
+              payload: job.payload,
+              attempt: job.attempt,
+              attempts: job.attempts,
+              error,
+            })
+            if (this.failed.length > 1000) this.failed.shift()
+          },
+        )
+        .finally(() => {
+          state.running.delete(run)
+          this.#pump(queue)
+          if (this.#isIdle()) {
+            for (const resolve of this.#idle.splice(0)) resolve()
+          }
+        })
+      state.running.add(run)
+    }
+  }
+
+  #isIdle(): boolean {
+    if (this.#timers.size > 0) return false
+    for (const state of this.#queues.values()) {
+      if (state.running.size > 0 || (state.consumer && state.waiting.length > 0)) return false
+    }
+    return true
+  }
+}
+
+export function memoryQueue(): MemoryQueueAdapter {
+  return new MemoryQueueAdapter()
+}
+
+export interface QueuesOptions {
+  /** Default: `memoryQueue()`. Use `bullmq()` from `hino/queue/bullmq` for Redis. */
+  adapter?: QueueAdapter
+}
+
+/**
+ * Enables `Queues` and `@Consume`: `createApp({ plugins: [queues({ adapter })] })`.
+ * Consumers start after bootstrap hooks. On close they stop taking jobs and running jobs are awaited.
+ */
+export function queues(options: QueuesOptions = {}): Plugin {
+  const service = new Queues(options.adapter ?? memoryQueue())
+  return {
+    name: 'queues',
+    providers: [{ provide: Queues, useValue: service }],
+    setup: (app) => service._collect(app),
+    start: () => service._start(),
+    stop: () => service._stop(),
+  }
+}

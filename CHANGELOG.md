@@ -2,6 +2,12 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.4.0
+
+- `hino/queue`: typed queues with `createQueue`, `Queues.add` and `@Consume`, payload
+  validation on both sides, retries with backoff, and an in-memory adapter.
+- `hino/queue/bullmq`: adapter that stores jobs in Redis with BullMQ.
+
 ## 0.3.0
 
 - `hino/openapi`: an OpenAPI 3.1 document generated from the route table, the `@ApiTags`,

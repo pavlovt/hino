@@ -3,3 +3,4 @@
 allowBuilds:
   esbuild: false
   "@swc/core": false
+  msgpackr-extract: false

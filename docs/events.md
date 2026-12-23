@@ -57,4 +57,4 @@ off() // stop listening
 
 Events stay inside one process and are not stored: if the process stops before a listener
 runs, the event is gone. For work that must survive a restart or run on another machine,
-use a queue.
+use a [queue](queues.md).
