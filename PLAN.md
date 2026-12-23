@@ -8,25 +8,50 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts, guards,
-lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
-the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
-Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17, 0.16.0 for M19, 0.17.0 for M23, 0.18.0 for M11, 0.19.0 for M12, 0.17.0 for M23, 0.20.0 for M24, 0.21.0 for M25.
-M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
-M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 is done (0.18.0). M12 is done (0.19.0).
-M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
-M13 is done (0.7.0). M14 is done (0.10.0). M15 is done (0.11.0). M16 is done (0.12.0). M17 is done (0.15.0). M19 is done (0.16.0). M18 is not started.
-M20 (examples for coding agents) was added the same day and is done with M9 (0.9.0).
-M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is done.
-It has no version of its own.
-M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`, a
-repository layer for Drizzle) were added the same day. M22 is done (0.13.0), and so is
-`Plugin.middleware`, which was added to it afterwards (0.14.0). M23 is done (0.17.0).
-M24 (`hino/auth`, who the caller is) and M25 (`hino/better-auth`) were added the same day.
-M24 is done (0.20.0). M25 is done (0.21.0).
-The site section was last generated before 0.6.0: the guides added since (streaming,
-middleware, Hino for agents), the examples and the new llms files are not on the site yet.
+Status on 2026-12-23, at 0.23.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. Open: publishing to npm (nothing is
+published, and it waits for a go-ahead), a benchmark against Nest, and M18. The list is
+under "Open items from finished milestones".
+
+When each milestone was added, all on 2026-12-23 after M0 to M8:
+
+- M9 to M12: docs for coding agents, streaming, BraceML views, MCP.
+- M13 to M19: gaps found in a review of the code.
+- M20: examples for coding agents.
+- M21: a guide and an example for Drizzle and Drizzle Kit.
+- M22 and M23: plugin additions with a guide for writing a plugin, and `hino/drizzle`, a
+  repository layer for Drizzle.
+- M24 and M25: `hino/auth` (who the caller is) and `hino/better-auth`.
+- M26: database additions (concurrency, writes by filter, batches).
+
+The version follows the milestones:
+
+| Version | What it holds |
+| --- | --- |
+| 0.5.0 | M0 to M8: core, HTTP, contracts, guards, lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client |
+| 0.6.0 | Hono 5 |
+| 0.7.0 | M13 |
+| 0.8.0 | M10 |
+| 0.9.0 | M9 and M20 |
+| 0.10.0 | M14 |
+| 0.11.0 | M15 |
+| 0.12.0 | M16 |
+| 0.13.0 | M22 |
+| 0.14.0 | `Plugin.middleware`, added to M22 afterwards |
+| 0.15.0 | M17 |
+| 0.16.0 | M19 |
+| 0.17.0 | M23 |
+| 0.18.0 | M11 |
+| 0.19.0 | M12 |
+| 0.20.0 | M24 |
+| 0.21.0 | M25 |
+| 0.21.1, 0.21.2, 0.22.0 | Fixes from a review, a security review and an audit of the whole project |
+| 0.23.0 | M26 |
+
+M21 has no version of its own.
+
+The site section was generated at 0.23.0 on 2026-12-23: every guide, the examples, the
+changelog and the llms files are on the site.
 
 ## Context
 
@@ -1961,8 +1986,8 @@ relations in one call. A transaction does the last one.
 ### Open items from finished milestones
 
 - `bench/` compares Hino with plain Hono only; the comparison with Nest is missing.
-- CI now runs `pnpm test:e2e` and Node 26 (added with M9). Neither has run on GitHub yet:
-  check the first run after the next push.
+- CI runs `pnpm test:e2e`, Node 26 and the `postgres` job, and all of them pass on GitHub
+  (run of 2026-12-23, at 0.23.0).
 - 0.1.0 was never published to npm; publishing still waits for a go-ahead.
 
 ### Order of the open milestones
