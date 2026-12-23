@@ -1491,8 +1491,8 @@ guide until step 1 has its answers.
 
 ```ts
 // auth.ts
+import { drizzleAdapter } from '@better-auth/drizzle-adapter/relations-v2' // step 1
 import { betterAuth } from 'better-auth'
-import { drizzleAdapter } from 'better-auth/adapters/drizzle' // the path: see step 1
 import { admin } from 'better-auth/plugins'
 import { sessionKey } from 'hino/better-auth'
 
@@ -1546,6 +1546,75 @@ Built in this order. Step 1 decides whether the rest keeps this shape.
    - The version for the peer range. The pages state none.
    - The database for the tests: PGlite through Drizzle, as in M21, or an adapter of
      better-auth's own.
+   - **Done on 2026-12-23**, in a scratch project outside the repository: better-auth
+     1.7.31 (the `latest` tag), Hono 5.0.5, `drizzle-orm` 1.0.0-rc.6 on PGlite 0.6.4,
+     TypeScript 7.1.2, Node 26. Hino itself was not in it; `examples/better-auth` is the
+     first run with Hino. The shape above holds. The answers, in the order of the
+     questions:
+     - **Drizzle 1.0: yes, through the adapter's second entry point.**
+       `@better-auth/drizzle-adapter/relations-v2` takes the tables from the `relations`
+       of the database, so M21's `Database` is passed as it is, with no `schema` option.
+       With `advanced: { database: { joins: true } }` a session read is one query and
+       not two; that needs a `session.user` relation, and without it the read throws
+       "Failed to get session". `better-auth` does not export this entry point, so the
+       application adds `@better-auth/drizzle-adapter` beside `better-auth`. The first
+       entry point, `better-auth/adapters/drizzle` (the same code as the package's root),
+       also works on rc.6, but only with `schema: tables`: without it sign-up fails with
+       "Drizzle schema mismatch", and with joins it fails with `Unknown relational filter
+       field: "queryChunks"`, because it writes the filters of Drizzle 0.x.
+       better-auth's own peer range is `drizzle-orm ^0.45.2 || >=1.0.0-rc.1 <2.0.0`.
+     - **Cookies: yes, and only with `returnHeaders`.** The call returns `{ headers,
+       response }`. `headers` is empty for an ordinary read. It has the session cookie
+       again when the session was extended (`updateAge`), and the cache cookie when the
+       cookie cache was built again. Without `returnHeaders` both are lost, so step 4
+       stays as written. No cookie, or a wrong one, gives `response: null` and no error.
+       Queries for one read: 2, or 1 with joins; 3 when the session is extended; 0 with a
+       valid cookie cache. A bearer token and no cookie: the same read, 2 queries.
+     - **The base path: from `await auth.$context`.** `auth.options` is what the
+       application passed, in its type too, so a path that was not set is `undefined`
+       there. `(await auth.$context).options.basePath` always has it, `/api/auth` by
+       default. `$context.baseURL` is empty when no `baseURL` is configured, so it is not
+       the place to read it. No option is needed. A path that better-auth does not know
+       under the base is its own 404.
+     - **The type: yes.** `ReturnType<typeof makeAuth>['$Infer']['Session']` has
+       `user.role` and `user.banned` with `admin()`, the fields of
+       `user.additionalFields`, and `session.impersonatedBy`; without `admin()`,
+       `user.role` does not compile. `roles: ({ user }) => ...` gets that type from the
+       `auth` function with no generic written. The plugin needs no type from
+       better-auth for this: an interface of its own with `handler`, `api.getSession`,
+       `$context` and `$Infer` accepts the instance.
+     - **`isAPIError`: yes, with one correction.** `error.status` is a name
+       (`'UNAUTHORIZED'`), the number is `error.statusCode`. `error.message` is the text
+       and `error.body` is `{ message, code }`, the same JSON that the route sends.
+       `instanceof APIError` held too, with one copy of `better-call` installed.
+       better-auth writes a warning to its own logger for a failed sign-in; its `logger`
+       option is where the application points that at Hino's.
+     - **Nothing to close.** The instance is `handler`, `fetch`, `api`, `options`,
+       `$context` and `$ERROR_CODES`. The database is the application's. Telemetry is
+       off unless `telemetry.enabled` is set.
+     - **Its own limits.** A rate limit is on only when `NODE_ENV` is `production` when
+       the module is loaded: 100 requests in 10 seconds for an address, fewer for
+       sign-in (of 8 wrong sign-ins, 5 were answered 429). It is kept in memory, so
+       with more than one instance (M17) it needs better-auth's `rateLimit.storage`.
+       It has no limit on the body: a 5 MB body was read and then refused by validation.
+       A `POST` with a foreign `Origin` is a 403, and the trusted origins default to the
+       origin of `baseURL`, so its routes need no `csrf()`.
+     - **The version:** 1.7.31 is the only one that was run. The peer range is
+       `>=1.7.0 <2.0.0`.
+     - **A database for tests: either.** `memoryAdapter(store)` from
+       `better-auth/adapters/memory` signs up and reads a session with `admin()` and no
+       database at all, and PGlite through Drizzle is what the probe ran on. The example
+       uses PGlite, because it also tests the migrations. `better-auth/test` exists and
+       imports Vitest; it was not tried.
+     - **Also found.** A new user's `role` is `'user'`. The session cookie is
+       `better-auth.session_token`, and `__Secure-better-auth.session_token` when
+       `baseURL` is https; `$context.authCookies.sessionToken.name` has the name, which
+       the OpenAPI `securitySchemes` entry needs. `userHasPermission` with a `userId`
+       is one query.
+     - **What changes in the steps below:** step 3 reads the base path from `$context`
+       and puts Hono's `bodyLimit()` in front of better-auth's routes (a `bodyLimit`
+       option, 1 MB by default); step 6 uses `statusCode` and keeps `code`; the guide
+       in step 8 names the rate limit's two conditions.
 2. **The plugin.** `betterAuthPlugin({ auth, roles? })`. `auth` is a function that runs in
    an injection context at boot, and its result is the value of the token `BetterAuth`,
    for a service that calls `auth.api.*`. A function and not an instance, because the
@@ -1554,7 +1623,9 @@ Built in this order. Step 1 decides whether the rest keeps this shape.
    of its own. The plugin registers M24's authenticator and roles rule, so `auth()` is not
    listed beside it.
 3. **Routes.** In `setup`: `app.hono.on(['GET', 'POST'], basePath + '/*', (c) =>
-   auth.handler(c.req.raw))`. They are outside the application's prefix, guards and route
+   auth.handler(c.req.raw))`, with the base path from `await auth.$context` and Hono's
+   `bodyLimit()` in front (the `bodyLimit` option, 1 MB by default, `false` for none),
+   because better-auth reads a body of any size. They are outside the application's prefix, guards and route
    table on purpose: better-auth's client and its callback URLs are built from its own
    base path, and its routes decide access themselves. So `requireGuards` does not look
    at them, and the boot log gets one line with the path. The application's middleware
@@ -1572,8 +1643,9 @@ Built in this order. Step 1 decides whether the rest keeps this shape.
 5. **Roles.** The default `roles` is `user.role` split at commas, which is how better-auth's
    `admin()` plugin stores it, and no roles when the field is absent. So `@Roles('admin')`
    works once `admin()` is listed. The `roles` option replaces the rule.
-6. **Errors.** `mapError` turns an `APIError` into an `HttpException` with the same status
-   and message, found with `isAPIError`. So a service that calls `auth.api.banUser()`
+6. **Errors.** `mapError` turns an `APIError` into an `HttpException` with its `statusCode`
+   and message, and better-auth's `code` as a field of the problem, found with
+   `isAPIError`. So a service that calls `auth.api.banUser()`
    needs no `try`.
 7. **Tests.** Sign up and sign in through the mounted routes; a guarded route with the
    cookie, without it, and with a bearer token; `@Roles('admin')` with a member and with
@@ -1587,9 +1659,10 @@ Built in this order. Step 1 decides whether the rest keeps this shape.
    `@Roles('admin')`, the schema generated by better-auth's CLI and migrated with Drizzle
    Kit as in M21, and a test through `app.request` with the cookie. The guide lists what
    stays the application's: `cors()` on the app with `credentials: true` and an explicit
-   origin, and the same origin again in better-auth's `trustedOrigins`; `bodyLimit`, which
-   covers controller routes only; and the `securitySchemes` entry for the OpenAPI
-   document. `docs/coming-from-nest.md` gets the rows for the community package
+   origin, and the same origin again in better-auth's `trustedOrigins`; the rate limit,
+   which is on in production only and counts for one instance unless it is given a
+   storage; and the `securitySchemes` entry for the OpenAPI document, with the cookie's
+   name from the instance. `docs/coming-from-nest.md` gets the rows for the community package
    `@thallesp/nestjs-better-auth`: its `AuthGuard` is `SignedIn`, `@AllowAnonymous()` is
    `@Public()`, `@Session()` is `Session.get(c)`, and `@OptionalAuth()` is the answer of
    M24's step 1.
