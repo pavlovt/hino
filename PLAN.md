@@ -3,6 +3,8 @@
 Status on 2026-12-23: M0 to M5 are done (core, HTTP, contracts, guards, lifecycle, Node,
 testing, config, schedule, events), with docs and the site section. Next is M6 (OpenAPI).
 Nothing is published to npm; the version stays 0.1.0 until the first release.
+M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23
+and are not started.
 
 ## Context
 
@@ -26,6 +28,14 @@ Decisions already made:
   npm publishing).
 - **Name:** Hino, npm package `hino` (unpublished on npm on 2026-12-23; trademarks not
   checked, and Hino is also a truck maker's brand).
+- **AI support:** three things, chosen because routes already exist as data with schemas
+  and guards: docs that coding agents can read (M9), streamed responses (M10), and an MCP
+  plugin that exposes chosen routes as tools (M12). No model client, agent framework,
+  vector search or retrieval: the provider SDKs do that, and a client is one `useFactory`
+  provider.
+- **Views:** server-rendered HTML with [BraceML](https://github.com/pavlovt/braceml),
+  through Nest's `@Render` (M11). The core knows only a one-method renderer interface, so
+  another engine can be plugged in.
 
 ## Target API
 
@@ -59,6 +69,42 @@ const app = await createApp({ controllers: [UserController], guards: [], provide
 await listen(app, { port: 3000 }) // app.hono is a plain Hono instance
 ```
 
+Streams, views and tools (M10 to M12):
+
+```ts
+import { Render, Sse } from 'hino'
+import { braceml } from 'hino/braceml'
+import { mcp, Tool } from 'hino/mcp'
+
+@Controller('posts')
+class PostController {
+  private posts = inject(PostService)
+
+  @Get()
+  @Render('posts/list') // views/posts/list.braceml; the returned value is the view's data
+  list() {
+    return { posts: this.posts.all() }
+  }
+
+  @Tool({ description: 'Find a post by id' }) // the same route, also an MCP tool
+  @Get(':id', byId)
+  get({ params }: Input<typeof byId>) {
+    return this.posts.find(params.id)
+  }
+
+  @Sse()
+  @Post(':id/summary', byId)
+  async *summary({ params }: Input<typeof byId>) {
+    for await (const text of this.posts.summarise(params.id)) yield { text } // one event per value
+  }
+}
+
+const app = await createApp({
+  controllers: [PostController],
+  plugins: [braceml({ views: './views' }), mcp({ path: '/mcp' })],
+})
+```
+
 ### Nest names kept, and where Hino differs
 
 | Area | Same name as Nest | Different from Nest |
@@ -70,6 +116,9 @@ await listen(app, { port: 3000 }) // app.hono is a plain Hono instance
 | Lifecycle | `OnApplicationBootstrap`, `OnApplicationShutdown` | No module-level hooks |
 | Jobs | `@Cron`, `@Interval`, `@Timeout`, `@OnEvent` | Queue consumers are method decorators (`@Consume`) |
 | OpenAPI | `@ApiTags`, `@ApiOperation`, `@ApiResponse` | Document is built from the route schemas, not from DTO classes |
+| Streaming | `@Sse` | Goes with any method decorator; the handler returns an async iterable, not an Observable |
+| Views | `@Render` | The engine is a plugin (`hino/braceml`), not `app.setViewEngine`; view names are checked at boot |
+| AI tools | (none in Nest) | `@Tool` exposes a route over MCP (`hino/mcp`) |
 
 Not in v1: modules, pipes, interceptors, parameter decorators, ORM, CLI generators,
 WebSockets, OpenTelemetry, non-Node adapters.
@@ -89,16 +138,27 @@ WebSockets, OpenTelemetry, non-Node adapters.
 - **Registration** (`src/http/router.ts`): for each route, build the handler chain once
   and call `hono.on(method, path, ...chain)`. Steps that are not configured (guards,
   validation, response filtering) are not added to the chain at all.
+- **Response kinds:** a route sends JSON unless it says otherwise. `@Sse()` and
+  `@Render()` each replace the last step of the chain at registration, so a route without
+  them pays nothing. `@Render` needs a `ViewRenderer` (`render(name, data, globals)`),
+  which a plugin provides under the `VIEW_RENDERER` token; boot fails when a route names
+  a view and no renderer is provided.
 - **Route table:** `app.routes()` returns method, path, controller, handler, guards,
-  metadata and schemas. OpenAPI, the route audit and the typed client all read from it.
-- **Plugins:** schedule, events, queues and OpenAPI attach through
-  `createApp({ plugins: [...] })`, so the core never imports them.
+  metadata and schemas. OpenAPI, the route audit, MCP tools and the typed client all read
+  from it.
+- **Plugins:** schedule, events, queues, OpenAPI, MCP and the BraceML renderer attach
+  through `createApp({ plugins: [...] })`, so the core never imports them.
 - **Reused from Hono, not rebuilt:** routers, `Context`, `HTTPException` (also honoured by
   the error renderer), `hono/request-id`, all existing middleware via `@Use`,
-  `@hono/node-server` for serving, `@hono/swagger-ui` for the docs page.
+  `@hono/node-server` for serving and for a site's static files, `hono/streaming` under
+  `@Sse`, `@hono/swagger-ui` for the docs page.
+- **Reused from BraceML, not rebuilt:** `createRenderer` from `@braceml/html/node` already
+  has the shape `render(name, data, globals)`, with layouts, components and a compile
+  cache. `hino/braceml` wraps it and adds nothing to the language.
 - **Schemas:** `@standard-schema/spec` types only, so zod, valibot and arktype all work.
-  JSON Schema for OpenAPI comes from the library's Standard JSON Schema support where it
-  exists, else from a converter the user passes.
+  JSON Schema for OpenAPI and MCP comes from the library's Standard JSON Schema support
+  where it exists, else from a converter the user passes. One module does the conversion
+  for both.
 
 ## Repository layout
 
@@ -112,8 +172,10 @@ src/
   metadata.ts
   app.ts              createApp, App (hono, fetch, routes(), get(), close())
   config.ts           createConfig(schema): env validated at boot
+  json-schema.ts      Standard Schema -> JSON Schema, for openapi/ and mcp/
   di/                 container.ts  inject.ts  tokens.ts  decorators.ts
   http/               decorators.ts  router.ts  input.ts  response.ts  guards.ts  exceptions.ts
+                      sse.ts  render.ts
   vite/               decorators() plugin for Vite 8 / Vitest 5      -> hino/vite
   node/               listen(), graceful shutdown, health            -> hino/node
   testing/            createTestApp({ overrides })                   -> hino/testing
@@ -122,10 +184,12 @@ src/
   openapi/            createOpenApiDocument, @Api* decorators         -> hino/openapi
   queue/              createQueue, @Consume, memory + BullMQ          -> hino/queue
   client/             createClient<Controllers>                       -> hino/client
+  braceml/            braceml() plugin over @braceml/html             -> hino/braceml
+  mcp/                mcp() plugin, @Tool, tools(app)                 -> hino/mcp
 test/                 mirrors src/, plus types/ and toolchains/
-examples/             basic-api/  jobs/
+examples/             basic-api/  jobs/  site/  mcp/
 bench/                plain Hono vs Hino vs Nest
-docs/                 guides in Markdown
+docs/                 guides in Markdown and llms.txt, shipped in the npm package
 .github/workflows/ci.yml
 ```
 
@@ -166,7 +230,9 @@ protection, jobs stopped and awaited on shutdown; in-process `EventBus` and `@On
 `ScheduleAdapter` interface kept runtime-neutral. **0.2.0.**
 
 **M6. OpenAPI.** OpenAPI 3.1 document from the route table, built lazily and cached;
-`@ApiTags/@ApiOperation/@ApiResponse`; docs page via `@hono/swagger-ui`. **0.3.0.**
+`@ApiTags/@ApiOperation/@ApiResponse`; docs page via `@hono/swagger-ui`. The Standard
+Schema to JSON Schema conversion goes in its own module, because M12 uses it too.
+**0.3.0.**
 
 **M7. Queues.** `createQueue<T>(name, schema)`, `@Consume`, in-memory adapter for dev and
 tests, BullMQ adapter as an optional peer dependency. **0.4.0.**
@@ -177,6 +243,70 @@ written from `app.routes()`. Least certain part of the design; prototype first, 
 back to generating the client from the OpenAPI document if the types prove fragile.
 **0.5.0.**
 
+M9 to M12 were added on 2026-12-23. Their numbers are not their order: M9 to M11 need
+only what is already built, so any of them can be done before M6 to M8, and M9 should be
+in the first release; M12 needs the JSON Schema module from M6. They have no version
+numbers of their own: each is a minor version once 0.1.0 is released.
+
+**M9. Docs for coding agents.** Agents know Nest and will write `@Body()`, constructor
+injection and `@Module`, because Hino uses Nest's names.
+
+- `docs/llms.txt`, also written to the website by `scripts/website.mjs`.
+- A "Hino for agents" page that lists every difference from Nest, built on
+  `docs/coming-from-nest.md`.
+- The guides included in the npm package (`files` in `package.json`), so an agent can read
+  them in `node_modules`.
+- Error messages for the mistakes a Nest habit causes (a class injected without
+  `@Injectable()`, `inject()` called outside construction, a controller not passed to
+  `createApp`) that say what to write instead.
+
+**M10. Streaming.** `@Sse()` on a route of any method. The handler returns an async
+iterable, usually an async generator; each yielded value is sent as one JSON `data:`
+event, and `sse({ event, id, data })` yields a named one. The status is 200, also for
+POST. The `response` schema, when given, is applied to each event. A client that
+disconnects ends the iteration, so the generator's `finally` runs. On shutdown, open
+streams get an abort signal when `close()` starts and are ended after a short grace
+period; today an open stream holds `listen()`'s shutdown for the whole `shutdownTimeout`
+and is then cut. A handler can still return a `Response` built with `hono/streaming`.
+
+**M11. Views with BraceML.** In the core: `@Render('posts/list')` makes the handler's
+return value the view's data and the response `text/html`, plus the `ViewRenderer`
+interface and the `VIEW_RENDERER` token. In `hino/braceml`:
+`braceml({ views, components, globals })` wraps `createRenderer` from
+`@braceml/html/node`, with `@braceml/html` as an optional peer dependency.
+
+- `globals` may be a function of the Hono `Context`, for per-request values such as the
+  signed-in user.
+- Every view named by `@Render` is compiled at boot, so a missing view or a syntax error
+  fails boot, not the first request. This needs a call in BraceML's renderer that
+  compiles a view without rendering it; add it there if it is missing.
+- Errors render a view (`errorViews: { 404: 'not-found', default: 'error' }`) with the
+  problem details as data, when the route has `@Render` or no route matched and the
+  request accepts `text/html`. API routes keep problem+json.
+- HTML routes are left out of OpenAPI, the typed client and MCP.
+- Limits that come from BraceML: output is one string (no streaming), templates are
+  trusted code, and the renderer reads files, so it is Node-only until views are
+  precompiled.
+- Example `examples/site`, and a Hino section in BraceML's server guide.
+
+**M12. MCP.** `hino/mcp`: `mcp({ path: '/mcp', name, version })` serves a Model Context
+Protocol endpoint (Streamable HTTP) with the routes marked
+`@Tool({ name?, description })`.
+
+- Opt-in per route: nothing is exposed by default.
+- A tool call is turned into a request and sent through `app.fetch` with the caller's
+  `Authorization` header, so middleware, guards, validation and the response filter run
+  exactly as over HTTP, and `requireGuards` covers tools.
+- Input schema: `params`, `query` and `body` merged into one object; a name used in two of
+  them fails boot. `headers` are not tool input. `response` becomes the output schema.
+- Annotations come from the method: `GET` is read-only, `DELETE` is destructive.
+- A failed call comes back as a tool error that carries the problem details.
+- `tools(app)` returns the same list (name, description, JSON Schema, `execute`) for an
+  LLM SDK's tool runner in the same process.
+- Transport: check `@hono/mcp` and the official `@modelcontextprotocol/sdk` first, as an
+  optional peer dependency; write one only if neither fits.
+- Example `examples/mcp`.
+
 ## Performance rules
 
 - No scanning and no reflection: controllers are listed explicitly, metadata is read once.
@@ -184,6 +314,7 @@ back to generating the client from the OpenAPI document if the types prove fragi
   request scope.
 - The per-route chain is assembled at registration; an unconfigured feature costs nothing.
 - Response filtering can be switched off per app for hot paths.
+- Views are compiled at boot; a request only runs the compiled function.
 - `bench/` tracks requests per second against plain Hono for three routes (no schema,
   validated body, guarded). Target: within 10% of plain Hono on the no-schema route.
 
@@ -203,4 +334,14 @@ back to generating the client from the OpenAPI document if the types prove fragi
   real service.
 - **Jobs (M5):** fake timers prove a cron fires, does not overlap, and stops on shutdown.
 - **OpenAPI (M6):** generated document validates against the OpenAPI 3.1 schema.
+- **Agent docs (M9):** `npm pack` lists the guides and `llms.txt`; every link in
+  `llms.txt` resolves.
+- **Streaming (M10):** a test reads the events from `app.request()`; aborting the request
+  runs the generator's `finally`; `close()` ends an open stream within the grace period.
+- **Views (M11):** a page rendered through `app.request()`; boot fails for a view that
+  does not exist; a `NotFoundException` on an HTML route renders the error view with
+  status 404.
+- **MCP (M12):** a client from the official SDK lists the tools and calls one; a guarded
+  tool without credentials is refused; invalid input comes back as a tool error; a route
+  without `@Tool` is not listed.
 - **Benchmark:** `pnpm bench` prints the comparison table; result recorded in the README.
