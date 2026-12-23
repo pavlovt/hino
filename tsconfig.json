@@ -11,7 +11,11 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "types": ["node"],
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "hino": ["./src/index.ts"],
+      "hino/*": ["./src/*/index.ts"]
+    }
   },
   "include": ["src", "test", "examples", "bench"]
 }
