@@ -28,7 +28,7 @@ const plain = (markdown) => markdown.replaceAll('`', '');
 
 const highlighter = await createHighlighter({
   themes: ['github-light', 'github-dark'],
-  langs: ['ts', 'json', 'powershell', 'markdown'],
+  langs: ['ts', 'json', 'powershell', 'markdown', 'sql'],
 });
 
 function highlight(code, info) {
@@ -45,12 +45,18 @@ function highlight(code, info) {
 /** The ids that GitHub gives headings, so that links work in both places. */
 const anchor = (title) => title.toLowerCase().replace(/[^\w\- ]/g, '').replaceAll(' ', '-');
 
+/** A link from a guide to a file of an example, as it is written in docs/. */
+const EXAMPLE_FILE = /^\.\.\/examples\/([\w-]+)\/(?:app(?:\.test)?\.ts|README\.md)$/;
+
 /** Where a link written in a docs page leads on the site, seen from that page. */
 function rewrite(href, page) {
+  const up = page === 'README' ? '' : '../';
+  // A file of an example: on the site an example is one markdown page with its files.
+  const example = EXAMPLE_FILE.exec(href);
+  if (example) return `${up}../examples/${example[1]}.md`;
   const found = /^([\w-]+)\.md(#.*)?$/i.exec(href);
   if (!found) return href;
   const [, name, hash = ''] = found;
-  const up = page === 'README' ? '' : '../';
   return `${up}${name === 'README' ? '' : `${name}/`}${hash}` || './';
 }
 
@@ -166,7 +172,8 @@ const changelog = { title: 'Changelog', name: 'changelog' };
 sections.find((section) => section.title === 'Reference').pages.push(changelog);
 const pages = sections.flatMap((section) => section.pages);
 
-const changelogMarkdown = () => read('CHANGELOG.md');
+// It links to the guides from the root of the repository, and the page is among the guides.
+const changelogMarkdown = () => read('CHANGELOG.md').replace(/\]\(docs\/([\w-]+\.md)/g, ']($1');
 
 function sidebar(current) {
   const up = current === 'README' ? '' : '../';
@@ -310,12 +317,18 @@ for (const { name } of pages) write(`docs/${name}/index.html`, docsPage(name));
 
 // The markdown of each page, next to its folder, and llms.txt and llms-full.txt for AI assistants.
 const SITE_DOCS = `${ORIGIN}projects/hino/docs/`;
-const markdownOf = (name) => (name === 'changelog' ? changelogMarkdown() : read(`docs/${name}.md`));
+const SITE_EXAMPLES = `${ORIGIN}projects/hino/examples/`;
+const markdownOf = (name) =>
+  name === 'changelog'
+    ? changelogMarkdown()
+    : read(`docs/${name}.md`).replace(
+        /\]\(\.\.\/examples\/([\w-]+)\/(?:app(?:\.test)?\.ts|README\.md)\)/g,
+        `](${SITE_EXAMPLES}$1.md)`,
+      );
 write('docs/README.md', markdownOf('README'));
 for (const { name } of pages) write(`docs/${name}.md`, markdownOf(name));
 
 // The examples: each as one markdown page with its files, and their index by task.
-const SITE_EXAMPLES = `${ORIGIN}projects/hino/examples/`;
 for (const example of examples()) write(`examples/${example.name}.md`, exampleMarkdown(example));
 write(
   'examples/README.md',
