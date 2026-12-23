@@ -25,6 +25,8 @@ M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the sam
 are not started. M13 is the next milestone to build, after the move to Hono 5; see "Order
 of the open milestones".
 M20 (examples for coding agents) was added the same day and is not started. It goes with M9.
+M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is not
+started. It comes right after M20.
 
 ## Context
 
@@ -146,6 +148,8 @@ WebSockets, OpenTelemetry, non-Node adapters.
 Three later milestones come close to this list without changing it. Injectable middleware
 (M13) does the work of an interceptor but is Hono middleware, not a new kind of class. The
 starter (M19) is a template to copy, not a generator. Other runtimes (M18) are after v1.
+The database guide (M21) shows Drizzle as one provider and adds no code to `src/`, so
+"ORM" stays on the list.
 
 ## Architecture
 
@@ -321,6 +325,7 @@ examples/             README.md (index by task), basic-api/, and one folder per 
                       controllers/  validation/  dependency-injection/  guards/  auth-jwt/
                       middleware/  errors/  config/  lifecycle/  testing/  jobs/  events/
                       queues/  openapi/  client/  streaming/  site/  mcp/
+                      and drizzle/ (M21), with its schema, Drizzle Kit config and migrations
                       shipped in the npm package
 bench/                plain Hono vs Hino vs Nest
 docs/                 guides in Markdown, llms.txt and llms-full.txt, shipped in the npm package
@@ -578,6 +583,167 @@ place where it looks: the installed package. Today there is one example,
   to M17, added to an existing folder when the feature belongs to it (cookies in
   `validation`, multi-providers in `dependency-injection`).
 
+M21 was added on 2026-12-23. It needs M20's shape for examples and one part of M13, so it
+comes right after M20. It adds no feature, so it has no version of its own.
+
+**M21. Database: Drizzle and Drizzle Kit.** A guide (`docs/database.md`) and an example
+(`examples/drizzle`). No code in `src/` and no `hino/drizzle`: a database is one provider,
+and Drizzle needs nothing from Hino. What is missing is the answer to "where does the
+database go". An agent that knows Nest looks for `TypeOrmModule.forRoot()` and
+`@InjectRepository()`, finds nothing, and invents a module.
+
+Checked on 2026-12-23: on npm, `drizzle-orm` 0.45.4 and `drizzle-kit` 0.31.11 are `latest`
+and 1.0.0-rc.6 is `rc`; Drizzle's own documentation already describes 1.0. The guide and
+the example are written for 1.0, and the example pins the `rc` versions until 1.0 is
+`latest`. The guide ends with a short section for 0.x, where three things differ: the
+migrations folder (`meta/_journal.json` and numbered `.sql` files; `drizzle-kit up`
+converts it), the Zod schemas (the `drizzle-zod` package, not `drizzle-orm/zod`), and
+relations. Drizzle 1.0 needs Node 22.12 or later within Node 22, the same minimum that
+the move to Hono 5 gives Hino.
+
+The parts, as a sketch that has not been compiled:
+
+```ts
+// schema.ts: tables only. Drizzle Kit loads this file by itself, outside the application.
+export const users = pgTable('users', {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  email: text().notNull().unique(),
+  name: text().notNull(),
+  passwordHash: text('password_hash').notNull(),
+})
+
+// drizzle.config.ts: read by Drizzle Kit only.
+export default defineConfig({
+  dialect: 'postgresql',
+  schema: './schema.ts',
+  out: './migrations',
+  dbCredentials: { url: process.env.DATABASE_URL! },
+})
+
+// database.ts: the one provider. A class, so that it has the health and shutdown hooks.
+@Injectable()
+export class Database implements HealthIndicator, OnApplicationShutdown {
+  readonly db = drizzle(inject(Env).DATABASE_URL)
+
+  async checkHealth() {
+    await this.db.execute(sql`select 1`)
+  }
+
+  onApplicationShutdown() {
+    return this.db.$client.end()
+  }
+}
+
+// app.ts: the table gives the route its schemas.
+const User = createSelectSchema(users).omit({ passwordHash: true })
+const createUser = { body: createInsertSchema(users).pick({ email: true, name: true }), response: User }
+
+@Injectable()
+class UserService {
+  private db = inject(Database).db
+}
+```
+
+- **The example, `examples/drizzle`.** PostgreSQL, with users and their notes, so there is
+  one relation and one transaction. It keeps M20's three files (`app.ts`, `main.ts`,
+  `app.test.ts`) and adds `schema.ts`, `database.ts`, `drizzle.config.ts` and
+  `migrations/`, which `drizzle-kit generate` writes and which is committed. It is longer
+  than M20's 100 lines, and it is the one example with generated files.
+- **The database is one provider.** The `Database` class above: created at boot from the
+  validated `Env`, so a missing `DATABASE_URL` stops the boot; `checkHealth()` runs
+  `select 1`; `onApplicationShutdown()` closes the client, after the services that use it
+  have stopped. A service takes `inject(Database).db`. A class and not a token with
+  `useFactory`, because hooks are methods of a provider and a Drizzle object has none.
+- **One table, four uses.** The table in `schema.ts` gives the migration (Drizzle Kit),
+  the query types (`typeof users.$inferSelect`), and through `createSelectSchema`,
+  `createInsertSchema` and `createUpdateSchema` from `drizzle-orm/zod` the route's `body`
+  and `response` schemas. They are Zod schemas, so validation, the response filter and
+  the OpenAPI document work with no adapter. `omit({ passwordHash: true })` on the
+  response schema is what keeps the hash on the server.
+- **`schema.ts` imports nothing from the application.** Drizzle Kit loads it with its own
+  loader, without the application's `tsconfig.json`. A schema file that imports `hino`, a
+  service or a path alias can fail there. The guide gives this as a rule, with the reason.
+- **Drizzle Kit, by task.** The guide's main table, and scripts in the example's own
+  `README.md` (`db:generate`, `db:migrate`, `db:check`, `db:studio`):
+
+  | Task | Command |
+  |---|---|
+  | The schema changed: write a migration | `drizzle-kit generate --name=add_notes`, then commit `migrations/` |
+  | Apply the migrations | `drizzle-kit migrate` |
+  | Two branches each added a migration: is the history still consistent? | `drizzle-kit check`, in CI |
+  | Try a schema on a local database, with no file | `drizzle-kit push` |
+  | A data change, or SQL that Drizzle Kit cannot write | `drizzle-kit generate --custom --name=seed_users` |
+  | Start from a database that already exists | `drizzle-kit pull` |
+  | Look at the data | `drizzle-kit studio` (127.0.0.1:4983) |
+  | Print the schema as SQL | `drizzle-kit export` |
+  | Come from Drizzle 0.x | `drizzle-kit up`, once |
+
+- **Migrations at deploy.** One step that runs before the new version starts:
+  `drizzle-kit migrate`, or where development dependencies are not installed, a
+  ten-line `migrate.ts` that calls `migrate()` from the ORM. Not in
+  `onApplicationBootstrap`: several instances that start together would each try to
+  migrate. The guide says so, and says that a migration must also work with the version
+  that is still running.
+- **Tests without a server.** `app.test.ts` replaces `Database` through `overrides` with
+  one on PGlite in memory, and applies the committed migrations with `migrate()`. So a
+  test runs the SQL that production will run, each test file gets an empty database, and
+  CI needs no PostgreSQL. This is Hino's own testing pattern, and the reason the provider
+  is a class that can be replaced.
+- **Transactions.** `db.transaction(async (tx) => ...)` inside a service method. A method
+  that must take part accepts the `tx`. No transaction per request in this milestone. It
+  is possible after M13 with a middleware class and a request-scoped provider, but it
+  holds one connection for the whole request. The guide shows it only once M13 is built,
+  with that cost.
+- **Errors.** A unique violation (PostgreSQL code `23505`) becomes a
+  `ConflictException` in `mapError` (M13), in one place and not in a `try` in every
+  service. If M21 is built before M13, the example catches it in the service and is
+  changed when M13 lands.
+- **The guide, `docs/database.md`.** Sections in this order: install; the schema file; the
+  `Database` provider; schemas from tables; Drizzle Kit by task; migrations at deploy;
+  transactions; errors; testing; other databases (MySQL and SQLite: the same parts with
+  another import; `drizzle-orm/node-sqlite` needs no driver package); Drizzle 0.x. It is
+  listed under Guides in `docs/README.md`, which is all the website script and
+  `llms.txt` (M9) read.
+- **For an agent that knows Nest.** Rows in `docs/coming-from-nest.md` and a wrong and
+  right pair on the "Hino for agents" page (M9, M20):
+
+  | In Nest | In Hino |
+  |---|---|
+  | `TypeOrmModule.forRoot()`, `forFeature()` | one `Database` provider; nothing to register per table |
+  | `@InjectRepository(User)` | `inject(Database).db` and the table from `schema.ts` |
+  | entity classes with decorators | tables in `schema.ts`, with no decorators |
+  | a DTO class next to the entity | `createInsertSchema(users)` |
+  | `synchronize: true` | `drizzle-kit push`, on a local database only |
+  | TypeORM's migration commands | `drizzle-kit generate` and `drizzle-kit migrate` |
+
+- **In the repository.** `drizzle-orm`, `drizzle-kit` and `@electric-sql/pglite` become
+  development dependencies, not peer dependencies. CI runs the example's tests with the
+  others (M20), then `drizzle-kit check`, then `drizzle-kit generate`, and fails when
+  that writes a file. None of the three needs a database. `examples/README.md` (M20) gets
+  the tasks "store data in a database" and "change the database schema".
+- **Settle with a prototype first:**
+  - **The driver.** Drizzle 1.0's documentation recommends its own driver,
+    `drizzle-orm/postgres`, which needs no driver package and has a PGlite variant,
+    `drizzle-orm/postgres/pglite`. Use it if one type covers both, so that the test
+    database fits `Database` without a cast. If not, use `drizzle-orm/node-postgres` with
+    `drizzle-orm/pglite` and type `db` as their common base.
+  - **`migrate()` in code.** The pages read show it for node-postgres only
+    (`drizzle-orm/node-postgres/migrator`), with no options. Find the import for the
+    chosen driver and for PGlite, the option that names the folder, and whether two
+    processes that migrate at once are safe.
+  - **Paths in `drizzle.config.ts`.** Whether `schema` and `out` are resolved from the
+    config file or from the working directory. The example is not at the repository root,
+    so its scripts pass `--config`.
+  - **Dates.** A `timestamp` column becomes `z.date()`, which has no JSON Schema, so the
+    OpenAPI document may fail to build. Find the override that validates a `Date` and
+    documents a string, and put it in the guide. The sketch above has no date column for
+    this reason; the example gets one.
+  - **The error shape.** Whether Drizzle 1.0 wraps the driver's error, so that the code
+    is on `error.cause`.
+  - **A schema in several files.** Hino's `tsconfig.json` is `NodeNext`, so relative
+    imports end in `.js`. Check that Drizzle Kit's loader follows them. Until then the
+    example keeps one schema file.
+
 ### Open items from finished milestones
 
 - `examples/jobs`, listed in the repository layout, does not exist; only
@@ -589,18 +755,21 @@ place where it looks: the installed package. Today there is one example,
 
 ### Order of the open milestones
 
+Before all of them comes the move to Hono 5 (at the top of this plan), so that everything
+after it is built and tested on the version applications use.
+
 1. **M13**, because each part is small, touches only the core and blocks real
    applications first.
 2. **M10** (streaming), then **M9** (docs for agents) and **M20** (examples for agents)
    together. All three need only what is built. M9 and M20 belong in the first release,
    and M20 after M10 means the first set of examples includes streaming.
-Before all of them comes the move to Hono 5 (at the top of this plan), so that everything
-after it is built and tested on the version applications use.
-
-3. **M14** and **M15**. M8 (typed client) is already built, so M14 also changes the
+3. **M21** (Drizzle), right after M20. It uses M20's shape and CI for examples and M13's
+   `mapError`, and it belongs in the first release, because nearly every application has
+   a database.
+4. **M14** and **M15**. M8 (typed client) is already built, so M14 also changes the
    client to read the response map.
-4. **M11**, **M12**, **M16**, **M17** and **M19** in any order.
-5. **M18** after v1.
+5. **M11**, **M12**, **M16**, **M17** and **M19** in any order.
+6. **M18** after v1.
 
 ## Performance rules
 
@@ -639,6 +808,11 @@ after it is built and tested on the version applications use.
 - **MCP (M12):** a client from the official SDK lists the tools and calls one; a guarded
   tool without credentials is refused; invalid input comes back as a tool error; a route
   without `@Tool` is not listed.
+- **Database (M21):** the example's tests run on PGlite with the committed migrations
+  applied: a user is created and read back without `passwordHash`, a second user with the
+  same email is a 409, `/health` reports the database, and `close()` closes the client.
+  `drizzle-kit check` passes, and `drizzle-kit generate` writes nothing, which proves the
+  migrations match `schema.ts`. The guide's TypeScript blocks compile (M20).
 - **Core extension points (M13):** a mapped domain error answers with its status as
   problem+json; a middleware class receives an injected service; a typed key read in a
   handler has the type the guard set (a type test); `onRequestEnd` runs once per request,
