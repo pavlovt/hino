@@ -2,7 +2,7 @@
 
 Status on 2026-12-23: M0 to M5 are done (core, HTTP, contracts, guards, lifecycle, Node,
 testing, config, schedule, events), with docs and the site section. Next is M6 (OpenAPI).
-Nothing is published to npm; the version stays 0.1.0 until the first release.
+Nothing is published to npm. The version follows the milestones: 0.2.0 after M5.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23
 and are not started.
 

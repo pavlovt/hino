@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+Nothing is published to npm yet; the versions below mark the state of the repository.
+
+## 0.2.0
+
+- `hino/schedule`: `@Cron`, `@Interval`, `@Timeout`, overlap protection, and a `Scheduler` to
+  list and run jobs. Running jobs are awaited on shutdown.
+- `hino/events`: `EventBus`, `@OnEvent` and typed events with `createEvent`.
+
+## 0.1.0
 
 - Controllers and routes on a plain Hono instance: `@Controller`, `@Get`, `@Post`, `@Put`,
   `@Patch`, `@Delete`, `@Options`, `@All`, `@Use`, `@HttpCode`, `@Header`, `@Redirect`.
@@ -14,9 +22,6 @@
 - Errors as RFC 9457 `application/problem+json`, with the `HttpException` family.
 - `createConfig`: schema-validated configuration as an injectable token.
 - Lifecycle hooks, a health endpoint, a `Logger`, and a route table from `app.routes()`.
-- `hino/schedule`: `@Cron`, `@Interval`, `@Timeout`, overlap protection, and a `Scheduler` to
-  list and run jobs. Running jobs are awaited on shutdown.
-- `hino/events`: `EventBus`, `@OnEvent` and typed events with `createEvent`.
 - `hino/node`: `listen()` with graceful shutdown.
 - `hino/testing`: `createTestApp` with provider overrides.
 - `hino/vite`: plugin that compiles standard decorators under Vite 8 and Vitest 5.

@@ -4,7 +4,7 @@ Hino adds structure to a [Hono](https://hono.dev) app: controllers, services, va
 guards and lifecycle. The result is still a plain Hono instance, so every Hono middleware,
 helper and deployment guide keeps working.
 
-Hino is in development and not on npm yet. This page shows the setup as it will be for 0.1.0.
+Hino is in development and not on npm yet. This page shows the setup as it will be once it is.
 
 ## Install
 
