@@ -81,6 +81,20 @@ factories, replacements, and classes that must exist even though nothing injects
 | `NestMiddleware` classes, configured in a module | a class that implements `Middleware`, in `@Use()` or `createApp({ middleware })` |
 | `request.user`, `@Req()` | `createContextKey<User>('user')`: `set(c, user)` in the guard, `get(c)` in the handler |
 
+### The database
+
+There is no `TypeOrmModule` and nothing like it. A database is one provider that you write,
+and [Database](database.md) shows it with Drizzle.
+
+| Nest | Hino |
+|---|---|
+| `TypeOrmModule.forRoot()`, `forFeature()` | one `Database` provider; nothing to register for a table |
+| `@InjectRepository(User)` | `inject(Database).db` and the table from `schema.ts` |
+| entity classes with decorators | tables in `schema.ts`, with no decorators |
+| a DTO class next to the entity | `createInsertSchema(users)` |
+| `synchronize: true` | `drizzle-kit push`, on a local database only |
+| TypeORM's migration commands | `drizzle-kit generate` and `drizzle-kit migrate` |
+
 ### `ExecutionContext`
 
 A guard reads the request from `context.c`, the Hono context. `context.getClass()`,

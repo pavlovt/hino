@@ -18,8 +18,9 @@ M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 and M12 are not started
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
 M13 is done (0.7.0). M14 to M19 are not started.
 M20 (examples for coding agents) was added the same day and is done with M9 (0.9.0).
-M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is not
-started. It is the next to build; see "Order of the open milestones".
+M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is done.
+It has no version of its own. M14 and M15 are the next to build; see "Order of the open
+milestones".
 The site section was last generated before 0.6.0: the guides added since (streaming,
 middleware, Hino for agents), the examples and the new llms files are not on the site yet.
 
@@ -663,8 +664,29 @@ place where it looks: the installed package. Today there is one example,
 M21 was added on 2026-12-23. It needs M20's shape for examples and one part of M13, so it
 comes right after M20. It adds no feature, so it has no version of its own.
 
-**M21. Database: Drizzle and Drizzle Kit.** A guide (`docs/database.md`) and an example
-(`examples/drizzle`). No code in `src/` and no `hino/drizzle`: a database is one provider,
+**M21. Database: Drizzle and Drizzle Kit. Done.** Built as proposed below, on
+`drizzle-orm` and `drizzle-kit` 1.0.0-rc.6, with these points settled in the work:
+
+- A migration in 1.0 is a folder, `migrations/<timestamp>_<name>/`, with `migration.sql`
+  and `snapshot.json`. Biome leaves `examples/drizzle/migrations` alone.
+- `scripts/check-migrations.mjs` (`pnpm check:migrations`, a CI step) runs
+  `drizzle-kit check`, then `drizzle-kit generate`, and fails if that wrote a migration.
+  Neither needs a database.
+- The test double is a class of its own on PGlite, put in place with
+  `overrides: [{ provide: Database, useClass: TestDatabase }]`. It applies the migrations
+  in `onApplicationBootstrap`. The real `Database` is not constructed in those tests; one
+  test checks that it stops the boot without `DATABASE_URL`.
+- A method takes part in a caller's transaction through an argument typed
+  `Db | Parameters<Parameters<Db['transaction']>[0]>[0]`. The example does this.
+- The transaction per request is described in the guide with its cost and without code:
+  it was not built and tested, so the guide does not show one.
+- `mapError` reads the PostgreSQL code from the error's `cause` chain, because Drizzle 1.0
+  wraps the driver's error. `23505` is a 409 and `23503` a 404.
+- `pg` and `@types/pg` are development dependencies too, for the example's real provider.
+- pnpm reports `drizzle-kit` as "awaiting approval" for the agent skills it ships. They
+  were not approved; nothing here needs them.
+
+A guide (`docs/database.md`) and an example (`examples/drizzle`). No code in `src/` and no `hino/drizzle`: a database is one provider,
 and Drizzle needs nothing from Hino. What is missing is the answer to "where does the
 database go". An agent that knows Nest looks for `TypeOrmModule.forRoot()` and
 `@InjectRepository()`, finds nothing, and invents a module.
@@ -835,7 +857,7 @@ tested on the version applications use.
 
 1. **M13**, done.
 2. **M10** (streaming), **M9** (docs for agents) and **M20** (examples for agents), done.
-3. **M21** (Drizzle), next. It uses M20's shape and CI for examples and M13's
+3. **M21** (Drizzle), done. It uses M20's shape and CI for examples and M13's
    `mapError`, and it belongs in the first release, because nearly every application has
    a database.
 4. **M14** and **M15**. M8 (typed client) is already built, so M14 also changes the

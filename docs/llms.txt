@@ -20,6 +20,7 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 - [Middleware](middleware.md): Hino builds no CORS, CSRF protection, security headers, compression, ETag, time limits or token checks, and it will not. Hono has middleware for all of them, and Hino attaches any Hono middleware…
 - [Streaming](streaming.md): A route with @Sse() answers with a stream of server-sent events: the text of a language model as it is written, progress of a long job, a feed of changes.
 - [Configuration](configuration.md): createConfig turns a schema into an injectable, typed configuration object. It reads process.env by default.
+- [Database: Drizzle and Drizzle Kit](database.md): Hino has no database module, and it needs none: a database is one provider. This guide shows where it goes, with Drizzle on PostgreSQL, and how Drizzle Kit's migrations fit in. examples/drizzle is…
 - [Lifecycle, health and shutdown](lifecycle.md): A provider can take part in startup and shutdown by implementing a method.
 - [Scheduled jobs](jobs.md): Hono handles requests. Most backends also run work on a clock: reports, clean-ups, syncs. The schedule plugin runs methods of your providers on a schedule, with the same injected services as your…
 - [Events](events.md): The events plugin lets one provider announce that something happened and others react, without importing each other. It works in-process.
@@ -43,6 +44,7 @@ One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test
 - [config](../examples/config/app.ts): Configuration: environment variables checked against a schema at boot, then injected with their types.
 - [controllers](../examples/controllers/app.ts): Controllers and routes: paths, what a handler returns, status codes, headers, redirects.
 - [dependency-injection](../examples/dependency-injection/app.ts): Dependency injection: services, tokens, the four provider shapes and scopes.
+- [drizzle](../examples/drizzle/app.ts): Database: Drizzle on PostgreSQL. One provider holds the connection, the tables give the routes their schemas, and Drizzle Kit writes the migrations from the same tables.
 - [errors](../examples/errors/app.ts): Errors: exceptions become RFC 9457 problem documents, and mapError turns the errors of your own services into HTTP errors in one place.
 - [events](../examples/events/app.ts): Events: one provider says that something happened, others react, and neither imports the other. In one process only.
 - [guards](../examples/guards/app.ts): Guards: who may call a route.

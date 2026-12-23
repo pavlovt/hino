@@ -1,0 +1,87 @@
+import { fileURLToPath } from 'node:url'
+import { PGlite } from '@electric-sql/pglite'
+import { sql } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/pglite'
+import { migrate } from 'drizzle-orm/pglite/migrator'
+import type { HealthIndicator, OnApplicationBootstrap, OnApplicationShutdown } from 'hino'
+import { createTestApp } from 'hino/testing'
+import { expect, test, vi } from 'vitest'
+import { options } from './app.js'
+import { Database } from './database.js'
+import { relations } from './schema.js'
+
+// The provider that takes the place of `Database`: PostgreSQL in memory (PGlite), with the
+// committed migrations applied. So a test runs the SQL that production runs, every app
+// starts with an empty database, and no server is needed, also not in CI.
+class TestDatabase implements HealthIndicator, OnApplicationBootstrap, OnApplicationShutdown {
+  readonly client = new PGlite()
+  readonly db = drizzle({ client: this.client, relations })
+
+  async onApplicationBootstrap() {
+    await migrate(this.db, { migrationsFolder: fileURLToPath(new URL('./migrations', import.meta.url)) })
+  }
+
+  async checkHealth() {
+    await this.db.execute(sql`select 1`)
+  }
+
+  async onApplicationShutdown() {
+    await this.client.close()
+  }
+}
+
+const testApp = () =>
+  createTestApp({ ...options, overrides: [{ provide: Database, useClass: TestDatabase }] })
+
+const post = (body: unknown) => ({
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+})
+const ada = { email: 'ada@example.com', name: 'Ada', password: 'correct horse' }
+
+test('a user is stored with a first note, and read back without the password hash', async () => {
+  const app = await testApp()
+
+  const created = await app.request('/users', post(ada))
+  expect(created.status).toBe(201)
+  expect(await created.json()).toEqual({ id: 1, email: 'ada@example.com', name: 'Ada' })
+
+  const read = (await (await app.request('/users/1')).json()) as { notes: { text: string }[] }
+  expect(read).toMatchObject({ id: 1, email: 'ada@example.com', notes: [{ text: 'Welcome, Ada' }] })
+  expect(JSON.stringify(read)).not.toContain('passwordHash')
+  await app.close()
+})
+
+test('what the database refuses becomes an HTTP error in mapError', async () => {
+  const app = await testApp()
+  await app.request('/users', post(ada))
+
+  const again = await app.request('/users', post(ada))
+  expect(again.status).toBe(409)
+  expect(await again.json()).toMatchObject({ title: 'Conflict', detail: 'That email is already registered' })
+
+  // The transaction of the refused insert left nothing behind: user 1 has one note.
+  const read = (await (await app.request('/users/1')).json()) as { notes: unknown[] }
+  expect(read.notes).toHaveLength(1)
+
+  expect((await app.request('/users/99/notes', post({ text: 'Hello' }))).status).toBe(404)
+  expect((await app.request('/users/1/notes', post({ text: 'Hello' }))).status).toBe(201)
+  expect((await app.request('/users/1/notes', post({ text: 7 }))).status).toBe(400)
+  await app.close()
+})
+
+test('without DATABASE_URL the real provider stops the boot', async () => {
+  vi.stubEnv('DATABASE_URL', undefined)
+  await expect(createTestApp(options)).rejects.toThrow(/DATABASE_URL/)
+  vi.unstubAllEnvs()
+})
+
+test('the health endpoint asks the database, and close() closes it', async () => {
+  const app = await testApp()
+  const database = app.get(Database) as unknown as TestDatabase
+
+  expect(await (await app.request('/health')).json()).toMatchObject({ status: 'ok' })
+  await app.close()
+  expect(database.client.closed).toBe(true)
+})

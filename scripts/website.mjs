@@ -320,7 +320,7 @@ for (const example of examples()) write(`examples/${example.name}.md`, exampleMa
 write(
   'examples/README.md',
   read('examples/README.md')
-    .replace(/\]\(([\w-]+)\/app(?:\.test)?\.ts\)/g, ']($1.md)')
+    .replace(/\]\(([\w-]+)\/(?:app(?:\.test)?\.ts|README\.md)\)/g, ']($1.md)')
     .replace(/\]\(\.\.\/docs\/([\w-]+\.md)\)/g, `](${SITE_DOCS}$1)`),
 );
 

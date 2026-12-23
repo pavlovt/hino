@@ -369,6 +369,39 @@ const app = await createApp({
 `@ApiTags`, `@ApiOperation`, `@ApiResponse` and `@ApiSecurity` exist, in `hino/openapi`,
 for what a schema cannot say. See [OpenAPI](openapi.md) and `examples/openapi`.
 
+## The database: `TypeOrmModule`, `@InjectRepository()`
+
+```ts no-check
+// Nest
+@Module({ imports: [TypeOrmModule.forFeature([User])], providers: [UserService] })
+class UserModule {}
+
+@Injectable()
+class UserService {
+  constructor(@InjectRepository(User) private users: Repository<User>) {}
+}
+```
+
+What happens: it does not compile, and there is no `hino/typeorm` or `hino/drizzle` to
+import in its place. Do not write a database module. The database is one provider, a
+class of about fifteen lines that holds the connection, and a service takes it with
+`inject()`:
+
+```ts
+@Injectable()
+class UserService {
+  private db = inject(Database).db
+
+  all() {
+    return this.db.select().from(users)
+  }
+}
+```
+
+`Database`, the tables in `schema.ts`, route schemas made from the tables, migrations with
+Drizzle Kit and tests on an in-memory PostgreSQL are in [Database](database.md) and
+`examples/drizzle`.
+
 ## Other Nest packages
 
 | Nest | Hino |
@@ -378,6 +411,7 @@ for what a schema cannot say. See [OpenAPI](openapi.md) and `examples/openapi`.
 | `@nestjs/schedule`, `ScheduleModule.forRoot()` | `@Cron()`, `@Interval()`, `@Timeout()` and the `schedule()` plugin from `hino/schedule` ([Scheduled jobs](jobs.md)) |
 | `@nestjs/event-emitter` | `createEvent()`, `@OnEvent()` and the `events()` plugin from `hino/events` ([Events](events.md)) |
 | `@nestjs/bullmq`, `@Processor()` | `createQueue()`, `@Consume()` and the `queues()` plugin from `hino/queue` ([Queues](queues.md)) |
+| `@nestjs/typeorm`, `@nestjs/mongoose`, a Prisma module | one provider that holds the connection ([Database](database.md)) |
 | `@nestjs/swagger` | the `openapi()` plugin from `hino/openapi` ([OpenAPI](openapi.md)) |
 | `@nestjs/terminus` | a `checkHealth()` method on a provider ([Lifecycle](lifecycle.md)) |
 | `@Sse()` that returns an Observable | `@Sse()` on an async generator ([Streaming](streaming.md)) |

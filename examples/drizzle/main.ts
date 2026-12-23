@@ -1,0 +1,5 @@
+import { listen } from 'hino/node'
+import { buildApp } from './app.js'
+
+// DATABASE_URL must be set, and `drizzle-kit migrate` must have run: see README.md.
+await listen(await buildApp(), { port: 3000 })

@@ -46,13 +46,19 @@ npx tsx examples/controllers/main.ts
 | do work after the response, with retries                             | [queues](queues/app.ts)                             |
 | publish an OpenAPI document and Swagger UI                           | [openapi](openapi/app.ts)                           |
 | call the API from TypeScript with checked types                      | [client](client/app.ts)                             |
+| use a database: tables, queries, a transaction (Drizzle, PostgreSQL) | [drizzle](drizzle/app.ts)                           |
+| write and apply database migrations                                  | [drizzle](drizzle/README.md)                        |
+| test code that uses the database, without a database server          | [drizzle](drizzle/app.test.ts)                      |
 | stream a response (server-sent events)                               | [streaming](streaming/app.ts)                       |
 
 ## By folder
 
 `auth-jwt`, `basic-api`, `client`, `config`, `controllers`, `dependency-injection`,
-`errors`, `events`, `guards`, `jobs`, `lifecycle`, `middleware`, `openapi`, `queues`,
-`streaming`, `testing`, `validation`.
+`drizzle`, `errors`, `events`, `guards`, `jobs`, `lifecycle`, `middleware`, `openapi`,
+`queues`, `streaming`, `testing`, `validation`.
+
+`drizzle` has more files than the three: its tables, its Drizzle Kit configuration and its
+migrations. Its own [README](drizzle/README.md) lists them.
 
 The guides are in [`docs/`](../docs/README.md). If you know Nest, read
 [Hino for agents](../docs/for-agents.md) first.

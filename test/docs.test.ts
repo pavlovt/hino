@@ -79,6 +79,7 @@ test('every relative link in the guides, the indexes and the README leads to a f
     'README.md',
     'examples/README.md',
     'docs/llms.txt',
+    ...examples.map((name) => `examples/${name}/README.md`).filter((file) => existsSync(join(root, file))),
     ...readdirSync(join(root, 'docs'))
       .filter((file) => file.endsWith('.md'))
       .map((file) => `docs/${file}`),
