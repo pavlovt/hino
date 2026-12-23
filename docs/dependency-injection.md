@@ -70,6 +70,81 @@ const app = await createApp({
   providers that inject it.
 - `inject(Token, { optional: true })` returns `undefined` when nothing provides the token.
 
+## Lists of providers
+
+Some tokens stand for a list that several parts of an application add to: checks to run,
+exporters, handlers for a kind of file. Give each provider `multi: true`, and take the
+list with `injectAll()`:
+
+```ts
+import { createApp, createToken, Injectable, injectAll } from 'hino'
+
+interface Exporter {
+  format: string
+  write(rows: unknown[]): string
+}
+const Exporters = createToken<Exporter>('Exporters')
+
+@Injectable()
+class ExportService {
+  private exporters = injectAll(Exporters) // Exporter[]
+
+  formats = () => this.exporters.map((exporter) => exporter.format)
+}
+
+const app = await createApp({
+  controllers,
+  providers: [
+    { provide: Exporters, useClass: CsvExporter, multi: true },
+    { provide: Exporters, useClass: JsonExporter, multi: true },
+    { provide: Exporters, useFactory: () => new PdfExporter(inject(Env).FONT_PATH), multi: true },
+  ],
+})
+```
+
+- The list is in the order of `providers`. A token nobody provided gives an empty list.
+- Each entry is a provider like any other: it has a scope, an async factory is awaited at
+  boot, and its lifecycle hooks and `checkHealth()` run.
+- A token is one provider or a list, not both: `multi: true` on some of a token's providers
+  and not on others stops the boot. So does `inject()` of a list, and `injectAll()` of a
+  single provider.
+- Outside a class, `app.getAll(Token)` returns the list.
+
+## Two services that need each other
+
+```text
+hino: circular dependency: OrderService -> CustomerService -> OrderService.
+```
+
+Most of the time the fix is a third class that holds what both need. Where the two really
+call each other, one side asks with `inject.lazy()`. It returns a getter, and the other
+class is looked up when the getter is first called, by which time both exist:
+
+```ts
+@Injectable()
+class OrderService {
+  private customers = inject.lazy(CustomerService) // () => CustomerService
+
+  ownerOf(orderId: number) {
+    return this.customers().find(orderId)
+  }
+}
+
+@Injectable()
+class CustomerService {
+  private orders = inject(OrderService)
+
+  find(id: number) {
+    return { id }
+  }
+}
+```
+
+The boot still checks what it can: a missing provider is an error when the class is
+created, and a singleton still cannot reach a request-scoped provider. Call the getter in
+a method, not in the constructor or a field initialiser, where it would be the same cycle.
+This is Nest's `forwardRef()`.
+
 ## Scopes
 
 ```ts

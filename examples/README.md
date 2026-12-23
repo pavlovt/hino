@@ -32,6 +32,8 @@ npx tsx examples/controllers/main.ts
 | keep two versions of an API side by side                             | [versioning](versioning/app.ts)                     |
 | share a service between controllers                                  | [dependency-injection](dependency-injection/app.ts) |
 | inject a value, a factory or an interface (a token)                  | [dependency-injection](dependency-injection/app.ts) |
+| collect a list of providers under one token (`multi`)                | [dependency-injection](dependency-injection/app.ts) |
+| let two services use each other without a circular dependency        | [dependency-injection](dependency-injection/app.ts) |
 | have one object per request                                          | [dependency-injection](dependency-injection/app.ts) |
 | protect routes, and leave some public                                | [guards](guards/app.ts)                             |
 | check roles                                                          | [guards](guards/app.ts)                             |

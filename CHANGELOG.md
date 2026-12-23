@@ -2,6 +2,13 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.12.0
+
+- Lists of providers: `{ provide, useValue | useClass | useFactory | useExisting, multi: true }`
+  adds to a token's list, and `injectAll(Token)` and `app.getAll(Token)` return it.
+- `inject.lazy(Token)` returns a getter that looks the provider up when it is first
+  called, for two services that need each other. A missing provider is still a boot error.
+
 ## 0.11.0
 
 - `health: { live, ready }`: a liveness endpoint that runs no check, and a readiness

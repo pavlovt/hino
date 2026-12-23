@@ -175,6 +175,11 @@ export class App {
     return this.container.resolve(token)
   }
 
+  /** What every `multi: true` provider of a token gives, in registration order. */
+  getAll<T>(token: InjectionToken<T>): T[] {
+    return this.container.resolveAll(token)
+  }
+
   /** Returns a provider for one request; this is how request-scoped providers are reached from a handler. */
   resolve<T>(token: InjectionToken<T>, c: Context): T {
     return this.container.resolve(token, undefined, scopeFor(c))

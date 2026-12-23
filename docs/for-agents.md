@@ -418,6 +418,8 @@ Drizzle Kit and tests on an in-memory PostgreSQL are in [Database](database.md) 
 | `@Sse()` that returns an Observable | `@Sse()` on an async generator ([Streaming](streaming.md)) |
 | `NestFactory.create(AppModule)`, `app.listen(3000)` | `createApp({ controllers })`, `listen(app, { port: 3000 })` from `hino/node` |
 | `helmet`, `app.enableCors()`, `@nestjs/throttler`, `compression` | Hono middleware ([Middleware](middleware.md)) |
+| `forwardRef(() => OrderService)`, `ModuleRef.get()` for a cycle | `private orders = inject.lazy(OrderService)`, then `this.orders()` ([Dependency injection](dependency-injection.md#two-services-that-need-each-other)) |
+| a `useFactory` with `inject: [A, B, C]` to build a list, `DiscoveryService` | `{ provide: Token, useClass: A, multi: true }` and `injectAll(Token)` ([Dependency injection](dependency-injection.md#lists-of-providers)) |
 | `app.enableVersioning()`, `@Version('2')` | `createApp({ versioning })`, and the same decorators ([Controllers](controllers.md#api-versions)) |
 | `cookie-parser`, `request.cookies` | a `cookies` schema, or `input.cookies` ([Validation](validation.md#cookies)) |
 | `@Res() res`, then `res.status(202).json(value)` | `return reply(202, value)` ([Validation](validation.md#more-than-one-response)) |

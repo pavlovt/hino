@@ -43,7 +43,7 @@ One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test
 - [client](../examples/client/app.ts): Typed client: call the API through the controllers' own methods, with inputs and results checked by the compiler and no generated code.
 - [config](../examples/config/app.ts): Configuration: environment variables checked against a schema at boot, then injected with their types.
 - [controllers](../examples/controllers/app.ts): Controllers and routes: paths, what a handler returns, status codes, headers, redirects.
-- [dependency-injection](../examples/dependency-injection/app.ts): Dependency injection: services, tokens, the four provider shapes and scopes.
+- [dependency-injection](../examples/dependency-injection/app.ts): Dependency injection: services, tokens, the four provider shapes, lists of providers, scopes, and two services that need each other.
 - [drizzle](../examples/drizzle/app.ts): Database: Drizzle on PostgreSQL. One provider holds the connection, the tables give the routes their schemas, and Drizzle Kit writes the migrations from the same tables.
 - [errors](../examples/errors/app.ts): Errors: exceptions become RFC 9457 problem documents, and mapError turns the errors of your own services into HTTP errors in one place.
 - [events](../examples/events/app.ts): Events: one provider says that something happened, others react, and neither imports the other. In one process only.

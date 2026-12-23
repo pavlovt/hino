@@ -12,25 +12,33 @@ export const INJECTABLE = createMetaKey<InjectableMeta>('injectable')
 /** The Hono `Context` of the current request. Only available to request-scoped providers. */
 export const CONTEXT = createToken<Context>('CONTEXT')
 
-export interface ValueProvider<T = any> {
+interface Multi {
+  /**
+   * Adds to the token's list and replaces nothing: every provider of the token with
+   * `multi: true` is kept, and `injectAll(token)` returns them all.
+   */
+  multi?: boolean
+}
+
+export interface ValueProvider<T = any> extends Multi {
   provide: InjectionToken<T>
   useValue: T
 }
 
-export interface ClassProvider<T = any> {
+export interface ClassProvider<T = any> extends Multi {
   provide: InjectionToken<T>
   useClass: Class<T>
   scope?: Scope
 }
 
-export interface FactoryProvider<T = any> {
+export interface FactoryProvider<T = any> extends Multi {
   provide: InjectionToken<T>
   /** May use `inject()`. May be async only for singletons, which are awaited at boot. */
   useFactory: () => T | Promise<T>
   scope?: Scope
 }
 
-export interface ExistingProvider<T = any> {
+export interface ExistingProvider<T = any> extends Multi {
   provide: InjectionToken<T>
   useExisting: InjectionToken<T>
 }
@@ -80,6 +88,10 @@ function construct<T>(cls: Class<T>): T {
   return new cls()
 }
 
+const mixed = (token: InjectionToken) =>
+  `hino: ${tokenName(token)} is provided both with and without \`multi: true\`. A token is either one ` +
+  'provider or a list of them: give every provider of the token the same.'
+
 export class Container {
   readonly #records = new Map<InjectionToken, ProviderRecord>()
   readonly #singletons = new Map<InjectionToken, unknown>()
@@ -87,14 +99,21 @@ export class Container {
   readonly #created: unknown[] = []
   /** Providers currently being created, outermost first. */
   readonly #path: ProviderRecord[] = []
+  /** For a token with `multi` providers: the internal token of each, in registration order. */
+  readonly #multi = new Map<InjectionToken, Token<unknown>[]>()
 
   constructor() {
     this.#records.set(CONTEXT, { token: CONTEXT, scope: Scope.REQUEST })
   }
 
-  /** Adds a provider. A later registration for the same token replaces the earlier one. */
+  /**
+   * Adds a provider. A later registration for the same token replaces the earlier one,
+   * unless both have `multi: true`: those are all kept.
+   */
   register(provider: Provider): this {
+    if (typeof provider === 'object' && provider.multi) return this.#registerMulti(provider)
     const record = this.#toRecord(provider)
+    if (this.#multi.has(record.token)) throw new Error(mixed(record.token))
     this.#records.set(record.token, record)
     this.#singletons.delete(record.token)
     if (typeof provider === 'object' && 'useValue' in provider)
@@ -109,7 +128,7 @@ export class Container {
   }
 
   has(token: InjectionToken): boolean {
-    if (this.#records.has(token)) return true
+    if (this.#records.has(token) || this.#multi.has(token)) return true
     return isClass(token) ? getClassMeta(token, INJECTABLE) !== undefined : token.factory !== undefined
   }
 
@@ -136,19 +155,94 @@ export class Container {
     }
   }
 
+  /**
+   * What every `multi` provider of the token gives, in registration order. An empty array
+   * when the token has none.
+   */
+  resolveAll<T>(token: InjectionToken<T>, request?: RequestScope): T[]
+  resolveAll(token: InjectionToken, request?: RequestScope): unknown[] {
+    const entries = this.#multi.get(token)
+    if (!entries) {
+      if (this.#lookup(token)) {
+        throw new Error(
+          `hino: injectAll(${tokenName(token)}): ${tokenName(token)} has one provider, not a list${this.#trail()}. ` +
+            'Use inject(), or add `multi: true` to every provider of the token.',
+        )
+      }
+      return []
+    }
+    return entries.map((entry) => this.resolve(entry, undefined, request))
+  }
+
+  /**
+   * A getter that resolves the token when it is first called. The provider must exist now,
+   * and a singleton still cannot reach a request-scoped provider.
+   */
+  lazy<T>(token: InjectionToken<T>, request?: RequestScope): () => T
+  lazy(token: InjectionToken, request?: RequestScope): () => unknown {
+    const record = this.#lookup(token)
+    if (!record) throw this.#missing(token)
+    if (record.scope === Scope.REQUEST) this.#assertNotInSingleton(token)
+    let resolved = false
+    let value: unknown
+    return () => {
+      if (!resolved) {
+        value = this.resolve(token, undefined, request)
+        resolved = true
+      }
+      return value
+    }
+  }
+
+  #missing(token: InjectionToken): Error {
+    if (this.#multi.has(token)) {
+      return new Error(
+        `hino: ${tokenName(token)} is a list of providers (\`multi: true\`)${this.#trail()}. ` +
+          `Use injectAll(${tokenName(token)}), which returns an array.`,
+      )
+    }
+    return new Error(
+      `hino: no provider for ${tokenName(token)}${this.#trail()}. ` +
+        (isClass(token)
+          ? `Add @Injectable() to the class ${tokenName(token)}, or give a replacement in \`providers\`. ` +
+            'There are no modules: a decorated class provides itself.'
+          : 'Add `{ provide, useValue }` or `{ provide, useFactory }` for it to `providers`, or give ' +
+            'the token a `factory`.'),
+    )
+  }
+
+  #assertNotInSingleton(token: InjectionToken): void {
+    const owner = this.#path.findLast((entry) => entry.scope === Scope.DEFAULT)
+    if (owner) {
+      throw new Error(
+        `hino: singleton ${tokenName(owner.token)} cannot inject request-scoped ${tokenName(token)}. ` +
+          `Make ${tokenName(owner.token)} request-scoped, or resolve ${tokenName(token)} inside the handler.`,
+      )
+    }
+  }
+
+  #registerMulti(provider: Exclude<Provider, Class>): this {
+    const token = provider.provide
+    if (!(token instanceof Token) && typeof token !== 'function') {
+      throw new Error('hino: a provider needs a `provide` token (a class or a Token).')
+    }
+    if (this.#records.has(token)) throw new Error(mixed(token))
+    const entries = this.#multi.get(token) ?? []
+    this.#multi.set(token, entries)
+    // Each entry is an ordinary provider under a token of its own, so scopes, async
+    // factories and lifecycle hooks work for it as for any other.
+    const entry = new Token<unknown>(`${tokenName(token)}[${entries.length}]`)
+    entries.push(entry)
+    const { multi: _multi, ...rest } = provider
+    return this.register({ ...rest, provide: entry } as Provider)
+  }
+
   resolve<T>(token: InjectionToken<T>, options?: InjectOptions, request?: RequestScope): T
   resolve(token: InjectionToken, options?: InjectOptions, request?: RequestScope): unknown {
     const record = this.#lookup(token)
     if (!record) {
-      if (options?.optional) return undefined
-      throw new Error(
-        `hino: no provider for ${tokenName(token)}${this.#trail()}. ` +
-          (isClass(token)
-            ? `Add @Injectable() to the class ${tokenName(token)}, or give a replacement in \`providers\`. ` +
-              'There are no modules: a decorated class provides itself.'
-            : 'Add `{ provide, useValue }` or `{ provide, useFactory }` for it to `providers`, or give ' +
-              'the token a `factory`.'),
-      )
+      if (options?.optional && !this.#multi.has(token)) return undefined
+      throw this.#missing(token)
     }
     if (record.alias) return this.resolve(record.alias, options, request)
 
@@ -166,13 +260,7 @@ export class Container {
     }
 
     if (record.scope === Scope.REQUEST) {
-      const owner = this.#path.findLast((entry) => entry.scope === Scope.DEFAULT)
-      if (owner) {
-        throw new Error(
-          `hino: singleton ${tokenName(owner.token)} cannot inject request-scoped ${tokenName(token)}. ` +
-            `Make ${tokenName(owner.token)} request-scoped, or resolve ${tokenName(token)} inside the handler.`,
-        )
-      }
+      this.#assertNotInSingleton(token)
       if (!request) {
         throw new Error(`hino: request-scoped ${tokenName(token)} was resolved outside a request.`)
       }
@@ -236,7 +324,14 @@ export class Container {
     if (!record.create) throw new Error(`hino: ${tokenName(record.token)} cannot be created.`)
     this.#path.push(record)
     try {
-      return runInInjectionContext((token, options) => this.resolve(token, options, request), record.create)
+      return runInInjectionContext(
+        {
+          resolve: (token, options) => this.resolve(token, options, request),
+          resolveAll: (token) => this.resolveAll(token, request),
+          lazy: (token) => this.lazy(token, request),
+        },
+        record.create,
+      )
     } finally {
       this.#path.pop()
     }

@@ -1,6 +1,6 @@
 import { createTestApp } from 'hino/testing'
 import { expect, test } from 'vitest'
-import { Clock, Greeter, Mailer, NOTIFIER, options, STARTED_AT } from './app.js'
+import { CHANNELS, Clock, Greeter, History, Mailer, NOTIFIER, options, STARTED_AT } from './app.js'
 
 test('providers are wired at boot and a request gets its own instances', async () => {
   const app = await createTestApp(options)
@@ -9,11 +9,16 @@ test('providers are wired at boot and a request gets its own instances', async (
   expect(await response.json()).toEqual({
     message: `smtp to Ada: Hello, Ada. Sent since ${new Date().getFullYear()}`,
     language: 'bg',
+    channels: ['email', 'sms via hello'],
   })
 
   // app.get() returns a singleton; an alias is the same instance.
   expect(app.get(NOTIFIER)).toBe(app.get(Mailer))
   expect(app.get(STARTED_AT)).toBeInstanceOf(Date)
+  // app.getAll() returns a list, in the order of `providers`.
+  expect(app.getAll(CHANNELS)).toEqual(['email', 'sms via hello'])
+  // History reached Greeter through its lazy getter.
+  expect(app.get(History).last()).toBe(`Hello, Ada. Sent since ${new Date().getFullYear()}`)
 })
 
 test('a test replaces any provider: a class, an abstract class or a token', async () => {

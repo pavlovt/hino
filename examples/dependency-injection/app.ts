@@ -1,5 +1,6 @@
 /**
- * Dependency injection: services, tokens, the four provider shapes and scopes.
+ * Dependency injection: services, tokens, the four provider shapes, lists of providers,
+ * scopes, and two services that need each other.
  *
  * Guide: docs/dependency-injection.md
  *
@@ -7,6 +8,7 @@
  * `@Inject(TOKEN)`, and no `@Module` with `providers`, `imports` and `exports`. A class with
  * `@Injectable()` provides itself. A class takes what it needs with `inject()` in a field
  * initialiser. `createApp({ providers })` is only for values, factories and replacements.
+ * `forwardRef()` is `inject.lazy()`.
  */
 import {
   type AppOptions,
@@ -18,6 +20,7 @@ import {
   Injectable,
   type Input,
   inject,
+  injectAll,
   Scope,
 } from 'hino'
 import { z } from 'zod'
@@ -49,14 +52,37 @@ export class SmtpMailer extends Mailer {
 export const SIGNATURE = createToken<string>('SIGNATURE')
 export const NOTIFIER = createToken<Mailer>('NOTIFIER')
 
+// A list: every provider with `multi: true` adds to it, and injectAll() returns them all.
+export const CHANNELS = createToken<string>('CHANNELS')
+
+// Greeter injects History, and History needs Greeter. With inject() on both sides that is a
+// circular dependency, which stops the boot. One side asks with inject.lazy(): it gets a
+// getter, and the other class is looked up when the getter is first called.
+@Injectable()
+export class History {
+  private greeter = inject.lazy(Greeter)
+  private names: string[] = []
+
+  add = (name: string) => void this.names.push(name)
+  last() {
+    const name = this.names.at(-1)
+    return name === undefined ? undefined : this.greeter().compose(name)
+  }
+}
+
 @Injectable()
 export class Greeter {
   private greeting = inject(GREETING)
   private signature = inject(SIGNATURE)
   private mailer = inject(Mailer)
+  private history = inject(History)
+  readonly channels = injectAll(CHANNELS)
+
+  compose = (name: string) => `${this.greeting}, ${name}. ${this.signature}`
 
   greet(name: string) {
-    return this.mailer.send(name, `${this.greeting}, ${name}. ${this.signature}`)
+    this.history.add(name)
+    return this.mailer.send(name, this.compose(name))
   }
 }
 
@@ -78,7 +104,11 @@ export class GreetingController {
 
   @Get(':name', byName)
   greet({ params }: Input<typeof byName>) {
-    return { message: this.greeter.greet(params.name), language: this.info.language }
+    return {
+      message: this.greeter.greet(params.name),
+      language: this.info.language,
+      channels: this.greeter.channels,
+    }
   }
 }
 
@@ -89,6 +119,8 @@ export const options = {
     { provide: Mailer, useClass: SmtpMailer },
     { provide: SIGNATURE, useFactory: () => `Sent since ${inject(STARTED_AT).getFullYear()}` },
     { provide: NOTIFIER, useExisting: Mailer }, // a second name for the same instance
+    { provide: CHANNELS, useValue: 'email', multi: true },
+    { provide: CHANNELS, useFactory: () => `sms via ${inject(GREETING).toLowerCase()}`, multi: true },
   ],
 } satisfies AppOptions
 

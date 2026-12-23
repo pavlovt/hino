@@ -9,5 +9,5 @@ export {
   type ValueProvider,
 } from './container.js'
 export { Injectable, type InjectableOptions } from './decorators.js'
-export { type InjectOptions, inject } from './inject.js'
+export { type InjectOptions, inject, injectAll } from './inject.js'
 export { createToken, type InjectionToken, Scope, Token } from './tokens.js'

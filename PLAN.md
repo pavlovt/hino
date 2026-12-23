@@ -12,14 +12,14 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
 M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 and M12 are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
-M13 is done (0.7.0). M14 is done (0.10.0). M15 is done (0.11.0). M16 to M19 are not started.
+M13 is done (0.7.0). M14 is done (0.10.0). M15 is done (0.11.0). M16 is done (0.12.0). M17 to M19 are not started.
 M20 (examples for coding agents) was added the same day and is done with M9 (0.9.0).
 M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is done.
-It has no version of its own. M11, M12, M16, M17 and M19 are open; see "Order of the open
+It has no version of its own. M11, M12, M17 and M19 are open; see "Order of the open
 milestones".
 M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`, a
 repository layer for Drizzle) were added the same day and are not started.
@@ -633,6 +633,27 @@ Done, 0.11.0. What was decided while building it:
   break a cycle on purpose. Boot still checks that the provider exists. An ordinary cycle
   stays a boot error.
 
+Done, 0.12.0. What was decided while building it:
+
+- **A token is one provider or a list, never both.** Mixing `multi: true` with a plain
+  provider for the same token is an error at registration; so are `inject()` of a list and
+  `injectAll()` of a single provider. A list nobody added to is an empty array, because
+  "no plug-ins" is a normal state.
+- **Each entry is an ordinary provider** under an internal token of its own
+  (`Token(Name[0])`), so scopes, async factories, lifecycle hooks and `checkHealth()` need
+  no second code path. `app.getAll(Token)` reads the list outside a class.
+- **A test cannot replace a list with `overrides`**: an override without `multi` is the
+  mixing error, and one with `multi` adds to the list. A test that needs another list
+  passes its own `providers`. Nobody has asked for more.
+- **`mapError` and health checks stay as they are.** The plan named them as uses of a
+  list; health checks already have a simpler way (a `checkHealth()` method), and several
+  error mappers are M22's first step, as an array.
+- **`inject.lazy(Token)`** returns `() => T`. It checks at once that a provider exists and
+  that a singleton does not reach into request scope, resolves on the first call and
+  keeps the result. Called during construction it is the same cycle and reports it.
+  `inject` became a function with a `lazy` property; the injection context is now an
+  object with `resolve`, `resolveAll` and `lazy`.
+
 **M17. More than one instance.**
 
 - **Cron lock:** `@Cron(expr, { lock: true })` with a `LockAdapter`
@@ -1097,7 +1118,7 @@ tested on the version applications use.
 6. **M23** (`hino/drizzle`), after M22: `databaseErrors()` needs its list of error
    mappers, and events after a commit follow its convention for a package's events.
    Step 1 of M23, the type prototype, depends on nothing and can be done at any time.
-7. **M11**, **M12**, **M16**, **M17** and **M19** in any order.
+7. **M16**, done. **M11**, **M12**, **M17** and **M19** in any order.
 8. **M18** after v1.
 
 ## Performance rules
