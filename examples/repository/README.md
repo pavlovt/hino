@@ -5,15 +5,15 @@ without a `tx` argument, and a contract for pages and for the database's errors.
 is [docs/repositories.md](../../docs/repositories.md). The same app without the layer is
 [examples/drizzle](../drizzle/README.md), and Drizzle Kit is explained there.
 
-| File                | What it is                                                                  |
-| ------------------- | --------------------------------------------------------------------------- |
-| `schema.ts`         | the tables. The unique constraint has a name, for the error mapper          |
-| `drizzle.config.ts` | for Drizzle Kit only                                                        |
-| `migrations/`       | written by `drizzle-kit generate`, committed, never edited by hand          |
-| `database.ts`       | `defineDatabase()`: the `Database` provider and the `Repository` base class |
-| `app.ts`            | two services that extend `Repository`, a controller, an event after commit  |
-| `app.test.ts`       | the same app on PGlite through `testDatabase()`, with the migrations        |
-| `main.ts`           | starts the app                                                              |
+| File                | What it is                                                                     |
+| ------------------- | ------------------------------------------------------------------------------ |
+| `schema.ts`         | the tables. The unique constraint has a name, and a note has a version         |
+| `drizzle.config.ts` | for Drizzle Kit only                                                           |
+| `migrations/`       | written by `drizzle-kit generate`, committed, never edited by hand             |
+| `database.ts`       | `defineDatabase()`: the `Database` provider and the `Repository` base class    |
+| `app.ts`            | two services that extend `Repository`, an event after commit, a versioned edit |
+| `app.test.ts`       | the same app on PGlite through `testDatabase()`, with the migrations           |
+| `main.ts`           | starts the app                                                                 |
 
 The tests need no database:
 

@@ -298,7 +298,8 @@ Everything above is Drizzle and one provider, and that is enough. When the same
 has them as a base class: `class UserService extends Repository('users')`. It also gives
 every service one transaction without the `tx` argument, a contract for pages and an
 error mapper for the codes above. It is optional, for PostgreSQL, and described in
-[Repositories](repositories.md).
+[Repositories](repositories.md). Row locks, a version column and a transaction that is run
+again are in [Concurrency](concurrency.md).
 
 ## Other databases
 

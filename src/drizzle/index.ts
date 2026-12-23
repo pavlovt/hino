@@ -2,6 +2,7 @@
 // the services that read and write one table, and transactions without a `tx` argument.
 // Experimental until Drizzle 1.0 is final.
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { setTimeout as delay } from 'node:timers/promises'
 import {
   type AnyRelations,
   and,
@@ -16,6 +17,7 @@ import {
 } from 'drizzle-orm'
 import {
   getTableConfig,
+  type LockStrength,
   type PgQueryResultHKT,
   type PgTable,
   type PgTransactionConfig,
@@ -31,6 +33,7 @@ import {
   type ErrorMapper,
   type HttpException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '../http/exceptions.js'
 import { Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
@@ -52,6 +55,34 @@ type FirstConfig<R extends AnyRelations, K extends Key<R>> = NonNullable<
   Parameters<Query<R, K>['findFirst']>[0]
 >
 type Where<R extends AnyRelations, K extends Key<R>> = FirstConfig<R, K>['where']
+/** What a write may set: a value for each column, or SQL for it, such as `sql\`${table.count} + 1\``. */
+type Patch<R extends AnyRelations, K extends Key<R>> = {
+  [P in keyof NewRow<R, K>]?: NewRow<R, K>[P] | SQL
+}
+/** The columns that can be a version: those that hold a number. */
+type NumberColumnOf<R extends AnyRelations, K extends Key<R>> = {
+  [P in ColumnOf<R, K>]: Row<R, K>[P] extends number ? P : never
+}[ColumnOf<R, K>]
+
+/** Drizzle's options of a transaction, and `retry`. */
+export type TransactionOptions = PgTransactionConfig & {
+  /**
+   * How many times to run the transaction again when PostgreSQL refuses it because of another
+   * one that ran at the same time: a serialization failure or a deadlock. Default 0. The
+   * function then runs more than once, so what it does outside the database belongs in
+   * `afterCommit`. Inside another transaction it has no effect: the outermost one decides.
+   */
+  retry?: number
+}
+
+export interface ReadOptions {
+  /**
+   * Locks the row until the transaction ends: `'update'` keeps every other writer and locker
+   * out, `'share'` lets others read it with a lock too. Throws outside a transaction, where
+   * the lock would be given back at once.
+   */
+  lock?: LockStrength
+}
 
 /** The value that names one row: the key column's type, or an object for a key of several columns. */
 type IdOf<RowType, KeyColumns> = KeyColumns extends readonly (infer Column)[]
@@ -84,8 +115,37 @@ export interface Page<T> {
   total?: number
 }
 
+export interface NumberedPageOptions<R extends AnyRelations, K extends Key<R>> {
+  where?: Where<R, K>
+  /** The column to order by. The primary key breaks ties. Default: the primary key. */
+  orderBy?: ColumnOf<R, K>
+  /** Default `asc`. */
+  direction?: 'asc' | 'desc'
+  /** The page, from 1. Default 1. */
+  page?: number
+  limit: number
+}
+
+export interface NumberedPage<T> {
+  items: T[]
+  /** Every row that matches `where`. */
+  total: number
+  page: number
+  /** How many pages there are. */
+  pages: number
+}
+
+export interface BatchOptions<R extends AnyRelations, K extends Key<R>> {
+  where?: Where<R, K>
+  /** As in `paginate`: a column that is `NOT NULL`. Default: the primary key. */
+  orderBy?: ColumnOf<R, K>
+  direction?: 'asc' | 'desc'
+  /** Rows in one batch. Default 500. */
+  size?: number
+}
+
 /** The base class that `Repository('users')` returns: reads and writes of one table. */
-export interface TableRepository<R extends AnyRelations, K extends Key<R>, KeyColumns> {
+export interface TableRepository<R extends AnyRelations, K extends Key<R>, KeyColumns, Version = never> {
   /** The transaction this code runs in, or the connection. For every query without a method here. */
   readonly db: Db<R>
   readonly table: TableOf<R, K>
@@ -99,17 +159,31 @@ export interface TableRepository<R extends AnyRelations, K extends Key<R>, KeyCo
   findOrThrow<C extends FirstConfig<R, K>>(
     config?: FirstConfig<R, K> extends C ? C : FirstConfig<R, K>,
   ): Promise<BuildQueryResult<R, R[K], C>>
-  findById(id: IdOf<Row<R, K>, KeyColumns>): Promise<Row<R, K> | undefined>
+  /** The row, or `undefined`. `{ lock: 'update' }` locks it until the transaction ends. */
+  findById(id: IdOf<Row<R, K>, KeyColumns>, options?: ReadOptions): Promise<Row<R, K> | undefined>
   /** `findById`, and a `NotFoundException` when there is no row: a 404 with no code in the handler. */
-  getById(id: IdOf<Row<R, K>, KeyColumns>): Promise<Row<R, K>>
+  getById(id: IdOf<Row<R, K>, KeyColumns>, options?: ReadOptions): Promise<Row<R, K>>
   /** Counts in the database. The filter is the one `findMany` takes. */
   count(where?: Where<R, K>): Promise<number>
   exists(where?: Where<R, K>): Promise<boolean>
   /** Inserts one row and returns it. */
   insert(values: NewRow<R, K>): Promise<Row<R, K>>
   insertMany(values: NewRow<R, K>[]): Promise<Row<R, K>[]>
-  /** Changes one row and returns it; `undefined` when there is no such row. */
-  update(id: IdOf<Row<R, K>, KeyColumns>, patch: Partial<NewRow<R, K>>): Promise<Row<R, K> | undefined>
+  /**
+   * Changes one row and returns it; `undefined` when there is no such row. In a repository
+   * with a `version` column, `{ version }` changes the row only while it still has that
+   * version, and throws a `StaleRowError` when someone else changed it first.
+   */
+  update(
+    id: IdOf<Row<R, K>, KeyColumns>,
+    patch: Patch<R, K>,
+    ...options: [Version] extends [never] ? [] : [options?: { version?: number }]
+  ): Promise<Row<R, K> | undefined>
+  /**
+   * Changes every row that matches and returns how many. The filter is the one `findMany`
+   * takes, and it is required: a change of every row is a query on `this.db`.
+   */
+  updateMany(where: NonNullable<Where<R, K>>, patch: Patch<R, K>): Promise<number>
   /**
    * Inserts the row, or changes the one that is in its way. `target` is the unique column or
    * columns that decide that (default: the primary key), `set` what to change (default: `values`).
@@ -120,10 +194,23 @@ export interface TableRepository<R extends AnyRelations, K extends Key<R>, KeyCo
   ): Promise<Row<R, K>>
   /** Deletes one row and returns it; `undefined` when there is no such row. */
   delete(id: IdOf<Row<R, K>, KeyColumns>): Promise<Row<R, K> | undefined>
+  /** Deletes every row that matches and returns how many. The filter is required, as in `updateMany`. */
+  deleteMany(where: NonNullable<Where<R, K>>): Promise<number>
   /** One page by key, not by offset: stable while rows are added, and as fast on page 500 as on page 1. */
   paginate(options: PageOptions<R, K>): Promise<Page<Row<R, K>>>
+  /**
+   * One page by its number, with the count of all rows: for a screen with page numbers.
+   * Page 500 reads and throws away the 499 before it, so `paginate` is the one for the rest.
+   */
+  paginateByOffset(options: NumberedPageOptions<R, K>): Promise<NumberedPage<Row<R, K>>>
+  /**
+   * The whole table, or what matches, a batch at a time: `for await (const rows of
+   * this.batches())`. Each batch is a query of its own, by key as `paginate` does it, so the
+   * batches are not one snapshot unless a transaction with such an isolation level is open.
+   */
+  batches(options?: BatchOptions<R, K>): AsyncGenerator<Row<R, K>[], void, undefined>
   /** See {@link DatabaseService.transaction}. */
-  transaction<T>(fn: () => Promise<T>, config?: PgTransactionConfig): Promise<T>
+  transaction<T>(fn: () => Promise<T>, config?: TransactionOptions): Promise<T>
   /** See {@link DatabaseService.afterCommit}. */
   afterCommit(fn: () => unknown): void
 }
@@ -134,13 +221,16 @@ export interface DatabaseService<R extends AnyRelations> extends HealthIndicator
   readonly db: Db<R>
   /** The connection itself, also inside a transaction. */
   readonly root: Db<R>
+  /** Whether this code runs inside `transaction()`. */
+  readonly inTransaction: boolean
   /**
    * Runs `fn` in a transaction. While it runs, `db` is the transaction in every repository and
    * in this class, so the services `fn` calls take part without a `tx` argument. Inside another
    * `transaction()` it is a savepoint. Await everything you start in `fn`: work that is still
-   * running when `fn` returns runs after the commit, outside the transaction.
+   * running when `fn` returns runs after the commit, outside the transaction. `{ retry: 3 }`
+   * runs `fn` again when PostgreSQL refuses the transaction for a concurrent one.
    */
-  transaction<T>(fn: (tx: Db<R>) => Promise<T>, config?: PgTransactionConfig): Promise<T>
+  transaction<T>(fn: (tx: Db<R>) => Promise<T>, config?: TransactionOptions): Promise<T>
   /**
    * Runs `fn` once the outermost transaction has committed, and never after a rollback.
    * Outside a transaction it runs at once. For what must not happen for rolled-back data:
@@ -236,6 +326,32 @@ export class InvalidCursorError extends Error {
 }
 
 /**
+ * Thrown by `update(id, patch, { version })` when the row exists with another version: someone
+ * else changed it since it was read. `databaseErrors()` turns it into a 409.
+ */
+export class StaleRowError extends Error {
+  override name = 'StaleRowError'
+
+  constructor(table: string) {
+    super(`The row in ${table} was changed by someone else since it was read`)
+  }
+}
+
+/** PostgreSQL refused the transaction for a concurrent one: 40001 serialization_failure, 40P01 deadlock_detected. */
+const REFUSED = new Set(['40001', '40P01'])
+
+/** Whether a filter has `undefined` somewhere in it. Drizzle leaves such a condition out. */
+function hasUndefined(value: unknown): boolean {
+  if (value === undefined) return true
+  if (Array.isArray(value)) return value.some(hasUndefined)
+  if (typeof value !== 'object' || value === null) return false
+  const prototype: unknown = Object.getPrototypeOf(value)
+  // A `Date`, a piece of SQL and a column are values, not parts of the filter.
+  if (prototype !== Object.prototype && prototype !== null) return false
+  return Object.values(value).some(hasUndefined)
+}
+
+/**
  * Makes the application's `Database` provider and its `Repository` base class, with the
  * types of `relations` bound once:
  *
@@ -256,15 +372,18 @@ export function defineDatabase<R extends AnyRelations>(
   /**
    * The base class for a service of one table: `class UserService extends Repository('users')`.
    * The name is the table's key in `defineRelations`. `key` names the primary key when it is
-   * not the column `id`: one column, or an array for a key of several.
+   * not the column `id`: one column, or an array for a key of several. `version` names an
+   * integer column that every write through the repository adds one to, for
+   * `update(id, patch, { version })`.
    */
   Repository: <
     K extends Key<R>,
     const KeyColumns extends ColumnOf<R, K> | readonly ColumnOf<R, K>[] = Extract<'id', ColumnOf<R, K>>,
+    const Version extends NumberColumnOf<R, K> = never,
   >(
     name: K,
-    options?: { key?: KeyColumns },
-  ) => abstract new () => TableRepository<R, K, KeyColumns>
+    options?: { key?: KeyColumns; version?: Version },
+  ) => abstract new () => TableRepository<R, K, KeyColumns, Version>
 } {
   const storage = new AsyncLocalStorage<TransactionScope<R>>()
 
@@ -282,6 +401,10 @@ export function defineDatabase<R extends AnyRelations>(
       return storage.getStore()?.tx ?? this.root
     }
 
+    get inTransaction(): boolean {
+      return storage.getStore() !== undefined
+    }
+
     async checkHealth(): Promise<void> {
       await this.root.execute(sql`select 1`)
     }
@@ -296,19 +419,38 @@ export function defineDatabase<R extends AnyRelations>(
       else if (typeof client?.close === 'function') await client.close()
     }
 
-    async transaction<T>(fn: (tx: Db<R>) => Promise<T>, config?: PgTransactionConfig): Promise<T> {
+    async transaction<T>(fn: (tx: Db<R>) => Promise<T>, config: TransactionOptions = {}): Promise<T> {
+      const { retry = 0, ...rest } = config
+      if (!Number.isInteger(retry) || retry < 0) {
+        throw new Error('hino: transaction(): `retry` is a whole number, 0 or more.')
+      }
+      const pgConfig = Object.keys(rest).length > 0 ? (rest as PgTransactionConfig) : undefined
       const outer = storage.getStore()
-      const hooks: Array<() => unknown> = []
-      const run = (tx: Db<R>) => storage.run({ tx, hooks }, () => fn(tx))
       if (outer) {
-        // A savepoint. Its callbacks wait for the outermost commit, and are dropped if it rolls back.
-        const result = await outer.tx.transaction(run, config)
+        // A savepoint. Its callbacks wait for the outermost commit, and are dropped if it rolls
+        // back. `retry` means nothing here: after a serialization failure or a deadlock the
+        // whole transaction is lost, so only the outermost one can be run again.
+        const hooks: Array<() => unknown> = []
+        const result = await outer.tx.transaction((tx) => storage.run({ tx, hooks }, () => fn(tx)), pgConfig)
         outer.hooks.push(...hooks)
         return result
       }
-      const result = await this.root.transaction(run, config)
-      for (const hook of hooks) await this.#afterCommit(hook)
-      return result
+      for (let attempt = 0; ; attempt++) {
+        // New for each attempt: the callbacks of one that failed are dropped with it.
+        const hooks: Array<() => unknown> = []
+        let result: T
+        try {
+          result = await this.root.transaction((tx) => storage.run({ tx, hooks }, () => fn(tx)), pgConfig)
+        } catch (error) {
+          const code = driverError(error)?.code
+          if (attempt >= retry || code === undefined || !REFUSED.has(code)) throw error
+          // Two transactions that failed on each other must not meet again at the same moment.
+          await delay(Math.random() * Math.min(20 * 2 ** attempt, 500))
+          continue
+        }
+        for (const hook of hooks) await this.#afterCommit(hook)
+        return result
+      }
     }
 
     afterCommit(fn: () => unknown): void {
@@ -328,7 +470,7 @@ export function defineDatabase<R extends AnyRelations>(
   }
   defined.set(Database, { relations })
 
-  function Repository(name: string, repositoryOptions: { key?: unknown } = {}) {
+  function Repository(name: string, repositoryOptions: { key?: unknown; version?: string } = {}) {
     const entry = (relations as Record<string, { table: PgTable } | undefined>)[name]
     if (!entry) {
       throw new Error(
@@ -370,6 +512,24 @@ export function defineDatabase<R extends AnyRelations>(
       )
     }
     const composite = keys.length > 1
+    const version = repositoryOptions.version
+    if (version !== undefined) {
+      const column = columns[version]
+      if (typeof column?.name !== 'string') {
+        throw new Error(
+          `hino: Repository('${name}'): ${tableName} has no column ${version} to be the version.`,
+        )
+      }
+      if (!column.dataType.startsWith('number') || !column.notNull || keys.includes(version)) {
+        throw new Error(
+          `hino: Repository('${name}'): the version column ${tableName}.${version} must hold a whole number, ` +
+            'be NOT NULL and not be part of the primary key. Declare it as integer().notNull().default(0).',
+        )
+      }
+    }
+    /** Every write through the repository adds one to the version. */
+    const bumped = (patch: object): object =>
+      version === undefined ? patch : { ...patch, [version]: sql`${columns[version]!} + 1` }
 
     const part = (id: unknown, key: string) => (composite ? (id as Record<string, unknown>)[key] : id)
     const byId = (id: unknown): SQL => {
@@ -415,13 +575,26 @@ export function defineDatabase<R extends AnyRelations>(
         return row
       }
 
-      findById(id: unknown) {
-        byId(id) // the same error for a table without a key
-        return this.query.findFirst({ where: idFilter(id) })
+      findById(id: unknown, readOptions: ReadOptions = {}) {
+        const where = byId(id) // also the error for a table without a key
+        if (readOptions.lock === undefined) return this.query.findFirst({ where: idFilter(id) })
+        if (!this.#database.inTransaction) {
+          throw new Error(
+            `hino: { lock: '${readOptions.lock}' } on ${tableName} outside a transaction: the lock would be ` +
+              'given back at once. Call it inside transaction().',
+          )
+        }
+        // The relational query has no locking clause, so a locked read is a plain select.
+        return this.db
+          .select()
+          .from(table as PgTable)
+          .where(where)
+          .for(readOptions.lock)
+          .then((rows): unknown => rows[0])
       }
 
-      async getById(id: unknown) {
-        const row: unknown = await this.findById(id)
+      async getById(id: unknown, readOptions?: ReadOptions) {
+        const row: unknown = await this.findById(id, readOptions)
         if (row === undefined) {
           throw missing(`with ${composite ? JSON.stringify(id) : `${keys[0]} ${String(id)}`}`)
         }
@@ -460,13 +633,85 @@ export function defineDatabase<R extends AnyRelations>(
           .returning()
       }
 
-      async update(id: unknown, patch: object) {
+      async update(id: unknown, patch: object, updateOptions: { version?: number } = {}) {
+        const expected = updateOptions.version
+        if (expected !== undefined && version === undefined) {
+          throw new Error(
+            `hino: update(): Repository('${name}') has no version column. ` +
+              `Name it: Repository('${name}', { version: 'version' }).`,
+          )
+        }
         const [row] = await this.db
           .update(table)
-          .set(patch as never)
-          .where(byId(id))
+          .set(bumped(patch) as never)
+          .where(expected === undefined ? byId(id) : and(byId(id), eq(columns[version!]!, expected)))
           .returning()
+        if (row === undefined && expected !== undefined) {
+          // No row at all is `undefined`, as without a version. A row with another version is stale.
+          const there = await this.db
+            .select({ one })
+            .from(table as PgTable)
+            .where(byId(id))
+            .limit(1)
+          if (there.length > 0) throw new StaleRowError(tableName)
+        }
         return row
+      }
+
+      /** `(key) in (the rows that findMany would find)`, for a write by filter. */
+      #matching(where: unknown, method: string): SQL {
+        if (!hasKey) {
+          throw new Error(
+            `hino: ${tableName} has no primary key, so it has no ${method}(). Write the query on this.db.`,
+          )
+        }
+        if (typeof where !== 'object' || where === null || Object.keys(where).length === 0) {
+          throw new Error(
+            `hino: ${method}() on ${tableName} needs a filter. A write to every row is a query on this.db.`,
+          )
+        }
+        // Drizzle leaves a condition out when its value is `undefined`, and a filter with
+        // nothing left matches every row.
+        if (hasUndefined(where)) {
+          throw new Error(
+            `hino: ${method}() on ${tableName}: the filter has a value that is undefined, which would be ` +
+              'left out and match more rows than meant. Leave the property out, or use null.',
+          )
+        }
+        const found = this.query.findMany({
+          where,
+          columns: Object.fromEntries(keys.map((key) => [key, true])),
+        })
+        const own = sql.join(
+          keys.map((key) => sql`${columns[key]!}`),
+          sql`, `,
+        )
+        // The relational query names its columns by the properties.
+        const names = sql.join(
+          keys.map((key) => sql.identifier(key)),
+          sql`, `,
+        )
+        return sql`(${own}) in (select ${names} from (${found.getSQL()}) as matching)`
+      }
+
+      /** How many rows a write with `returning` changed, counted in the database. */
+      async #counted(write: unknown): Promise<number> {
+        const changed = this.db.$with('changed').as(write as never)
+        const [row] = await this.db
+          .with(changed)
+          .select({ n: sql<number>`count(*)::int` })
+          .from(changed as never)
+        return (row as { n: number } | undefined)?.n ?? 0
+      }
+
+      updateMany(where: unknown, patch: object) {
+        return this.#counted(
+          this.db
+            .update(table)
+            .set(bumped(patch) as never)
+            .where(this.#matching(where, 'updateMany'))
+            .returning({ one: one.as('one') }),
+        )
       }
 
       async upsert(values: object, upsertOptions: { target?: string | string[]; set?: object } = {}) {
@@ -476,7 +721,7 @@ export function defineDatabase<R extends AnyRelations>(
           .values(values as never)
           .onConflictDoUpdate({
             target: (Array.isArray(target) ? target : [target]).map((key) => columns[key]!) as never,
-            set: (upsertOptions.set ?? values) as never,
+            set: bumped(upsertOptions.set ?? values) as never,
           })
           .returning()
         return row
@@ -485,6 +730,15 @@ export function defineDatabase<R extends AnyRelations>(
       async delete(id: unknown) {
         const rows = (await this.db.delete(table).where(byId(id)).returning()) as unknown[]
         return rows[0]
+      }
+
+      deleteMany(where: unknown) {
+        return this.#counted(
+          this.db
+            .delete(table)
+            .where(this.#matching(where, 'deleteMany'))
+            .returning({ one: one.as('one') }),
+        )
       }
 
       async paginate(page: PageOptions<R, Key<R>>): Promise<Page<unknown>> {
@@ -572,7 +826,54 @@ export function defineDatabase<R extends AnyRelations>(
         return result
       }
 
-      transaction<T>(fn: () => Promise<T>, transactionConfig?: PgTransactionConfig): Promise<T> {
+      async paginateByOffset(options: NumberedPageOptions<R, Key<R>>): Promise<NumberedPage<unknown>> {
+        const { limit, page = 1 } = options
+        for (const [what, value] of [
+          ['limit', limit],
+          ['page', page],
+        ] as const) {
+          if (!Number.isInteger(value) || value < 1) {
+            throw new Error(`hino: paginateByOffset(): \`${what}\` is a whole number from 1.`)
+          }
+        }
+        const order = options.orderBy as string | undefined
+        if (order !== undefined && !columns[order]) {
+          throw new Error(`hino: paginateByOffset(): ${tableName} has no column ${order}.`)
+        }
+        if (order === undefined && !hasKey) {
+          throw new Error(
+            `hino: paginateByOffset(): ${tableName} has no primary key to order by. Give \`orderBy\`.`,
+          )
+        }
+        const direction = options.direction ?? 'asc'
+        // The key comes last, so that rows with the same order value keep their places.
+        const orderBy = Object.fromEntries(
+          [...(order === undefined ? [] : [order]), ...keys.filter((key) => hasKey && key !== order)].map(
+            (column) => [column, direction],
+          ),
+        )
+        const where = options.where as object | undefined
+        const items = await this.query.findMany({
+          ...filtered(where),
+          orderBy,
+          limit,
+          offset: (page - 1) * limit,
+        })
+        const total = await this.count(where)
+        return { items, total, page, pages: Math.ceil(total / limit) }
+      }
+
+      async *batches(options: BatchOptions<R, Key<R>> = {}): AsyncGenerator<unknown[], void, undefined> {
+        const { size = 500, ...rest } = options
+        let cursor: string | undefined
+        do {
+          const page = await this.paginate({ ...rest, limit: size, cursor })
+          if (page.items.length > 0) yield page.items
+          cursor = page.nextCursor ?? undefined
+        } while (cursor !== undefined)
+      }
+
+      transaction<T>(fn: () => Promise<T>, transactionConfig?: TransactionOptions): Promise<T> {
         return this.#database.transaction(fn, transactionConfig)
       }
 
@@ -604,13 +905,26 @@ export type ConstraintErrors = Record<string, string | ((error: unknown) => Http
 /**
  * An error mapper for `createApp({ mapError })`. A unique violation and a foreign-key
  * violation become a `409` whose detail names no constraint and no SQL, and a cursor that
- * `paginate` cannot use becomes a `400`. Give a constraint its own error by name:
+ * `paginate` cannot use becomes a `400`. A stale row (`update` with a `version`) and a
+ * transaction that PostgreSQL refused for a concurrent one become a `409`, and a query that
+ * a timeout stopped a `503`. Give a constraint its own error by name:
  * `databaseErrors({ users_email_unique: 'That email is already registered' })`.
  */
 export function databaseErrors(constraints: ConstraintErrors = {}): ErrorMapper {
   return (error) => {
     if (error instanceof InvalidCursorError) return new BadRequestException(error.message)
+    if (error instanceof StaleRowError) {
+      return new ConflictException('Someone else changed this since you read it. Read it again.')
+    }
     const cause = driverError(error)
+    // A transaction that lost to a concurrent one, after the retries that were asked for.
+    if (cause && REFUSED.has(cause.code)) {
+      return new ConflictException('Another request changed the same data at the same time. Try again.')
+    }
+    // 57014 query_canceled (a statement timeout), 55P03 lock_not_available (a lock timeout, NOWAIT).
+    if (cause?.code === '57014' || cause?.code === '55P03') {
+      return new ServiceUnavailableException('The database is busy. Try again.')
+    }
     // PostgreSQL: 23505 unique_violation, 23503 foreign_key_violation.
     if (cause?.code !== '23505' && cause?.code !== '23503') return undefined
     const own = cause.constraint === undefined ? undefined : constraints[cause.constraint]
@@ -621,6 +935,28 @@ export function databaseErrors(constraints: ConstraintErrors = {}): ErrorMapper 
         ? 'A row with these values already exists'
         : 'The row refers to a row that does not exist, or other rows still refer to it',
     )
+  }
+}
+
+export interface QueryLoggerOptions {
+  /** Also write the parameters. Off by default: they hold what users typed. */
+  params?: boolean
+}
+
+/**
+ * A value for Drizzle's `logger` option that writes every query to Hino's `Logger`, at debug
+ * level: `drizzle(url, { relations, logger: queryLogger() })`. Call it in the function given
+ * to `defineDatabase`, which runs in an injection context. Drizzle calls a logger before the
+ * query runs, so there is no duration: for slow queries, see the guide.
+ */
+export function queryLogger(options: QueryLoggerOptions = {}): {
+  logQuery(query: string, params: unknown[]): void
+} {
+  const logger = inject(Logger)
+  return {
+    logQuery(query, params) {
+      logger.debug('query', options.params ? { sql: query, params } : { sql: query })
+    },
   }
 }
 

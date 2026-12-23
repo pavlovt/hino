@@ -434,6 +434,11 @@ It has `findMany`, `getById`, `insert`, `update`, `paginate` and `transaction`, 
 reaches every repository without a `manager` or `tx` argument. See
 [Repositories](repositories.md) and `examples/repository`.
 
+TypeORM's `@VersionColumn()` is `Repository('users', { version: 'version' })` with
+`update(id, patch, { version })`, and `setLock('pessimistic_write')` is
+`getById(id, { lock: 'update' })` inside `transaction()`. A retry loop around a
+transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md).
+
 ## Other Nest packages
 
 | Nest | Hino |

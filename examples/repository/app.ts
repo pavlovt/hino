@@ -2,7 +2,7 @@
  * Repositories: `hino/drizzle`, a layer over Drizzle. A service extends `Repository('users')`
  * and has `findMany`, `getById`, `insert`, `paginate` and the rest for that table, a
  * transaction reaches every repository without a `tx` argument, and the database's errors
- * and a page have a contract.
+ * and a page have a contract. A note has a version, so two edits of it cannot undo each other.
  *
  * Guide: docs/repositories.md. The same app without the layer: examples/drizzle.
  *
@@ -21,6 +21,7 @@ import {
   type Input,
   inject,
   NotFoundException,
+  Patch,
   Post,
 } from 'hino'
 import { databaseErrors } from 'hino/drizzle'
@@ -44,6 +45,12 @@ const register = {
 const listUsers = { query: pageQuery(), response: pageOf(User) }
 const getUser = { params: byId, response: User.extend({ notes: z.array(Note) }) }
 const addNote = { params: byId, body: createInsertSchema(notes).pick({ text: true }), response: Note }
+// An edit says which version of the note it read. If someone else changed it since, it is a 409.
+const editNote = {
+  params: byId,
+  body: z.object({ text: z.string().min(1), version: z.number().int() }),
+  response: Note,
+}
 
 export const UserRegistered = createEvent<{ id: number; email: string }>('user.registered')
 
@@ -54,7 +61,15 @@ function hash(password: string) {
 
 // Everything a service of one table needs is inherited. Add methods only for what is its own.
 @Injectable()
-export class NoteService extends Repository('notes') {}
+export class NoteService extends Repository('notes', { version: 'version' }) {
+  // Changes the note only while it still has the version that the caller read. A note that
+  // someone else changed first throws a StaleRowError, which `databaseErrors()` makes a 409.
+  async edit(id: number, text: string, version: number) {
+    const note = await this.update(id, { text }, { version })
+    if (!note) throw new NotFoundException('No such note')
+    return note
+  }
+}
 
 @Injectable()
 export class UserService extends Repository('users') {
@@ -114,8 +129,18 @@ export class UserController {
   }
 }
 
+@Controller('notes')
+export class NoteController {
+  private notes = inject(NoteService)
+
+  @Patch(':id', editNote)
+  edit({ params, body }: Input<typeof editNote>) {
+    return this.notes.edit(params.id, body.text, body.version)
+  }
+}
+
 export const options = {
-  controllers: [UserController],
+  controllers: [UserController, NoteController],
   providers: [Mailer],
   plugins: [events()],
   health: true,

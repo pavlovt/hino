@@ -70,12 +70,15 @@ compile, and fails when the class is defined, with the list of the names that ar
 | `findMany(config)`, `findFirst(config)` | Drizzle's own: `where`, `with`, `columns`, `orderBy`, `limit`. The result's type follows `with` and `columns` |
 | `findOrThrow(config)` | `findFirst`, and a `NotFoundException` when there is no row |
 | `findById(id)` | the row, or `undefined` |
-| `getById(id)` | the row, or a `NotFoundException`: a `404` with no code in the handler |
+| `getById(id)` | the row, or a `NotFoundException`: a `404` with no code in the handler. `{ lock: 'update' }` on either locks the row: see [Concurrency](concurrency.md) |
 | `count(where)`, `exists(where)` | with the filter that `findMany` takes; counted in the database |
 | `insert(values)`, `insertMany(values)` | return the rows |
 | `update(id, patch)`, `delete(id)` | return the row, or `undefined` when there is none |
+| `updateMany(where, patch)`, `deleteMany(where)` | every row that matches; return how many. See [Writes by filter](#writes-by-filter) |
 | `upsert(values, { target, set })` | inserts, or changes the row that is in the way. `target` defaults to the primary key, `set` to `values` |
 | `paginate(options)` | one page by key: see [Pages](#pages) |
+| `paginateByOffset(options)` | one page by its number: see [Pages by number](#pages-by-number) |
+| `batches(options)` | the whole table, a batch at a time: see [Rows in batches](#rows-in-batches) |
 | `transaction(fn)`, `afterCommit(fn)` | see [Transactions](#transactions) |
 
 The names are Drizzle's verbs, so `create`, `register` and `remove` stay free for the
@@ -167,10 +170,44 @@ class UserService extends Repository('users') {
   runs after the commit, on the connection and outside the transaction.
 - `inject(Database).transaction(fn)` is the same thing, for a service that is not a
   repository. Its `fn` also receives the transaction as an argument.
-- A second argument takes Drizzle's options, such as `{ isolationLevel: 'serializable' }`.
+- A second argument takes Drizzle's options, such as `{ isolationLevel: 'serializable' }`,
+  and `retry`, which runs the transaction again when PostgreSQL refuses it for a
+  concurrent one. [Concurrency](concurrency.md) has that, row locks and a version column.
+- `inject(Database).inTransaction` says whether the code runs inside one.
 
 Hino's core keeps no current request in a global. This is narrower than that: the store
 exists only inside `transaction()`, and a query outside one pays a single lookup.
+
+## Writes by filter
+
+`updateMany()` and `deleteMany()` take the filter that `findMany()` takes, also over a
+relation, and return how many rows they wrote:
+
+```ts
+import { sql } from 'drizzle-orm'
+
+@Injectable()
+class NoteService extends Repository('notes') {
+  archive(userId: number) {
+    return this.updateMany({ userId }, { text: sql`'[archived] ' || ${this.table.text}` })
+  }
+
+  removeOf(email: string) {
+    return this.deleteMany({ author: { email } }) // 2
+  }
+}
+```
+
+- A value of the patch is a value of the column or a piece of SQL. `update()` takes the
+  same.
+- **The filter is required.** `deleteMany({})` and `deleteMany()` throw. A write to every
+  row is a query on `this.db`, where it reads as what it is.
+- **A filter with `undefined` in it throws.** Drizzle leaves out a condition whose value is
+  `undefined`, so `deleteMany({ userId })` with a `userId` that is missing would delete
+  every note. Leave the property out, or use `null` for "has no value".
+- The rows themselves are not returned. For them, write the query on `this.db` with
+  `.returning()`.
+- The table needs a primary key.
 
 ## Events after a commit
 
@@ -249,6 +286,58 @@ on from like any other, and it shows no row that `where` leaves out. The table n
 that can be `NULL` cannot order a page: `paginate()` throws for it, because its rows without
 a value would be on no page.
 
+## Pages by number
+
+A screen with page numbers needs the count of all rows and a jump to page 7.
+`paginateByOffset()` does that:
+
+```ts
+import { pageNumberQuery, pagesOf } from 'hino/drizzle/zod'
+
+const User = createSelectSchema(users).omit({ passwordHash: true })
+const listUsers = { query: pageNumberQuery(), response: pagesOf(User) }
+
+@Controller('admin/users')
+class AdminUserController {
+  private users = inject(UserService)
+
+  // GET /admin/users?page=2&limit=20  ->  { items: [...], total: 57, page: 2, pages: 3 }
+  @Get('', listUsers)
+  list({ query }: Input<typeof listUsers>) {
+    return this.users.paginateByOffset({ ...query, orderBy: 'email' })
+  }
+}
+```
+
+It takes `page` (from 1), `limit`, `where`, `orderBy` and `direction`. The primary key
+breaks ties, and here the column to order by may be `NULL`.
+
+Use `paginate()` for everything else. To show page 500, the database reads the 499 pages
+before it and throws them away; the count is a second query on every request; and a row
+that is added while someone turns the pages moves every row after it, so one is shown
+twice or not at all.
+
+## Rows in batches
+
+`batches()` goes through a table without holding it in memory, for a job that touches
+every row:
+
+```ts
+@Injectable()
+class UserService extends Repository('users') {
+  async mailEveryone(send: (email: string) => Promise<void>) {
+    for await (const users of this.batches({ size: 500 })) {
+      for (const user of users) await send(user.email)
+    }
+  }
+}
+```
+
+It takes `where`, `orderBy`, `direction` and `size` (default 500). Each batch is a query
+of its own, by key as `paginate()` does it, so a batch is as fast at the end of the table
+as at its start. The batches are not one snapshot: a row that is added behind the place
+the loop has reached is not seen. The table needs a primary key of one column.
+
 ## Errors
 
 `databaseErrors()` is an [error mapper](errors.md#errors-of-your-own):
@@ -271,6 +360,10 @@ const app = await createApp({
   the `409`, a function returns the error. The names are in the migration that Drizzle Kit
   wrote. Give a unique constraint a name you choose with `.unique('users_email_unique')`.
 - An `InvalidCursorError` becomes a `400`.
+- A `StaleRowError` becomes a `409`, and so does a transaction that PostgreSQL refused for
+  a concurrent one (`40001`, `40P01`) after the retries that were asked for.
+- A statement that a timeout stopped (`57014`) and a lock that was not given (`55P03`)
+  become a `503`. [Concurrency](concurrency.md) has all four.
 - Every other error of the database stays a `500` without detail.
 
 `mapError` also takes an array, so it stands beside mappers of your own:
@@ -299,6 +392,136 @@ Every app built with it starts with an empty database, and `connect` is never ca
 a test needs no `DATABASE_URL` and no server. Without `migrations` the database is empty
 and the test creates what it needs. See [Testing](testing.md).
 
+A test usually starts by putting rows in. Write one plain function for each table, with
+a default for every column, and no library is needed:
+
+```ts
+let n = 0
+const aUser = (users: UserService, values: Partial<Parameters<UserService['insert']>[0]> = {}) =>
+  users.insert({ email: `user${++n}@example.com`, name: 'Ada', passwordHash: 'x', ...values })
+
+const ada = await aUser(app.get(UserService), { name: 'Ada' })
+```
+
+## Seeds
+
+Rows that production needs, such as the list of countries, belong in a migration:
+`drizzle-kit generate --custom --name=seed_countries`, as [Database](database.md) shows.
+
+Rows for a developer's own database are a script that is run by hand. It boots the
+application without a port, so it uses the services with their rules, and closes it:
+
+```ts
+// seed.ts: npx tsx seed.ts
+const app = await createApp({ providers: [UserService] })
+const users = app.get(UserService)
+
+await users.transaction(async () => {
+  await users.upsert({ email: 'ada@example.com', name: 'Ada', passwordHash: 'x' }, { target: 'email' })
+  await users.upsert({ email: 'bob@example.com', name: 'Bob', passwordHash: 'x' }, { target: 'email' })
+})
+await app.close()
+```
+
+`upsert()` makes the script safe to run twice. For thousands of made-up rows, Drizzle has
+a package of its own, `drizzle-seed`; check that it supports the version of Drizzle you
+use.
+
+## Seeing the queries
+
+`queryLogger()` is a value for Drizzle's own `logger` option. It writes every query to
+Hino's [logger](lifecycle.md), at debug level:
+
+```ts
+import { defineDatabase, queryLogger } from 'hino/drizzle'
+
+export const { Database, Repository } = defineDatabase(relations, () =>
+  drizzle(inject(Env).DATABASE_URL, { relations, logger: queryLogger() }),
+)
+```
+
+- The line has the SQL and not the parameters, which hold what users typed: an email, a
+  password hash, a token. `queryLogger({ params: true })` writes them too, for a
+  developer's own machine.
+- Drizzle calls a logger before the query runs, so the line has no duration. To find slow
+  queries, let PostgreSQL log them: `log_min_duration_statement = 200` writes every
+  statement that took more than 200 ms to the server's log.
+- The request's id is not on the line. Hino keeps no current request in a global.
+- `testDatabase()` makes its own connection, so tests log no queries.
+
+## One database for several tenants
+
+When every row belongs to a customer, a filter in each query is easy to forget once, and
+one forgotten filter shows a customer another's data. `hino/drizzle` has no tenant option
+for that reason: let PostgreSQL keep the rule, with row-level security. The policy is in
+a custom migration:
+
+```sql
+alter table notes enable row level security;
+alter table notes force row level security;
+create policy tenant on notes
+  using (tenant_id = current_setting('app.tenant', true)::integer);
+```
+
+The tenant is set at the start of a transaction, and every repository that takes part in
+it sees only that tenant's rows, also through `with`:
+
+```ts
+import { sql } from 'drizzle-orm'
+
+@Injectable()
+class Tenancy {
+  private database = inject(Database)
+
+  /** Runs `fn` as one tenant. */
+  as<T>(tenantId: number, fn: () => Promise<T>) {
+    return this.database.transaction(async () => {
+      await this.database.db.execute(sql`select set_config('app.tenant', ${String(tenantId)}, true)`)
+      return fn()
+    })
+  }
+}
+```
+
+- `true` as the third argument makes the setting last for this transaction only. Without a
+  transaction the setting would stay on a connection that the pool gives to the next
+  request.
+- Outside `as()` there is no tenant. `current_setting('app.tenant', true)` is then `NULL`,
+  the policy matches no row, and a forgotten call shows nothing instead of everything.
+- The policy also checks rows that are written: an insert for another tenant is refused.
+- **The role that owns the table is not held by a policy** unless the table has `force row
+  level security`, and a superuser never is. Let the application connect as a role that
+  is neither, and run the migrations as another one.
+- This is a transaction for each piece of work on such a table, which holds a connection
+  while it runs. That is the price. Keep slow work that is not the database outside
+  `as()`.
+- Test it against a PostgreSQL server with the application's role. PGlite connects as a
+  superuser, which no policy holds.
+
+## Soft delete
+
+A row that is marked as deleted and kept is a column and a filter, written in the
+service's own methods:
+
+```ts no-check
+// schema.ts: deletedAt: timestamp('deleted_at', { withTimezone: true })
+@Injectable()
+class NoteService extends Repository('notes') {
+  active(userId: number) {
+    return this.findMany({ where: { userId, deletedAt: { isNull: true } } })
+  }
+
+  remove(id: number) {
+    return this.update(id, { deletedAt: new Date() })
+  }
+}
+```
+
+The base methods do not know the column: `findById()` and a `with: { notes: true }` of
+another repository still return the row, so filter there too. A unique column needs a
+partial index, or a deleted row keeps its value taken:
+``uniqueIndex().on(t.email).where(sql`deleted_at is null`)``.
+
 ## Returning a query from a handler
 
 `findMany()` returns Drizzle's query, which is awaited like a promise but is not one. A
@@ -319,8 +542,12 @@ class NoteController {
 ## What it does not do
 
 - **MySQL and SQLite.** The types and `returning()` are PostgreSQL's.
-- **Soft delete and a tenant filter.** A filter that must also reach nested `with`
-  relations is easy to get wrong. Write it in the service's own methods.
+- **Soft delete and a tenant filter as options.** A filter that must also reach nested
+  `with` relations is easy to get wrong. [Soft delete](#soft-delete) and
+  [tenants](#one-database-for-several-tenants) say what to do instead.
+- **Callbacks on writes, and rows that know what changed in them.** A service method is
+  the place for what happens with a write.
+- **A warning for slow queries.** Drizzle has no hook that knows how long a query took.
 - **A filter language of its own.** `where` is Drizzle's.
 - **Controllers generated from a table.** A route is written, with its contract.
 - **A transaction per request, and migrations at boot.** [Database](database.md) gives
@@ -338,4 +565,7 @@ class NoteController {
 | `dataSource.transaction((manager) => ...)` and passing `manager` on | `this.transaction(() => ...)`; nothing is passed on |
 | `@Transactional()` from a community package | `this.transaction()` |
 | a `QueryFailedError` filter | `mapError: databaseErrors()` |
-| `nestjs-typeorm-paginate` | `paginate()` with `pageQuery()` and `pageOf()` |
+| `nestjs-typeorm-paginate` | `paginate()` with `pageQuery()` and `pageOf()`; by number, `paginateByOffset()` |
+| `repository.update({ where }, patch)`, `delete({ where })` | `updateMany(where, patch)`, `deleteMany(where)` |
+| `@VersionColumn()`, `setLock('pessimistic_write')` | a `version` column and `{ lock: 'update' }`: see [Concurrency](concurrency.md) |
+| `logging: true` | `logger: queryLogger()` |

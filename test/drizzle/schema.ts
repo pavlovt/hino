@@ -1,4 +1,4 @@
-// Tables for the tests of hino/drizzle: the example's two, and three more for the key cases.
+// Tables for the tests of hino/drizzle: the example's two, three more for the key cases, and one with a version.
 import { defineRelations } from 'drizzle-orm'
 import { integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
@@ -47,7 +47,16 @@ export const tags = pgTable('tags', {
   label: text(),
 })
 
-export const relations = defineRelations({ users, notes, orgs, memberships, logs, tags }, (r) => ({
+/** A version column, for writes that must not undo someone else's. */
+export const accounts = pgTable('accounts', {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  owner: text().notNull().unique(),
+  balance: integer().notNull().default(0),
+  version: integer().notNull().default(0),
+  note: text(),
+})
+
+export const relations = defineRelations({ users, notes, orgs, memberships, logs, tags, accounts }, (r) => ({
   users: { notes: r.many.notes() },
   notes: { author: r.one.users({ from: r.notes.userId, to: r.users.id }) },
 }))
@@ -64,4 +73,7 @@ export const createTables = `
     primary key (user_id, org_slug));
   create table logs (id integer not null, line text not null);
   create table tags (id integer primary key, label text);
+  create table accounts (id integer primary key generated always as identity, owner text not null,
+    balance integer not null default 0, version integer not null default 0, note text,
+    constraint accounts_owner_unique unique (owner));
 `

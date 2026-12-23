@@ -1782,14 +1782,50 @@ Done, 0.21.0, as steps 2 to 8 above. What was decided while building it:
   nothing open" is a test that `app.close()` resolves; the instance has nothing to close.
 - Not run, as before: the example's `main.ts` against a PostgreSQL server.
 
-**M26. Database additions: concurrency, writes by filter, and what a query costs.** Added
-on 2026-12-23, after `hino/drizzle` was compared with Prisma, Active Record, Django's ORM,
+**M26. Database additions: concurrency, writes by filter, and what a query costs. Done,
+0.23.0.** Added on 2026-12-23, after `hino/drizzle` was compared with Prisma, Active Record, Django's ORM,
 Ecto and Eloquent. Nothing basic is missing: the schema, the migrations, the typed queries
 and the relations are Drizzle's, and M23 added the transaction without a `tx` argument,
 `afterCommit`, pages by key, the error mapper and the test database. Lazy loading does
 not exist in Drizzle, so there are no N+1 queries to find. What follows is what those
 libraries have and `hino/drizzle` does not. All of it is in `hino/drizzle`, for
 PostgreSQL, and stays optional and experimental as M23 is.
+
+What was decided while building it, where it differs from the steps below:
+
+- **Step 1's answers.** Drizzle 1.0-rc.6's relational query has no locking clause, so a
+  locked read is a plain `select().for()`; it returns the same row. Its `logger` is called
+  before the query with the SQL and the parameters, and its tracing is a stub, so nothing
+  knows a duration. What `withReplicas()` returns fits `connect`'s type (a type test holds
+  that; it was not run). PGlite has one connection and ignores `statement_timeout`.
+- **`retry` inside another transaction does nothing; it is not an error.** A method that
+  asks for `retry` must stay callable from another service's transaction, and then the
+  outermost one decides.
+- **No warning for slow queries**, as step 7 allowed for. The guide points to
+  `log_min_duration_statement`.
+- **No `transaction(fn, { timeout })`.** The guide shows `set local statement_timeout` and
+  names `transaction_timeout` of PostgreSQL 17.
+- **A filter with `undefined` anywhere in it is refused** by `updateMany` and
+  `deleteMany`, which step 5 does not say. Drizzle leaves such a condition out, so
+  `deleteMany({ userId })` with a missing `userId` would have deleted every row.
+- **The count of a write by filter is counted in the database**: the write is a CTE with
+  `returning`, and the query is `select count(*)` over it, so no rows travel.
+- **A patch may hold SQL** for a column, in `update()` too: `updateMany` is of little use
+  without `balance = balance + 1`.
+- **`lock` takes all four of PostgreSQL's row locks**; the guide names `'update'` and
+  `'share'`.
+- **`upsert()` adds one to the version too** when it changes a row.
+- **`inject(Database).inTransaction`** is new and public: the lock check needs it.
+- **Concurrency is a page of its own, `docs/concurrency.md`**: retry, locks, the version
+  column and the limits. `docs/repositories.md` has the rest and is 570 lines.
+- **Tests against a server.** `test/drizzle/server.test.ts` needs `POSTGRES_URL` and is
+  skipped without it; CI has a `postgres` job, as it has a `redis` job. It was run here on
+  PostgreSQL 17 in Docker: a lock that waits, a lost write that a version catches, a
+  write skew with and without `retry`, a deadlock, a statement timeout and `NOWAIT`.
+- **`examples/repository`**: the note has a version and `PATCH /notes/:id` uses it, with
+  a second migration.
+- The guide's parts on tenants by row-level security and on `drizzle-seed` are written
+  from what PostgreSQL and Drizzle document. Neither was run.
 
 Steps 2 and 3 matter most, because they are about correct data and an application cannot
 add them well from outside: a retry has to run the whole `transaction(fn)` again and drop
@@ -1947,7 +1983,7 @@ tested on the version applications use.
 7. **M16**, **M17**, **M19**, **M11** and **M12**, done.
 8. **M24** (`hino/auth`) and **M25** (`hino/better-auth`), done. M25's probe was done
    before M24, so M24's key was written knowing the session's type.
-9. **M26** (database additions), open. Its steps 1 to 5 come first.
+9. **M26** (database additions), done.
 10. **M18** after v1.
 
 ## Performance rules

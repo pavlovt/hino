@@ -105,6 +105,7 @@ that needs no `manager`, a service can extend a base class for its table:
 | `TypeOrmModule.forRoot()`, `forFeature()` | one `Database` provider; nothing to register for a table |
 | `@InjectRepository(User)` | `inject(Database).db` and the table from `schema.ts` |
 | `Repository<User>` and its `find()`, `save()` | `class UserService extends Repository('users')` from `hino/drizzle` |
+| `@VersionColumn()`, `setLock('pessimistic_write')` | `Repository('users', { version: 'version' })`, `getById(id, { lock: 'update' })`: see [Concurrency](concurrency.md) |
 | `dataSource.transaction((manager) => ...)` | `this.transaction(() => ...)`; nothing is passed on |
 | entity classes with decorators | tables in `schema.ts`, with no decorators |
 | a DTO class next to the entity | `createInsertSchema(users)` |

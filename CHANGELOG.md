@@ -2,6 +2,39 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.23.0
+
+Database additions in `hino/drizzle`, after a comparison with Prisma, Active Record and
+others. New guide: [Concurrency](docs/concurrency.md). Still experimental, for PostgreSQL.
+
+- `transaction(fn, { retry: 3 })` runs the transaction again when PostgreSQL refuses it for
+  a concurrent one: a serialization failure (`40001`) or a deadlock (`40P01`). The
+  `afterCommit` callbacks of a failed attempt are dropped. Only the outermost transaction
+  is run again.
+- Row locks: `getById(id, { lock: 'update' })` and `findById(id, { lock })`. Outside a
+  transaction it is an error.
+- A version column: `Repository('accounts', { version: 'version' })`. Every write through
+  the repository adds one, and `update(id, patch, { version })` throws a `StaleRowError`
+  when someone else changed the row first.
+- `updateMany(where, patch)` and `deleteMany(where)`, with the filter of `findMany`. They
+  return how many rows they wrote. An empty filter, and one with `undefined` in it, is
+  refused.
+- A patch of `update()` and `updateMany()` may hold SQL for a column.
+- `batches({ where, orderBy, size })`: an async iterator over a table, by key.
+- `paginateByOffset({ page, limit })` with `pageNumberQuery()` and `pagesOf()` in
+  `hino/drizzle/zod`, for a screen with page numbers.
+- `queryLogger()`: a value for Drizzle's `logger` option that writes queries to Hino's
+  logger at debug level, without their parameters unless `{ params: true }`.
+- `databaseErrors()`: a `StaleRowError` and a refused transaction are a `409`; a statement
+  that a timeout stopped (`57014`) and a lock that was not given (`55P03`) are a `503`.
+  They were a `500`.
+- `inject(Database).inTransaction`.
+- [Repositories](docs/repositories.md) has new parts on seeds, test data, tenants by
+  row-level security, soft delete and query logging.
+- `examples/repository`: a note has a version, and `PATCH /notes/:id` uses it.
+- Tests that need two connections run against a PostgreSQL server when `POSTGRES_URL` is
+  set; CI has a job for them.
+
 ## 0.22.0
 
 Fixes from an audit of the whole project. Each has a test.

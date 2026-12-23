@@ -1,9 +1,18 @@
 // Compile-time checks of hino/drizzle. This file is type-checked by `pnpm typecheck` and never run.
 import { PGlite } from '@electric-sql/pglite'
+import { sql } from 'drizzle-orm'
 import { drizzle as pgDrizzle } from 'drizzle-orm/node-postgres'
+import { withReplicas } from 'drizzle-orm/pg-core'
 import { drizzle as pgliteDrizzle } from 'drizzle-orm/pglite'
-import { type Db, defineDatabase, type Page, testDatabase } from '../../src/drizzle/index.js'
-import { pageOf, pageQuery } from '../../src/drizzle/zod.js'
+import {
+  type Db,
+  defineDatabase,
+  type NumberedPage,
+  type Page,
+  queryLogger,
+  testDatabase,
+} from '../../src/drizzle/index.js'
+import { pageNumberQuery, pageOf, pageQuery, pagesOf } from '../../src/drizzle/zod.js'
 import { Injectable, type Provider } from '../../src/index.js'
 import { relations } from '../drizzle/schema.js'
 
@@ -177,3 +186,69 @@ export async function pages(users: UserService) {
     Expect<Equal<(typeof parsed)['nextCursor'], string | null>>,
   ]
 }
+
+// A version column, a lock, writes by filter, batches, pages by number, and `retry`.
+type Account = { id: number; owner: string; balance: number; version: number; note: string | null }
+export class AccountService extends Repository('accounts', { version: 'version' }) {}
+
+export async function additions(
+  users: UserService,
+  accounts: AccountService,
+  memberships: MembershipService,
+) {
+  const locked = await users.getById(1, { lock: 'update' })
+  const shared = await users.findById(1, { lock: 'share' })
+  const versioned = await accounts.update(1, { balance: 2 }, { version: 3 })
+  const computed = await accounts.update(1, { balance: sql`${accounts.table.balance} + 1` })
+  const updated = await users.updateMany({ notes: { text: 'x' } }, { name: 'Ada' })
+  const deleted = await memberships.deleteMany({ userId: 1 })
+  const query = pageNumberQuery().parse({})
+  const numbered = await users.paginateByOffset({ ...query, orderBy: 'email', where: { name: 'Ada' } })
+  const parsed = pagesOf(pageQuery()).parse(numbered)
+  for await (const rows of users.batches({ size: 10, where: { name: 'Ada' }, orderBy: 'email' })) {
+    rows satisfies User[]
+  }
+  const retried = await users.transaction(async () => 1, { isolationLevel: 'serializable', retry: 3 })
+
+  // @ts-expect-error users has no version column
+  await users.update(1, { name: 'x' }, { version: 1 })
+  // @ts-expect-error the filter is required
+  await users.deleteMany()
+  // @ts-expect-error the filter is required
+  await users.updateMany(undefined, { name: 'x' })
+  // @ts-expect-error no such column in the filter
+  await users.updateMany({ nope: 1 }, { name: 'x' })
+  // @ts-expect-error no such column in the patch
+  await users.updateMany({ id: 1 }, { nope: 1 })
+  // @ts-expect-error not a lock of PostgreSQL
+  await users.findById(1, { lock: 'exclusive' })
+  // @ts-expect-error a version column holds a number
+  Repository('accounts', { version: 'owner' })
+  // @ts-expect-error `limit` is required
+  await users.paginateByOffset({ page: 1 })
+  // @ts-expect-error no such column to order by
+  users.batches({ orderBy: 'nope' })
+  // @ts-expect-error `retry` is a number
+  await users.transaction(async () => 1, { retry: true })
+
+  return {} as [
+    Expect<Equal<typeof locked, User>>,
+    Expect<Equal<typeof shared, User | undefined>>,
+    Expect<Equal<typeof versioned, Account | undefined>>,
+    Expect<Equal<typeof computed, Account | undefined>>,
+    Expect<Equal<typeof updated, number>>,
+    Expect<Equal<typeof deleted, number>>,
+    Expect<Equal<typeof query, { page: number; limit: number }>>,
+    Expect<Equal<typeof numbered, NumberedPage<User>>>,
+    Expect<Equal<(typeof parsed)['pages'], number>>,
+    Expect<Equal<typeof retried, number>>,
+  ]
+}
+
+// What Drizzle's `withReplicas()` returns is a database that `defineDatabase` takes, and
+// `queryLogger()` is a value for Drizzle's `logger` option.
+export const replicated = defineDatabase(relations, () =>
+  withReplicas(pgDrizzle('postgres://primary/app', { relations, logger: queryLogger() }), [
+    pgDrizzle('postgres://replica/app', { relations }),
+  ]),
+)

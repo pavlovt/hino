@@ -19,6 +19,8 @@ export const notes = pgTable('notes', {
     .references(() => users.id, { onDelete: 'cascade' }),
   text: text().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  // Every write through NoteService adds one, so an edit can say which version it read.
+  version: integer().notNull().default(0),
 })
 
 // For `db.query`: a user with their notes in one query.

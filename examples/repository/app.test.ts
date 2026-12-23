@@ -74,6 +74,23 @@ test('a missing row is a 404, from getById and from a foreign key', async () => 
   await app.close()
 })
 
+test('an edit of a note that someone else changed first is a 409', async () => {
+  const app = await testApp()
+  await app.request('/users', post(person('ada')))
+  const patch = (body: unknown) => ({ ...post(body), method: 'PATCH' })
+
+  // Two people read version 0. The first edit is stored, and the note is at version 1.
+  const first = await app.request('/notes/1', patch({ text: 'Hello', version: 0 }))
+  expect(await first.json()).toMatchObject({ text: 'Hello', version: 1 })
+
+  const second = await app.request('/notes/1', patch({ text: 'Goodbye', version: 0 }))
+  expect(second.status).toBe(409)
+  expect((await app.get(NoteService).getById(1)).text).toBe('Hello')
+
+  expect((await app.request('/notes/99', patch({ text: 'x', version: 0 }))).status).toBe(404)
+  await app.close()
+})
+
 test('without DATABASE_URL the real provider stops the boot', async () => {
   vi.stubEnv('DATABASE_URL', undefined)
   await expect(createTestApp(options)).rejects.toThrow(/DATABASE_URL/)
