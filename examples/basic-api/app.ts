@@ -19,6 +19,7 @@ import {
   Public,
   UnauthorizedException,
 } from 'hino'
+import { openapi } from 'hino/openapi'
 import { requestId } from 'hono/request-id'
 import { z } from 'zod'
 
@@ -135,6 +136,14 @@ export function createExampleApp(options: { logger?: Logger | false } = {}) {
     middleware: [requestId()],
     requireGuards: true,
     health: true,
+    plugins: [
+      openapi({
+        info: { title: 'Hino example API', version: '1.0.0' },
+        securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
+        security: [{ bearer: [] }],
+        ui: 'docs',
+      }),
+    ],
     ...options,
   })
 }

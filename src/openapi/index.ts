@@ -1,0 +1,455 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+import type { MiddlewareHandler } from 'hono'
+import type { App, Plugin } from '../app.js'
+import type { ClassOrMethodDecorator, MethodDecorator } from '../http/decorators.js'
+import type { RouteInfo } from '../http/router.js'
+import {
+  type Class,
+  createMetaKey,
+  getClassMeta,
+  getMemberMeta,
+  type MemberContext,
+  type MetaKey,
+  updateClassMeta,
+  updateMemberMeta,
+} from '../metadata.js'
+
+type JsonSchema = Record<string, unknown>
+type SecurityRequirement = Record<string, string[]>
+
+export interface ApiOperationOptions {
+  summary?: string
+  description?: string
+  /** Default: `ControllerName_method`. */
+  operationId?: string
+  deprecated?: boolean
+}
+
+export interface ApiResponseOptions {
+  status: number | 'default'
+  description?: string
+  /** A Standard Schema, or a JSON Schema object. */
+  schema?: StandardSchemaV1 | JsonSchema
+  /** Default `application/json`. */
+  contentType?: string
+}
+
+const TAGS = createMetaKey<string[]>('openapi.tags')
+const OPERATION = createMetaKey<ApiOperationOptions>('openapi.operation')
+const RESPONSES = createMetaKey<ApiResponseOptions[]>('openapi.responses')
+const SECURITY = createMetaKey<SecurityRequirement[]>('openapi.security')
+const EXCLUDE = createMetaKey<boolean>('openapi.exclude')
+
+type Target = ClassDecoratorContext | ClassMethodDecoratorContext
+
+function classOrMethod<T>(key: MetaKey<T>, change: (current: T | undefined) => T): ClassOrMethodDecorator {
+  return ((_value: unknown, context: Target) => {
+    if (context.kind === 'class') updateClassMeta(context, key, change)
+    else updateMemberMeta(context as MemberContext, key, change)
+  }) as ClassOrMethodDecorator
+}
+
+/** Groups operations. On a controller and on a route, both sets apply. Default: the controller's name. */
+export function ApiTags(...tags: string[]): ClassOrMethodDecorator {
+  return classOrMethod(TAGS, (current = []) => [...tags, ...current])
+}
+
+/** Describes one operation. */
+export function ApiOperation(options: ApiOperationOptions): MethodDecorator {
+  return (_value, context) => updateMemberMeta(context as MemberContext, OPERATION, () => options)
+}
+
+/** Documents a response that the schemas do not describe, such as a `404`. On a controller it applies to every route. */
+export function ApiResponse(options: ApiResponseOptions): ClassOrMethodDecorator {
+  return classOrMethod(RESPONSES, (current = []) => [options, ...current])
+}
+
+/** The security requirement of a route or controller, by scheme name: `@ApiSecurity('bearer')`. */
+export function ApiSecurity(scheme: string, scopes: string[] = []): ClassOrMethodDecorator {
+  return classOrMethod(SECURITY, (current = []) => [{ [scheme]: scopes }, ...current])
+}
+
+/** Leaves one route out of the document. */
+export function ApiExcludeEndpoint(): MethodDecorator {
+  return (_value, context) => updateMemberMeta(context as MemberContext, EXCLUDE, () => true)
+}
+
+/** Leaves every route of a controller out of the document. */
+export function ApiExcludeController() {
+  return <T extends abstract new (...args: any[]) => unknown>(
+    _value: T,
+    context: ClassDecoratorContext<T>,
+  ): void => updateClassMeta(context, EXCLUDE, () => true)
+}
+
+export interface OpenApiOptions {
+  info: { title: string; version: string; description?: string; [key: string]: unknown }
+  servers?: Array<{ url: string; description?: string }>
+  /** Descriptions for tags. Tags that routes use are added automatically. */
+  tags?: Array<{ name: string; description?: string }>
+  /** `components.securitySchemes`, for example `{ bearer: { type: 'http', scheme: 'bearer' } }`. */
+  securitySchemes?: Record<string, JsonSchema>
+  /** The requirement for routes that have guards, unless `@ApiSecurity` says otherwise. Public routes get none. */
+  security?: SecurityRequirement[]
+  /**
+   * Converts a schema whose library does not implement Standard JSON Schema.
+   * Return `undefined` for a schema you cannot convert.
+   */
+  toJsonSchema?: (schema: StandardSchemaV1, direction: 'input' | 'output') => JsonSchema | undefined
+  /** Called for each route part that could not be converted. Such a part is documented as "any value". */
+  onUnconverted?: (where: string) => void
+}
+
+export interface OpenApiDocument {
+  openapi: '3.1.0'
+  info: OpenApiOptions['info']
+  servers?: OpenApiOptions['servers']
+  tags?: Array<{ name: string; description?: string }>
+  paths: Record<string, Record<string, Record<string, unknown>>>
+  components: { schemas: Record<string, JsonSchema>; securitySchemes?: Record<string, JsonSchema> }
+}
+
+const PROBLEM: JsonSchema = {
+  type: 'object',
+  description: 'RFC 9457 problem details',
+  properties: {
+    type: { type: 'string' },
+    title: { type: 'string' },
+    status: { type: 'integer' },
+    detail: { type: 'string' },
+  },
+  required: ['type', 'title', 'status'],
+}
+
+const VALIDATION_PROBLEM: JsonSchema = {
+  allOf: [
+    { $ref: '#/components/schemas/Problem' },
+    {
+      type: 'object',
+      properties: {
+        errors: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              in: { type: 'string', enum: ['params', 'query', 'headers', 'body'] },
+              path: { type: 'string' },
+              message: { type: 'string' },
+            },
+            required: ['in', 'path', 'message'],
+          },
+        },
+      },
+      required: ['errors'],
+    },
+  ],
+}
+
+const problem = (description: string, schema = 'Problem') => ({
+  description,
+  content: { 'application/problem+json': { schema: { $ref: `#/components/schemas/${schema}` } } },
+})
+
+/** Hono path syntax to OpenAPI: `/users/:id{[0-9]+}/files/*` becomes `/users/{id}/files/{path}`. */
+function toOpenApiPath(path: string): { path: string; params: string[] } {
+  let out = ''
+  const params: string[] = []
+  for (let i = 0; i < path.length; i++) {
+    const char = path[i]!
+    if (char === ':') {
+      let end = i + 1
+      while (end < path.length && /[\w-]/.test(path[end]!)) end++
+      const name = path.slice(i + 1, end)
+      if (path[end] === '{') {
+        let depth = 0
+        do {
+          if (path[end] === '{') depth++
+          else if (path[end] === '}') depth--
+          end++
+        } while (end < path.length && depth > 0)
+      }
+      if (path[end] === '?') end++
+      params.push(name)
+      out += `{${name}}`
+      i = end - 1
+    } else if (char === '*') {
+      params.push('path')
+      out += '{path}'
+    } else {
+      out += char
+    }
+  }
+  return { path: out, params }
+}
+
+class Builder {
+  readonly schemas: Record<string, JsonSchema> = { Problem: PROBLEM, ValidationProblem: VALIDATION_PROBLEM }
+
+  constructor(private readonly options: OpenApiOptions) {}
+
+  /** JSON Schema (2020-12, which OpenAPI 3.1 uses) for a Standard Schema, or `{}` when it cannot be made. */
+  convert(schema: StandardSchemaV1 | JsonSchema, direction: 'input' | 'output', where: string): JsonSchema {
+    if (!('~standard' in schema)) return schema as JsonSchema
+    const standard = schema as StandardSchemaV1
+    const converter = (standard['~standard'] as { jsonSchema?: Record<string, (o: object) => JsonSchema> })
+      .jsonSchema
+    let json: JsonSchema | undefined
+    try {
+      json = converter?.[direction]?.({ target: 'draft-2020-12' })
+    } catch {
+      json = undefined
+    }
+    json ??= this.options.toJsonSchema?.(standard, direction)
+    if (!json) {
+      this.options.onUnconverted?.(where)
+      return {}
+    }
+    const {
+      $schema: _dialect,
+      $defs,
+      definitions,
+      ...rest
+    } = json as JsonSchema & {
+      $defs?: Record<string, JsonSchema>
+      definitions?: Record<string, JsonSchema>
+    }
+    // Shared definitions move to components.schemas, because `#/$defs/x` would point at the document root.
+    const names = new Map<string, string>()
+    const defs = { ...definitions, ...$defs }
+    for (const name of Object.keys(defs)) names.set(name, this.#reserve(name, defs[name]!))
+    const rewrite = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(rewrite)
+      if (typeof value !== 'object' || value === null) return value
+      const result: JsonSchema = {}
+      for (const [key, item] of Object.entries(value)) {
+        const ref =
+          key === '$ref' && typeof item === 'string' ? /^#\/(?:\$defs|definitions)\/(.+)$/.exec(item) : null
+        result[key] = ref ? `#/components/schemas/${names.get(ref[1]!) ?? ref[1]}` : rewrite(item)
+      }
+      return result
+    }
+    for (const [name, definition] of Object.entries(defs))
+      this.schemas[names.get(name)!] = rewrite(definition) as JsonSchema
+    return rewrite(rest) as JsonSchema
+  }
+
+  /** A free name in components.schemas: the same name with the same content is shared, otherwise numbered. */
+  #reserve(name: string, definition: JsonSchema): string {
+    const text = JSON.stringify(definition)
+    for (let n = 1; ; n++) {
+      const candidate = n === 1 ? name : `${name}${n}`
+      const existing = this.#reserved.get(candidate)
+      if (existing === undefined || existing === text) {
+        this.#reserved.set(candidate, text)
+        return candidate
+      }
+    }
+  }
+
+  readonly #reserved = new Map<string, string>([
+    ['Problem', ''],
+    ['ValidationProblem', ''],
+  ])
+}
+
+function parameters(where: 'path' | 'query' | 'header', json: JsonSchema | undefined, pathParams: string[]) {
+  const properties = (json?.properties ?? {}) as Record<string, JsonSchema>
+  const required = (json?.required ?? []) as string[]
+  const one = (name: string, schema: JsonSchema, isRequired: boolean) => {
+    const { description, ...rest } = schema
+    return { name, in: where, required: isRequired, ...(description ? { description } : {}), schema: rest }
+  }
+  if (where === 'path')
+    return pathParams.map((name) => one(name, properties[name] ?? { type: 'string' }, true))
+  if (json && !json.properties) {
+    // Not an object with known keys (a union, a record): documented as one free-form parameter.
+    return where === 'query'
+      ? [{ name: 'query', in: 'query', style: 'form', explode: true, schema: json }]
+      : []
+  }
+  return Object.entries(properties).map(([name, schema]) => one(name, schema, required.includes(name)))
+}
+
+const METHODS_OF_ALL = ['get', 'post', 'put', 'patch', 'delete']
+
+/** Builds an OpenAPI 3.1 document from the app's route table. */
+export function createOpenApiDocument(
+  source: App | readonly RouteInfo[],
+  options: OpenApiOptions,
+): OpenApiDocument {
+  const routes = 'routes' in source ? source.routes() : source
+  const builder = new Builder(options)
+  const paths: OpenApiDocument['paths'] = {}
+  const tagNames = new Set<string>()
+  const operationIds = new Set<string>()
+
+  for (const route of routes) {
+    const controller = route.controller as Class
+    if (getClassMeta(controller, EXCLUDE) || getMemberMeta(controller, route.handlerName, EXCLUDE)) continue
+    const name = `${controller.name}.${String(route.handlerName)}`
+    const { path, params } = toOpenApiPath(route.path)
+    const meta = getMemberMeta(controller, route.handlerName, OPERATION) ?? {}
+    const tags = [
+      ...(getClassMeta(controller, TAGS) ?? []),
+      ...(getMemberMeta(controller, route.handlerName, TAGS) ?? []),
+    ]
+    if (tags.length === 0) tags.push(controller.name.replace(/Controller$/, '') || controller.name)
+    for (const tag of tags) tagNames.add(tag)
+
+    const { schemas } = route
+    const input = (part: 'params' | 'query' | 'headers' | 'body') =>
+      schemas[part] ? builder.convert(schemas[part], 'input', `${name} ${part}`) : undefined
+    const requestParameters = [
+      ...parameters('path', input('params'), params),
+      ...parameters('query', input('query'), params),
+      ...parameters('header', input('headers'), params),
+    ]
+    const body = input('body')
+    const guarded = route.guards.length > 0 && !route.public
+    const security =
+      getMemberMeta(controller, route.handlerName, SECURITY) ??
+      getClassMeta(controller, SECURITY) ??
+      options.security
+
+    const responses: Record<string, unknown> = {}
+    if (route.redirect) {
+      responses[route.redirect.status] = {
+        description: 'Redirect',
+        headers: { location: { schema: { type: 'string' } } },
+      }
+    } else if (schemas.response) {
+      responses[route.status] = {
+        description: 'Successful response',
+        content: {
+          'application/json': { schema: builder.convert(schemas.response, 'output', `${name} response`) },
+        },
+      }
+    }
+    if (schemas.params || schemas.query || schemas.headers || schemas.body) {
+      responses[400] = problem('The request did not pass validation', 'ValidationProblem')
+    }
+    if (guarded) {
+      if (security?.length) responses[401] = problem('Not authenticated')
+      responses[403] = problem('Not allowed')
+    }
+    const declared = [
+      ...(getClassMeta(controller, RESPONSES) ?? []),
+      ...(getMemberMeta(controller, route.handlerName, RESPONSES) ?? []),
+    ]
+    for (const response of declared) {
+      const errorStatus = typeof response.status === 'number' && response.status >= 400
+      responses[response.status] = {
+        description: response.description ?? (errorStatus ? 'Error' : 'Successful response'),
+        ...(response.schema
+          ? {
+              content: {
+                [response.contentType ?? 'application/json']: {
+                  schema: builder.convert(response.schema, 'output', `${name} response ${response.status}`),
+                },
+              },
+            }
+          : {}),
+      }
+    }
+    // Without a response schema or a declared success, the status is the route's default.
+    if (!Object.keys(responses).some((status) => /^[23]/.test(status))) {
+      responses[route.status] = { description: 'Successful response' }
+    }
+
+    const methods = route.method === 'ALL' ? METHODS_OF_ALL : [route.method.toLowerCase()]
+    for (const method of methods) {
+      const base = meta.operationId ?? `${controller.name}_${String(route.handlerName)}`
+      let operationId = route.method === 'ALL' ? `${base}_${method}` : base
+      for (let n = 2; operationIds.has(operationId); n++) operationId = `${base}_${n}`
+      operationIds.add(operationId)
+      const item = paths[path] ?? {}
+      paths[path] = item
+      item[method] = {
+        operationId,
+        tags,
+        ...(meta.summary ? { summary: meta.summary } : {}),
+        ...(meta.description ? { description: meta.description } : {}),
+        ...(meta.deprecated ? { deprecated: true } : {}),
+        ...(requestParameters.length ? { parameters: requestParameters } : {}),
+        ...(body
+          ? { requestBody: { required: true, content: { 'application/json': { schema: body } } } }
+          : {}),
+        responses,
+        ...(guarded && security?.length ? { security } : {}),
+      }
+    }
+  }
+
+  const described = new Map((options.tags ?? []).map((tag) => [tag.name, tag]))
+  const tags = [...new Set([...described.keys(), ...tagNames])].map((name) => described.get(name) ?? { name })
+  return {
+    openapi: '3.1.0',
+    info: options.info,
+    ...(options.servers ? { servers: options.servers } : {}),
+    ...(tags.length ? { tags } : {}),
+    paths,
+    components: {
+      schemas: builder.schemas,
+      ...(options.securitySchemes ? { securitySchemes: options.securitySchemes } : {}),
+    },
+  }
+}
+
+export interface OpenApiPluginOptions extends OpenApiOptions {
+  /** Path of the JSON document. Default `openapi.json`. */
+  path?: string
+  /** Path of a Swagger UI page, for example `docs`. Needs `@hono/swagger-ui`. Default: no page. */
+  ui?: string | false
+  /** Hono middleware in front of the document and the page, for example basic auth. */
+  middleware?: MiddlewareHandler[]
+}
+
+/**
+ * Serves the OpenAPI document, and optionally a Swagger UI page:
+ * `createApp({ plugins: [openapi({ info: { title: 'Shop', version: '1.0.0' }, ui: 'docs' })] })`.
+ * The document is built on the first request and kept.
+ */
+export function openapi(options: OpenApiPluginOptions): Plugin {
+  const documentPath = `/${(options.path ?? 'openapi.json').replace(/^\/+/, '')}`
+  return {
+    name: 'openapi',
+    async setup(app) {
+      let document: OpenApiDocument | undefined
+      const unconverted: string[] = []
+      const build = () => {
+        document = createOpenApiDocument(app, {
+          ...options,
+          onUnconverted: (where) => {
+            unconverted.push(where)
+            options.onUnconverted?.(where)
+          },
+        })
+        if (unconverted.length) {
+          app.logger.warn('OpenAPI: some schemas have no JSON Schema and are documented as any value', {
+            schemas: unconverted,
+          })
+        }
+        return document
+      }
+      const middleware = options.middleware ?? []
+      for (const handler of middleware) app.hono.use(documentPath, handler)
+      app.hono.get(documentPath, (c) => c.json(document ?? build()))
+      if (options.ui) {
+        const uiPath = `/${options.ui.replace(/^\/+/, '')}`
+        let swaggerUI: typeof import('@hono/swagger-ui').swaggerUI
+        try {
+          ;({ swaggerUI } = await import('@hono/swagger-ui'))
+        } catch (cause) {
+          throw new Error(
+            'hino: openapi({ ui }) needs the package @hono/swagger-ui. Install it, or remove `ui`.',
+            {
+              cause,
+            },
+          )
+        }
+        for (const handler of middleware) app.hono.use(uiPath, handler)
+        app.hono.get(uiPath, swaggerUI({ url: documentPath }))
+      }
+    },
+  }
+}

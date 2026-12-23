@@ -95,6 +95,15 @@ expect(
 expect('bad path parameter is a 400', (await fetch(`${base}/users/abc`, { headers: auth })).status, 400)
 expect('missing user is a 404', (await fetch(`${base}/users/99`, { headers: auth })).status, 404)
 
+const api = await fetch(`${base}/openapi.json`)
+const apiDocument = (await api.json()) as { openapi: string; paths: Record<string, unknown> }
+expect(
+  'OpenAPI document is served',
+  [api.status, apiDocument.openapi, Object.keys(apiDocument.paths).includes('/users/{id}')],
+  [200, '3.1.0', true],
+)
+expect('Swagger UI page is served', (await fetch(`${base}/docs`)).status, 200)
+
 const health = await fetch(`${base}/health`)
 expect(
   'health endpoint reports the store',

@@ -1,6 +1,6 @@
 {
   "name": "hino",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -45,6 +45,10 @@
     "./events": {
       "types": "./dist/events/index.d.ts",
       "import": "./dist/events/index.js"
+    },
+    "./openapi": {
+      "types": "./dist/openapi/index.d.ts",
+      "import": "./dist/openapi/index.js"
     }
   },
   "scripts": {
@@ -62,13 +66,16 @@
   },
   "peerDependencies": {
     "@hono/node-server": ">=1.13.0",
+    "croner": ">=9.0.0",
     "esbuild": ">=0.21.0",
     "hono": "^4.6.0",
-    "croner": ">=9.0.0"
+    "@hono/swagger-ui": ">=0.5.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
     "@hono/node-server": "^2.1.13",
+    "@hono/swagger-ui": "^0.6.4",
+    "@seriousme/openapi-schema-validator": "^2.12.0",
     "@swc/core": "^1.16.32",
     "@types/node": "^26.6.12",
     "croner": "^11.2.0",
@@ -92,6 +99,9 @@
       "optional": true
     },
     "croner": {
+      "optional": true
+    },
+    "@hono/swagger-ui": {
       "optional": true
     }
   }

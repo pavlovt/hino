@@ -87,6 +87,8 @@ const response = await app.request('/users/1') // no server needed
 - **Typed configuration** checked at boot, with every invalid variable listed at once.
 - **Lifecycle.** Bootstrap and shutdown hooks, a health endpoint, and graceful shutdown
   on Node.
+- **OpenAPI 3.1 for free.** The document is generated from the same route schemas, with a
+  Swagger UI page.
 - **Work outside requests.** `@Cron`, `@Interval` and `@Timeout` jobs, and typed in-process
   events, with the same injected services. Running jobs finish before shutdown.
 - **Testing.** `createTestApp` replaces any provider with a fake.

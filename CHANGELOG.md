@@ -2,6 +2,12 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.3.0
+
+- `hino/openapi`: an OpenAPI 3.1 document generated from the route table, the `@ApiTags`,
+  `@ApiOperation`, `@ApiResponse`, `@ApiSecurity` and `@ApiExclude...` decorators, and a plugin
+  that serves the document and a Swagger UI page.
+
 ## 0.2.0
 
 - `hino/schedule`: `@Cron`, `@Interval`, `@Timeout`, overlap protection, and a `Scheduler` to
