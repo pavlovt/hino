@@ -94,3 +94,47 @@ export function produces(queue: Queues) {
   // @ts-expect-error producers pass the schema's input: `at` is a string
   void queue.add(Emails, { to: 'a@b.c', at: new Date() })
 }
+
+import type { StandardSchemaV1 as S2 } from '@standard-schema/spec'
+// Typed client: inputs and results follow the controller's methods.
+import type { Client } from '../../src/client/index.js'
+import { Controller as C2, Get as G2, type Input as I2, Post as P2 } from '../../src/index.js'
+
+declare const idParams: S2<{ id: number | string }, { id: number }>
+declare const noteBody: S2<{ text: string }, { text: string }>
+const getNote = { params: idParams }
+const addNote = { params: idParams, body: noteBody }
+
+@C2('notes')
+class NoteController {
+  @G2()
+  list() {
+    return [{ id: 1, at: new Date() }]
+  }
+
+  @G2(':id', getNote)
+  get({ params }: I2<typeof getNote>) {
+    return { id: params.id }
+  }
+
+  @P2(':id', addNote)
+  async add(_input: I2<typeof addNote>) {}
+}
+
+export async function usesClient(client: Client<{ notes: typeof NoteController }>) {
+  const notes = await client.notes.list()
+  const at: string = notes[0]!.at
+  const note = await client.notes.get({ params: { id: 1 } })
+  const id: number = note.id
+  const nothing: undefined = await client.notes.add({ params: { id: 1 }, body: { text: 'x' } })
+  // @ts-expect-error `get` needs params
+  void client.notes.get()
+  void client.notes.get({ params: { id: '1' } })
+  // @ts-expect-error the id is a number or a string
+  void client.notes.get({ params: { id: true } })
+  // @ts-expect-error the body is required
+  void client.notes.add({ params: { id: 1 } })
+  // @ts-expect-error no such method
+  void client.notes.missing()
+  return [at, id, nothing]
+}

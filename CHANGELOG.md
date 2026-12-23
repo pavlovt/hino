@@ -2,6 +2,13 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.5.0
+
+- `hino/client`: `createClient` calls routes through the controllers' methods, with input and
+  result types taken from the controller classes, and `ClientError` with the problem document.
+- `hino/client/manifest`: `createClientManifest` writes the paths and methods the client needs.
+- `Input<S>` carries its schemas as a type, which the client reads.
+
 ## 0.4.0
 
 - `hino/queue`: typed queues with `createQueue`, `Queues.add` and `@Consume`, payload

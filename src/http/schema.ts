@@ -29,6 +29,8 @@ export interface Input<S extends RouteSchemas = {}> {
   readonly query: Part<S, 'query', Record<string, string>>
   readonly headers: Part<S, 'headers', Record<string, string>>
   readonly body: Part<S, 'body', undefined>
+  /** Type only: the route's schemas, which the typed client reads. Never set at run time. */
+  readonly '~schemas'?: S
 }
 
 /** What a handler's first parameter is checked against. Parts without a schema may be typed freely. */

@@ -48,6 +48,11 @@ const app = await createTestApp({
 const users = app.get(UserService)
 ```
 
+## A typed client in tests
+
+[`hino/client`](client.md) can call the app in-process, so requests and results in a test are
+checked against the controllers.
+
 ## Vitest and Vite
 
 Vitest 5 and Vite 8 compile TypeScript with Oxc, which leaves standard decorators

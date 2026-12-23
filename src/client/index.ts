@@ -1,0 +1,225 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+import type { TypedResponse } from 'hono'
+
+// This module has no runtime import from the rest of Hino, so it is safe to bundle for a browser.
+
+/** Where each client method goes. Made on the server with `createClientManifest`; plain JSON. */
+export type ClientManifest = Record<string, Record<string, { method: string; path: string }>>
+
+type ControllerClass = abstract new (...args: any[]) => any
+
+/** True for the parts of an input that carry no declared type: `any`, `unknown`, `undefined`, or any-string-key records. */
+type IsLoose<T> = 0 extends 1 & T
+  ? true
+  : unknown extends T
+    ? true
+    : [T] extends [undefined]
+      ? true
+      : string extends keyof T
+        ? true
+        : false
+
+interface LooseInput {
+  params: Record<string, string | number>
+  query: Record<string, unknown>
+  headers: Record<string, string>
+  body: unknown
+}
+
+type PartKey = keyof LooseInput
+
+/**
+ * The typed parts of a handler's input. For `Input<typeof schemas>` they are what the schemas
+ * accept (their input types, before coercion and defaults). For a hand-typed input, the
+ * parts with a declared type.
+ */
+type Declared<I> = '~schemas' extends keyof I
+  ? NonNullable<I['~schemas']> extends infer S
+    ? {
+        [K in keyof S & PartKey as S[K] extends StandardSchemaV1 ? K : never]: S[K] extends StandardSchemaV1
+          ? StandardSchemaV1.InferInput<S[K]>
+          : never
+      }
+    : never
+  : { [K in keyof I & PartKey as IsLoose<I[K]> extends true ? never : K]: I[K] }
+
+type Simplify<T> = { [K in keyof T]: T[K] } & {}
+
+type Shape<D> = Simplify<
+  { [K in keyof D as {} extends D[K] ? never : K]: D[K] } & {
+    [K in keyof D as {} extends D[K] ? K : never]?: D[K]
+  } & { [K in Exclude<PartKey, keyof D>]?: LooseInput[K] }
+>
+
+/** What a call takes: declared parts are typed, and required unless everything in them is optional. */
+export type ClientInput<I> = Shape<Declared<I>>
+
+/** A value after a trip through JSON: dates arrive as strings. */
+export type Jsonify<T> = T extends Date
+  ? string
+  : T extends ReadonlyArray<infer U>
+    ? Jsonify<U>[]
+    : T extends object
+      ? { [K in keyof T]: Jsonify<T[K]> }
+      : T
+
+/** What a call resolves to: the handler's return value as JSON, or `undefined` for an empty response. */
+export type ClientResult<R> =
+  Awaited<R> extends infer A
+    ? // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing has the type void
+      [A] extends [undefined | void]
+      ? undefined
+      : A extends Response
+        ? A extends TypedResponse<infer T>
+          ? T
+          : unknown
+        : Jsonify<A>
+    : never
+
+export interface CallOptions {
+  signal?: AbortSignal
+  headers?: Record<string, string>
+}
+
+type Call<F> = F extends (input: infer I, ...rest: any[]) => infer R
+  ? {} extends ClientInput<I>
+    ? (input?: ClientInput<I>, options?: CallOptions) => Promise<ClientResult<R>>
+    : (input: ClientInput<I>, options?: CallOptions) => Promise<ClientResult<R>>
+  : never
+
+type ControllerClient<C> = { [M in keyof C as C[M] extends (...args: any[]) => any ? M : never]: Call<C[M]> }
+
+/** The client for a map of controllers: `Client<{ users: typeof UserController }>`. */
+export type Client<Api extends Record<string, ControllerClass>> = {
+  [G in keyof Api]: ControllerClient<InstanceType<Api[G]>>
+}
+
+type FetchLike = (input: string, init: RequestInit) => Response | Promise<Response>
+
+export interface ClientOptions {
+  /** For example `https://api.example.com`. Default: the page's own origin, with relative URLs. */
+  baseUrl?: string
+  /** Headers for every request, or a function that returns them, for example to add a token. */
+  headers?: Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>)
+  /** Default: the global `fetch`. In tests: `(url, init) => app.request(url, init)`. */
+  fetch?: FetchLike
+}
+
+/** A response with a status outside 200 to 299. `problem` is the problem document, when the server sent one. */
+export class ClientError extends Error {
+  override name = 'ClientError'
+
+  constructor(
+    readonly status: number,
+    readonly problem:
+      | { type?: string; title?: string; status?: number; detail?: string; [key: string]: unknown }
+      | undefined,
+    readonly response: Response,
+  ) {
+    super(problem?.detail ?? problem?.title ?? `Request failed with status ${status}`)
+  }
+}
+
+function buildPath(path: string, params: Record<string, unknown> = {}): string {
+  return path.replace(
+    /(\/)?:([\w-]+)(\{(?:[^{}]|\{[^{}]*\})*\})?(\?)?|\*/g,
+    (match, slash: string | undefined, name: string | undefined, _pattern, optional: string | undefined) => {
+      const value = params[name ?? 'path']
+      if (value === undefined || value === null) {
+        if (optional) return ''
+        throw new Error(`hino client: missing path parameter ${name ?? 'path'} for ${path}`)
+      }
+      if (match === '*') return String(value).split('/').map(encodeURIComponent).join('/')
+      return `${slash ?? ''}${encodeURIComponent(String(value))}`
+    },
+  )
+}
+
+function buildQuery(query: Record<string, unknown> = {}): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item === undefined || item === null) continue
+      search.append(key, item instanceof Date ? item.toISOString() : String(item))
+    }
+  }
+  const text = search.toString()
+  return text ? `?${text}` : ''
+}
+
+/**
+ * A client whose methods are the controllers' methods:
+ * `createClient<Api>(manifest, { baseUrl })`, then `await client.users.get({ params: { id: 1 } })`.
+ * The types come from the controller classes (`import type`), the paths from the manifest.
+ */
+export function createClient<Api extends Record<string, ControllerClass>>(
+  manifest: ClientManifest,
+  options: ClientOptions = {},
+): Client<Api> {
+  const send: FetchLike = options.fetch ?? ((input, init) => fetch(input, init))
+  const base = (options.baseUrl ?? '').replace(/\/+$/, '')
+
+  const call = async (
+    group: string,
+    name: string,
+    input: Partial<LooseInput> = {},
+    callOptions: CallOptions = {},
+  ) => {
+    const route = manifest[group]?.[name]
+    if (!route)
+      throw new Error(
+        `hino client: ${group}.${name} is not a route in the manifest. Regenerate the manifest?`,
+      )
+    const defaults = typeof options.headers === 'function' ? await options.headers() : options.headers
+    const headers: Record<string, string> = {
+      accept: 'application/json',
+      ...defaults,
+      ...input.headers,
+      ...callOptions.headers,
+    }
+    const init: RequestInit = { method: route.method, headers, signal: callOptions.signal }
+    if (input.body !== undefined) {
+      headers['content-type'] ??= 'application/json'
+      init.body = JSON.stringify(input.body)
+    }
+    const response = await send(
+      `${base}${buildPath(route.path, input.params)}${buildQuery(input.query)}`,
+      init,
+    )
+    const type = response.headers.get('content-type') ?? ''
+    const isJson = /[/+]json\b/.test(type)
+    if (!response.ok) {
+      const body: unknown = isJson
+        ? await response
+            .clone()
+            .json()
+            .catch(() => undefined)
+        : undefined
+      throw new ClientError(response.status, body as ClientError['problem'], response)
+    }
+    if (response.status === 204 || response.status === 205) return undefined
+    return isJson ? response.json() : response.text()
+  }
+
+  const groups = new Map<string, unknown>()
+  return new Proxy({} as Client<Api>, {
+    get(_target, group) {
+      if (typeof group !== 'string') return undefined
+      let proxy = groups.get(group)
+      if (!proxy) {
+        proxy = new Proxy(
+          {},
+          {
+            get: (_methods, name) =>
+              typeof name === 'string'
+                ? (input?: Partial<LooseInput>, callOptions?: CallOptions) =>
+                    call(group, name, input, callOptions)
+                : undefined,
+          },
+        )
+        groups.set(group, proxy)
+      }
+      return proxy
+    },
+  })
+}

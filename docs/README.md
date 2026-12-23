@@ -22,6 +22,7 @@ decorators. These pages describe what is implemented today.
 - [Events](events.md)
 - [Queues](queues.md)
 - [OpenAPI](openapi.md)
+- [Typed client](client.md)
 - [Testing](testing.md)
 
 ## Reference

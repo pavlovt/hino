@@ -1,6 +1,6 @@
 {
   "name": "hino",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -57,6 +57,14 @@
     "./queue/bullmq": {
       "types": "./dist/queue/bullmq.d.ts",
       "import": "./dist/queue/bullmq.js"
+    },
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "import": "./dist/client/index.js"
+    },
+    "./client/manifest": {
+      "types": "./dist/client/manifest.d.ts",
+      "import": "./dist/client/manifest.js"
     }
   },
   "scripts": {

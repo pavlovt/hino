@@ -1,9 +1,9 @@
 # Plan: Hino, an application layer for Hono
 
-Status on 2026-12-23: M0 to M7 are done (core, HTTP, contracts, guards, lifecycle, Node,
-testing, config, schedule, events, OpenAPI, queues), with docs and the site section. Next is M8
-(typed client).
-Nothing is published to npm. The version follows the milestones: 0.4.0 after M7.
+Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts, guards,
+lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
+the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
+Nothing is published to npm. The version follows the milestones: 0.5.0 after M8.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23
 and are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day and

@@ -1,0 +1,121 @@
+# Typed client
+
+`hino/client` calls your API through the controllers' own methods. The input and result
+types come from the controller classes, so a change on the server is a compile error in
+the code that calls it. There is no code generation step for the types.
+
+```ts
+// server/api.ts
+import { OrderController } from './orders.controller.js'
+import { UserController } from './users.controller.js'
+
+export const api = { users: UserController, orders: OrderController }
+export type Api = typeof api
+```
+
+```ts
+// web/client.ts
+import { createClient } from 'hino/client'
+import type { Api } from '../server/api.js'
+import manifest from './api-manifest.json' with { type: 'json' }
+
+export const client = createClient<Api>(manifest, { baseUrl: 'https://api.example.com' })
+
+const user = await client.users.get({ params: { id: 7 } }) // typed from UserController.get
+const made = await client.users.create({ body: { email: 'ada@example.com' } })
+```
+
+The client module imports only types from the server, so no server code reaches the
+browser bundle.
+
+## The manifest
+
+Types disappear when the code is compiled, so the client also needs to know that
+`users.get` means `GET /users/:id`. That is the manifest: a small JSON object, made from
+the route table.
+
+```ts
+// server/scripts/write-manifest.ts
+import { createClientManifest } from 'hino/client/manifest'
+
+const app = await createApp({ controllers: Object.values(api), logger: false })
+writeFileSync('web/api-manifest.json', JSON.stringify(createClientManifest(app, api), null, 2))
+await app.close()
+```
+
+Run it when routes change, or in the build. A method that is missing from the manifest
+fails with an error that says so.
+
+## Inputs
+
+A call takes the same parts as the route: `params`, `query`, `headers`, `body`.
+
+- For a handler typed with `Input<typeof schemas>`, each part has the type its schema
+  *accepts*. With `z.coerce.number().default(1)` the client may pass a number, a string or
+  nothing.
+- A part is required when its schema requires something. A route with no required part can
+  be called without arguments: `client.users.list()`.
+- For a handler with a hand-typed input, the declared parts are used as they are.
+
+Path parameters are encoded, arrays in `query` become repeated keys, and `body` is sent as
+JSON.
+
+## Results
+
+A call resolves to the handler's return value as it arrives through JSON: a `Date` is a
+`string`. A handler that returns nothing resolves to `undefined`.
+
+The type is the handler's return type. If a `response` schema removes fields that the
+handler returns, type the handler's return value as the response type so the client does
+not see them: `get(...): z.infer<typeof User> { ... }`.
+
+## Errors
+
+Any response outside 200 to 299 throws a `ClientError`:
+
+```ts
+import { ClientError } from 'hino/client'
+
+try {
+  await client.users.create({ body: { email: 'taken@example.com' } })
+} catch (error) {
+  if (error instanceof ClientError && error.status === 409) {
+    error.problem // the problem document: { title, status, detail, ... }
+  }
+}
+```
+
+## Options
+
+```ts
+createClient<Api>(manifest, {
+  baseUrl: 'https://api.example.com', // default: relative URLs, the page's own origin
+  headers: async () => ({ authorization: `Bearer ${await getToken()}` }),
+  fetch: customFetch,
+})
+
+await client.users.get({ params: { id: 7 } }, { signal, headers: { 'x-trace': id } })
+```
+
+## In tests
+
+The same client can call an app in-process, which gives typed integration tests:
+
+```ts
+const app = await createTestApp({ controllers: [UserController] })
+const client = createClient<{ users: typeof UserController }>(
+  createClientManifest(app, { users: UserController }),
+  { baseUrl: 'http://test', fetch: (url, init) => app.request(url, init) },
+)
+
+expect(await client.users.get({ params: { id: 7 } })).toMatchObject({ id: 7 })
+```
+
+## Limits
+
+- The client project must be able to type-check the server's controller files: one
+  repository, compatible TypeScript settings.
+- Every public method of a controller appears on the client type; only routes work.
+- `@All` routes, and a second route on the same method, are not in the manifest.
+- For other languages, or clients outside the repository, generate one from the
+  [OpenAPI document](openapi.md) instead.
