@@ -1,5 +1,6 @@
 import { betterAuth } from 'better-auth'
 import { memoryAdapter } from 'better-auth/adapters/memory'
+import { APIError } from 'better-auth/api'
 import { admin, bearer } from 'better-auth/plugins'
 import type { Context } from 'hono'
 import { cors } from 'hono/cors'
@@ -14,6 +15,7 @@ import {
   type ExecutionContext,
   Get,
   HttpCode,
+  HttpException,
   type Input,
   inject,
   Post,
@@ -201,6 +203,56 @@ test('@Roles() reads the role that the admin plugin keeps', async () => {
   expect((await app.request('/reports', { headers: ana.cookie })).status).toBe(200)
   row.role = 'support'
   expect((await app.request('/reports', { headers: ana.cookie })).status).toBe(403)
+})
+
+test('a role that is a list is read as one, and a role that is neither is no role', async () => {
+  // What `getSession` answers is the plugin's to read, whatever the adapter keeps.
+  let role: unknown = ['admin', 7]
+  const app = await build(
+    {},
+    {
+      auth: () => {
+        const instance = makeAuth(inject(STORE))
+        const { getSession } = instance.api
+        const withRole = async (context: Parameters<typeof getSession>[0]) => {
+          const result = (await getSession(context)) as unknown as { response: { user: object } | null }
+          if (result.response) result.response.user = { ...result.response.user, role }
+          return result
+        }
+        return { ...instance, api: { ...instance.api, getSession: withRole } } as unknown as Instance
+      },
+    },
+  )
+  const ana = await signUp(app, 'ana')
+
+  expect((await app.request('/reports', { headers: ana.cookie })).status).toBe(200)
+  role = ['support']
+  expect((await app.request('/reports', { headers: ana.cookie })).status).toBe(403)
+  role = 1
+  expect((await app.request('/reports', { headers: ana.cookie })).status).toBe(403)
+  role = null
+  expect((await app.request('/reports', { headers: ana.cookie })).status).toBe(403)
+})
+
+test('mapError answers only for an APIError that is an error', () => {
+  const { mapError } = betterAuthPlugin({ auth: () => makeAuth(newStore()) })
+  const map = (error: unknown) => (mapError as (error: unknown, c: Context) => unknown)(error, {} as Context)
+
+  expect(map(new Error('not from better-auth'))).toBeUndefined()
+  // A redirect is thrown as an APIError too, and is not a problem to report.
+  expect(map(new APIError('FOUND', { message: 'elsewhere' }))).toBeUndefined()
+
+  const plain = map(new APIError('BAD_REQUEST', { message: 'No such thing' })) as HttpException
+  expect(plain).toBeInstanceOf(HttpException)
+  expect(plain.getResponse()).toEqual({
+    type: 'about:blank',
+    title: 'Bad Request',
+    status: 400,
+    detail: 'No such thing',
+  })
+
+  const coded = map(new APIError('FORBIDDEN', { message: 'Not yours', code: 'NOT_OWNER' })) as HttpException
+  expect(coded.getResponse()).toMatchObject({ status: 403, detail: 'Not yours', code: 'NOT_OWNER' })
 })
 
 test('the `roles` option replaces the rule, and gets the type of the session', async () => {

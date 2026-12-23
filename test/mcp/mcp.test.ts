@@ -1,8 +1,11 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+import type { Context } from 'hono'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import {
+  All,
   type App,
   type AppOptions,
   type CanActivate,
@@ -423,6 +426,147 @@ describe('tools()', () => {
       bad() {}
     }
     await expect(boot(BadName)).rejects.toThrow('the name "has spaces" may have letters, digits')
+  })
+
+  test('a tool needs one method and one path', async () => {
+    @Controller('any')
+    class AnyMethod {
+      @All('thing')
+      @Tool({ description: 'Any method.' })
+      thing() {}
+    }
+    const any = await createApp({ controllers: [AnyMethod], logger: false })
+    expect(() => tools(any)).toThrow(
+      'hino: @Tool() on AnyMethod.thing: a tool needs one method and a path without `*`.',
+    )
+
+    @Controller('files')
+    class Wildcard {
+      @Get('*')
+      @Tool({ description: 'Any file.' })
+      file() {}
+    }
+    const wildcard = await createApp({ controllers: [Wildcard], logger: false })
+    expect(() => tools(wildcard)).toThrow('a tool needs one method and a path without `*`.')
+  })
+
+  describe('a schema whose library does not make JSON Schema', () => {
+    /** A Standard Schema written by hand: it validates, and says nothing of its shape. */
+    const handWritten = <T>(): StandardSchemaV1<unknown, T> => ({
+      '~standard': { version: 1, vendor: 'test', validate: (value) => ({ value: value as T }) },
+    })
+    const filter = { query: handWritten<{ label: string }>() }
+
+    @Controller('notes')
+    class NoteController {
+      @Get('', filter)
+      @Tool({ description: 'Lists notes.' })
+      list({ query }: Input<typeof filter>) {
+        return { label: query.label }
+      }
+    }
+    const boot = () => createApp({ controllers: [NoteController], logger: false })
+
+    test('is refused, and the error says what to do', async () => {
+      const app = await boot()
+      expect(() => tools(app)).toThrow(
+        'hino: @Tool() on NoteController.list (query) cannot be turned into JSON Schema. ' +
+          'Use a schema library that makes JSON Schema, as Zod 4 does, or pass `toJsonSchema`.',
+      )
+    })
+
+    test('`toJsonSchema` makes it, and is told the schema and the direction', async () => {
+      const app = await boot()
+      const asked: Array<[unknown, string]> = []
+      const [tool] = tools(app, {
+        toJsonSchema: (schema, direction) => {
+          asked.push([schema, direction])
+          return {
+            $schema: 'https://json-schema.org/draft/2020-12/schema',
+            type: 'object',
+            properties: { label: { type: 'string' } },
+            required: ['label'],
+          }
+        },
+      })
+      expect(asked).toEqual([[filter.query, 'input']])
+      // The dialect is the document's to name, not each schema's.
+      expect(tool!.inputSchema).toEqual({
+        type: 'object',
+        properties: { label: { type: 'string' } },
+        required: ['label'],
+      })
+      expect(await tool!.execute({ label: 'urgent' })).toMatchObject({
+        status: 200,
+        data: { label: 'urgent' },
+      })
+    })
+
+    test('a schema that its library cannot convert is refused with the reason', async () => {
+      const when = { body: z.object({ at: z.date() }) }
+      @Controller('events')
+      class EventController {
+        @Post('', when)
+        @Tool({ description: 'Adds an event.' })
+        add(_input: Input<typeof when>) {}
+      }
+      const app = await createApp({ controllers: [EventController], logger: false })
+      expect(() => tools(app)).toThrow(
+        /^hino: @Tool\(\) on EventController\.add \(body\) cannot be turned into JSON Schema: .+\. Change that part of the schema, or pass `toJsonSchema`\.$/,
+      )
+      // `toJsonSchema` is asked for what the library could not do.
+      const [tool] = tools(app, {
+        toJsonSchema: () => ({ type: 'object', properties: { at: { type: 'string', format: 'date-time' } } }),
+      })
+      expect(tool!.inputSchema.properties).toEqual({ at: { type: 'string', format: 'date-time' } })
+    })
+
+    test('two schemas of one tool may share a definition, and may not define it differently', async () => {
+      const both = { query: handWritten<object>(), body: handWritten<object>() }
+      @Controller('labels')
+      class LabelController {
+        @Post('', both)
+        @Tool({ description: 'Adds a label.' })
+        add(_input: Input<typeof both>) {}
+      }
+      const app = await createApp({ controllers: [LabelController], logger: false })
+      const part = (schema: unknown) => (schema === both.query ? 'query' : 'body')
+      const withColor = (color: object) => (schema: unknown) => ({
+        type: 'object',
+        properties: { [`${part(schema)}Color`]: { $ref: '#/$defs/Color' } },
+        $defs: { Color: part(schema) === 'query' ? { type: 'string' } : color },
+      })
+
+      const [tool] = tools(app, { toJsonSchema: withColor({ type: 'string' }) })
+      expect(Object.keys(tool!.inputSchema.properties as object)).toEqual(['queryColor', 'bodyColor'])
+      expect(tool!.inputSchema.$defs).toEqual({ Color: { type: 'string' } })
+
+      expect(() => tools(app, { toJsonSchema: withColor({ type: 'number' }) })).toThrow(
+        'hino: @Tool() on LabelController.add: two schemas define "Color" differently.',
+      )
+    })
+  })
+
+  test('what a route answers is the data: JSON when it says so, and text otherwise', async () => {
+    @Controller('raw')
+    class RawController {
+      @Get('text')
+      @Tool({ description: 'Plain text.' })
+      text(_input: Input, c: Context) {
+        return c.text('just text')
+      }
+
+      // It says JSON and is not: the text is still worth more to the caller than an error.
+      @Get('broken')
+      @Tool({ description: 'Not the JSON it says it is.' })
+      broken() {
+        return new Response('{"cut": ', { headers: { 'content-type': 'application/json' } })
+      }
+    }
+    const app = await createApp({ controllers: [RawController], logger: false })
+    const named = (name: string) => tools(app).find((tool) => tool.name === name)!
+    expect(await named('raw_text').execute()).toEqual({ status: 200, isError: false, data: 'just text' })
+    expect(await named('raw_broken').execute()).toEqual({ status: 200, isError: false, data: '{"cut": ' })
   })
 
   test('requireGuards covers tools, because a tool is a route', async () => {

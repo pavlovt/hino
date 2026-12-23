@@ -1,4 +1,5 @@
 import { Validator } from '@seriousme/openapi-schema-validator'
+import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from 'hono'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
@@ -200,6 +201,86 @@ describe('@Sse', () => {
     expect(response.headers.get('content-type')).toBe('application/problem+json')
     await tick()
     expect(log).toEqual(['generator released', 'session ended with Internal Server Error'])
+  })
+
+  test('a value that JSON has no word for is sent as null', async () => {
+    @Controller()
+    class GapController {
+      @Sse()
+      @Get('gaps')
+      async *gaps() {
+        yield undefined
+        yield sse({ event: 'ping', data: undefined })
+      }
+    }
+    const app = await createApp({ controllers: [GapController], logger: false })
+    expect(await (await app.request('/gaps')).text()).toBe('data: null\n\nevent: ping\ndata: null\n\n')
+  })
+
+  test('a response schema may validate asynchronously', async () => {
+    const upper = {
+      response: {
+        '~standard': {
+          version: 1,
+          vendor: 'test',
+          validate: async (value: unknown) =>
+            typeof value === 'string'
+              ? { value: value.toUpperCase() }
+              : { issues: [{ message: 'not text' }] },
+        },
+      } satisfies StandardSchemaV1<unknown, string>,
+    }
+    @Controller()
+    class ShoutController {
+      @Sse()
+      @Get('shout', upper)
+      async *shout() {
+        yield 'one'
+        yield 'two'
+        yield 3 as never
+      }
+    }
+    const app = await createApp({ controllers: [ShoutController], logger: false })
+    expect(await (await app.request('/shout')).text()).toBe(
+      'data: "ONE"\n\ndata: "TWO"\n\nevent: error\ndata: {"type":"about:blank","title":"Internal Server Error","status":500}\n\n',
+    )
+
+    // `validateResponses: false` sends what the handler yields.
+    const unchecked = await createApp({
+      controllers: [ShoutController],
+      logger: false,
+      validateResponses: false,
+    })
+    expect(await (await unchecked.request('/shout')).text()).toBe('data: "one"\n\ndata: "two"\n\ndata: 3\n\n')
+  })
+
+  test('an error that mapError answers with a response of its own is a plain 500 inside a stream', async () => {
+    class Teapot extends Error {}
+    @Controller()
+    class TeaController {
+      @Sse()
+      @Get('tea')
+      async *tea() {
+        yield 'pouring'
+        throw new Teapot('short and stout')
+      }
+
+      @Get('cup')
+      cup() {
+        throw new Teapot('short and stout')
+      }
+    }
+    const app = await createApp({
+      controllers: [TeaController],
+      logger: false,
+      mapError: (error) => (error instanceof Teapot ? new Response('a teapot', { status: 418 }) : undefined),
+    })
+    // Outside a stream the response is sent as it is.
+    expect((await app.request('/cup')).status).toBe(418)
+    // Inside one the status is sent already, and an event carries a problem document.
+    expect(await (await app.request('/tea')).text()).toBe(
+      'data: "pouring"\n\nevent: error\ndata: {"type":"about:blank","title":"Internal Server Error","status":500}\n\n',
+    )
   })
 
   test('a generator that yields nothing is an empty stream', async () => {
@@ -410,6 +491,33 @@ describe('a stream that is cut short', () => {
     const response = await app.request('/ticks')
     expect(response.status).toBe(503)
     expect(response.headers.get('content-type')).toBe('application/problem+json')
+  })
+
+  test('a request that was aborted before the handler ran gets a signal that says so', async () => {
+    const { state, app } = tickerApp()
+    let seen: boolean | undefined
+    @Controller()
+    class LateController {
+      @Sse()
+      @Get('late')
+      async *late({ signal }: Input) {
+        seen = signal.aborted
+        yield 'first'
+        // A handler that does not look at the signal: the stream ends without it.
+        await tick(5)
+        yield 'never sent'
+      }
+    }
+    const late = await createApp({ controllers: [LateController], logger: false })
+    const response = await late.request('/late', { signal: AbortSignal.abort() })
+    expect(seen).toBe(true)
+    expect(await response.text()).not.toContain('never sent')
+
+    // The listener of an event that has fired is not called, so the handler reads the flag.
+    await (await app).request('/ticks', { signal: AbortSignal.abort() })
+    await tick(30)
+    expect(state.finallyRan).toBe(true)
+    expect(state.sent).toBeLessThan(3)
   })
 
   test('on a route that does not stream, input.signal is the signal of the request', async () => {

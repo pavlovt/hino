@@ -30,7 +30,7 @@ export default defineConfig({
       reporter: ['text', 'html', 'json-summary'],
       // A little under what a run without Redis and PostgreSQL measures, where the tests of
       // `hino/queue/bullmq` are skipped. Raise them as the coverage grows; they only stop a fall.
-      thresholds: { lines: 96, statements: 95, functions: 95, branches: 88 },
+      thresholds: { lines: 97, statements: 96, functions: 96, branches: 90 },
     },
   },
 })
