@@ -12,7 +12,7 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
 M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 and M12 are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
@@ -22,9 +22,8 @@ M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day 
 It has no version of its own. M11, M12, M17 and M19 are open; see "Order of the open
 milestones".
 M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`, a
-repository layer for Drizzle) were added the same day. M22 is done (0.13.0), except
-`Plugin.middleware`, which was added to it afterwards and is not built. M23 is not
-started.
+repository layer for Drizzle) were added the same day. M22 is done (0.13.0), and so is
+`Plugin.middleware`, which was added to it afterwards (0.14.0). M23 is not started.
 The site section was last generated before 0.6.0: the guides added since (streaming,
 middleware, Hino for agents), the examples and the new llms files are not on the site yet.
 
@@ -1007,7 +1006,7 @@ Done, 0.13.0, as six steps above. What was decided while building it:
   event, an error mapper and a `stop` that undoes what `setup` did. It is tested with and
   without `events()`.
 
-**Addition to M22, decided on 2026-12-23 after 0.13.0: `Plugin.middleware`. Not built.**
+**Addition to M22, decided on 2026-12-23 after 0.13.0: `Plugin.middleware`. Done, 0.14.0.**
 A plugin may need a middleware of its own to work at all, and then listing the plugin
 should be enough to get it. A minor version.
 
@@ -1031,6 +1030,11 @@ should be enough to get it. A minor version.
 - **Docs.** `docs/plugins.md`: a `middleware` row in the table of fields, and the part
   "No middleware or guards of its own" becomes guards only, with the rule for order.
   `docs/middleware.md` gets the chain above. `examples/plugin` gets a middleware.
+
+Built as written. Two points from the work: an entry that two plugins bring is also added
+once, at the first plugin's position; and the test for the request scope shows that a
+plugin's middleware is the outermost one, and so ends the scope, in an app that has none
+of its own.
 
 **M23. A repository layer for Drizzle, `hino/drizzle`.** M21 stays true: the database is
 one provider and nothing is registered for a table. This adds a base class for the
@@ -1163,8 +1167,7 @@ tested on the version applications use.
 4. **M14** and **M15**, done.
 5. **M22** (plugin additions), done. It came before the two plugins that are still to be
    written, M11 and M12, so that they are built on the interface a third party gets.
-   Its addition, `Plugin.middleware`, is open and comes next: it is small, and M11 and
-   M12 may each want a middleware.
+   Its addition, `Plugin.middleware`, is done too.
 6. **M23** (`hino/drizzle`), after M22: `databaseErrors()` needs its list of error
    mappers, and events after a commit follow its convention for a package's events.
    Step 1 of M23, the type prototype, depends on nothing and can be done at any time.

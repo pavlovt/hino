@@ -2,6 +2,13 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.14.0
+
+- A plugin can bring middleware (`Plugin.middleware`): Hono middleware or classes with
+  `use(c, next)`. It runs after the application's own middleware, in the order of
+  `plugins`, and before a route's `@Use()` middleware and its guards. A middleware that
+  the application also lists runs where the application put it, and only once.
+
 ## 0.13.0
 
 - A plugin can bring controllers (`Plugin.controllers`), which are part of the app's route

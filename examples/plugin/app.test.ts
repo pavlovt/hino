@@ -5,7 +5,10 @@ import { AccountController, AuditLog, audit, Notifier, options } from './app.js'
 test('the plugin records the decorated method, tells the application, and brings its own routes', async () => {
   const app = await createTestApp(options)
 
-  expect(await (await app.request('/accounts/7/close')).json()).toEqual({ closed: '7' })
+  const closed = await app.request('/accounts/7/close')
+  expect(await closed.json()).toEqual({ closed: '7' })
+  // The plugin's middleware ran for the request.
+  expect(closed.headers.get('x-audit-count')).toBe('1')
   await app.request('/accounts/8/close')
 
   // The plugin's controller is part of the app.

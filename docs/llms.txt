@@ -53,7 +53,7 @@ One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test
 - [lifecycle](../examples/lifecycle/app.ts): Lifecycle: code that runs when the app starts and when it stops, health endpoints, a graceful shutdown, and logs with the request id.
 - [middleware](../examples/middleware/app.ts): Middleware: Hono's own for CORS, security headers, request ids and ETags, and a class of your own where middleware needs a service.
 - [openapi](../examples/openapi/app.ts): OpenAPI: the API description is generated from the routes' schemas, with a Swagger UI page.
-- [plugin](../examples/plugin/app.ts): A plugin of your own: a decorator, a plugin that collects the decorated methods, an event the application can listen to, an error mapper, and a clean stop.
+- [plugin](../examples/plugin/app.ts): A plugin of your own: a decorator, a plugin that collects the decorated methods, an event the application can listen to, a middleware, an error mapper, and a clean stop.
 - [queues](../examples/queues/app.ts): Queues: the handler stores a job and answers, and a consumer runs the job afterwards, with retries.
 - [streaming](../examples/streaming/app.ts): Streaming: a route that sends server-sent events, for text that arrives piece by piece or the progress of long work.
 - [testing](../examples/testing/app.ts): Testing: the test file next to this one is the example. This file is an ordinary small app with the things a test wants to replace: a service that talks to the outside, a value behind a token, and the configuration.

@@ -1,6 +1,6 @@
 /**
  * A plugin of your own: a decorator, a plugin that collects the decorated methods, an
- * event the application can listen to, an error mapper, and a clean stop.
+ * event the application can listen to, a middleware, an error mapper, and a clean stop.
  *
  * Guide: docs/plugins.md
  *
@@ -21,11 +21,13 @@ import {
   Injectable,
   inject,
   type MemberContext,
+  type Middleware,
   NotFoundException,
   type Plugin,
   setMemberMeta,
 } from 'hino'
 import { createEvent, EventBus, events, OnEvent } from 'hino/events'
+import type { Context, Next } from 'hono'
 
 // ---- The plugin. In a package of its own these would be the exports. ----
 
@@ -64,6 +66,21 @@ export class AuditLog {
   }
 }
 
+/**
+ * A middleware the plugin brings: every response says how many entries there are. It runs
+ * after the application's own middleware. It is exported, so an application that needs it
+ * earlier can list it in its own `middleware`, and then it runs there and only there.
+ */
+@Injectable()
+export class AuditHeader implements Middleware {
+  private log = inject(AuditLog)
+
+  async use(c: Context, next: Next) {
+    await next()
+    c.header('x-audit-count', String(this.log.entries.length))
+  }
+}
+
 /** A controller the plugin brings. It gets the app's prefix and guards like any other. */
 @Controller('audit')
 export class AuditController {
@@ -86,6 +103,7 @@ export function audit(): Plugin {
     name: 'audit',
     providers: [AuditLog],
     controllers: [AuditController],
+    middleware: [AuditHeader],
     mapError: (error) =>
       error instanceof AuditEntryNotFound ? new NotFoundException(error.message) : undefined,
     // Every singleton exists now, and no request has arrived yet.

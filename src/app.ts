@@ -50,6 +50,13 @@ export interface Plugin {
    */
   controllers?: Class[]
   /**
+   * Middleware the plugin needs for every request: Hono middleware, or classes with
+   * `use(c, next)`. It runs after the app's own `middleware`, in the order of `plugins`, and
+   * before a route's `@Use()` middleware and its guards. An entry that the app lists in its
+   * own `middleware` runs where the app put it, and only once.
+   */
+  middleware?: MiddlewareLike[]
+  /**
    * Turns the errors the plugin knows into HTTP errors. Asked after the app's own `mapError`,
    * in the order of `plugins`.
    */
@@ -394,7 +401,18 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       }),
     )
     // The first one also ends the request scope, after all the others and the route have finished.
-    const middleware = (options.middleware ?? []).map((entry) => compileMiddleware(entry, container))
+    // The app's own first, as listed. Then what the plugins bring, unless the app, or a plugin
+    // before, has it already: the app moves a plugin's middleware by listing it itself.
+    const entries = [...(options.middleware ?? [])]
+    const listed = new Set<MiddlewareLike>(entries)
+    for (const plugin of plugins) {
+      for (const entry of plugin.middleware ?? []) {
+        if (listed.has(entry)) continue
+        listed.add(entry)
+        entries.push(entry)
+      }
+    }
+    const middleware = entries.map((entry) => compileMiddleware(entry, container))
     if (options.accessLog) {
       // In front of the app's own middleware, so the line has the whole duration. It is
       // written after the rest has run, when `requestId()` has given the request its id.

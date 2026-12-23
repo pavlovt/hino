@@ -35,8 +35,9 @@ const app = await createApp({
 })
 ```
 
-- **Order:** app middleware, controller middleware, route middleware, then guards,
-  validation and the handler. Several in one `@Use()` run left to right.
+- **Order:** the access log (with `accessLog`), app middleware, the middleware that
+  [plugins](plugins.md#middleware) bring, controller middleware, route middleware, then
+  guards, validation and the handler. Several in one `@Use()` run left to right.
 - **App middleware** runs for every request the app answers: controllers, the health
   endpoint, plugin routes such as the OpenAPI document, and a `404`.
 - **`@Public()` skips guards, not middleware.** A token check attached with `@Use()` on a

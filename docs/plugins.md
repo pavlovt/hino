@@ -22,6 +22,7 @@ export function audit(options: { keep?: number } = {}): Plugin {
     name: 'audit',
     providers: [AuditLog],
     controllers: [AuditController],
+    middleware: [AuditHeader],
     mapError: (error) => (error instanceof AuditEntryNotFound ? new NotFoundException() : undefined),
     setup(app: App) {},
     start(app: App) {},
@@ -39,6 +40,7 @@ A plugin is a function that returns this object, so it can take options. Every f
 |---|---|---|
 | `providers` | registered before anything is created | what the plugin offers for `inject()`; the application's own `providers` replace them |
 | `controllers` | added to the application's before the route table is built | routes that get the prefix, the app's guards, versioning and `requireGuards`, and that are in `app.routes()`, the OpenAPI document and the typed client |
+| `middleware` | compiled with the application's own; runs after it, in the order of `plugins` | what the plugin must do for every request; see [Middleware](#middleware) |
 | `mapError` | asked for each error, after the application's own `mapError`, in the order of `plugins` | turning the errors the plugin throws into HTTP errors |
 | `setup(app)` | once every singleton exists and the routes are registered; before the bootstrap hooks | looking at the application: collect decorated methods, add a plain route to `app.hono` |
 | `start(app)` | after the bootstrap hooks | starting timers and consumers: the application is ready |
@@ -130,12 +132,66 @@ listener is never called, and nothing says so: the core does not know the plugin
 in your plugin's documentation. `hino/queue` works this way with
 [`JobFailed`](queues.md#failures).
 
+## Middleware
+
+A plugin that needs a middleware to work at all brings it, so that listing the plugin is
+enough:
+
+```ts
+import type { Context, Next } from 'hono'
+import { Injectable, inject, type Middleware, type Plugin } from 'hino'
+
+@Injectable()
+export class AuditHeader implements Middleware {
+  private log = inject(AuditLog)
+
+  async use(c: Context, next: Next) {
+    await next()
+    c.header('x-audit-count', String(this.log.entries.length))
+  }
+}
+
+export function audit(): Plugin {
+  return { name: 'audit', providers: [AuditLog], middleware: [AuditHeader] }
+}
+```
+
+An entry is a Hono middleware function or a class with `use(c, next)`, as in the
+application's own `middleware`. The order for every request is:
+
+1. the access log, when the app has `accessLog`,
+2. the application's `middleware`, as listed,
+3. each plugin's `middleware`, in the order of `plugins`,
+4. the controller's and the route's `@Use()` middleware, then guards, validation and the
+   handler.
+
+So a plugin's middleware can read what the application's set, such as the request id. It
+runs for every request the app answers: controller routes, plain Hono routes, the health
+endpoint and a `404`.
+
+**The application can move it.** A middleware that the application lists in its own
+`middleware` runs where the application put it, and is not added a second time. That is
+for a plugin whose middleware must run early, for example before a rate limit:
+
+```ts
+import { AuditHeader, audit } from 'hino-audit'
+
+const app = await createApp({
+  controllers,
+  middleware: [AuditHeader, rateLimit()], // AuditHeader first, and only here
+  plugins: [audit()],
+})
+```
+
+The comparison is by identity. So export the class or the function the plugin uses, and
+when the plugin makes its middleware in a function (`cors()` returns a new one each
+time), make it once and export that one.
+
 ## What a plugin does not get
 
-- **No middleware or guards of its own.** Order matters for both, and only the
-  application knows it: tracing belongs after the request id, an auth check before a rate
-  limit. Export a middleware or guard class, and let the application list it in
-  `createApp({ middleware })`, `@Use()` or `guards`.
+- **No guards of its own.** Which guards protect every route is read in one place, the
+  application's `guards`. Export a guard class, and let the application list it there or
+  in `@UseGuards()`.
 - **No way to add methods to `app`.** A token is the typed way to reach what a plugin
   provides: `app.get(AuditLog)`.
 - **No dependencies between plugins.** A plugin that needs another checks for its token

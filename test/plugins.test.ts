@@ -1,4 +1,6 @@
 // What a plugin can add to an app: providers, controllers, error mappers and events.
+import type { Context, MiddlewareHandler, Next } from 'hono'
+import { requestId } from 'hono/request-id'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import { createClientManifest } from '../src/client/manifest.js'
@@ -15,11 +17,18 @@ import {
   Get,
   getMembersWith,
   Injectable,
+  type Input,
+  inject,
   type MemberContext,
+  type Middleware,
   NotFoundException,
+  type OnRequestEnd,
   type Plugin,
   Public,
+  Scope,
   setMemberMeta,
+  Use,
+  UseGuards,
 } from '../src/index.js'
 import { createOpenApiDocument } from '../src/openapi/index.js'
 import {
@@ -339,5 +348,166 @@ describe('a plugin of your own', () => {
     const after = counter.count
     await new Promise((done) => setTimeout(done, 20))
     expect(counter.count).toBe(after) // stopped
+  })
+})
+
+describe("a plugin's middleware", () => {
+  const order: string[] = []
+  const step =
+    (name: string): MiddlewareHandler =>
+    async (_c, next) => {
+      order.push(`${name} in`)
+      await next()
+      order.push(`${name} out`)
+    }
+
+  @Controller('things')
+  @Use(step('controller'))
+  class ThingController {
+    @Get()
+    @Use(step('route'))
+    @UseGuards(() => {
+      order.push('guard')
+      return true
+    })
+    list(_input: Input, c: Context) {
+      order.push('handler')
+      return { requestId: c.get('requestId'), seenBy: c.get('seenBy') }
+    }
+  }
+
+  test("runs after the app's own, in plugin order, and before a route's middleware and guards", async () => {
+    const first: Plugin = { name: 'first', middleware: [step('first')] }
+    const second: Plugin = { name: 'second', middleware: [step('second a'), step('second b')] }
+
+    order.length = 0
+    const one = await createApp({ controllers: [ThingController], plugins: [first], logger: false })
+    await one.request('/things')
+    expect(order).toEqual([
+      'first in',
+      'controller in',
+      'route in',
+      'guard',
+      'handler',
+      'route out',
+      'controller out',
+      'first out',
+    ])
+
+    order.length = 0
+    const two = await createApp({
+      controllers: [ThingController],
+      middleware: [step('app')],
+      plugins: [second, first],
+      accessLog: true,
+      logger: false,
+    })
+    await two.request('/things')
+    expect(order.slice(0, 6)).toEqual([
+      'app in',
+      'second a in',
+      'second b in',
+      'first in',
+      'controller in',
+      'route in',
+    ])
+    expect(order.at(-1)).toBe('app out')
+  })
+
+  test('a middleware class injects a service, and reads what the app set before it', async () => {
+    @Injectable()
+    class Visits {
+      ids: unknown[] = []
+    }
+    @Injectable()
+    class Tracing implements Middleware {
+      private visits = inject(Visits)
+
+      async use(c: Context, next: Next) {
+        // The app's requestId() ran first, so the id is there.
+        this.visits.ids.push(c.get('requestId'))
+        c.set('seenBy', 'tracing')
+        await next()
+      }
+    }
+    const tracing: Plugin = { name: 'tracing', middleware: [Tracing] }
+    const app = await createApp({
+      controllers: [ThingController],
+      middleware: [requestId()],
+      plugins: [tracing],
+      logger: false,
+    })
+
+    const response = await app.request('/things', { headers: { 'x-request-id': 'req-1' } })
+    expect(await response.json()).toEqual({ requestId: 'req-1', seenBy: 'tracing' })
+    expect(app.get(Visits).ids).toEqual(['req-1'])
+  })
+
+  test('an entry the app also lists runs once, where the app put it', async () => {
+    const early = step('plugin')
+    const plugin: Plugin = { name: 'early', middleware: [early, step('plugin rest')] }
+    const other: Plugin = { name: 'other', middleware: [early] } // the same function: still once
+
+    order.length = 0
+    const app = await createApp({
+      controllers: [ThingController],
+      middleware: [early, step('app')],
+      plugins: [plugin, other],
+      logger: false,
+    })
+    await app.request('/things')
+    expect(order.filter((entry) => entry.endsWith(' in')).slice(0, 4)).toEqual([
+      'plugin in',
+      'app in',
+      'plugin rest in',
+      'controller in',
+    ])
+    expect(order.filter((entry) => entry === 'plugin in')).toHaveLength(1)
+  })
+
+  test('a plain Hono route that a plugin adds in setup, and a 404, pass through it too', async () => {
+    const pages: Plugin = {
+      name: 'pages',
+      middleware: [step('pages')],
+      setup: (app) => void app.hono.get('/page', (c) => c.text('a page')),
+    }
+    order.length = 0
+    const app = await createApp({ plugins: [pages], logger: false })
+    expect(await (await app.request('/page')).text()).toBe('a page')
+    expect(order).toEqual(['pages in', 'pages out'])
+    expect((await app.request('/nowhere')).status).toBe(404)
+    expect(order).toEqual(['pages in', 'pages out', 'pages in', 'pages out'])
+  })
+
+  test('the request scope still ends once, after the outermost middleware', async () => {
+    const ended: string[] = []
+    @Injectable({ scope: Scope.REQUEST })
+    class Session implements OnRequestEnd {
+      onRequestEnd() {
+        ended.push('session')
+      }
+    }
+    @Controller({ path: 'scoped', scope: Scope.REQUEST })
+    class ScopedController {
+      private session = inject(Session)
+
+      @Get()
+      get() {
+        return { ok: this.session !== undefined }
+      }
+    }
+    const after: Plugin = {
+      name: 'after',
+      middleware: [
+        async (_c, next) => {
+          await next()
+          ended.push('plugin middleware done')
+        },
+      ],
+    }
+    // The app has no middleware of its own: the plugin's is the outermost one.
+    const app = await createApp({ controllers: [ScopedController], plugins: [after], logger: false })
+    expect(await (await app.request('/scoped')).json()).toEqual({ ok: true })
+    expect(ended).toEqual(['plugin middleware done', 'session'])
   })
 })
