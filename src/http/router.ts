@@ -14,12 +14,14 @@ import {
   MIDDLEWARE,
   REDIRECT,
   ROUTES,
+  SSE,
 } from './decorators.js'
 import { ForbiddenException, InternalServerErrorException } from './exceptions.js'
 import { type CanActivate, ExecutionContext, type GuardFunction, type GuardLike } from './guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './middleware.js'
 import { endRequest, fail, scopeFor, settle } from './request-scope.js'
 import { checkResponse, compileInput, RouteInput, type RouteSchemas } from './schema.js'
+import { compileSse, type Streams } from './sse.js'
 
 /** One row of the route table. */
 export interface RouteInfo {
@@ -34,6 +36,8 @@ export interface RouteInfo {
   readonly guards: readonly GuardLike[]
   /** Middleware of the controller, then of the route: plain Hono handlers and middleware classes. */
   readonly middleware: readonly MiddlewareLike[]
+  /** What the route sends: the handler's result as JSON, or a stream of events (`@Sse()`). */
+  readonly kind: 'json' | 'sse'
   /** True when the route is marked `@Public()`. */
   readonly public: boolean
   /** Status of a successful response with content. */
@@ -72,6 +76,7 @@ export function collectRoutes(
     const metadata = new Map([...(classCustom ?? []), ...(getMemberMeta(controller, name, CUSTOM) ?? [])])
     const isPublic = metadata.get(IS_PUBLIC_KEY) === true
     const explicitStatus = getMemberMeta(controller, name, HTTP_CODE)
+    const kind = getMemberMeta(controller, name, SSE) ? 'sse' : 'json'
     const guards = isPublic
       ? []
       : [...settings.guards, ...classGuards, ...(getMemberMeta(controller, name, GUARDS) ?? [])]
@@ -86,8 +91,10 @@ export function collectRoutes(
         schemas: definition.schemas,
         guards,
         middleware: [...classMiddleware, ...(getMemberMeta(controller, name, MIDDLEWARE) ?? [])],
+        kind,
         public: isPublic,
-        status: explicitStatus ?? (definition.method === 'POST' ? 201 : 200),
+        // A stream has begun by the time its status is sent, so a POST that streams is a 200.
+        status: kind === 'sse' ? 200 : (explicitStatus ?? (definition.method === 'POST' ? 201 : 200)),
         emptyStatus: explicitStatus ?? 204,
         headers: getMemberMeta(controller, name, HEADERS) ?? [],
         redirect: getMemberMeta(controller, name, REDIRECT),
@@ -127,6 +134,9 @@ export interface RouterDeps {
   validateResponses: boolean
   /** True when app middleware ends the request scope, so no route has to. */
   endsOutside: boolean
+  streams: Streams
+  /** The app's error renderer. */
+  renderError: (error: unknown, c: Context) => Response
 }
 
 function compileGuard(guard: GuardLike, container: Container): GuardFunction {
@@ -143,7 +153,8 @@ function compileGuard(guard: GuardLike, container: Container): GuardFunction {
 
 type Respond = (c: Context, result: unknown) => Response | Promise<Response>
 
-function compileResponder(route: RouteInfo, deps: RouterDeps, endsHere: boolean): Respond {
+/** The last step of a JSON route: turns the handler's result into a response. */
+function compileJson(route: RouteInfo, deps: RouterDeps): Respond {
   const { status, emptyStatus, headers, redirect } = route
   const schema = deps.validateResponses ? route.schemas.response : undefined
 
@@ -174,6 +185,12 @@ function compileResponder(route: RouteInfo, deps: RouterDeps, endsHere: boolean)
     }
     return send(c, value)
   }
+  return finish
+}
+
+/** Waits for the handler's result, then runs the route's last step. */
+function compileResponder(route: RouteInfo, deps: RouterDeps, endsHere: boolean): Respond {
+  const finish = route.kind === 'sse' ? compileSse(route, deps, describe(route)) : compileJson(route, deps)
 
   if (!endsHere) {
     return (c, result) =>
@@ -213,6 +230,8 @@ export function buildHandlers(route: RouteInfo, deps: RouterDeps): Handler[] {
   const respond = compileResponder(route, deps, endsHere)
   const resolve = (token: InjectionToken, c: Context) => container.resolve(token, undefined, scopeFor(c))
   const singleton = container.scopeOf(route.controller) === Scope.DEFAULT
+  // A stream needs its abort signal before the handler runs, because the handler may read it.
+  const prepare = route.kind === 'sse' ? (c: Context) => deps.streams.prepare(c) : undefined
 
   type Instance = Record<string | symbol, (input?: RouteInput, c?: Context) => unknown>
   let final: Handler
@@ -220,8 +239,14 @@ export function buildHandlers(route: RouteInfo, deps: RouterDeps): Handler[] {
   if (singleton && guards.length === 0 && !readInput) {
     // Fast path: one closure, no promise unless the handler returns one.
     const instance = container.resolve(route.controller) as Instance
-    const call: (c: Context) => unknown =
+    const invoke: (c: Context) => unknown =
       route.handler.length === 0 ? () => instance[name]!() : (c) => instance[name]!(new RouteInput(c), c)
+    const call = prepare
+      ? (c: Context) => {
+          prepare(c)
+          return invoke(c)
+        }
+      : invoke
     final = endsHere
       ? (c) => {
           let result: unknown
@@ -246,6 +271,7 @@ export function buildHandlers(route: RouteInfo, deps: RouterDeps): Handler[] {
         }
         const input = readInput ? await readInput(c) : new RouteInput(c)
         const instance = fixed ?? (resolve(route.controller, c) as Instance)
+        prepare?.(c)
         result = instance[name]!(input, c)
       } catch (error) {
         // A guard, the validation or the handler threw before `respond` could end the request.

@@ -13,6 +13,7 @@ import {
   joinPath,
   type RouteInfo,
 } from './http/router.js'
+import { Streams } from './http/sse.js'
 import { ConsoleLogger, Logger, SilentLogger } from './logger.js'
 import type { Class } from './metadata.js'
 
@@ -67,6 +68,11 @@ export interface AppOptions {
   validateResponses?: boolean
   /** Adds a health endpoint that asks every provider with `checkHealth()`. `true` uses `/health`. */
   health?: boolean | { path?: string }
+  /**
+   * Milliseconds an open `@Sse()` stream gets to finish once the app starts to close, before
+   * it is ended. Default 2000.
+   */
+  streamGrace?: number
 }
 
 type Hooks = Partial<OnApplicationBootstrap & OnApplicationShutdown & HealthIndicator>
@@ -81,15 +87,26 @@ export class App {
   readonly container: Container
   readonly logger: Logger
   readonly #plugins: readonly Plugin[]
+  readonly #streams: Streams
+  readonly #streamGrace: number
   #routes: readonly RouteInfo[] = []
   #closing: Promise<void> | undefined
 
   /** @internal Use {@link createApp}. */
-  constructor(hono: Hono<any, any, any>, container: Container, logger: Logger, plugins: readonly Plugin[]) {
+  constructor(
+    hono: Hono<any, any, any>,
+    container: Container,
+    logger: Logger,
+    plugins: readonly Plugin[],
+    streams: Streams,
+    streamGrace: number,
+  ) {
     this.hono = hono
     this.container = container
     this.logger = logger
     this.#plugins = plugins
+    this.#streams = streams
+    this.#streamGrace = streamGrace
   }
 
   /** Same as `app.hono.fetch`; bound, so it can be passed around. */
@@ -121,13 +138,27 @@ export class App {
     return this.container.instances()
   }
 
-  /** Stops plugins, then calls `onApplicationShutdown` in reverse creation order. Safe to call twice. */
+  /**
+   * Ends open `@Sse()` streams: their `input.signal` aborts at once, and a stream that is still
+   * open after `streamGrace` is closed. New streams are refused with a 503. `close()` and
+   * `listen()` call it; call it yourself when you serve the app another way and stop the server
+   * before you close the app.
+   */
+  endStreams(): Promise<void> {
+    return this.#streams.end(this.#streamGrace)
+  }
+
+  /**
+   * Ends open streams, stops plugins, then calls `onApplicationShutdown` in reverse creation
+   * order. Safe to call twice.
+   */
   close(signal?: string): Promise<void> {
     this.#closing ??= this.#close(signal)
     return this.#closing
   }
 
   async #close(signal?: string): Promise<void> {
+    await this.endStreams()
     for (const plugin of [...this.#plugins].reverse()) {
       try {
         await plugin.stop?.(this)
@@ -187,7 +218,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   const plugins = options.plugins ?? []
   const container = new Container()
   const hono = options.hono ?? new Hono()
-  const app = new App(hono, container, logger, plugins)
+  const streams = new Streams()
+  const app = new App(hono, container, logger, plugins, streams, options.streamGrace ?? 2_000)
 
   container.register({ provide: Logger, useValue: logger })
   container.register({ provide: App, useValue: app })
@@ -208,7 +240,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     await container.init()
 
     const { mapError } = options
-    hono.onError((error, c) => renderError(error, c, logger, mapError))
+    const render = (error: unknown, c: Context) => renderError(error, c, logger, mapError)
+    hono.onError(render)
     hono.notFound((c) =>
       problemResponse({
         type: 'about:blank',
@@ -234,6 +267,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       logger,
       validateResponses: options.validateResponses ?? true,
       endsOutside: middleware.length > 0,
+      streams,
+      renderError: render,
     }
     for (const route of routes) {
       const handlers = buildHandlers(route, deps)

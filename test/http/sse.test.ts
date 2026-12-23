@@ -1,0 +1,466 @@
+import { Validator } from '@seriousme/openapi-schema-validator'
+import type { Context } from 'hono'
+import { describe, expect, test } from 'vitest'
+import { z } from 'zod'
+import { ClientError, createClient } from '../../src/client/index.js'
+import { createClientManifest } from '../../src/client/manifest.js'
+import {
+  Controller,
+  createApp,
+  Get,
+  Header,
+  Injectable,
+  type Input,
+  inject,
+  type Logger,
+  NotFoundException,
+  type OnRequestEnd,
+  Post,
+  Scope,
+  Sse,
+  sse,
+} from '../../src/index.js'
+import { createOpenApiDocument } from '../../src/openapi/index.js'
+
+const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** Lets a test decide when a generator goes on. */
+function gate() {
+  let open!: () => void
+  const opened = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return { open, opened }
+}
+
+function recordingLogger() {
+  const errors: string[] = []
+  const logger: Logger = {
+    debug() {},
+    info() {},
+    warn() {},
+    error: (message) => void errors.push(message),
+  }
+  return { logger, errors }
+}
+
+const byId = { params: z.object({ id: z.coerce.number() }) }
+const words = { ...byId, response: z.object({ text: z.string() }) }
+
+let log: string[] = []
+
+@Injectable({ scope: Scope.REQUEST })
+class Session implements OnRequestEnd {
+  onRequestEnd(error?: unknown) {
+    log.push(`session ended${error ? ` with ${(error as Error).message}` : ''}`)
+  }
+}
+
+@Controller({ path: 'posts', scope: Scope.REQUEST })
+class PostController {
+  private session = inject(Session)
+
+  @Sse()
+  @Get('count')
+  async *count() {
+    yield 1
+    yield 'two'
+    yield { three: 3 }
+    yield sse({ event: 'done', id: 7, data: { total: 3 } })
+  }
+
+  @Sse()
+  @Header('x-accel-buffering', 'no')
+  @Post(':id/summary', words)
+  async *summary({ params }: Input<typeof words>) {
+    if (params.id === 404) throw new NotFoundException(`No post ${params.id}`)
+    yield { text: 'first', secret: 'not sent' }
+    if (params.id === 500) throw new Error('model went away')
+    if (params.id === 409) throw new NotFoundException('gone meanwhile')
+    if (params.id === 422) yield { text: 5 } as never
+    yield { text: 'second' }
+    log.push(`handler finished, session is ${this.session.constructor.name}`)
+  }
+
+  @Sse()
+  @Get('empty')
+  async *empty() {}
+
+  @Sse()
+  @Get('bad-event', { response: z.object({ text: z.string() }) })
+  async *badEvent() {
+    try {
+      yield { text: 1 } as never
+    } finally {
+      log.push('generator released')
+    }
+  }
+
+  @Sse()
+  @Get('bad-first')
+  async *badFirst(_input: Input, c: Context) {
+    c.header('x-reached', 'yes')
+    yield* [] as never[]
+    throw new Error('before the first event')
+  }
+
+  @Sse()
+  @Get('passthrough')
+  async passthrough(_input: Input, c: Context) {
+    return c.text('not a stream', 202)
+  }
+
+  @Sse()
+  @Get('wrong')
+  wrong() {
+    return { not: 'iterable' } as never as AsyncIterable<unknown>
+  }
+}
+
+async function build(options: { logger?: Logger; streamGrace?: number } = {}) {
+  log = []
+  return createApp({
+    controllers: [PostController],
+    logger: options.logger ?? false,
+    streamGrace: options.streamGrace,
+  })
+}
+
+describe('@Sse', () => {
+  test('each yielded value is one JSON event, and sse() names one', async () => {
+    const app = await build()
+    const response = await app.request('/posts/count')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('text/event-stream')
+    expect(response.headers.get('cache-control')).toBe('no-cache')
+    expect(await response.text()).toBe(
+      'data: 1\n\ndata: "two"\n\ndata: {"three":3}\n\nevent: done\ndata: {"total":3}\nid: 7\n\n',
+    )
+  })
+
+  test('a POST that streams answers 200, with the input validated and @Header applied', async () => {
+    const app = await build()
+    const response = await app.request('/posts/1/summary', { method: 'POST' })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('x-accel-buffering')).toBe('no')
+    const invalid = await app.request('/posts/abc/summary', { method: 'POST' })
+    expect(invalid.status).toBe(400)
+    expect(invalid.headers.get('content-type')).toBe('application/problem+json')
+  })
+
+  test('the response schema is applied to each event', async () => {
+    const app = await build()
+    const response = await app.request('/posts/1/summary', { method: 'POST' })
+    expect(await response.text()).toBe('data: {"text":"first"}\n\ndata: {"text":"second"}\n\n')
+  })
+
+  test('an error before the first event is an ordinary HTTP error', async () => {
+    const app = await build()
+    const response = await app.request('/posts/404/summary', { method: 'POST' })
+    expect(response.status).toBe(404)
+    expect(response.headers.get('content-type')).toBe('application/problem+json')
+    expect(await response.json()).toMatchObject({ status: 404, detail: 'No post 404' })
+    expect(log).toEqual(['session ended with No post 404'])
+  })
+
+  test('an unknown error after the first event ends the stream with an error event and no detail', async () => {
+    const { logger, errors } = recordingLogger()
+    const app = await build({ logger })
+    const response = await app.request('/posts/500/summary', { method: 'POST' })
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe(
+      'data: {"text":"first"}\n\nevent: error\ndata: {"type":"about:blank","title":"Internal Server Error","status":500}\n\n',
+    )
+    expect(errors).toEqual(['Unhandled error'])
+    expect(log).toEqual(['session ended with model went away'])
+  })
+
+  test('an HttpException after the first event is sent as its problem document', async () => {
+    const app = await build()
+    const text = await (await app.request('/posts/409/summary', { method: 'POST' })).text()
+    expect(text).toContain(
+      'event: error\ndata: {"type":"about:blank","title":"Not Found","status":404,"detail":"gone meanwhile"}\n\n',
+    )
+  })
+
+  test('an event that does not match the schema ends the stream with a 500 error event', async () => {
+    const { logger, errors } = recordingLogger()
+    const app = await build({ logger })
+    const text = await (await app.request('/posts/422/summary', { method: 'POST' })).text()
+    expect(text).toBe(
+      'data: {"text":"first"}\n\nevent: error\ndata: {"type":"about:blank","title":"Internal Server Error","status":500}\n\n',
+    )
+    expect(errors[0]).toBe('Event does not match the route schema')
+  })
+
+  test('a first event that does not match the schema is a 500, and the generator is released', async () => {
+    const app = await build()
+    const response = await app.request('/posts/bad-event')
+    expect(response.status).toBe(500)
+    expect(response.headers.get('content-type')).toBe('application/problem+json')
+    await tick()
+    expect(log).toEqual(['generator released', 'session ended with Internal Server Error'])
+  })
+
+  test('a generator that yields nothing is an empty stream', async () => {
+    const app = await build()
+    const response = await app.request('/posts/empty')
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('')
+  })
+
+  test('a generator that throws without yielding is a 500', async () => {
+    const app = await build()
+    const response = await app.request('/posts/bad-first')
+    expect(response.status).toBe(500)
+    expect(response.headers.get('content-type')).toBe('application/problem+json')
+  })
+
+  test('a handler may still return a Response', async () => {
+    const app = await build()
+    const response = await app.request('/posts/passthrough')
+    expect(response.status).toBe(202)
+    expect(await response.text()).toBe('not a stream')
+  })
+
+  test('a handler that returns something else is a 500 whose log says what to return', async () => {
+    const { logger, errors } = recordingLogger()
+    const app = await build({ logger })
+    expect((await app.request('/posts/wrong')).status).toBe(500)
+    expect(errors).toEqual(['Unhandled error'])
+  })
+
+  test('the request ends when the stream does, not when the response is returned', async () => {
+    const app = await build()
+    const response = await app.request('/posts/1/summary', { method: 'POST' })
+    expect(log).toEqual([])
+    await response.text()
+    await tick()
+    expect(log).toEqual(['handler finished, session is Session', 'session ended'])
+  })
+
+  test('the route table says that the route streams', async () => {
+    const app = await build()
+    const route = app.routes().find((entry) => entry.path === '/posts/:id/summary')
+    expect(route).toMatchObject({ kind: 'sse', status: 200, method: 'POST' })
+    expect(app.routes().every((entry) => entry.kind === 'sse')).toBe(true)
+  })
+})
+
+describe('a stream that is cut short', () => {
+  function tickerApp(streamGrace?: number) {
+    const state = { finallyRan: false, aborted: false, sent: 0, reason: '' }
+    const hold = gate()
+
+    @Controller()
+    class TickerController {
+      @Sse()
+      @Get('ticks')
+      async *ticks({ signal }: Input) {
+        signal.addEventListener('abort', () => {
+          state.aborted = true
+        })
+        try {
+          while (true) {
+            yield { tick: state.sent++ }
+            await tick(5)
+          }
+        } finally {
+          state.finallyRan = true
+        }
+      }
+
+      @Sse()
+      @Get('polite')
+      async *polite({ signal }: Input) {
+        yield 'started'
+        // The signal may already be aborted when the handler gets here: an event that has fired
+        // does not fire again for a late listener.
+        if (!signal.aborted) await new Promise((resolve) => signal.addEventListener('abort', resolve))
+        yield 'last words'
+        state.reason = 'finished by itself'
+      }
+
+      @Sse()
+      @Get('stuck')
+      async *stuck() {
+        try {
+          yield 'started'
+          await hold.opened
+        } finally {
+          state.finallyRan = true
+        }
+      }
+
+      @Sse()
+      @Get('flood')
+      async *flood() {
+        const line = 'x'.repeat(64 * 1024)
+        while (true) {
+          yield line
+          state.sent++
+        }
+      }
+
+      @Sse()
+      @Get('flood-fails')
+      async *floodFails() {
+        // The first event fills the stream of a client that does not read, so the error event
+        // that follows has nowhere to go.
+        yield 'x'.repeat(64 * 1024)
+        throw new Error('after the client stopped reading')
+      }
+
+      @Get('plain')
+      plain({ signal }: Input, c: Context) {
+        return { same: signal === c.req.raw.signal }
+      }
+    }
+    return { state, hold, app: createApp({ controllers: [TickerController], logger: false, streamGrace }) }
+  }
+
+  async function readOne(response: Response) {
+    const reader = response.body!.getReader()
+    const { value } = await reader.read()
+    return { reader, text: new TextDecoder().decode(value) }
+  }
+
+  test('a client that stops reading ends the generator, whose finally runs', async () => {
+    const { state, app } = tickerApp()
+    const response = await (await app).request('/ticks')
+    const { reader, text } = await readOne(response)
+    expect(text).toBe('data: {"tick":0}\n\n')
+    await reader.cancel()
+    await tick(30)
+    expect(state.aborted).toBe(true)
+    expect(state.finallyRan).toBe(true)
+    const sent = state.sent
+    await tick(30)
+    expect(state.sent).toBe(sent)
+  })
+
+  test('aborting the request ends the generator too', async () => {
+    const { state, app } = tickerApp()
+    const controller = new AbortController()
+    const response = await (await app).request('/ticks', { signal: controller.signal })
+    await readOne(response)
+    controller.abort()
+    await tick(30)
+    expect(state.aborted).toBe(true)
+    expect(state.finallyRan).toBe(true)
+  })
+
+  test('close() aborts the signal, and a handler that finishes by itself is not cut', async () => {
+    const { state, app: building } = tickerApp(5_000)
+    const app = await building
+    const response = await app.request('/polite')
+    const started = Date.now()
+    const [text] = await Promise.all([response.text(), app.close()])
+    expect(text).toBe('data: "started"\n\ndata: "last words"\n\n')
+    expect(state.reason).toBe('finished by itself')
+    expect(Date.now() - started).toBeLessThan(1_000)
+  })
+
+  test('close() ends a stream that is still open after the grace period', async () => {
+    const { state, hold, app: building } = tickerApp(50)
+    const app = await building
+    const response = await app.request('/stuck')
+    const started = Date.now()
+    const [text] = await Promise.all([response.text(), app.close()])
+    const took = Date.now() - started
+    expect(text).toBe('data: "started"\n\n')
+    expect(took).toBeGreaterThanOrEqual(40)
+    expect(took).toBeLessThan(1_000)
+    // The generator is still waiting; its finally runs as soon as what it waits for settles.
+    expect(state.finallyRan).toBe(false)
+    hold.open()
+    await tick()
+    expect(state.finallyRan).toBe(true)
+  })
+
+  test('close() ends a stream whose client has stopped reading', async () => {
+    const { state, app: building } = tickerApp(50)
+    const app = await building
+    // The response is never read, so the stream fills up and the handler waits to write.
+    const response = await app.request('/flood')
+    await tick(20)
+    const sent = state.sent
+    await tick(20)
+    expect(state.sent).toBe(sent)
+    const started = Date.now()
+    await app.close()
+    expect(Date.now() - started).toBeLessThan(1_000)
+    expect(response.status).toBe(200)
+  })
+
+  test('close() is not held by a stream that failed while its client was not reading', async () => {
+    const { app: building } = tickerApp(50)
+    const app = await building
+    await app.request('/flood-fails')
+    await tick(20)
+    const started = Date.now()
+    await app.close()
+    expect(Date.now() - started).toBeLessThan(1_000)
+  })
+
+  test('a stream asked for while the app closes is refused with a 503', async () => {
+    const { app: building } = tickerApp(50)
+    const app = await building
+    await app.close()
+    const response = await app.request('/ticks')
+    expect(response.status).toBe(503)
+    expect(response.headers.get('content-type')).toBe('application/problem+json')
+  })
+
+  test('on a route that does not stream, input.signal is the signal of the request', async () => {
+    const { app } = tickerApp()
+    expect(await (await (await app).request('/plain')).json()).toEqual({ same: true })
+  })
+})
+
+describe('streams in the client and in OpenAPI', () => {
+  async function clientFor() {
+    const app = await build()
+    const manifest = createClientManifest(app, { posts: PostController })
+    const client = createClient<{ posts: typeof PostController }>(manifest, {
+      fetch: (url, init) => app.request(url, init),
+    })
+    return { app, client }
+  }
+
+  test('the client iterates the data of each event', async () => {
+    const { client } = await clientFor()
+    const seen: unknown[] = []
+    for await (const value of await client.posts.count()) seen.push(value)
+    expect(seen).toEqual([1, 'two', { three: 3 }, { total: 3 }])
+
+    const texts: string[] = []
+    for await (const event of await client.posts.summary({ params: { id: 1 } })) texts.push(event.text)
+    expect(texts).toEqual(['first', 'second'])
+  })
+
+  test('the client throws a ClientError for an error before or inside the stream', async () => {
+    const { client } = await clientFor()
+    await expect(client.posts.summary({ params: { id: 404 } })).rejects.toMatchObject({ status: 404 })
+
+    const texts: string[] = []
+    const reading = (async () => {
+      for await (const event of await client.posts.summary({ params: { id: 409 } })) texts.push(event.text)
+    })()
+    await expect(reading).rejects.toBeInstanceOf(ClientError)
+    await expect(reading).rejects.toMatchObject({ status: 404, problem: { detail: 'gone meanwhile' } })
+    expect(texts).toEqual(['first'])
+  })
+
+  test('the OpenAPI document describes a stream as text/event-stream', async () => {
+    const { app } = await clientFor()
+    const document = createOpenApiDocument(app, { info: { title: 'Posts', version: '1' } }) as any
+    const operation = document.paths['/posts/{id}/summary'].post
+    expect(Object.keys(operation.responses)).toContain('200')
+    expect(Object.keys(operation.responses)).not.toContain('201')
+    const media = operation.responses['200'].content['text/event-stream']
+    expect(media.schema).toEqual({ type: 'string' })
+    expect(media['x-event-schema']).toBeDefined()
+    expect((await new Validator().validate(structuredClone(document))).valid).toBe(true)
+  })
+})

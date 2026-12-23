@@ -69,6 +69,22 @@ The type is the handler's return type. If a `response` schema removes fields tha
 handler returns, type the handler's return value as the response type so the client does
 not see them: `get(...): z.infer<typeof User> { ... }`.
 
+## Streams
+
+A call to an [`@Sse()` route](streaming.md) resolves, once the status has arrived, to an
+async iterable of the events' data:
+
+```ts
+for await (const { text } of await client.posts.summary({ params: { id: 7 } })) {
+  output.append(text)
+}
+```
+
+The type of `text` comes from what the handler yields. Leaving the loop early closes the
+connection, and so does the `signal` option. An error before the first event rejects the
+call; an error inside the stream is thrown by the loop. Both are a `ClientError`. The names
+and ids of events are not passed on: where they matter, read the response yourself.
+
 ## Errors
 
 Any response outside 200 to 299 throws a `ClientError`:

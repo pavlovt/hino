@@ -58,6 +58,7 @@ use `Input<typeof schemas>`; see [Validation and contracts](validation.md).
 | an object or array | JSON |
 | a string | `text/plain` |
 | nothing | `204 No Content` |
+| an async iterable, on a route with `@Sse()` | a stream of events; see [Streaming](streaming.md) |
 
 The status is `201` for `@Post` and `200` otherwise. Change it with `@HttpCode`:
 

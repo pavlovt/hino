@@ -16,6 +16,7 @@ or Hono make another shape better. This page lists both.
 | `@SetMetadata()`, `Reflector.createDecorator()` | `@SetMetadata()`, `createDecorator()` |
 | `HttpException`, `NotFoundException`, `BadRequestException`, ... | the same |
 | `OnApplicationBootstrap`, `OnApplicationShutdown` | the same |
+| `@Sse()` | the same name; the handler returns an async iterable, not an Observable |
 
 ## Different
 

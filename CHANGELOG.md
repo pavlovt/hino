@@ -2,6 +2,19 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.8.0
+
+- `@Sse()`: a route whose handler returns an async iterable answers with server-sent
+  events, one JSON event for each value, and `sse()` for a named event. The `response`
+  schema is applied to each event.
+- `input.signal`: aborts when the client goes away or the app starts to close.
+- `createApp({ streamGrace })` and `app.endStreams()`: open streams are told to finish when
+  the app closes, and ended after the grace period. `listen()` no longer waits the whole
+  `shutdownTimeout` for an open stream or for a connection that went idle during shutdown.
+- The typed client returns an async iterable for a stream, and the OpenAPI document
+  describes one as `text/event-stream`.
+- `RouteInfo.kind` says whether a route sends JSON or a stream.
+
 ## 0.7.0
 
 - `createApp({ mapError })`: one function that turns an application's own errors into HTTP

@@ -53,6 +53,8 @@ export interface RequestScope {
   instances: Map<InjectionToken, unknown>
   /** Set once `onRequestEnd` has been called for the request. */
   ended?: boolean
+  /** Set while an `@Sse()` stream is open: the request ends when the stream does. */
+  held?: boolean
 }
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {

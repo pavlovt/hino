@@ -21,6 +21,8 @@ export {
   ROLES_KEY,
   Roles,
   SetMetadata,
+  Sse,
+  type SseDecorator,
   Use,
   UseGuards,
 } from './decorators.js'
@@ -30,3 +32,4 @@ export type { Middleware, MiddlewareLike } from './middleware.js'
 export type { OnRequestEnd } from './request-scope.js'
 export type { RouteInfo } from './router.js'
 export type { Input, RouteSchemas } from './schema.js'
+export { SseMessage, sse } from './sse.js'

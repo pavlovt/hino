@@ -1,0 +1,250 @@
+import type { Context } from 'hono'
+import { streamSSE } from 'hono/streaming'
+import type { Logger } from '../logger.js'
+import { InternalServerErrorException, ServiceUnavailableException } from './exceptions.js'
+import { holdRequest, releaseRequest, setRequestSignal } from './request-scope.js'
+import type { RouteInfo } from './router.js'
+import { checkResponse } from './schema.js'
+
+/** One server-sent event with a name, an id or a retry time. Make it with {@link sse}. */
+export class SseMessage<T = unknown> {
+  constructor(
+    readonly data: T,
+    readonly event?: string,
+    readonly id?: string,
+    readonly retry?: number,
+  ) {}
+}
+
+/**
+ * A named event for an `@Sse()` route: `yield sse({ event: 'done', data: { total } })`.
+ * A value that is yielded as it is becomes an event without a name.
+ */
+export function sse<T>(message: {
+  data: T
+  event?: string
+  id?: string | number
+  retry?: number
+}): SseMessage<T> {
+  const id = message.id === undefined ? undefined : String(message.id)
+  return new SseMessage(message.data, message.event, id, message.retry)
+}
+
+interface OpenStream {
+  /** Aborts `input.signal`, which asks the handler to finish. */
+  readonly controller: AbortController
+  /** Ends the stream without waiting for the handler. */
+  stop(): void
+  /** Settles when the stream is closed. */
+  readonly done: Promise<void>
+}
+
+/** The open `@Sse()` streams of one app, so that `close()` can end them. */
+export class Streams {
+  readonly #open = new Set<OpenStream>()
+  readonly #controllers = new WeakMap<Context, AbortController>()
+  #ending: Promise<void> | undefined
+
+  /** Called before the handler, so that `input.signal` exists when the handler reads it. */
+  prepare(c: Context): void {
+    if (this.#ending) throw new ServiceUnavailableException('The server is shutting down')
+    const controller = new AbortController()
+    // From here on `input.signal` also says when the client has gone away.
+    const request = c.req.raw.signal
+    if (request.aborted) controller.abort()
+    else request.addEventListener('abort', () => controller.abort(), { once: true })
+    this.#controllers.set(c, controller)
+    setRequestSignal(c, controller.signal)
+  }
+
+  controllerOf(c: Context): AbortController {
+    return this.#controllers.get(c) ?? new AbortController()
+  }
+
+  add(stream: OpenStream): void {
+    this.#open.add(stream)
+    // A stream that began while the app was closing has missed the abort; it gets it now.
+    if (this.#ending) stream.controller.abort()
+    void stream.done.then(() => this.#open.delete(stream))
+  }
+
+  /**
+   * Aborts the signal of every open stream, waits up to `grace` milliseconds for the handlers
+   * to finish, then ends what is still open. Safe to call twice.
+   */
+  end(grace: number): Promise<void> {
+    this.#ending ??= this.#end(grace)
+    return this.#ending
+  }
+
+  async #end(grace: number): Promise<void> {
+    // Not async before this point: `#ending` must be set before anything else can run.
+    if (this.#open.size === 0) return
+    const open = [...this.#open]
+    for (const stream of open) stream.controller.abort()
+    const finished = Promise.all(open.map((stream) => stream.done))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const waited = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, grace)
+    })
+    await Promise.race([finished, waited])
+    clearTimeout(timer)
+    for (const stream of this.#open) stream.stop()
+    await finished
+  }
+}
+
+export interface SseDeps {
+  logger: Logger
+  validateResponses: boolean
+  streams: Streams
+  /** The app's error renderer, for the `error` event of a stream that fails. */
+  renderError: (error: unknown, c: Context) => Response
+}
+
+const STOPPED = Symbol('stopped')
+const PROBLEM_500 = JSON.stringify({ type: 'about:blank', title: 'Internal Server Error', status: 500 })
+
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function'
+  )
+}
+
+/**
+ * The last step of an `@Sse()` route: turns the async iterable that the handler returned
+ * into a `text/event-stream` response.
+ */
+export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
+  const { logger, streams } = deps
+  const schema = deps.validateResponses ? route.schemas.response : undefined
+  const { headers } = route
+
+  const encode = async (value: unknown) => {
+    const message = value instanceof SseMessage ? value : undefined
+    let data = message ? message.data : value
+    if (schema) {
+      let result = checkResponse(schema, data)
+      if (result instanceof Promise) result = await result
+      if (result.issues) {
+        logger.error('Event does not match the route schema', {
+          route: name,
+          issues: result.issues.map((issue) => issue.message),
+        })
+        throw new InternalServerErrorException()
+      }
+      data = result.value
+    }
+    return {
+      data: JSON.stringify(data) ?? 'null',
+      event: message?.event,
+      id: message?.id,
+      retry: message?.retry,
+    }
+  }
+
+  /** The problem document for an error that ends a stream whose status is already sent. */
+  const problemOf = async (error: unknown, c: Context): Promise<string> => {
+    const response = deps.renderError(error, c)
+    const type = response.headers.get('content-type') ?? ''
+    return type.startsWith('application/problem+json') ? response.text() : PROBLEM_500
+  }
+
+  return async (c: Context, value: unknown): Promise<Response> => {
+    if (value instanceof Response) return value
+    if (!isAsyncIterable(value)) {
+      throw new Error(
+        `hino: ${name} has @Sse() and must return an async iterable, for example from an async generator (async *${String(route.handlerName)}).`,
+      )
+    }
+    const iterator = value[Symbol.asyncIterator]()
+    // `return()` runs a generator's `finally`. It is not awaited: a generator that waits for
+    // something that never settles would keep the stream open.
+    const release = () => {
+      try {
+        void Promise.resolve(iterator.return?.()).catch(() => {})
+      } catch {}
+    }
+
+    // Read before the response starts: what the handler throws before its first event is
+    // still an ordinary HTTP error, and the first event is checked against the schema.
+    const first = await iterator.next()
+    let opening: Awaited<ReturnType<typeof encode>> | undefined
+    if (!first.done) {
+      try {
+        opening = await encode(first.value)
+      } catch (error) {
+        release()
+        throw error
+      }
+    }
+
+    const controller = streams.controllerOf(c)
+    let stopped = false
+    let wake: (() => void) | undefined
+    const stop = () => {
+      stopped = true
+      wake?.()
+    }
+    /**
+     * Waits for `promise`, or for `stop()`. One waiter at a time, held in `wake`: racing a
+     * promise that lives as long as the stream would keep every event's callback alive.
+     */
+    const orStopped = <T>(promise: Promise<T>): Promise<T | typeof STOPPED> =>
+      new Promise((resolve, reject) => {
+        wake = () => resolve(STOPPED)
+        promise.then(resolve, reject)
+        if (stopped) resolve(STOPPED)
+      })
+    let finish!: () => void
+    const done = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    streams.add({ controller, stop, done })
+    // The client went away: nothing can be sent any more, so there is nothing to wait for.
+    const request = c.req.raw.signal
+    request.addEventListener('abort', stop, { once: true })
+    if (request.aborted) stop()
+
+    // The request is over when the stream is, not when this response object is returned.
+    holdRequest(c)
+    for (const [header, headerValue] of headers) c.header(header, headerValue)
+
+    return streamSSE(c, async (stream) => {
+      stream.onAbort(() => {
+        controller.abort()
+        stop()
+      })
+      let failure: unknown
+      try {
+        if (opening) await stream.writeSSE(opening)
+        while (!first.done && !stopped) {
+          const step = await orStopped(iterator.next())
+          if (step === STOPPED || step.done) break
+          const sent = await orStopped(stream.writeSSE(await encode(step.value)))
+          if (sent === STOPPED) {
+            // The client is not reading. Closing would wait for it; this drops what is queued.
+            stream.abort()
+            break
+          }
+        }
+      } catch (error) {
+        // After an abort, an error is how most handlers notice that they should stop.
+        if (!controller.signal.aborted) {
+          failure = error
+          const told = stream.writeSSE({ event: 'error', data: await problemOf(error, c) })
+          // A client that is not reading must not keep the stream, and so `close()`, waiting.
+          if ((await orStopped(told.catch(() => {}))) === STOPPED) stream.abort()
+        }
+      } finally {
+        request.removeEventListener('abort', stop)
+        release()
+        const ending = releaseRequest(c, failure, logger)
+        if (ending) await ending
+        finish()
+      }
+    })
+  }
+}

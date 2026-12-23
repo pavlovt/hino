@@ -40,8 +40,10 @@ const server = await listen(app, { port: 3000 })
 On `SIGTERM` or `SIGINT`, `listen`:
 
 1. stops accepting connections,
-2. lets requests that are running finish, up to `shutdownTimeout` (10 seconds by default),
-3. calls `app.close(signal)`, which runs the shutdown hooks.
+2. tells open [streams](streaming.md) to finish, and ends those that are still open after
+   `streamGrace`,
+3. lets requests that are running finish, up to `shutdownTimeout` (10 seconds by default),
+4. calls `app.close(signal)`, which runs the shutdown hooks.
 
 `server.close()` does the same from code. Options: `port`, `hostname`, `signals`
 (`false` to install none) and `shutdownTimeout`.

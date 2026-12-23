@@ -43,4 +43,5 @@ difference disappears.
 | `onRequestEnd` | nothing for a request without request-scoped providers; one promise continuation when the route or the app has middleware |
 | A middleware class | one method call more than a middleware function |
 | `mapError` | nothing until an error is thrown |
+| `@Sse()` | nothing on other routes; on its own route, one abort controller and the stream |
 | App-level `middleware` | Hono's middleware dispatch for every route |

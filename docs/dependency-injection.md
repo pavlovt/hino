@@ -143,6 +143,7 @@ after `next()`.
 - Providers are called last created first, so a provider is still usable in the
   `onRequestEnd` of everything that injected it.
 - A hook that throws is logged; the others still run and the response is not changed.
+- On a [stream](streaming.md) it is called when the stream ends.
 - Only request-scoped providers get it. A request that created none calls nothing.
 
 It covers controller routes, and every request when the app has `middleware`. A plain

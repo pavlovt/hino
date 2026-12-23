@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from 'hono'
 import { BadRequestException, ValidationException, type ValidationIssue } from './exceptions.js'
+import { requestSignal } from './request-scope.js'
 
 /** Schemas for one route. Any Standard Schema library works: zod, valibot, arktype. */
 export interface RouteSchemas {
@@ -29,6 +30,11 @@ export interface Input<S extends RouteSchemas = {}> {
   readonly query: Part<S, 'query', Record<string, string>>
   readonly headers: Part<S, 'headers', Record<string, string>>
   readonly body: Part<S, 'body', undefined>
+  /**
+   * Aborts when the work for this request should stop. On an `@Sse()` route that is when the
+   * client goes away or the app shuts down; on other routes it is the request's own signal.
+   */
+  readonly signal: AbortSignal
   /** Type only: the route's schemas, which the typed client reads. Never set at run time. */
   readonly '~schemas'?: S
 }
@@ -39,6 +45,7 @@ export interface HandlerInput<S extends RouteSchemas> {
   readonly query: Part<S, 'query', any>
   readonly headers: Part<S, 'headers', any>
   readonly body: Part<S, 'body', undefined>
+  readonly signal: AbortSignal
 }
 
 /** Runtime value behind {@link Input}. Unvalidated parts are read from the request on first access. */
@@ -70,6 +77,10 @@ export class RouteInput {
 
   get body(): unknown {
     return this._body
+  }
+
+  get signal(): AbortSignal {
+    return requestSignal(this.#c)
   }
 }
 

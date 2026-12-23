@@ -33,8 +33,14 @@ export function listen(app: App, options: ListenOptions = {}): Promise<Listening
       const http = server as Server
       const closed = new Promise<void>((done) => server.close(() => done()))
       http.closeIdleConnections?.()
+      // An open stream is a request in flight that may never finish by itself.
+      void app.endStreams()
+      // A response that began before the shutdown keeps its connection alive when it ends, so
+      // connections are closed as they become idle, not only once.
+      const sweep = setInterval(() => http.closeIdleConnections?.(), 50)
       const force = setTimeout(() => http.closeAllConnections?.(), timeout)
       await closed
+      clearInterval(sweep)
       clearTimeout(force)
       await app.close(signal)
     }

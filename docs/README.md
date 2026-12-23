@@ -16,6 +16,7 @@ decorators. These pages describe what is implemented today.
 - [Validation and contracts](validation.md)
 - [Guards and access rules](guards.md)
 - [Errors](errors.md)
+- [Streaming](streaming.md)
 - [Configuration](configuration.md)
 - [Lifecycle, health and shutdown](lifecycle.md)
 - [Scheduled jobs](jobs.md)

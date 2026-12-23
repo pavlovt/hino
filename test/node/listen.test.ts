@@ -4,8 +4,10 @@ import {
   createApp,
   Get,
   Injectable,
+  type Input,
   inject,
   type OnApplicationShutdown,
+  Sse,
 } from '../../src/index.js'
 import { listen } from '../../src/node/index.js'
 
@@ -42,4 +44,58 @@ test('listen() serves the app and shuts down gracefully', async () => {
   expect(events).toEqual(['slow:done', 'db:down:SIGTERM'])
   await expect(fetch(`http://127.0.0.1:${server.port}/slow`)).rejects.toThrow()
   await server.close()
+})
+
+test('an open stream does not hold the shutdown for the whole timeout', async () => {
+  const state = { ended: false, disconnected: false }
+  @Controller()
+  class Feed {
+    @Sse()
+    @Get('feed')
+    async *feed({ signal }: Input) {
+      try {
+        let count = 0
+        while (!signal.aborted) {
+          yield { count: count++ }
+          await new Promise((done) => setTimeout(done, 20))
+        }
+      } finally {
+        state.ended = true
+      }
+    }
+
+    @Sse()
+    @Get('watched')
+    async *watched({ signal }: Input) {
+      signal.addEventListener('abort', () => {
+        state.disconnected = true
+      })
+      while (true) {
+        yield 'tick'
+        await new Promise((done) => setTimeout(done, 20))
+      }
+    }
+  }
+  const app = await createApp({ controllers: [Feed], logger: false, streamGrace: 200 })
+  const server = await listen(app, { port: 0, hostname: '127.0.0.1', signals: false, shutdownTimeout: 5_000 })
+
+  // A client that goes away ends the handler over a real connection too.
+  const watching = new AbortController()
+  const watched = await fetch(`http://127.0.0.1:${server.port}/watched`, { signal: watching.signal })
+  await watched.body!.getReader().read()
+  watching.abort()
+  await new Promise((done) => setTimeout(done, 100))
+  expect(state.disconnected).toBe(true)
+
+  const response = await fetch(`http://127.0.0.1:${server.port}/feed`)
+  expect(response.headers.get('content-type')).toBe('text/event-stream')
+  const reader = response.body!.getReader()
+  expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: {"count":0}\n\n')
+
+  const started = Date.now()
+  await server.close('SIGTERM')
+  expect(Date.now() - started).toBeLessThan(2_000)
+  expect(state.ended).toBe(true)
+  // The stream was closed, not cut: the client reads to its end without an error.
+  while (!(await reader.read()).done) {}
 })

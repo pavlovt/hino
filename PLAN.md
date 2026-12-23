@@ -11,12 +11,13 @@ under "Hono middleware for what Hino does not build" exists in Hono 5.
 Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts, guards,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
-Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for Hono 5.
-M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23
-and are not started.
+Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
+Hono 5, 0.7.0 for M13, 0.8.0 for M10.
+M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
+M10 (streaming) is done (0.8.0). M9, M11 and M12 are not started.
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
-M13 is done (0.7.0). M14 to M19 are not started. M10 is the next milestone to build; see
-"Order of the open milestones".
+M13 is done (0.7.0). M14 to M19 are not started. M9 and M20 together are the next to
+build; see "Order of the open milestones".
 M20 (examples for coding agents) was added the same day and is not started. It goes with M9.
 M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is not
 started. It comes right after M20.
@@ -302,7 +303,7 @@ src/
   json-schema.ts      Standard Schema -> JSON Schema, for openapi/ and mcp/
   di/                 container.ts  inject.ts  tokens.ts  decorators.ts
   http/               decorators.ts  router.ts  input.ts  response.ts  guards.ts  exceptions.ts
-                      sse.ts  render.ts
+                      sse.ts  render.ts  middleware.ts  request-scope.ts  context-key.ts
   vite/               decorators() plugin for Vite 8 / Vitest 5      -> hino/vite
   node/               listen(), graceful shutdown, health            -> hino/node
   testing/            createTestApp({ overrides })                   -> hino/testing
@@ -394,7 +395,29 @@ injection and `@Module`, because Hino uses Nest's names.
   `@Injectable()`, `inject()` called outside construction, a controller not passed to
   `createApp`) that say what to write instead.
 
-**M10. Streaming.** `@Sse()` on a route of any method. The handler returns an async
+**M10. Streaming. Done, 0.8.0.** Built as proposed below, with these points settled in the
+work:
+
+- The abort signal reaches the handler as `input.signal`. It is on every route's input; on
+  a route that does not stream it is the request's own signal.
+- The first event is read before the status is sent, so an error before the first
+  `yield` is an ordinary HTTP error. A later error ends the stream with an `error` event
+  that carries the problem document. Hono's own `streamSSE` error path is not used: it
+  sends the error's message to the client.
+- The grace period is `createApp({ streamGrace })`, 2000 ms by default. `app.endStreams()`
+  is public, for servers other than `listen()`. A stream asked for during shutdown is a
+  503.
+- `listen()` also closes connections that become idle during shutdown. Without that, the
+  kept-alive connection of a stream that had ended held the server for seconds.
+- A generator is stopped with `return()`, which cannot interrupt a pending `await`. Its
+  `finally` runs when that settles. The stream itself ends at once.
+- Added beyond the proposal: the typed client reads a stream as an async iterable,
+  OpenAPI documents it as `text/event-stream` with `x-event-schema`, and
+  `RouteInfo.kind` is `json` or `sse` (M11 adds a kind for views).
+- Not built: a heartbeat, and replay from `Last-Event-ID`.
+- `examples/streaming` comes with M20.
+
+The proposal as written before the work: `@Sse()` on a route of any method. The handler returns an async
 iterable, usually an async generator; each yielded value is sent as one JSON `data:`
 event, and `sse({ event, id, data })` yields a named one. The status is 200, also for
 POST. The `response` schema, when given, is applied to each event. A client that
@@ -462,8 +485,7 @@ differs from the proposals below in these points:
   after middleware has finished, and the response waits for it. With middleware it costs
   one promise continuation per request; without, a lookup. Hono has no end-of-request
   hook, so a plain Hono route in an app without middleware is not covered.
-- `@Sse` routes (M10) must end the request when the stream ends, not when the handler
-  returns. That is still to do in M10.
+- On an `@Sse` route (M10) the request ends when the stream ends.
 
 The proposals as written before the work:
 
@@ -770,8 +792,8 @@ The move to Hono 5 came before all of them and is done, so everything below is b
 tested on the version applications use.
 
 1. **M13**, done.
-2. **M10** (streaming), then **M9** (docs for agents) and **M20** (examples for agents)
-   together. All three need only what is built. M9 and M20 belong in the first release,
+2. **M10** (streaming), done. Then **M9** (docs for agents) and **M20** (examples for
+   agents) together. They need only what is built. M9 and M20 belong in the first release,
    and M20 after M10 means the first set of examples includes streaming.
 3. **M21** (Drizzle), right after M20. It uses M20's shape and CI for examples and M13's
    `mapError`, and it belongs in the first release, because nearly every application has

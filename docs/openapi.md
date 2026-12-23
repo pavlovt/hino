@@ -37,6 +37,12 @@ const app = await createApp({
 Routes marked `@Public()` get no security requirement. Error responses refer to a shared
 `Problem` schema, the [problem document](errors.md) Hino sends.
 
+### Streams
+
+A route with `@Sse()` is documented with a `text/event-stream` response. OpenAPI 3.1 has no
+way to describe the events of a stream, so the `response` schema, which describes one
+event's data, is given as the extension `x-event-schema` of that response.
+
 ## Security schemes
 
 ```ts

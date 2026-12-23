@@ -317,6 +317,19 @@ export function createOpenApiDocument(
         description: 'Redirect',
         headers: { location: { schema: { type: 'string' } } },
       }
+    } else if (route.kind === 'sse') {
+      // OpenAPI 3.1 cannot describe the events of a stream, so their schema is an extension.
+      responses[route.status] = {
+        description: 'A stream of server-sent events. The data of each event is JSON.',
+        content: {
+          'text/event-stream': {
+            schema: { type: 'string' },
+            ...(schemas.response
+              ? { 'x-event-schema': builder.convert(schemas.response, 'output', `${name} event`) }
+              : {}),
+          },
+        },
+      }
     } else if (schemas.response) {
       responses[route.status] = {
         description: 'Successful response',

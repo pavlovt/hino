@@ -87,6 +87,8 @@ const response = await app.request('/users/1') // no server needed
   `mapError` function for the errors your own services throw.
 - **Middleware that can inject.** Any Hono middleware works with `@Use()`; a class with
   `use(c, next)` gets services the way a guard does.
+- **Streaming.** `@Sse()` turns an async generator into server-sent events, with an abort
+  signal for a client that left and for shutdown.
 - **Typed configuration** checked at boot, with every invalid variable listed at once.
 - **Lifecycle.** Bootstrap and shutdown hooks, a health endpoint, and graceful shutdown
   on Node.

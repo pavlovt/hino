@@ -1,5 +1,6 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { TypedResponse } from 'hono'
+import type { SseMessage } from '../http/sse.js'
 
 // This module has no runtime import from the rest of Hino, so it is safe to bundle for a browser.
 
@@ -63,17 +64,22 @@ export type Jsonify<T> = T extends Date
       ? { [K in keyof T]: Jsonify<T[K]> }
       : T
 
-/** What a call resolves to: the handler's return value as JSON, or `undefined` for an empty response. */
+/**
+ * What a call resolves to: the handler's return value as JSON, `undefined` for an empty
+ * response, or for an `@Sse()` route an async iterable of the data of each event.
+ */
 export type ClientResult<R> =
   Awaited<R> extends infer A
     ? // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing has the type void
       [A] extends [undefined | void]
       ? undefined
-      : A extends Response
-        ? A extends TypedResponse<infer T>
-          ? T
-          : unknown
-        : Jsonify<A>
+      : A extends AsyncIterable<infer E>
+        ? AsyncIterable<Jsonify<E extends SseMessage<infer D> ? D : E>>
+        : A extends Response
+          ? A extends TypedResponse<infer T>
+            ? T
+            : unknown
+          : Jsonify<A>
     : never
 
 export interface CallOptions {
@@ -148,6 +154,52 @@ function buildQuery(query: Record<string, unknown> = {}): string {
 }
 
 /**
+ * Reads a `text/event-stream` body: yields the JSON data of each event, and throws a
+ * `ClientError` for the `error` event that ends a stream which failed on the server.
+ */
+async function* readEvents(response: Response): AsyncGenerator<unknown> {
+  if (!response.body) return
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += value
+      // A carriage return at the very end may be half of a line break; wait for the rest.
+      const held = buffer.endsWith('\r') ? '\r' : ''
+      buffer = buffer.slice(0, buffer.length - held.length).replace(/\r\n?/g, '\n')
+      let end = buffer.indexOf('\n\n')
+      while (end >= 0) {
+        const block = buffer.slice(0, end)
+        buffer = buffer.slice(end + 2)
+        end = buffer.indexOf('\n\n')
+        let event = ''
+        const data: string[] = []
+        for (const line of block.split('\n')) {
+          if (line.startsWith('data:')) data.push(line.slice(line.charAt(5) === ' ' ? 6 : 5))
+          else if (line.startsWith('event:')) event = line.slice(6).trim()
+        }
+        if (data.length === 0) continue
+        let parsed: unknown = data.join('\n')
+        try {
+          parsed = JSON.parse(parsed as string)
+        } catch {}
+        if (event === 'error') {
+          const problem = (typeof parsed === 'object' ? parsed : undefined) as ClientError['problem']
+          throw new ClientError(problem?.status ?? 500, problem, response)
+        }
+        yield parsed
+      }
+      buffer += held
+    }
+  } finally {
+    // Leaving the loop early, with `break` or an error, closes the connection.
+    await reader.cancel().catch(() => {})
+  }
+}
+
+/**
  * A client whose methods are the controllers' methods:
  * `createClient<Api>(manifest, { baseUrl })`, then `await client.users.get({ params: { id: 1 } })`.
  * The types come from the controller classes (`import type`), the paths from the manifest.
@@ -172,7 +224,7 @@ export function createClient<Api extends Record<string, ControllerClass>>(
       )
     const defaults = typeof options.headers === 'function' ? await options.headers() : options.headers
     const headers: Record<string, string> = {
-      accept: 'application/json',
+      accept: 'application/json, text/event-stream',
       ...defaults,
       ...input.headers,
       ...callOptions.headers,
@@ -198,6 +250,7 @@ export function createClient<Api extends Record<string, ControllerClass>>(
       throw new ClientError(response.status, body as ClientError['problem'], response)
     }
     if (response.status === 204 || response.status === 205) return undefined
+    if (type.startsWith('text/event-stream')) return readEvents(response)
     return isJson ? response.json() : response.text()
   }
 

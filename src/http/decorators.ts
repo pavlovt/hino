@@ -39,6 +39,7 @@ export const GUARDS = createMetaKey<GuardLike[]>('guards')
 export const HTTP_CODE = createMetaKey<number>('httpCode')
 export const HEADERS = createMetaKey<Array<[name: string, value: string]>>('headers')
 export const REDIRECT = createMetaKey<{ url: string; status: number }>('redirect')
+export const SSE = createMetaKey<true>('sse')
 export const CUSTOM = createMetaKey<Map<unknown, unknown>>('custom')
 
 /** Metadata key set by `@Public()`. */
@@ -164,6 +165,26 @@ export function Header(name: string, value: string): MethodDecorator {
       [name, value] as [string, string],
       ...current,
     ])
+}
+
+/** A decorator for an `@Sse()` handler: it must return an async iterable, or a `Response`. */
+export type SseDecorator = <
+  This,
+  V extends (
+    this: This,
+    ...args: any[]
+  ) => AsyncIterable<unknown> | Response | Promise<AsyncIterable<unknown> | Response>,
+>(
+  value: V,
+  context: ClassMethodDecoratorContext<This, V>,
+) => void
+
+/**
+ * Makes a route a stream of server-sent events. The handler returns an async iterable,
+ * usually by being an async generator; each value it yields is sent as one JSON event.
+ */
+export function Sse(): SseDecorator {
+  return (_value, context) => setMemberMeta(context as MemberContext, SSE, true)
 }
 
 /** Redirects instead of sending the handler's result. */

@@ -46,10 +46,34 @@ async function runHooks(hooks: OnRequestEnd[], error: unknown, logger: Logger): 
  */
 export function endRequest(c: Context, error: unknown, logger: Logger): Promise<void> | undefined {
   const scope = scopes.get(c)
-  if (!scope || scope.ended) return undefined
+  if (!scope || scope.ended || scope.held) return undefined
   scope.ended = true
   const hooks = [...scope.instances.values()].filter(hasHook).reverse()
   return hooks.length === 0 ? undefined : runHooks(hooks, error, logger)
+}
+
+/** Keeps the request open past its response, for a stream. Undo it with {@link releaseRequest}. */
+export function holdRequest(c: Context): void {
+  scopeFor(c).held = true
+}
+
+/** Ends a request that {@link holdRequest} kept open. */
+export function releaseRequest(c: Context, error: unknown, logger: Logger): Promise<void> | undefined {
+  const scope = scopes.get(c)
+  if (scope) scope.held = false
+  return endRequest(c, error, logger)
+}
+
+const signals = new WeakMap<Context, AbortSignal>()
+
+/** Gives a request a signal of its own, which `input.signal` then returns. */
+export function setRequestSignal(c: Context, signal: AbortSignal): void {
+  signals.set(c, signal)
+}
+
+/** The signal that says the request should stop: a stream's own, else the request's. */
+export function requestSignal(c: Context): AbortSignal {
+  return signals.get(c) ?? c.req.raw.signal
 }
 
 /** Ends the request, then passes `value` on. */
