@@ -24,6 +24,8 @@ milestones".
 M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`, a
 repository layer for Drizzle) were added the same day. M22 is done (0.13.0), and so is
 `Plugin.middleware`, which was added to it afterwards (0.14.0). M23 is not started.
+M24 (`hino/auth`, who the caller is) and M25 (`hino/better-auth`) were added the same day.
+Neither is started.
 The site section was last generated before 0.6.0: the guides added since (streaming,
 middleware, Hino for agents), the examples and the new llms files are not on the site yet.
 
@@ -57,6 +59,10 @@ Decisions already made:
 - **Views:** server-rendered HTML with [BraceML](https://github.com/pavlovt/braceml),
   through Nest's `@Render` (M11). The core knows only a one-method renderer interface, so
   another engine can be plugged in.
+- **Authentication:** Hino stores no users, passwords or sessions and issues no tokens. It
+  has the guards and one interface that says who the caller is (M24). Sign-in itself is a
+  library's: better-auth through a plugin (M25), or tokens checked with `hono/jwt`.
+  Decided on 2026-12-23.
 
 ## Target API
 
@@ -300,6 +306,10 @@ that, verify the token inside the guard with `verify()` from `hono/jwt` and use 
 middleware. M13's injectable middleware and typed request values remove the need to
 choose.
 
+M24 takes this pair out of the application: an authenticator reads the credentials when a
+guard asks, so there is no middleware and no list of public paths. M25 is an authenticator
+over better-auth.
+
 ## Repository layout
 
 Single package, ESM only, Node >= 22.12, `hono` 5 as a peer dependency, subpath exports.
@@ -327,13 +337,16 @@ src/
   braceml/            braceml() plugin over @braceml/html             -> hino/braceml
   mcp/                mcp() plugin, @Tool, tools(app)                 -> hino/mcp
   drizzle/            defineDatabase, Repository, databaseErrors (M23) -> hino/drizzle
+  auth/               auth(), SignedIn, RolesGuard, callerKey (M24)   -> hino/auth
+                      jwt.ts: jwtAuth()                               -> hino/auth/jwt
+  better-auth/        betterAuthPlugin(), sessionKey (M25)            -> hino/better-auth
 test/                 mirrors src/, plus types/ and toolchains/
 examples/             README.md (index by task), basic-api/, and one folder per feature (M20):
                       controllers/  validation/  dependency-injection/  guards/  auth-jwt/
                       middleware/  errors/  config/  lifecycle/  testing/  jobs/  events/
                       queues/  openapi/  client/  streaming/  site/  mcp/
                       and drizzle/ (M21), with its schema, Drizzle Kit config and migrations
-                      shipped in the npm package
+                      shipped in the npm package; better-auth/ (M25)
 bench/                plain Hono vs Hino vs Nest
 docs/                 guides in Markdown, llms.txt and llms-full.txt, shipped in the npm package
 .github/workflows/ci.yml
@@ -1242,6 +1255,265 @@ wrong), MySQL, and paging by offset. Not planned: a filter language over Drizzle
 CRUD controllers generated from a table, a transaction per request, and migrations at
 boot. M21 gives the reasons for the last two.
 
+M24 and M25 were added on 2026-12-23. The core has the decorators for access rules, but
+nothing says who the caller is, and Hino is not going to store users: see "Decisions
+already made". M24 is the place where that answer comes in, and M25 is the first library
+that gives it.
+
+**M24. Who the caller is: `hino/auth`.** The core has `@Public()`, `@Roles()`,
+`requireGuards` and typed request values. Two things are missing. No guard reads
+`@Roles()`, so every application writes one. And every application writes the pair "read
+the credentials, refuse without them" again, as `examples/auth-jwt` does. This adds one
+seam: an authenticator says who sent the request, and two guards decide. Hino still stores
+no users, passwords or sessions; the authenticator is where a library that does (M25)
+plugs in. It is providers and guards. `auth()` is a plugin only so that one line registers
+them.
+
+```ts
+// auth.ts
+import { callerKey } from 'hino/auth'
+
+interface Claims {
+  sub: string
+  role: 'admin' | 'member'
+  exp: number
+}
+export const Caller = callerKey<Claims>()
+
+// app.ts
+import { RolesGuard, SignedIn } from 'hino/auth'
+import { jwtAuth } from 'hino/auth/jwt'
+
+const app = await createApp({
+  controllers: [AccountController],
+  plugins: [
+    jwtAuth<Claims>({
+      secret: () => inject(Env).JWT_SECRET,
+      alg: 'HS256',
+      roles: (claims) => [claims.role],
+    }),
+  ],
+  guards: [SignedIn, RolesGuard],
+  requireGuards: true,
+})
+
+@Controller('account')
+class AccountController {
+  @Get('me')
+  me(_input: Input, c: Context) {
+    return Caller.get(c) // Claims
+  }
+
+  @Roles('admin')
+  @Get('audit')
+  audit() {}
+}
+```
+
+Built in this order. Step 1 decides whether the rest keeps this shape.
+
+1. **Prototype the types. No public API before this passes.** `SignedIn` and `RolesGuard`
+   are fixed classes that know no type, and the handler wants one. To settle:
+   - `callerKey<T>()` is `createContextKey<T>` on one fixed variable name, so the guards
+     write what the typed key reads. Two keys of one name read the same variable today
+     (M13); a test pins it.
+   - The caller on a `@Public()` route, where no guard runs: with a type, in one call and
+     without a cast. First choice: `await inject(Auth).find(c, Caller)`, which is
+     `Claims | undefined`.
+   - If the fixed classes need a cast somewhere in the application, `defineAuth()` returns
+     the key, the guards and the service with the type bound once, as `defineDatabase`
+     does in M23.
+   - A type test in `test/types/` for each point.
+2. **The authenticator.** `interface Authenticator<T> { authenticate(c: Context): T | null |
+   Promise<T | null> }`, under the token `AUTHENTICATOR`. `null` means no caller: no
+   credentials, or credentials that are wrong or expired. It does not throw for those, so
+   a public route that gets an expired token is an anonymous request and not an error. An
+   optional `challenge` is the value of `www-authenticate` for the 401 (`Bearer`).
+   `auth({ authenticator: () => ..., roles })` registers it. The function runs in an
+   injection context at boot, so it reads the checked configuration and injects services.
+   Two plugins that bring an authenticator stop the boot, by M22's rule for a token.
+3. **Read once, and only when asked.** `Auth.caller(c)` asks the authenticator the first
+   time and keeps the answer for the request, `null` too. There is no middleware: a public
+   route, the health endpoint and a 404 never read credentials, and an application without
+   `hino/auth` pays nothing. This is the performance rule, and it is why the reading is not
+   done in middleware for every request, which is what most guides for Hono show.
+4. **`SignedIn`.** A guard. With a caller it stores it under the key and passes; without
+   one it throws a 401 with the authenticator's `challenge`. The application lists it in
+   `guards` or `@UseGuards()`, because a plugin brings no guards (M22). So `requireGuards`,
+   `app.routes()` and the OpenAPI document see it as they see any guard.
+5. **`RolesGuard`.** Reads `ROLES_KEY`. A route without `@Roles()` passes. For one with
+   it, the guard asks for the caller itself (a 401 without one, so it also works alone)
+   and passes when `roles(caller)` has one of the route's roles; otherwise a 403. `roles`
+   is an option of `auth()` and not a part of the authenticator, so a test that replaces
+   the authenticator keeps the application's rule. Two checks in `setup`, so that
+   `@Roles()` is never ignored without a word: `RolesGuard` on a route while `auth()` has
+   no `roles` stops the boot, and so does, when `roles` is given, a route with `@Roles()`
+   that `RolesGuard` does not guard. An application with a roles guard of its own leaves
+   the option out, and nothing is checked.
+6. **`hino/auth/jwt`.** `jwtAuth<Claims>({ secret, alg, cookie?, roles? })` is `auth()`
+   with an authenticator over `verify()` from `hono/jwt`. It reads `Authorization: Bearer`,
+   or a cookie when `cookie` names one. `alg` is required, as in Hono. `secret` may be a
+   function, run in an injection context at boot. Signing stays `sign()` from `hono/jwt`
+   in the application's own login route: `hino/auth/jwt` reads tokens and issues none.
+7. **A caller in tests.** `signedInAs(caller)` returns the override for `createTestApp`
+   that replaces the authenticator, so a test signs no token and needs no database. It
+   takes a value, `null`, or a function of the context for a test with several callers.
+8. **Tests.** A guarded route with and without a caller; the `challenge` header; a public
+   route never asks the authenticator; two guards on one route ask it once; `@Roles()` on
+   a route and on a controller, with 401, 403 and a pass; both boot checks of step 5; the
+   authenticator's function injects a service; two authenticators stop the boot;
+   `signedInAs` with a value, with `null` and with a function; `jwtAuth` with a header,
+   with a cookie, with an expired token and with a token of another algorithm.
+9. **Docs and example.** A new guide, `docs/auth.md`: the authenticator, the two guards,
+   the key, the caller on a public route, tests. `docs/guards.md` keeps the hand-written
+   roles guard as the base case and points to `RolesGuard`. `examples/auth-jwt` is
+   rewritten on `hino/auth/jwt`, and its test stays as it is: that is the proof that
+   nothing changed for a client. `docs/coming-from-nest.md` and "Hino for agents" get the
+   rows: `@nestjs/passport`, a strategy class and `AuthGuard('jwt')` are an authenticator
+   and `SignedIn`; `JwtService` is `hono/jwt`. A line in M12's guide: a tool call carries
+   the caller's `Authorization` header through `app.fetch`, so it is authenticated with no
+   more code.
+
+Not in this milestone, and only if asked: several authenticators tried in turn
+(`firstOf(a, b)`, for a cookie and an API key in one application), keys from a JWKS URL
+(`hono/jwk`), and a `@Permission()` decorator for rules finer than roles (`createDecorator`
+and a guard do that today). Not planned: a user store, password hashing, sessions, OAuth
+and password reset, which are M25's library's; Passport strategies; reading the caller in
+middleware for every request; and a `@CurrentUser()` parameter decorator, because Hino has
+no parameter decorators.
+
+A minor version.
+
+**M25. Sign-in with better-auth: `hino/better-auth`.** Users, passwords, sessions, OAuth
+and the rest are [better-auth](https://www.better-auth.com)'s. The plugin does four things:
+it makes the better-auth instance from the application's providers, serves its routes, is
+M24's authenticator, and maps its errors. It does not wrap better-auth's options: the
+application calls `betterAuth()` itself, so every option and every inferred type stays.
+`better-auth` is an optional peer dependency. The subpath is marked experimental in the
+guide until step 1 has its answers.
+
+```ts
+// auth.ts
+import { betterAuth } from 'better-auth'
+import { drizzleAdapter } from 'better-auth/adapters/drizzle' // the path: see step 1
+import { admin } from 'better-auth/plugins'
+import { sessionKey } from 'hino/better-auth'
+
+export const makeAuth = (db: Db) =>
+  betterAuth({
+    database: drizzleAdapter(db, { provider: 'pg' }),
+    emailAndPassword: { enabled: true },
+    plugins: [admin()],
+  })
+export const Session = sessionKey<ReturnType<typeof makeAuth>>() // { user, session }
+
+// app.ts
+import { RolesGuard, SignedIn } from 'hino/auth'
+import { betterAuthPlugin } from 'hino/better-auth'
+
+const app = await createApp({
+  controllers: [AccountController],
+  plugins: [betterAuthPlugin({ auth: () => makeAuth(inject(Database).db) })],
+  guards: [SignedIn, RolesGuard],
+  requireGuards: true,
+})
+
+@Get('me')
+me(_input: Input, c: Context) {
+  return Session.get(c).user
+}
+```
+
+Built in this order. Step 1 decides whether the rest keeps this shape.
+
+1. **Probe. No public API before this passes.** In a scratch project, on what this
+   repository uses (Hono 5, `drizzle-orm` 1.0.0-rc.6). What was read on 2026-12-23 is
+   better-auth's documentation only; nothing was run. To settle:
+   - Does better-auth's Drizzle adapter take a Drizzle 1.0 database, the one M21's
+     `Database` holds? Its pages name a `relations-v2` import, which suggests it does.
+     They also give two import paths for the adapter, `better-auth/adapters/drizzle` and
+     `@better-auth/drizzle-adapter`. If it does not: the example gives better-auth a
+     connection of its own to the same database, and the guide says so. This is the
+     largest risk.
+   - `auth.api.getSession({ headers, returnHeaders: true })`: does it return the cookies
+     to set when a session is extended or the cookie cache is renewed? Step 4 passes
+     them on.
+   - Can the base path (`/api/auth` by default) be read from the instance? If not, the
+     plugin takes a `basePath` option that repeats it.
+   - Does `ReturnType<typeof makeAuth>['$Infer']['Session']` keep the fields that
+     better-auth's plugins add, such as `user.role` with `admin()`?
+   - `isAPIError` from `better-auth/api`: the status and the message it gives. The pages
+     say `instanceof` can fail when two copies of `better-call` are loaded.
+   - Does an instance hold anything that must be closed? The pages name nothing.
+   - What better-auth limits by itself on its routes (requests per address, body size).
+   - The version for the peer range. The pages state none.
+   - The database for the tests: PGlite through Drizzle, as in M21, or an adapter of
+     better-auth's own.
+2. **The plugin.** `betterAuthPlugin({ auth, roles? })`. `auth` is a function that runs in
+   an injection context at boot, and its result is the value of the token `BetterAuth`,
+   for a service that calls `auth.api.*`. A function and not an instance, because the
+   database comes from a provider. `makeAuth` stays a plain function of the database, so
+   the file that better-auth's CLI reads to generate the schema calls it with a connection
+   of its own. The plugin registers M24's authenticator and roles rule, so `auth()` is not
+   listed beside it.
+3. **Routes.** In `setup`: `app.hono.on(['GET', 'POST'], basePath + '/*', (c) =>
+   auth.handler(c.req.raw))`. They are outside the application's prefix, guards and route
+   table on purpose: better-auth's client and its callback URLs are built from its own
+   base path, and its routes decide access themselves. So `requireGuards` does not look
+   at them, and the boot log gets one line with the path. The application's middleware
+   runs for them (M22's addition), so one `cors()` and the access log cover them. Their
+   responses stay better-auth's and are not problem+json: its client reads that shape.
+4. **The authenticator.** `getSession` with the request's headers. The caller is
+   `{ user, session }`, and `sessionKey<Auth>()` is M24's `callerKey` with that type.
+   Cookies that `getSession` returns are added to the response. With better-auth's
+   `bearer()` plugin a token in `Authorization` works with no more code, because it is
+   read from the same headers. The session is read once for a request and only for a
+   guarded route (M24, step 3). better-auth's guide for Hono reads it in middleware for
+   every request, which is a query for each one while its cookie cache is off. The guide
+   names the cookie cache and its price: a session that was revoked stays valid until the
+   cache's `maxAge` ends.
+5. **Roles.** The default `roles` is `user.role` split at commas, which is how better-auth's
+   `admin()` plugin stores it, and no roles when the field is absent. So `@Roles('admin')`
+   works once `admin()` is listed. The `roles` option replaces the rule.
+6. **Errors.** `mapError` turns an `APIError` into an `HttpException` with the same status
+   and message, found with `isAPIError`. So a service that calls `auth.api.banUser()`
+   needs no `try`.
+7. **Tests.** Sign up and sign in through the mounted routes; a guarded route with the
+   cookie, without it, and with a bearer token; `@Roles('admin')` with a member and with
+   an admin; a renewed cookie reaches the response; a public route makes no query;
+   `Session.get(c)` has the plugin's fields in a type test; an `APIError` from a service
+   is the right status; `signedInAs` replaces the session read; the application's
+   `cors()` answers the preflight of a better-auth route; `app.close()` leaves nothing
+   open.
+8. **Docs and example.** `docs/auth.md` gets a part for better-auth. `examples/better-auth`:
+   sign-up and sign-in with email and password, a guarded route, a route with
+   `@Roles('admin')`, the schema generated by better-auth's CLI and migrated with Drizzle
+   Kit as in M21, and a test through `app.request` with the cookie. The guide lists what
+   stays the application's: `cors()` on the app with `credentials: true` and an explicit
+   origin, and the same origin again in better-auth's `trustedOrigins`; `bodyLimit`, which
+   covers controller routes only; and the `securitySchemes` entry for the OpenAPI
+   document. `docs/coming-from-nest.md` gets the rows for the community package
+   `@thallesp/nestjs-better-auth`: its `AuthGuard` is `SignedIn`, `@AllowAnonymous()` is
+   `@Public()`, `@Session()` is `Session.get(c)`, and `@OptionalAuth()` is the answer of
+   M24's step 1.
+
+Not in this milestone, and only if asked:
+
+- **One OpenAPI document.** better-auth's `openAPI()` plugin makes a document of its own
+  (3.1.1, and its page calls the plugin early-stage). Putting its paths into Hino's needs
+  a hook in `hino/openapi` that does not exist. Until then better-auth's reference page
+  stays at its own path.
+- **`@Permission({ project: ['create'] })`**, typed from the statements of
+  `createAccessControl` and checked with `auth.api.userHasPermission`.
+- **The organization plugin**: the active organization and a member's role in it as roles.
+
+Not planned: a typed Hino client for better-auth's routes, which have a client of their
+own; and a package of its own for this plugin. It is a subpath, as BullMQ and Drizzle
+are. That is looked at again only if better-auth's releases force a change of the peer
+range more often than Hino releases.
+
+A minor version.
+
 ### Open items from finished milestones
 
 - `bench/` compares Hino with plain Hono only; the comparison with Nest is missing.
@@ -1267,7 +1539,11 @@ tested on the version applications use.
    mappers, and events after a commit follow its convention for a package's events.
    Step 1 of M23, the type prototype, depends on nothing and can be done at any time.
 7. **M16**, **M17** and **M19**, done. **M11** and **M12** in any order.
-8. **M18** after v1.
+8. **M24** (`hino/auth`), then **M25** (`hino/better-auth`), which is built on it. M24
+   needs only what is built. M25 does not need M23: it takes M21's plain `Database`. Step
+   1 of M25, the probe, depends on nothing and can be done at any time; do it before M24
+   is finished, because what it finds about the session's type may change M24's key.
+9. **M18** after v1.
 
 ## Performance rules
 
