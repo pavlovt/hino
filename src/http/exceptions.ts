@@ -1,0 +1,164 @@
+import type { Context } from 'hono'
+import { HTTPException } from 'hono/http-exception'
+import type { Logger } from '../logger.js'
+
+/** An RFC 9457 problem document. */
+export interface ProblemDetails {
+  type: string
+  title: string
+  status: number
+  detail?: string
+  [extension: string]: unknown
+}
+
+export interface HttpExceptionOptions {
+  cause?: unknown
+  /** Problem type URI. Defaults to `about:blank`. */
+  type?: string
+  /** Extra response headers, for example `WWW-Authenticate`. */
+  headers?: Record<string, string>
+}
+
+const TITLES: Record<number, string> = {
+  400: 'Bad Request',
+  401: 'Unauthorized',
+  403: 'Forbidden',
+  404: 'Not Found',
+  405: 'Method Not Allowed',
+  406: 'Not Acceptable',
+  408: 'Request Timeout',
+  409: 'Conflict',
+  410: 'Gone',
+  413: 'Payload Too Large',
+  415: 'Unsupported Media Type',
+  422: 'Unprocessable Entity',
+  429: 'Too Many Requests',
+  500: 'Internal Server Error',
+  501: 'Not Implemented',
+  502: 'Bad Gateway',
+  503: 'Service Unavailable',
+  504: 'Gateway Timeout',
+}
+
+function titleFor(status: number): string {
+  return TITLES[status] ?? (status >= 500 ? 'Server Error' : 'Error')
+}
+
+/**
+ * An error with an HTTP status. hino renders it as `application/problem+json`.
+ * Pass a string for the detail, or an object whose keys become problem extensions.
+ */
+export class HttpException extends Error {
+  readonly status: number
+  readonly detail: string | undefined
+  readonly type: string
+  readonly headers: Record<string, string> | undefined
+  readonly extensions: Record<string, unknown>
+
+  constructor(
+    response: string | Record<string, unknown>,
+    status: number,
+    options: HttpExceptionOptions = {},
+  ) {
+    const title = titleFor(status)
+    let detail: string | undefined
+    let extensions: Record<string, unknown> = {}
+    if (typeof response === 'string') {
+      detail = response === title ? undefined : response
+    } else {
+      const { detail: given, message, ...rest } = response
+      extensions = rest
+      const text = given ?? message
+      detail = typeof text === 'string' ? text : undefined
+    }
+    super(detail ?? title, { cause: options.cause })
+    this.name = new.target.name
+    this.status = status
+    this.detail = detail
+    this.type = options.type ?? 'about:blank'
+    this.headers = options.headers
+    this.extensions = extensions
+  }
+
+  getStatus(): number {
+    return this.status
+  }
+
+  /** The problem document sent to the client. */
+  getResponse(): ProblemDetails {
+    const problem: ProblemDetails = { type: this.type, title: titleFor(this.status), status: this.status }
+    if (this.detail !== undefined) problem.detail = this.detail
+    return Object.assign(problem, this.extensions)
+  }
+}
+
+type Message = string | Record<string, unknown>
+
+function define(status: number) {
+  return class extends HttpException {
+    constructor(message?: Message, options?: HttpExceptionOptions) {
+      super(message ?? titleFor(status), status, options)
+    }
+  }
+}
+
+export class BadRequestException extends define(400) {}
+export class UnauthorizedException extends define(401) {}
+export class ForbiddenException extends define(403) {}
+export class NotFoundException extends define(404) {}
+export class MethodNotAllowedException extends define(405) {}
+export class NotAcceptableException extends define(406) {}
+export class RequestTimeoutException extends define(408) {}
+export class ConflictException extends define(409) {}
+export class GoneException extends define(410) {}
+export class PayloadTooLargeException extends define(413) {}
+export class UnsupportedMediaTypeException extends define(415) {}
+export class UnprocessableEntityException extends define(422) {}
+export class TooManyRequestsException extends define(429) {}
+export class InternalServerErrorException extends define(500) {}
+export class NotImplementedException extends define(501) {}
+export class BadGatewayException extends define(502) {}
+export class ServiceUnavailableException extends define(503) {}
+export class GatewayTimeoutException extends define(504) {}
+
+export interface ValidationIssue {
+  /** Which part of the request failed. */
+  in: 'params' | 'query' | 'headers' | 'body'
+  /** Dotted path inside that part; empty for the part itself. */
+  path: string
+  message: string
+}
+
+/** Thrown when a request does not match the route's schemas. Rendered as a 400 with an `errors` list. */
+export class ValidationException extends BadRequestException {
+  constructor(readonly issues: ValidationIssue[]) {
+    super({ detail: 'Request validation failed', errors: issues })
+  }
+}
+
+export function problemResponse(problem: ProblemDetails, headers?: Record<string, string>): Response {
+  return new Response(JSON.stringify(problem), {
+    status: problem.status,
+    headers: { ...headers, 'content-type': 'application/problem+json' },
+  })
+}
+
+/** Turns any thrown value into a response. Unknown errors become a 500 without details and are logged. */
+export function renderError(error: unknown, c: Context, logger: Logger): Response {
+  if (error instanceof HttpException) {
+    if (error.status >= 500) logger.error(error.message, { error, method: c.req.method, path: c.req.path })
+    return problemResponse(error.getResponse(), error.headers)
+  }
+  if (error instanceof HTTPException) {
+    if (error.res) return error.getResponse()
+    const problem: ProblemDetails = {
+      type: 'about:blank',
+      title: titleFor(error.status),
+      status: error.status,
+    }
+    if (error.message && error.message !== problem.title) problem.detail = error.message
+    return problemResponse(problem)
+  }
+  logger.error('Unhandled error', { error, method: c.req.method, path: c.req.path })
+  return problemResponse({ type: 'about:blank', title: titleFor(500), status: 500 })
+}

@@ -1,6 +1,17 @@
 import './polyfill.js'
 
+export {
+  App,
+  type AppOptions,
+  createApp,
+  type HealthIndicator,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type Plugin,
+} from './app.js'
 export * from './di/index.js'
+export * from './http/index.js'
+export { ConsoleLogger, type LogFields, Logger, type LogLevel, SilentLogger } from './logger.js'
 export {
   type AbstractClass,
   type Class,

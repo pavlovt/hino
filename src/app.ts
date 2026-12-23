@@ -1,0 +1,245 @@
+import { type Context, Hono, type MiddlewareHandler } from 'hono'
+import { Container, type Provider } from './di/container.js'
+import type { InjectionToken } from './di/tokens.js'
+import { problemResponse, renderError } from './http/exceptions.js'
+import type { GuardLike } from './http/guards.js'
+import {
+  assertGuarded,
+  assertUniqueRoutes,
+  buildHandlers,
+  collectRoutes,
+  joinPath,
+  type RouteInfo,
+  scopeFor,
+} from './http/router.js'
+import { ConsoleLogger, Logger, SilentLogger } from './logger.js'
+import type { Class } from './metadata.js'
+
+/** Implement on a provider to run code once the whole application is built. */
+export interface OnApplicationBootstrap {
+  onApplicationBootstrap(): void | Promise<void>
+}
+
+/** Implement on a provider to release resources. Called in reverse creation order. */
+export interface OnApplicationShutdown {
+  onApplicationShutdown(signal?: string): void | Promise<void>
+}
+
+/** Implement on a provider to take part in the health endpoint. Throw or return `false` when unhealthy. */
+export interface HealthIndicator {
+  checkHealth(): unknown | Promise<unknown>
+}
+
+/** Extends an application: schedules, queues, OpenAPI. The core does not import plugins. */
+export interface Plugin {
+  name: string
+  /** Providers the plugin adds. The app's own `providers` can override them. */
+  providers?: Provider[]
+  /** Runs once all singletons exist and routes are registered, before bootstrap hooks. */
+  setup?(app: App): void | Promise<void>
+  /** Runs after bootstrap hooks: start timers and consumers here. */
+  start?(app: App): void | Promise<void>
+  /** Runs first when the app closes: stop taking new work here. */
+  stop?(app: App): void | Promise<void>
+}
+
+export interface AppOptions {
+  controllers?: Class[]
+  /** Values, factories, replacements, and classes that must exist even if nothing injects them. */
+  providers?: Provider[]
+  /** Guards for every route that is not `@Public()`. */
+  guards?: GuardLike[]
+  /** Hono middleware for every request. */
+  middleware?: MiddlewareHandler[]
+  plugins?: Plugin[]
+  /** Path prefix for all controller routes. */
+  prefix?: string
+  /** Register onto an existing Hono instance instead of a new one. */
+  hono?: Hono<any, any, any>
+  /** Defaults to a JSON console logger. `false` turns logging off. */
+  logger?: Logger | false
+  /** Fail at boot when a route has neither a guard nor `@Public()`. */
+  requireGuards?: boolean
+  /** Pass results through the route's `response` schema. Default `true`. */
+  validateResponses?: boolean
+  /** Adds a health endpoint that asks every provider with `checkHealth()`. `true` uses `/health`. */
+  health?: boolean | { path?: string }
+}
+
+type Hooks = Partial<OnApplicationBootstrap & OnApplicationShutdown & HealthIndicator>
+
+function nameOf(instance: object): string {
+  return instance.constructor?.name || 'anonymous'
+}
+
+export class App {
+  /** The underlying Hono application. Mount it, export it, or add plain Hono routes to it. */
+  readonly hono: Hono<any, any, any>
+  readonly container: Container
+  readonly logger: Logger
+  readonly #plugins: readonly Plugin[]
+  #routes: readonly RouteInfo[] = []
+  #closing: Promise<void> | undefined
+
+  /** @internal Use {@link createApp}. */
+  constructor(hono: Hono<any, any, any>, container: Container, logger: Logger, plugins: readonly Plugin[]) {
+    this.hono = hono
+    this.container = container
+    this.logger = logger
+    this.#plugins = plugins
+  }
+
+  /** Same as `app.hono.fetch`; bound, so it can be passed around. */
+  readonly fetch = (request: Request, env?: unknown, executionCtx?: unknown): Response | Promise<Response> =>
+    this.hono.fetch(request, env as never, executionCtx as never)
+
+  /** Same as `app.hono.request`: sends a request without a server. Handy in tests. */
+  request(input: string | Request | URL, init?: RequestInit, env?: unknown): Response | Promise<Response> {
+    return this.hono.request(input, init, env as never)
+  }
+
+  /** The route table. */
+  routes(): readonly RouteInfo[] {
+    return this.#routes
+  }
+
+  /** Returns a singleton or transient provider. */
+  get<T>(token: InjectionToken<T>): T {
+    return this.container.resolve(token)
+  }
+
+  /** Returns a provider for one request; this is how request-scoped providers are reached from a handler. */
+  resolve<T>(token: InjectionToken<T>, c: Context): T {
+    return this.container.resolve(token, undefined, scopeFor(c))
+  }
+
+  /** Singleton instances in creation order. */
+  instances(): readonly unknown[] {
+    return this.container.instances()
+  }
+
+  /** Stops plugins, then calls `onApplicationShutdown` in reverse creation order. Safe to call twice. */
+  close(signal?: string): Promise<void> {
+    this.#closing ??= this.#close(signal)
+    return this.#closing
+  }
+
+  async #close(signal?: string): Promise<void> {
+    for (const plugin of [...this.#plugins].reverse()) {
+      try {
+        await plugin.stop?.(this)
+      } catch (error) {
+        this.logger.error(`Plugin ${plugin.name} failed to stop`, { error })
+      }
+    }
+    for (const instance of [...this.container.instances()].reverse()) {
+      if (instance === this) continue
+      try {
+        await (instance as Hooks).onApplicationShutdown?.(signal)
+      } catch (error) {
+        this.logger.error(`${nameOf(instance as object)}.onApplicationShutdown failed`, { error })
+      }
+    }
+  }
+
+  /** @internal */
+  _setRoutes(routes: readonly RouteInfo[]): void {
+    this.#routes = routes
+  }
+
+  /** Runs every `checkHealth()`. */
+  async health(): Promise<{
+    status: 'ok' | 'error'
+    checks: Record<string, { status: 'up' | 'down'; detail?: unknown }>
+  }> {
+    const indicators = this.container
+      .instances()
+      .filter(
+        (instance) => instance !== this && typeof (instance as Hooks).checkHealth === 'function',
+      ) as Array<HealthIndicator & object>
+    const results = await Promise.all(
+      indicators.map(async (indicator) => {
+        try {
+          const detail = await indicator.checkHealth()
+          if (detail === false) return { status: 'down' as const }
+          return detail === undefined || detail === true
+            ? { status: 'up' as const }
+            : { status: 'up' as const, detail }
+        } catch (error) {
+          return { status: 'down' as const, detail: error instanceof Error ? error.message : String(error) }
+        }
+      }),
+    )
+    const checks = Object.fromEntries(
+      indicators.map((indicator, index) => [nameOf(indicator), results[index]!]),
+    )
+    return { status: results.every((result) => result.status === 'up') ? 'ok' : 'error', checks }
+  }
+}
+
+/** Builds the application: creates every singleton, registers the routes, runs bootstrap hooks. */
+export async function createApp(options: AppOptions = {}): Promise<App> {
+  const logger = options.logger === false ? new SilentLogger() : (options.logger ?? new ConsoleLogger())
+  const controllers = options.controllers ?? []
+  const plugins = options.plugins ?? []
+  const container = new Container()
+  const hono = options.hono ?? new Hono()
+  const app = new App(hono, container, logger, plugins)
+
+  container.register({ provide: Logger, useValue: logger })
+  container.register({ provide: App, useValue: app })
+  for (const plugin of plugins) {
+    for (const provider of plugin.providers ?? []) container.register(provider)
+  }
+  for (const provider of options.providers ?? []) container.register(provider)
+
+  // The route table needs no instances, so configuration mistakes surface before anything is created.
+  const settings = { prefix: options.prefix ?? '', guards: options.guards ?? [] }
+  const routes = controllers.flatMap((controller) => collectRoutes(controller, settings))
+  assertUniqueRoutes(routes)
+  if (options.requireGuards) assertGuarded(routes)
+  app._setRoutes(routes)
+
+  try {
+    for (const controller of controllers) container.ensure(controller)
+    await container.init()
+
+    hono.onError((error, c) => renderError(error, c, logger))
+    hono.notFound((c) =>
+      problemResponse({
+        type: 'about:blank',
+        title: 'Not Found',
+        status: 404,
+        detail: `No route for ${c.req.method} ${c.req.path}`,
+      }),
+    )
+    if (options.middleware?.length) hono.use(...options.middleware)
+
+    if (options.health) {
+      const path = joinPath(typeof options.health === 'object' ? (options.health.path ?? 'health') : 'health')
+      hono.get(path, async (c) => {
+        const report = await app.health()
+        return c.json(report, report.status === 'ok' ? 200 : 503)
+      })
+    }
+
+    const deps = { container, logger, validateResponses: options.validateResponses ?? true }
+    for (const route of routes) {
+      const handlers = buildHandlers(route, deps)
+      if (route.method === 'ALL') hono.all(route.path, ...(handlers as [MiddlewareHandler]))
+      else hono.on(route.method, route.path, ...(handlers as [MiddlewareHandler]))
+    }
+
+    for (const plugin of plugins) await plugin.setup?.(app)
+    for (const instance of [...container.instances()]) {
+      if (instance !== app) await (instance as Hooks).onApplicationBootstrap?.()
+    }
+    for (const plugin of plugins) await plugin.start?.(app)
+  } catch (error) {
+    // Release whatever was already created, then report the original problem.
+    await app.close()
+    throw error
+  }
+
+  return app
+}
