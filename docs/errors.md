@@ -78,6 +78,38 @@ const app = await createApp({ controllers, mapError: [billingErrors, databaseErr
 A [plugin](plugins.md) can bring a mapper for its own errors. Those are asked after the
 application's.
 
+## Another shape than a problem document
+
+An API that already answers errors in its own shape, say `{ "error": "not_found" }`, keeps
+it with `renderProblem`. It is called for every error Hino would answer as a problem
+document: a thrown exception, a request that fails its schemas, a guard that refuses, a
+body over the limit, and a path with no route.
+
+```ts
+import { createApp, ValidationException } from 'hino'
+
+const codes = new Map([
+  [400, 'invalid'],
+  [401, 'unauthorized'],
+  [403, 'forbidden'],
+  [404, 'not_found'],
+])
+
+const app = await createApp({
+  controllers: [UserController],
+  renderProblem(problem, c, error) {
+    const body: Record<string, unknown> = { error: codes.get(problem.status) ?? 'internal' }
+    if (error instanceof ValidationException) body.issues = error.issues
+    return c.json(body, problem.status as 400)
+  },
+})
+```
+
+`error` is what was thrown, or what `mapError` made of it, and `undefined` when no route
+matched. Headers of the exception, such as `retry-after`, are added to the response.
+Return nothing and the problem document is sent, so one status can keep it. An unknown
+error arrives as a `500` problem without its message, as before.
+
 ## Everything else
 
 | Thrown | Response |

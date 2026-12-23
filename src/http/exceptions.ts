@@ -157,22 +157,68 @@ export function problemResponse(problem: ProblemDetails, headers?: Record<string
  */
 export type ErrorMapper = (error: unknown, c: Context) => HttpException | Response | undefined
 
+/**
+ * Gives a problem the application's own shape, for an API whose clients expect another body
+ * than `application/problem+json`. It is called for every error Hino answers as a document:
+ * a thrown exception, a request that fails its schemas, a guard that refuses, a body over the
+ * limit, and a path with no route. `error` is what was thrown (a `ValidationException` has
+ * `issues`), and is `undefined` when no route matched. Return a `Response` to send it, with
+ * the exception's headers added to it; return nothing for the problem document.
+ */
+export type ProblemRenderer = (problem: ProblemDetails, c: Context, error: unknown) => Response | undefined
+
+/** The response for a problem: what `renderProblem` gives for it, else the problem document. */
+export function sendProblem(
+  problem: ProblemDetails,
+  headers: Record<string, string> | undefined,
+  c: Context,
+  logger: Logger,
+  renderProblem?: ProblemRenderer,
+  error?: unknown,
+): Response {
+  if (renderProblem) {
+    let own: Response | undefined
+    try {
+      own = renderProblem(problem, c, error)
+    } catch (failure) {
+      logger.forRequest(c).error('renderProblem failed', { error: failure })
+    }
+    if (own instanceof Response) {
+      if (!headers) return own
+      // A response's headers may be read-only, so the exception's go onto a copy.
+      const merged = new Headers(own.headers)
+      for (const [name, value] of Object.entries(headers)) if (!merged.has(name)) merged.set(name, value)
+      return new Response(own.body, { status: own.status, statusText: own.statusText, headers: merged })
+    }
+  }
+  return problemResponse(problem, headers)
+}
+
 /** Turns any thrown value into a response. Unknown errors become a 500 without details and are logged. */
-export function renderError(error: unknown, c: Context, logger: Logger, mapError?: ErrorMapper): Response {
+export function renderError(
+  error: unknown,
+  c: Context,
+  logger: Logger,
+  mapError?: ErrorMapper,
+  renderProblem?: ProblemRenderer,
+): Response {
   const resolved = resolveError(error, c, logger, mapError)
-  return resolved instanceof Response ? resolved : problemResponse(resolved.problem, resolved.headers)
+  return resolved instanceof Response
+    ? resolved
+    : sendProblem(resolved.problem, resolved.headers, c, logger, renderProblem, resolved.error)
 }
 
 /**
  * What a thrown value comes to: a response that is ready, or the problem to send with its
- * headers. `renderError` sends the problem as a document; a page for it can be made from this.
+ * headers, and the error it came from. `renderError` sends the problem as a document; a page
+ * for it can be made from this.
  */
 export function resolveError(
   error: unknown,
   c: Context,
   logger: Logger,
   mapError?: ErrorMapper,
-): Response | { problem: ProblemDetails; headers: Record<string, string> | undefined } {
+): Response | { problem: ProblemDetails; headers: Record<string, string> | undefined; error: unknown } {
   if (mapError && !(error instanceof HttpException) && !(error instanceof HTTPException)) {
     let mapped: ReturnType<ErrorMapper>
     try {
@@ -186,14 +232,14 @@ export function resolveError(
       if (mapped.status >= 500) {
         logger.forRequest(c).error(mapped.message, { error, method: c.req.method, path: c.req.path })
       }
-      return { problem: mapped.getResponse(), headers: mapped.headers }
+      return { problem: mapped.getResponse(), headers: mapped.headers, error: mapped }
     }
   }
   if (error instanceof HttpException) {
     if (error.status >= 500) {
       logger.forRequest(c).error(error.message, { error, method: c.req.method, path: c.req.path })
     }
-    return { problem: error.getResponse(), headers: error.headers }
+    return { problem: error.getResponse(), headers: error.headers, error }
   }
   if (error instanceof HTTPException) {
     if (error.status >= 500) {
@@ -210,8 +256,8 @@ export function resolveError(
       status: error.status,
     }
     if (error.message && error.message !== problem.title) problem.detail = error.message
-    return { problem, headers: undefined }
+    return { problem, headers: undefined, error }
   }
   logger.forRequest(c).error('Unhandled error', { error, method: c.req.method, path: c.req.path })
-  return { problem: { type: 'about:blank', title: titleFor(500), status: 500 }, headers: undefined }
+  return { problem: { type: 'about:blank', title: titleFor(500), status: 500 }, headers: undefined, error }
 }

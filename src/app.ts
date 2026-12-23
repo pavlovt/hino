@@ -6,9 +6,10 @@ import { CONTROLLER } from './http/decorators.js'
 import {
   type ErrorMapper,
   type ProblemDetails,
-  problemResponse,
+  type ProblemRenderer,
   renderError,
   resolveError,
+  sendProblem,
 } from './http/exceptions.js'
 import type { GuardLike } from './http/guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './http/middleware.js'
@@ -98,6 +99,11 @@ export interface AppOptions {
    * mappers are asked after these.
    */
   mapError?: ErrorMapper | ErrorMapper[]
+  /**
+   * Gives the errors Hino answers the application's own shape in place of
+   * `application/problem+json`. See {@link ProblemRenderer}.
+   */
+  renderProblem?: ProblemRenderer
   plugins?: Plugin[]
   /** Path prefix for all controller routes. */
   prefix?: string
@@ -450,7 +456,14 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     await container.init()
 
     const mapError = combineMappers([options.mapError, ...plugins.map((plugin) => plugin.mapError)])
-    const render = (error: unknown, c: Context) => renderError(error, c, logger, mapError)
+    const { renderProblem } = options
+    const render = (error: unknown, c: Context) => renderError(error, c, logger, mapError, renderProblem)
+    const send = (
+      problem: ProblemDetails,
+      headers: Record<string, string> | undefined,
+      c: Context,
+      error?: unknown,
+    ) => sendProblem(problem, headers, c, logger, renderProblem, error)
     const noRoute = (c: Context): ProblemDetails => ({
       type: 'about:blank',
       title: 'Not Found',
@@ -485,17 +498,17 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
         if (resolved instanceof Response) return resolved
         return answering(c)?.kind === 'view'
           ? renderErrorView(views, resolved.problem, resolved.headers, c, logger)
-          : problemResponse(resolved.problem, resolved.headers)
+          : send(resolved.problem, resolved.headers, c, resolved.error)
       })
       // No route: a page for a request that asks for one, as a browser does, and the document for the rest.
       hono.notFound((c) =>
         c.req.header('accept')?.includes('text/html')
           ? renderErrorView(views, noRoute(c), undefined, c, logger)
-          : problemResponse(noRoute(c)),
+          : send(noRoute(c), undefined, c),
       )
     } else {
       hono.onError(render)
-      hono.notFound((c) => problemResponse(noRoute(c)))
+      hono.notFound((c) => send(noRoute(c), undefined, c))
     }
     // The first one also ends the request scope, after all the others and the route have finished.
     // The app's own first, as listed. Then what the plugins bring, unless the app, or a plugin

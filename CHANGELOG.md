@@ -2,6 +2,19 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.25.0
+
+Found while moving a large application (brace-cms) onto Hino.
+
+- `createApp({ renderProblem })` gives the errors Hino answers the application's own shape,
+  for an API whose clients expect another body than `application/problem+json`. It is called
+  for a thrown exception, a request that fails its schemas (the `ValidationException` has
+  the issues), a guard that refuses, a body over the limit and a path with no route. The
+  exception's headers are added to the response it returns; returning nothing leaves the
+  problem document.
+- A test for controllers made in a function, one class per entry of a list: this is how
+  routes that come from data are written.
+
 ## 0.24.0
 
 What the review and the second audit of the project named as missing (`REVIEW.md`,
