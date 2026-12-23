@@ -1,0 +1,5 @@
+# Native binaries for these come from their optional platform packages;
+# their install scripts are not needed, so they stay disabled.
+allowBuilds:
+  esbuild: false
+  "@swc/core": false

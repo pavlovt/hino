@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": "../../.tmp/toolchains/tsc"
+  },
+  "include": ["main.ts", "fixture.ts"]
+}

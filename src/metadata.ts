@@ -1,0 +1,133 @@
+import './polyfill.js'
+
+/** Any concrete class. Constructor parameters are not checked. */
+export type Class<T = unknown> = new (...args: any[]) => T
+/** Any class, including abstract ones. */
+export type AbstractClass<T = unknown> = abstract new (...args: any[]) => T
+
+declare const metaType: unique symbol
+/** A typed key for decorator metadata. Create one with {@link createMetaKey}. */
+export type MetaKey<T> = symbol & { readonly [metaType]?: T }
+
+/** Creates a metadata key. Keys with the same name are the same key. */
+export function createMetaKey<T>(name: string): MetaKey<T> {
+  return Symbol.for(`hino:${name}`) as MetaKey<T>
+}
+
+const STORE = Symbol.for('hino.store')
+
+interface Store {
+  own: Map<symbol, unknown>
+  members: Map<string | symbol, Map<symbol, unknown>>
+}
+
+/** The part of a decorator context that hino needs. */
+export interface MetaContext {
+  readonly metadata: DecoratorMetadata
+}
+
+export interface MemberContext extends MetaContext {
+  readonly name: string | symbol
+  readonly kind: string
+  readonly static?: boolean
+  readonly private?: boolean
+}
+
+function ownStore(context: MetaContext): Store {
+  const metadata = context.metadata as Record<PropertyKey, unknown> | undefined
+  if (!metadata) {
+    throw new Error(
+      "hino: decorator metadata is not available. Import 'hino' before the decorated class is defined, " +
+        'and compile decorators as standard (not experimental) decorators.',
+    )
+  }
+  if (!Object.hasOwn(metadata, STORE)) {
+    metadata[STORE] = { own: new Map(), members: new Map() } satisfies Store
+  }
+  return metadata[STORE] as Store
+}
+
+/** Stores from the class itself first, then each base class. */
+function stores(cls: AbstractClass): Store[] {
+  const found: Store[] = []
+  let metadata = (cls as { [Symbol.metadata]?: object | null })[Symbol.metadata]
+  while (metadata) {
+    if (Object.hasOwn(metadata, STORE)) found.push((metadata as Record<PropertyKey, unknown>)[STORE] as Store)
+    metadata = Object.getPrototypeOf(metadata)
+  }
+  return found
+}
+
+export function setClassMeta<T>(context: MetaContext, key: MetaKey<T>, value: T): void {
+  ownStore(context).own.set(key, value)
+}
+
+export function updateClassMeta<T>(
+  context: MetaContext,
+  key: MetaKey<T>,
+  update: (current: T | undefined) => T,
+): void {
+  const own = ownStore(context).own
+  own.set(key, update(own.get(key) as T | undefined))
+}
+
+function memberStore(context: MemberContext): Map<symbol, unknown> {
+  if (context.static || context.private) {
+    throw new Error(`hino: decorators cannot be used on static or private members (${String(context.name)}).`)
+  }
+  const members = ownStore(context).members
+  let member = members.get(context.name)
+  if (!member) {
+    member = new Map()
+    members.set(context.name, member)
+  }
+  return member
+}
+
+export function setMemberMeta<T>(context: MemberContext, key: MetaKey<T>, value: T): void {
+  memberStore(context).set(key, value)
+}
+
+export function updateMemberMeta<T>(
+  context: MemberContext,
+  key: MetaKey<T>,
+  update: (current: T | undefined) => T,
+): void {
+  const member = memberStore(context)
+  member.set(key, update(member.get(key) as T | undefined))
+}
+
+/** Reads class metadata; a subclass value wins over its base class. */
+export function getClassMeta<T>(cls: AbstractClass, key: MetaKey<T>): T | undefined {
+  for (const store of stores(cls)) {
+    if (store.own.has(key)) return store.own.get(key) as T
+  }
+  return undefined
+}
+
+/** Reads metadata of one member; a subclass value wins over its base class. */
+export function getMemberMeta<T>(
+  cls: AbstractClass,
+  member: string | symbol,
+  key: MetaKey<T>,
+): T | undefined {
+  for (const store of stores(cls)) {
+    const found = store.members.get(member)
+    if (found?.has(key)) return found.get(key) as T
+  }
+  return undefined
+}
+
+/** All members that carry `key`, base-class members first. A subclass replaces a member of the same name. */
+export function getMembersWith<T>(
+  cls: AbstractClass,
+  key: MetaKey<T>,
+): Array<[name: string | symbol, value: T]> {
+  const result = new Map<string | symbol, T>()
+  for (const store of stores(cls).reverse()) {
+    for (const [name, member] of store.members) {
+      if (member.has(key)) result.set(name, member.get(key) as T)
+    }
+  }
+  return [...result]
+}
