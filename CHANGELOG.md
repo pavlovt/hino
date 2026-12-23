@@ -2,6 +2,23 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.19.0
+
+Tools for AI agents. New guide: [MCP](docs/mcp.md). Example: `examples/mcp`.
+
+- `hino/mcp`: `@Tool({ description })` makes a route a tool, and
+  `mcp({ name, version })` serves the tools over the Model Context Protocol (Streamable
+  HTTP) at `/mcp`. `@modelcontextprotocol/sdk` is an optional peer dependency.
+- A tool call is a request to the route with the caller's `Authorization` header, so
+  middleware, guards, validation and the response schema run as over HTTP. An error comes
+  back as a tool error with the problem document.
+- The arguments are the route's `params`, `query` and `body` as one object; the
+  `response` schema is the result schema; the hints come from the HTTP method.
+- `tools(app)` returns the same list with an `execute`, for code that calls a model
+  itself.
+- Options: `path`, `instructions`, `forward`, `middleware`, `allowedOrigins`,
+  `allowedHosts`, `toJsonSchema`.
+
 ## 0.18.0
 
 Pages. New guide: [Views](docs/views.md). Example: `examples/site`.

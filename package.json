@@ -1,6 +1,6 @@
 {
   "name": "hino",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -32,6 +32,10 @@
     "./braceml": {
       "types": "./dist/braceml/index.d.ts",
       "import": "./dist/braceml/index.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp/index.d.ts",
+      "import": "./dist/mcp/index.js"
     },
     "./vite": {
       "types": "./dist/vite/index.d.ts",
@@ -105,6 +109,7 @@
     "@electric-sql/pglite": ">=0.3.0",
     "@hono/node-server": ">=1.13.0",
     "@hono/swagger-ui": ">=0.5.0",
+    "@modelcontextprotocol/sdk": ">=1.32.0",
     "bullmq": ">=5.0.0",
     "croner": ">=9.0.0",
     "drizzle-orm": ">=1.0.0-rc.6",
@@ -118,6 +123,7 @@
     "@electric-sql/pglite": "^0.6.4",
     "@hono/node-server": "^2.1.13",
     "@hono/swagger-ui": "^0.6.4",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@seriousme/openapi-schema-validator": "^2.12.0",
     "@swc/core": "^1.16.32",
     "@types/node": "^26.6.12",
@@ -141,6 +147,9 @@
     "@standard-schema/spec": "^1.1.0"
   },
   "peerDependenciesMeta": {
+    "@modelcontextprotocol/sdk": {
+      "optional": true
+    },
     "@braceml/html": {
       "optional": true
     },

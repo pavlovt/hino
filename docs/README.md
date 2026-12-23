@@ -24,6 +24,7 @@ for a coding agent.
 - [Middleware](middleware.md)
 - [Streaming](streaming.md)
 - [Views: pages with BraceML](views.md)
+- [MCP: routes as tools for AI agents](mcp.md)
 - [Configuration](configuration.md)
 - [Database: Drizzle and Drizzle Kit](database.md)
 - [Repositories: a layer over Drizzle](repositories.md)

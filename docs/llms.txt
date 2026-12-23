@@ -20,6 +20,7 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 - [Middleware](middleware.md): Hino builds no CORS, CSRF protection, security headers, compression, ETag, time limits or token checks, and it will not. Hono has middleware for all of them, and Hino attaches any Hono middleware…
 - [Streaming](streaming.md): A route with @Sse() answers with a stream of server-sent events: the text of a language model as it is written, progress of a long job, a feed of changes.
 - [Views: pages with BraceML](views.md): A route can answer with a page. @Render('home') makes the handler's result the data of a view, and the response the view's HTML. The views are BraceML templates, through the braceml() plugin.
+- [MCP: routes as tools for AI agents](mcp.md): An AI agent can call your routes as tools. @Tool() marks a route, and the mcp() plugin serves the marked routes over the Model Context Protocol (MCP), which agents such as Claude speak.
 - [Configuration](configuration.md): createConfig turns a schema into an injectable, typed configuration object. It reads process.env by default.
 - [Database: Drizzle and Drizzle Kit](database.md): Hino has no database module, and it needs none: a database is one provider. This guide shows where it goes, with Drizzle on PostgreSQL, and how Drizzle Kit's migrations fit in. examples/drizzle is…
 - [Repositories: a layer over Drizzle](repositories.md): hino/drizzle gives a service the reads and writes of one table, and gives every service the same transaction without a tx argument. It also has a contract for pages and an error mapper for what…
@@ -55,6 +56,7 @@ One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test
 - [instances](../examples/instances/app.ts): More than one instance of the app: a cron job that one of them runs, and an event that all of them hear.
 - [jobs](../examples/jobs/app.ts): Scheduled jobs: methods that run on a clock, with the same injected services as a controller.
 - [lifecycle](../examples/lifecycle/app.ts): Lifecycle: code that runs when the app starts and when it stops, health endpoints, a graceful shutdown, and logs with the request id.
+- [mcp](../examples/mcp/app.ts): MCP: routes that an AI agent can call as tools, over the Model Context Protocol.
 - [middleware](../examples/middleware/app.ts): Middleware: Hono's own for CORS, security headers, request ids and ETags, and a class of your own where middleware needs a service.
 - [openapi](../examples/openapi/app.ts): OpenAPI: the API description is generated from the routes' schemas, with a Swagger UI page.
 - [plugin](../examples/plugin/app.ts): A plugin of your own: a decorator, a plugin that collects the decorated methods, an event the application can listen to, a middleware, an error mapper, and a clean stop.

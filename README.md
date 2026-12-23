@@ -95,6 +95,9 @@ const response = await app.request('/users/1') // no server needed
 - **Pages.** `@Render('home')` makes a route a server-rendered page from a
   [BraceML](https://github.com/pavlovt/braceml) view, with error pages, beside the API
   routes of the same app. Every view is compiled at boot.
+- **Tools for AI agents.** `@Tool()` makes a route a tool, and `mcp()` serves the tools
+  over the Model Context Protocol. A tool call is a request to the route, so its guards,
+  schemas and errors are the ones it already has.
 - **Typed configuration** checked at boot, with every invalid variable listed at once.
 - **Lifecycle.** Bootstrap and shutdown hooks, liveness and readiness endpoints, an access
   log with request ids, and graceful shutdown

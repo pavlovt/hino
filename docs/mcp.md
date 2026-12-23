@@ -1,0 +1,270 @@
+# MCP: routes as tools for AI agents
+
+An AI agent can call your routes as tools. `@Tool()` marks a route, and the `mcp()` plugin
+serves the marked routes over the [Model Context Protocol](https://modelcontextprotocol.io)
+(MCP), which agents such as Claude speak.
+
+```powershell
+pnpm add @modelcontextprotocol/sdk
+```
+
+```ts
+import { Controller, createApp, Get, type Input, inject, Post } from 'hino'
+import { mcp, Tool } from 'hino/mcp'
+import { z } from 'zod'
+
+const search = {
+  query: z.object({ status: z.enum(['open', 'closed']).optional().describe('Leave out for all tickets') }),
+}
+const comment = {
+  params: z.object({ id: z.coerce.number().int().describe('The ticket number') }),
+  body: z.object({ text: z.string().min(1).describe('The comment, as plain text') }),
+}
+
+@Controller('tickets')
+export class TicketController {
+  private tickets = inject(Tickets)
+
+  @Get('', search)
+  @Tool({ description: 'Lists support tickets. Use it to find a ticket number.' })
+  search({ query }: Input<typeof search>) {
+    return this.tickets.search(query.status)
+  }
+
+  @Post(':id/comments', comment)
+  @Tool({ name: 'add_comment', description: 'Adds a comment to a ticket.' })
+  comment({ params, body }: Input<typeof comment>) {
+    return this.tickets.comment(params.id, body.text)
+  }
+
+  // No @Tool(): an agent cannot call this one.
+  @Get('export')
+  export() {
+    return this.tickets.all()
+  }
+}
+
+const app = await createApp({
+  controllers: [TicketController],
+  plugins: [mcp({ name: 'support-desk', version: '1.0.0' })],
+})
+```
+
+The endpoint is `/mcp`. Give its address, such as `https://api.example.com/mcp`, to an MCP
+client.
+
+## A tool is a route
+
+A tool call is turned into a request and sent through the app. So everything a route has
+applies to the tool, and nothing is written twice:
+
+- the route's **schemas** check the arguments,
+- its **guards** and **middleware** run, and `requireGuards` covers it,
+- its **`response` schema** filters what goes back,
+- its **errors** are the same [problem documents](errors.md).
+
+Nothing is a tool by default. A route without `@Tool()` is not listed and cannot be
+called.
+
+## What the model sees
+
+| | Comes from |
+|---|---|
+| name | `name`, or the controller and the method: `TicketController.search` is `ticket_search` |
+| description | `description`. Say what the tool does and when to use it: the model chooses by it |
+| arguments | the route's `params`, `query` and `body`, as one object |
+| an argument's description | `.describe()` in the schema |
+| result schema | the route's `response` schema, when it is an object |
+| hints | the HTTP method |
+
+**One object of arguments.** A model does not know about paths and bodies. For
+`POST /tickets/:id/comments` above the arguments are `{ id, text }`, and Hino puts `id` in
+the path and `text` in the body. For that, each name can be used once: the same name in
+`params` and `body` stops the boot. `headers` and `cookies` schemas are not arguments.
+
+**Hints.** A client may use them to decide whether to ask a person first.
+
+| Method | Hints |
+|---|---|
+| `GET` | read-only |
+| `POST`, `PATCH` | changes something |
+| `PUT` | changes something; calling it again changes nothing more |
+| `DELETE` | may destroy; calling it again changes nothing more |
+
+Give `annotations` in `@Tool()` when the method says the wrong thing, such as a `POST`
+that only searches:
+
+```ts
+import { Tool } from 'hino/mcp'
+
+@Controller('tickets')
+export class TicketController {
+  private tickets = inject(Tickets)
+
+  @Post('search', advancedSearch)
+  @Tool({ description: 'Searches tickets by several fields.', annotations: { readOnlyHint: true } })
+  advancedSearch({ body }: Input<typeof advancedSearch>) {
+    return this.tickets.find(body)
+  }
+}
+```
+
+## Results and errors
+
+The route's JSON goes back as the tool's result. An error goes back as a result too, marked
+as an error, with the problem document as its text:
+
+```json
+{ "type": "about:blank", "title": "Not Found", "status": 404, "detail": "There is no ticket 9" }
+```
+
+The model reads it and can try again: a `400` lists the fields that were wrong. So write
+the `detail` of an exception for a reader who will act on it.
+
+## Who is calling
+
+A tool call carries the `Authorization` header of the client's request, so a guarded
+route sees the caller as it does over HTTP, with no more code:
+
+```ts
+import { UseGuards } from 'hino'
+import { Tool } from 'hino/mcp'
+
+@Controller('tickets')
+export class TicketController {
+  private tickets = inject(Tickets)
+
+  @Post(':id/comments', comment)
+  @UseGuards(StaffGuard) // reads the Authorization header
+  @Tool({ name: 'add_comment', description: 'Adds a comment to a ticket. Staff only.' })
+  comment({ params, body }: Input<typeof comment>) {
+    return this.tickets.comment(params.id, body.text)
+  }
+}
+```
+
+Without the header the call comes back as a `401` error result. `forward` names other
+headers to pass on, in place of the default:
+
+```ts
+import { mcp } from 'hino/mcp'
+
+mcp({ name: 'support-desk', version: '1.0.0', forward: ['authorization', 'x-api-key'] })
+```
+
+The list of tools itself is open: anyone who reaches the endpoint can read the names and
+schemas. To close the endpoint, put middleware in front of it:
+
+```ts
+import { mcp } from 'hino/mcp'
+import { bearerAuth } from 'hono/bearer-auth'
+
+mcp({
+  name: 'support-desk',
+  version: '1.0.0',
+  middleware: [bearerAuth({ token: config.MCP_TOKEN })],
+})
+```
+
+## Options
+
+| Option | What it is |
+|---|---|
+| `name`, `version` | the server's name and version, as a client shows them |
+| `path` | where the endpoint is. Default `/mcp` |
+| `instructions` | told to the model once, when a client connects: what the tools are for |
+| `forward` | request headers passed on to the route. Default `['authorization']` |
+| `middleware` | Hono middleware in front of the endpoint |
+| `allowedOrigins`, `allowedHosts` | the `Origin` and `Host` values the endpoint answers to |
+| `toJsonSchema` | JSON Schema for a schema library that does not make it itself |
+
+**An endpoint that a browser can reach**, on localhost too, should have `allowedOrigins`.
+Without it, a page of another site that is open in the same browser can call the endpoint.
+
+## The same tools without MCP
+
+When your own code calls a model, it does not need the protocol. `tools(app)` returns the
+same list, each with an `execute` that calls the route:
+
+```ts
+import { tools } from 'hino/mcp'
+
+for (const tool of tools(app)) {
+  console.log(tool.name, tool.description, tool.inputSchema)
+}
+
+const [search] = tools(app)
+const result = await search!.execute({ status: 'open' }, { headers: { authorization: `Bearer ${token}` } })
+// { status: 200, isError: false, data: [...] }
+```
+
+`name`, `description` and `inputSchema` are what an LLM API takes as a tool definition. With
+the tool runner of the Claude SDK (`@anthropic-ai/sdk`):
+
+```ts no-check
+import Anthropic from '@anthropic-ai/sdk'
+import { betaTool } from '@anthropic-ai/sdk/helpers/beta/json-schema'
+import { tools } from 'hino/mcp'
+
+const client = new Anthropic()
+
+const message = await client.beta.messages.toolRunner({
+  model: 'claude-opus-5-6',
+  max_tokens: 16000,
+  messages: [{ role: 'user', content: 'Which tickets are still open?' }],
+  tools: tools(app).map((tool) =>
+    betaTool({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+      run: async (input) => {
+        const result = await tool.execute(input, { headers: { authorization: `Bearer ${token}` } })
+        // A thrown error is sent to the model as an error result.
+        if (result.isError) throw new Error(JSON.stringify(result.data))
+        return JSON.stringify(result.data ?? null)
+      },
+    }),
+  ),
+})
+```
+
+## Mistakes that stop the boot
+
+- two tools with the same name,
+- a name used in two of `params`, `query` and `body`,
+- a `params`, `query` or `body` schema that is not an object with named fields,
+- a schema that cannot be turned into JSON Schema (Zod 4, Valibot and ArkType can; for
+  another library pass `toJsonSchema`),
+- `@Tool()` on a stream (`@Sse()`), on a page (`@Render()`), on `@All()` or on a path with `*`.
+
+## Limits
+
+- **Tools only.** MCP also has resources and prompts; `mcp()` does not serve them.
+- **No session and no stream.** Each request to the endpoint is answered by itself, with
+  JSON, so the app can run as several instances with no shared state. The server sends
+  nothing on its own: no progress messages, no notice that the list of tools changed.
+- **A route with several versions is one tool**, for the first version listed.
+- **Middleware of the app runs twice** for a tool call: once for the request to `/mcp` and
+  once for the request to the route. A rate limit counts both.
+
+## Testing
+
+Call the route as in any test: that covers the tool's logic. To test the tool itself, use
+`tools(app)`:
+
+```ts
+import { tools } from 'hino/mcp'
+import { createTestApp } from 'hino/testing'
+import { expect, test } from 'vitest'
+
+test('the search tool finds open tickets', async () => {
+  const app = await createTestApp(options)
+  const search = tools(app).find((tool) => tool.name === 'ticket_search')!
+
+  expect(search.inputSchema).toMatchObject({ properties: { status: { enum: ['open', 'closed'] } } })
+  expect(await search.execute({ status: 'open' })).toMatchObject({ status: 200, isError: false })
+})
+```
+
+The [mcp example](../examples/mcp/app.ts) has guarded tools and tests with a real MCP
+client.

@@ -12,15 +12,14 @@ Status on 2026-12-23: all milestones, M0 to M8, are done (core, HTTP, contracts,
 lifecycle, Node, testing, config, schedule, events, OpenAPI, queues, typed client), with docs and
 the site section. Open: publishing to npm, a benchmark against Nest, adapters for other runtimes.
 Nothing is published to npm. The version follows the milestones: 0.5.0 after M8, 0.6.0 for
-Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17, 0.16.0 for M19, 0.17.0 for M23, 0.18.0 for M11, 0.17.0 for M23.
+Hono 5, 0.7.0 for M13, 0.8.0 for M10, 0.9.0 for M9 and M20, 0.10.0 for M14, 0.11.0 for M15, 0.12.0 for M16, 0.13.0 for M22, 0.14.0 for its addition, `Plugin.middleware`, 0.15.0 for M17, 0.16.0 for M19, 0.17.0 for M23, 0.18.0 for M11, 0.19.0 for M12, 0.17.0 for M23.
 M9 to M12 (docs for coding agents, streaming, BraceML views, MCP) were added on 2026-12-23.
-M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 is done (0.18.0). M12 is not started.
+M10 (streaming) is done (0.8.0). M9 is done (0.9.0). M11 is done (0.18.0). M12 is done (0.19.0).
 M13 to M19 (gaps found in a review of the code on 2026-12-23) were added the same day.
 M13 is done (0.7.0). M14 is done (0.10.0). M15 is done (0.11.0). M16 is done (0.12.0). M17 is done (0.15.0). M19 is done (0.16.0). M18 is not started.
 M20 (examples for coding agents) was added the same day and is done with M9 (0.9.0).
 M21 (a guide and an example for Drizzle and Drizzle Kit) was added the same day and is done.
-It has no version of its own. M12 is open; see "Order of the open
-milestones".
+It has no version of its own.
 M22 (plugin additions and a guide for writing a plugin) and M23 (`hino/drizzle`, a
 repository layer for Drizzle) were added the same day. M22 is done (0.13.0), and so is
 `Plugin.middleware`, which was added to it afterwards (0.14.0). M23 is done (0.17.0).
@@ -534,6 +533,34 @@ Protocol endpoint (Streamable HTTP) with the routes marked
 - Transport: check `@hono/mcp` and the official `@modelcontextprotocol/sdk` first, as an
   optional peer dependency; write one only if neither fits.
 - Example `examples/mcp`.
+
+Done, 0.19.0. What was decided while building it:
+
+- **Transport: the official SDK's**, `WebStandardStreamableHTTPServerTransport` of
+  `@modelcontextprotocol/sdk` (optional peer, `>=1.32.0`, the version it was tested with). It takes a `Request` and
+  returns a `Response`, so nothing of our own was written. `@hono/mcp` was not used: it
+  wraps the same thing and adds peers (`hono-rate-limiter`) that an app does not need.
+- **Stateless.** A server and a transport are made for each request, as the SDK asks of
+  an endpoint without sessions, and the answer is JSON, not a stream. So several
+  instances need no shared state. `GET` and `DELETE` are a 405. Not served: resources,
+  prompts, progress, the notice that the list of tools changed.
+- **Default name:** the controller without `Controller`, and the method:
+  `TicketController.search` is `ticket_search`. Two tools with one name fail boot.
+- **Also boot errors:** a `params`, `query` or `body` schema that is not an object, a
+  schema with no JSON Schema, and `@Tool` on `@Sse`, `@Render`, `@All` or a `*` path.
+  OpenAPI leaves an unconvertible schema empty; a tool cannot, the model would guess.
+- **Hints:** `PUT` and `DELETE` are also idempotent; `annotations` in `@Tool` replaces
+  what the method says.
+- **Output schema** only when `response` is an object, because MCP's structured result
+  is an object. A list goes back as text.
+- **Headers:** `forward` (default `['authorization']`) names what goes to the route.
+  The endpoint's own list of tools is open unless `middleware` closes it.
+- **A handler with several versions is one tool**, for the first version; the call
+  carries that version in the header or the media type.
+- **The JSON Schema call is repeated, not shared with OpenAPI:** the shared part is six
+  lines, and the rest differs (OpenAPI moves `$defs` to `components`, a tool keeps them).
+- **Known cost:** app middleware runs for the request to `/mcp` and again for the request
+  to the route. The guide says so.
 
 M13 to M19 were added on 2026-12-23, from a review of what the code does today against
 what an application needs. Like M9 to M12 they have no version numbers of their own: each
@@ -1606,7 +1633,7 @@ tested on the version applications use.
    written, M11 and M12, so that they are built on the interface a third party gets.
    Its addition, `Plugin.middleware`, is done too.
 6. **M23** (`hino/drizzle`), done.
-7. **M16**, **M17**, **M19** and **M11**, done. **M12** is open.
+7. **M16**, **M17**, **M19**, **M11** and **M12**, done.
 8. **M24** (`hino/auth`), then **M25** (`hino/better-auth`), which is built on it. M24
    needs only what is built. M25 does not need M23: it takes M21's plain `Database`. Step
    1 of M25, the probe, depends on nothing and can be done at any time; do it before M24

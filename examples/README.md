@@ -65,12 +65,13 @@ npx tsx examples/controllers/main.ts
 | return a page with a cursor, as a contract                           | [repository](repository/app.ts)                     |
 | render HTML pages, with a layout, a form and error pages             | [site](site/app.ts)                                 |
 | serve pages and a JSON API from one app                              | [site](site/app.ts)                                 |
+| let an AI agent call routes as tools (MCP)                           | [mcp](mcp/app.ts)                                   |
 | stream a response (server-sent events)                               | [streaming](streaming/app.ts)                       |
 
 ## By folder
 
 `auth-jwt`, `basic-api`, `client`, `config`, `controllers`, `dependency-injection`,
-`drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `middleware`, `openapi`, `plugin`,
+`drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `mcp`, `middleware`, `openapi`, `plugin`,
 `queues`, `repository`, `site`, `streaming`, `testing`, `validation`, `versioning`.
 
 `site` has a `views` folder with its BraceML files beside the three.
