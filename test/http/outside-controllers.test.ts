@@ -7,7 +7,9 @@ import {
   type ExecutionContext,
   Get,
   Injectable,
+  inject,
   type Middleware,
+  type Plugin,
   Post,
   Public,
   routeOf,
@@ -299,6 +301,72 @@ describe('mount', () => {
     })
     expect((await app.request('/auth/session')).status).toBe(401)
     await app.close()
+  })
+
+  test('a router that is a function is made at boot, with what it injects', async () => {
+    @Injectable()
+    class Sessions {
+      current() {
+        return { user: 'ada' }
+      }
+    }
+    const order: string[] = []
+    const plugin: Plugin = {
+      name: 'sign-in',
+      mount: [
+        {
+          path: 'plugin',
+          public: true,
+          router: async () => {
+            order.push('plugin')
+            return new Hono().get('/ping', (c) => c.text('pong'))
+          },
+        },
+      ],
+    }
+    const app = await createApp({
+      controllers: [Posts],
+      providers: [Sessions],
+      prefix: 'api',
+      guards: [signedIn],
+      plugins: [plugin],
+      mount: [
+        {
+          path: 'auth',
+          public: true,
+          router: () => {
+            order.push('app')
+            const sessions = inject(Sessions)
+            return new Hono().get('/session', (c) => c.json(sessions.current()))
+          },
+        },
+      ],
+      requireGuards: true,
+      logger: false,
+    })
+    expect(await (await app.request('/api/auth/session')).json()).toEqual({ user: 'ada' })
+    expect(await (await app.request('/api/plugin/ping')).text()).toBe('pong')
+    // the app's own first, then what plugins bring
+    expect(order).toEqual(['app', 'plugin'])
+    expect(app.mounts().map((mount) => [mount.path, mount.routes.length])).toEqual([
+      ['/api/auth', 1],
+      ['/api/plugin', 1],
+    ])
+    await app.close()
+
+    await expect(
+      createApp({
+        mount: [{ path: 'auth', public: true, router: (() => ({})) as never }],
+        logger: false,
+      }),
+    ).rejects.toThrow('hino: the router mounted at /auth is not a Hono instance.')
+    await expect(
+      createApp({
+        plugins: [{ name: 'open', mount: [{ path: 'open', router: () => new Hono() }] }],
+        requireGuards: true,
+        logger: false,
+      }),
+    ).rejects.toThrow(/mounted routers have neither guards nor `public: true`:\n {2}\/open/)
   })
 
   test('a mounted router goes before a controller route that would take its paths', async () => {

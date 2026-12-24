@@ -2,6 +2,24 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.28.0
+
+Sign-in with brace-auth, and what it needed from the core. Nothing that worked changes.
+
+- `hinojs/brace-auth` puts [brace-auth](https://github.com/pavlovt/brace-auth) (0.3.0 or
+  later) in an application. `braceAuthPlugin({ auth })` makes the instance at boot from the
+  app's providers, mounts its routes under the app's prefix, and is the authenticator of
+  `hinojs/auth`, so `SignedIn`, `@Roles()` and `signedInAs()` work with its sessions. With
+  cookie sessions it refuses a request that another site started, for every route.
+  `TwoFactorReady` is a guard for required two-factor login, `problems: true` answers
+  brace-auth's refusals as problem documents, and `userKey()` and `braceAuthToken()` carry the
+  types. Hino does not import brace-auth. See the new guide, Sign-in with brace-auth.
+- A router in `mount` may be a function that returns it. It runs once at boot, when the
+  singletons exist, and can `inject()`: a router made from a provider, such as the database,
+  no longer has to be built before the app.
+- A plugin can bring mounted routers: `mount` on `Plugin`, mounted after the app's own, under
+  the same rules.
+
 ## 0.27.0
 
 What moving brace-cms onto Hino still found missing. Nothing that worked changes.

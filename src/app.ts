@@ -73,6 +73,11 @@ export interface Plugin {
    */
   middleware?: MiddlewareLike[]
   /**
+   * Plain Hono routers the plugin brings, mounted like the app's own `mount`, after them:
+   * under the app's prefix, behind guards or `public`, and in `app.mounts()`.
+   */
+  mount?: Mount[]
+  /**
    * Turns the errors the plugin knows into HTTP errors. Asked after the app's own `mapError`,
    * in the order of `plugins`.
    */
@@ -171,7 +176,12 @@ export interface AppOptions {
 export interface Mount {
   /** Where its routes go, under the app's `prefix`. */
   path: string
-  router: Hono<any, any, any>
+  /**
+   * The router, or a function that returns it. The function runs once at boot, when the
+   * singletons exist, and can `inject()`: for a router that is made from a provider, such as
+   * the database.
+   */
+  router: Hono<any, any, any> | (() => Hono<any, any, any> | Promise<Hono<any, any, any>>)
   /** Guards in front of every route of the router, after the app's `guards`. */
   guards?: GuardLike[]
   /** The router is open, or checks access itself: no guard runs, the app's included. */
@@ -532,12 +542,14 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   assertUniqueRoutes(routes)
   if (options.requireGuards) assertGuarded(routes)
   app._setRoutes(routes)
-  const mounts = (options.mount ?? []).map((mount) => ({
-    router: mount.router,
-    path: joinPath(settings.prefix, mount.path),
-    public: mount.public === true,
-    guards: mount.public === true ? [] : [...settings.guards, ...(mount.guards ?? [])],
-  }))
+  const mounts = [...(options.mount ?? []), ...plugins.flatMap((plugin) => plugin.mount ?? [])].map(
+    (mount) => ({
+      router: mount.router,
+      path: joinPath(settings.prefix, mount.path),
+      public: mount.public === true,
+      guards: mount.public === true ? [] : [...settings.guards, ...(mount.guards ?? [])],
+    }),
+  )
   const open = mounts.filter((mount) => !mount.public && mount.guards.length === 0)
   if (options.requireGuards && open.length > 0) {
     throw new Error(
@@ -692,9 +704,19 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       const guard = guardsAsMiddleware(place, container)
       return deps.endsOutside ? guard : endingRequest(guard, logger)
     }
+    // A router that is a function is made now: the singletons exist, so it can inject.
+    const routers: Hono<any, any, any>[] = []
+    for (const mount of mounts) {
+      const router = typeof mount.router === 'function' ? await container.run(mount.router) : mount.router
+      // By its shape: a router from a library may come from another copy of Hono.
+      if (typeof router?.fetch !== 'function' || !Array.isArray(router.routes)) {
+        throw new Error(`hino: the router mounted at ${mount.path} is not a Hono instance.`)
+      }
+      routers.push(router)
+    }
     // The mounted routers first: a router has fixed paths, which a controller's `/:name` would take.
     app._setMounts(
-      mounts.map((mount) =>
+      mounts.map((mount, index) =>
         app._owning(() => {
           if (mount.guards.length > 0) {
             const guard = guarding(placeRoute(mount.path, NoController, mount.guards, '(mounted router)'))
@@ -702,7 +724,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
             hono.use(joinPath(mount.path, '*'), guard)
           }
           const first = hono.routes.length
-          hono.route(mount.path, mount.router)
+          hono.route(mount.path, routers[index]!)
           return {
             path: mount.path,
             public: mount.public,

@@ -357,6 +357,18 @@ export class Container {
     return { token, scope, create: provider.useFactory, isFactory: true }
   }
 
+  /** Runs a function that may `inject()` from this container, as a factory provider's does. */
+  run<T>(fn: () => T): T {
+    return runInInjectionContext(
+      {
+        resolve: (token, options) => this.resolve(token, options),
+        resolveAll: (token) => this.resolveAll(token),
+        lazy: (token) => this.lazy(token),
+      },
+      fn,
+    )
+  }
+
   #create(record: ProviderRecord, request: RequestScope | undefined): unknown {
     if (this.#path.includes(record)) {
       const cycle = [...this.#path.slice(this.#path.indexOf(record)), record].map((entry) =>

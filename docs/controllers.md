@@ -203,6 +203,13 @@ const app = await createApp({
 })
 ```
 
+`router` may also be a function that returns the router. It runs once at boot, when the
+singletons exist, and can `inject()`: for a router that is made from a provider.
+
+```ts no-check
+mount: [{ path: 'auth', public: true, router: () => makeSignIn(inject(Database)) }]
+```
+
 The app's `guards` run first, then the router's own; `public: true` runs none. With
 `requireGuards` a router that has neither stops the boot, as a route does. `app.mounts()`
 lists them with their guards and routes. A guard there gets an `ExecutionContext` whose

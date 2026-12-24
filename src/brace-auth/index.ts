@@ -1,0 +1,203 @@
+import { type Context, Hono, type MiddlewareHandler, type Next } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import type { Mount, Plugin } from '../app.js'
+import { Auth, auth as authPlugin, type CallerKey, callerKey } from '../auth/index.js'
+import { Injectable } from '../di/decorators.js'
+import { inject } from '../di/inject.js'
+import { createToken, type Token } from '../di/tokens.js'
+import { ForbiddenException, HttpException } from '../http/exceptions.js'
+import type { CanActivate, ExecutionContext } from '../http/guards.js'
+import type { Middleware } from '../http/middleware.js'
+
+/**
+ * What the plugin uses of brace-auth. The result of `createAuth()` of `brace-auth/hono` fits
+ * (0.3.0 or later), and so does a stand-in in a test. Hino does not import brace-auth.
+ */
+export interface BraceAuthInstance<U = unknown> {
+  /** The router with the login, setup, invite and two-factor routes. */
+  routes: Hono<any, any, any>
+  /** The signed-in user of a request, wherever the session keeps its token. */
+  userOf(c: Context): U | undefined
+  /** Two-factor login is required and this user has not set it up. */
+  mustSetUpTwoFactor(userId: string): boolean
+  /** How the session travels. With cookies it has `refuses`, the check against other sites. */
+  session: { refuses?(c: Context): boolean }
+}
+
+/** The user of a brace-auth instance: `{ id, email }` and the columns the application named. */
+export type UserOf<A extends BraceAuthInstance> = NonNullable<ReturnType<A['userOf']>>
+
+/**
+ * The application's brace-auth instance, made at boot by the `auth` function of
+ * `braceAuthPlugin()`. For the instance with its own type, see {@link braceAuthToken}.
+ */
+export const BraceAuth = createToken<BraceAuthInstance>('BraceAuth')
+
+/**
+ * The token of the instance, with the instance's type, for a service that uses it:
+ * `export const Accounts = braceAuthToken<ReturnType<typeof makeAuth>>()`, then
+ * `inject(Accounts).accountByEmail(...)`.
+ */
+export function braceAuthToken<A extends BraceAuthInstance>(): Token<A> {
+  return BraceAuth as unknown as Token<A>
+}
+
+/**
+ * The typed key that a handler reads the user with:
+ * `export const CurrentUser = userKey<ReturnType<typeof makeAuth>>()`, then
+ * `CurrentUser.get(c)` on a guarded route. It is `callerKey()` of `hinojs/auth` with the user's
+ * type, so on a `@Public()` route it is `inject(Auth).find(c, CurrentUser)`.
+ */
+export function userKey<A extends BraceAuthInstance>(): CallerKey<UserOf<A>> {
+  return callerKey<UserOf<A>>()
+}
+
+export interface BraceAuthOptions<A extends BraceAuthInstance> {
+  /**
+   * Returns the brace-auth instance. Runs once at boot in an injection context, so the
+   * database comes from a provider: `auth: () => makeAuth(inject(Database).sql)`.
+   */
+  auth: () => A | Promise<A>
+  /** Where the routes go, under the app's `prefix`. Default `auth`. */
+  path?: string
+  /**
+   * More routers for the same path, made from the instance: the `routes` of `createOAuth()`
+   * and of `createPasskeys()`. Runs at boot in an injection context.
+   */
+  routers?: (auth: A) => ReadonlyArray<Hono<any, any, any>>
+  /** Which roles a user has, for `RolesGuard` and `@Roles()`: `(user) => [user.role]`. */
+  roles?: (user: UserOf<A>) => readonly string[]
+  /**
+   * With cookie sessions, a request that changes something and that another site started is
+   * answered `403` with the code `cross_site`, for every route of the application. `false`
+   * leaves the check to brace-auth's own routes and to you. Default `true`.
+   */
+  crossSite?: boolean
+  /**
+   * Answer what brace-auth refuses as the application answers its own errors: a problem
+   * document with the `code`, through `renderProblem`. Default `false`: brace-auth's own
+   * `{ "error": "…" }`.
+   */
+  problems?: boolean
+  /** The largest body, in bytes, that the routes read. Default 100 kB; `false` for none. */
+  bodyLimit?: number | false
+}
+
+const CROSS_SITE = { detail: 'This request was started by another site', code: 'cross_site' }
+
+/** What a refusal of brace-auth says, for the `detail` of the problem document. */
+const details: Record<string, string> = {
+  already_enabled: 'Two-factor login is already on',
+  cross_site: CROSS_SITE.detail,
+  email_taken: 'There is an account with this email already',
+  invalid: 'The email or the password is not valid',
+  invalid_code: 'The code is not right',
+  invalid_credentials: 'The email or the password is not right',
+  login_expired: 'The login took too long: start again',
+  no_setup: 'Two-factor login has not been set up',
+  not_enabled: 'Two-factor login is not on',
+  not_found: 'Not found, or the link is used or expired',
+  password_login_off: 'Logging in with a password is turned off',
+  passkey_failed: 'The passkey was not accepted',
+  refused: 'This account may not be made',
+  setup_done: 'The first account exists already',
+  sign_in_again: 'Sign in again first',
+  too_large: 'The request body is too large',
+  too_many_attempts: 'Too many attempts: wait and try again',
+  unauthorized: 'Sign in first',
+}
+
+/** A refusal of brace-auth's router, thrown as an error of the application. */
+const asProblems: MiddlewareHandler = async (c, next) => {
+  await next()
+  if (c.res.status < 400 || !c.res.headers.get('content-type')?.includes('application/json')) return
+  const body = (await c.res
+    .clone()
+    .json()
+    .catch(() => null)) as { error?: unknown } | null
+  if (typeof body?.error !== 'string') return
+  const { error: code, ...rest } = body as { error: string }
+  const retry = c.res.headers.get('retry-after')
+  throw new HttpException(
+    { detail: details[code] ?? code.replaceAll('_', ' '), ...rest, code },
+    c.res.status,
+    retry ? { headers: { 'retry-after': retry } } : {},
+  )
+}
+
+/** Refuses a request that another site started, when the session is one a browser sends by itself. */
+@Injectable()
+class OwnPagesOnly implements Middleware {
+  readonly #instance = inject(BraceAuth)
+
+  use(c: Context, next: Next) {
+    if (this.#instance.session.refuses?.(c)) throw new ForbiddenException(CROSS_SITE)
+    return next()
+  }
+}
+
+/**
+ * A guard for an application that requires two-factor login: a signed-in user who has not
+ * set it up yet is answered `403` with the code `two_factor_setup`. Nobody signed in passes,
+ * since that is `SignedIn`'s to refuse. brace-auth's own routes stay open, so the user can
+ * set it up.
+ */
+@Injectable()
+export class TwoFactorReady implements CanActivate {
+  readonly #auth = inject(Auth)
+  readonly #instance = inject(BraceAuth)
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const user = (await this.#auth.caller(context.c)) as { id?: unknown } | null
+    if (user && typeof user.id === 'string' && this.#instance.mustSetUpTwoFactor(user.id)) {
+      throw new ForbiddenException({ detail: 'Set up two-factor login first', code: 'two_factor_setup' })
+    }
+    return true
+  }
+}
+
+/**
+ * brace-auth in a Hino application. The plugin makes the instance from the application's
+ * providers, mounts its routes under the app's prefix, where `app.mounts()` lists them, and
+ * is the authenticator of `hinojs/auth`, so `SignedIn`, `RolesGuard`, `@Public()`, `@Roles()`
+ * and `signedInAs()` work with brace-auth's sessions.
+ *
+ * `createApp({ plugins: [braceAuthPlugin({ auth: () => makeAuth(inject(Database).sql) })],
+ * guards: [SignedIn] })`
+ */
+export function braceAuthPlugin<A extends BraceAuthInstance>(options: BraceAuthOptions<A>): Plugin {
+  const { path = 'auth', crossSite = true, problems = false, bodyLimit: maxBody = 100 * 1024 } = options
+
+  const base = authPlugin<UserOf<A>>({
+    authenticator: () => {
+      const instance = inject(BraceAuth)
+      return { authenticate: (c) => (instance.userOf(c) as UserOf<A> | undefined) ?? null }
+    },
+    ...(options.roles ? { roles: options.roles } : {}),
+  })
+
+  const mount: Mount = {
+    path,
+    // brace-auth's routes decide access themselves: the login has to be open
+    public: true,
+    router: () => {
+      const instance = inject(BraceAuth) as A
+      const router = new Hono()
+      if (problems) router.use(asProblems)
+      if (maxBody !== false) {
+        router.use(bodyLimit({ maxSize: maxBody, onError: (c) => c.json({ error: 'too_large' }, 413) }))
+      }
+      router.route('/', instance.routes)
+      for (const more of options.routers?.(instance) ?? []) router.route('/', more)
+      return router
+    },
+  }
+
+  return {
+    name: 'brace-auth',
+    providers: [{ provide: BraceAuth, useFactory: options.auth }, ...(base.providers ?? [])],
+    ...(crossSite ? { middleware: [OwnPagesOnly] } : {}),
+    mount: [mount],
+    setup: (app) => base.setup?.(app),
+  }
+}

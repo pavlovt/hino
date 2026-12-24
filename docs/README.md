@@ -23,6 +23,7 @@ for a coding agent.
 - [Guards and access rules](guards.md)
 - [Authentication: who the caller is](auth.md)
 - [Sign-in with better-auth](better-auth.md)
+- [Sign-in with brace-auth](brace-auth.md)
 - [Errors](errors.md)
 - [Middleware](middleware.md)
 - [Streaming](streaming.md)

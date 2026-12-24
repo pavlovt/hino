@@ -195,6 +195,13 @@ The comparison is by identity. So export the class or the function the plugin us
 when the plugin makes its middleware in a function (`cors()` returns a new one each
 time), make it once and export that one.
 
+## Mounted routers
+
+`mount` on a plugin is the app's own [`mount`](controllers.md#a-router-behind-guards): plain
+Hono routers under the app's prefix, behind guards or `public`, listed in `app.mounts()`.
+They come after the app's own. A `router` that is a function runs at boot and can
+`inject()` what the plugin provides. `hinojs/brace-auth` mounts its sign-in routes so.
+
 ## What a plugin does not get
 
 - **No guards of its own.** Which guards protect every route is read in one place, the
