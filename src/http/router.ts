@@ -15,6 +15,7 @@ import {
   type HttpMethod,
   IS_PUBLIC_KEY,
   MIDDLEWARE,
+  NEEDS_PLUGIN,
   REDIRECT,
   RENDER,
   ROUTES,
@@ -92,6 +93,30 @@ export interface RouteInfo {
   readonly redirect: { readonly url: string; readonly status: number } | undefined
   /** Values set with `@SetMetadata`; route values override controller values. */
   readonly metadata: ReadonlyMap<unknown, unknown>
+  /**
+   * Errors that a plugin may answer the route's requests with, by status, each with a
+   * description: from {@link RouteSteps}. The OpenAPI document lists them.
+   */
+  readonly problems?: Readonly<Record<number, string>> | undefined
+}
+
+/**
+ * What a plugin runs for the requests of one route: what its `route` returns. It is asked at
+ * boot, so a route without steps costs nothing.
+ */
+export interface RouteSteps {
+  /**
+   * Hono middleware in front of everything the route has: its `@Use()` middleware, its body
+   * limit and its guards. It sees every request to the route, also one that a guard refuses.
+   */
+  before?: MiddlewareHandler
+  /**
+   * Runs when the guards have let the request pass, before validation and the handler. Throw
+   * to refuse the request.
+   */
+  afterGuards?: (c: Context) => void | Promise<void>
+  /** The errors that the two may answer with, by status: `{ 429: 'Too many requests' }`. */
+  problems?: Readonly<Record<number, string>>
 }
 
 /** Which route each handler that Hino registered belongs to. */
@@ -149,8 +174,15 @@ export function placeRoute(
   }
 }
 
+const afterGuardsOf = (steps: readonly RouteSteps[]) => steps.flatMap((step) => step.afterGuards ?? [])
+
 /** The guards of a row as one middleware: a refusal is thrown, as in front of a handler; else the request goes on. */
-export function guardsAsMiddleware(route: RouteInfo, container: Container): MiddlewareHandler {
+export function guardsAsMiddleware(
+  route: RouteInfo,
+  container: Container,
+  steps: readonly RouteSteps[] = [],
+): MiddlewareHandler {
+  const afterGuards = afterGuardsOf(steps)
   const guards = route.guards.map((guard) => compileGuard(guard, container))
   const resolve = (token: InjectionToken, c: Context) => container.resolve(token, undefined, scopeFor(c))
   return async (c, next) => {
@@ -158,6 +190,7 @@ export function guardsAsMiddleware(route: RouteInfo, container: Container): Midd
     for (const guard of guards) {
       if (!(await guard(context))) throw new ForbiddenException()
     }
+    for (const step of afterGuards) await step(c)
     return next()
   }
 }
@@ -371,6 +404,28 @@ export function assertGuarded(routes: readonly RouteInfo[]): void {
   }
 }
 
+/** Stops the boot when a controller has a decorator whose plugin the app does not have. */
+export function assertPlugins(controllers: readonly Class[], plugins: ReadonlySet<string>): void {
+  for (const controller of controllers) {
+    const places: Array<[where: string, needs: ReadonlyMap<string, string | false> | undefined]> = [
+      [controller.name, getClassMeta(controller, NEEDS_PLUGIN)],
+      ...getMembersWith(controller, NEEDS_PLUGIN).map(
+        ([name, needs]) =>
+          [`${controller.name}.${String(name)}`, needs] as [string, ReadonlyMap<string, string | false>],
+      ),
+    ]
+    for (const [where, needs] of places) {
+      for (const [plugin, why] of needs ?? []) {
+        if (why === false || plugins.has(plugin)) continue
+        throw new Error(
+          `hino: ${where}: ${why} in the \`plugins\` of the app. In a test, give createTestApp the app's ` +
+            '`plugins` too.',
+        )
+      }
+    }
+  }
+}
+
 export interface RouterDeps {
   container: Container
   logger: Logger
@@ -548,12 +603,17 @@ function compileResponder(route: RouteInfo, deps: RouterDeps, endsHere: boolean)
 }
 
 /** Builds the Hono handlers for one route. Everything that can be decided now is decided now. */
-export function buildHandlers(route: RouteInfo, deps: RouterDeps): Handler[] {
+export function buildHandlers(
+  route: RouteInfo,
+  deps: RouterDeps,
+  steps: readonly RouteSteps[] = [],
+): Handler[] {
   const { container, logger } = deps
   const name = route.handlerName
   // A plain function may be in front of many routes, and of the app. One of this route's own
   // calls it, so that `routeOf(c)` can tell which route it runs for.
-  const middleware = route.middleware.map((entry) => {
+  const before = steps.flatMap((step) => step.before ?? [])
+  const middleware = [...before, ...route.middleware].map((entry) => {
     const compiled = compileMiddleware(entry, container)
     return compiled === entry ? (((c, next) => compiled(c, next)) as MiddlewareHandler) : compiled
   })
@@ -563,6 +623,7 @@ export function buildHandlers(route: RouteInfo, deps: RouterDeps): Handler[] {
   if (!deps.endsOutside && middleware.length > 0) middleware[0] = endingRequest(middleware[0]!, logger)
 
   const guards = route.guards.map((guard) => compileGuard(guard, container))
+  const afterGuards = afterGuardsOf(steps)
   const readInput = compileInput(route.schemas)
   const respond = compileResponder(route, deps, endsHere)
   const resolve = (token: InjectionToken, c: Context) => container.resolve(token, undefined, scopeFor(c))
@@ -573,7 +634,7 @@ export function buildHandlers(route: RouteInfo, deps: RouterDeps): Handler[] {
   type Instance = Record<string | symbol, (input?: RouteInput, c?: Context) => unknown>
   let final: Handler
 
-  if (singleton && guards.length === 0 && !readInput) {
+  if (singleton && guards.length === 0 && afterGuards.length === 0 && !readInput) {
     // Fast path: one closure, no promise unless the handler returns one.
     const instance = container.resolve(route.controller) as Instance
     // The input is always passed. The number of parameters a handler declares does not say
@@ -608,6 +669,7 @@ export function buildHandlers(route: RouteInfo, deps: RouterDeps): Handler[] {
             if (!(await guard(context))) throw new ForbiddenException()
           }
         }
+        for (const step of afterGuards) await step(c)
         const input = readInput ? await readInput(c) : new RouteInput(c)
         const instance = fixed ?? (resolve(route.controller, c) as Instance)
         prepare?.(c)

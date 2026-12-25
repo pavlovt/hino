@@ -8,12 +8,12 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-25, at 0.29.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 to M36 are planned and not started:
+Status on 2026-12-25, at 0.30.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 is done; M28 to M36 are planned:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
-0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18 and M27 to
+0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18 and M28 to
 M36: publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
 against Nest. The list is under "Open items from finished milestones".
 
@@ -57,6 +57,7 @@ The version follows the milestones:
 | 0.26.0 | The package is `hinojs`, the starter `create-hinojs` |
 | 0.27.0 | `routeOf`, `guardUnknownPaths`, `mount`, `plainRoutes`, `gracefulShutdown` |
 | 0.28.0, 0.29.0 | `hinojs/brace-auth`, and routers in `mount` that are made at boot |
+| 0.30.0 | M27, and API keys in `hinojs/brace-auth` |
 
 M21 has no version of its own.
 
@@ -2001,7 +2002,7 @@ back the first release on npm. The designs below are proposals: each milestone s
 settling its own. Every one brings its guide, an example and tests, as M9 and M20 ask, and
 what it needs from a library is an optional peer dependency behind a subpath.
 
-**M27. Rate limiting, and the caller's address.** Hono has no rate limiter, and Hino has
+**M27. Rate limiting, and the caller's address. Done, 0.30.0.** Hono has no rate limiter, and Hino has
 nothing that knows the client's address behind a proxy.
 
 - **The address first:** an option that names the trusted proxies, and one function that
@@ -2016,6 +2017,20 @@ nothing that knows the client's address behind a proxy.
   OpenAPI document lists the 429.
 - **To settle:** what happens when Redis is down (let through, or refuse), and whether the
   limiter runs before the guards, which an address needs, or after, which a user needs.
+
+What was decided while building it, and in two reviews:
+
+- **By address before the guards, by a function after them.** With a function, a guard's 401 is
+  counted by address, or tokens could be guessed without end. An address that used them up is
+  refused for everyone behind it. An exception for credentials accepted before was built and
+  taken out: it let a guesser through for just the credentials that are in use, and needed a
+  queue in which requests could wait for ever.
+- **A store that fails lets requests through**, unless `onStoreError` says otherwise, and is
+  left alone for two seconds after a timeout or three errors in a row.
+- **The window is part of the store's key**, so a shortened window does not wait for the old one.
+- **`trustProxy` with a Hono instance that has routes already stops the boot**: those routes
+  would see the proxy's address.
+- **Open:** Bun, Deno, Workers and HTTP/2 are not tried (M18).
 
 **M28. Safe uploads.** A form is read into memory whole (`parseBody` in
 `src/http/schema.ts`), and `bodyLimit` has no default, so one large request can use up the

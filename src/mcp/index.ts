@@ -9,9 +9,10 @@ import {
   McpError,
 } from '@modelcontextprotocol/sdk/types.js'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
-import type { MiddlewareHandler } from 'hono'
+import type { Context, MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { App, Plugin } from '../app.js'
+import { madeFor } from '../http/client-address.js'
 import type { MethodDecorator } from '../http/decorators.js'
 import type { RouteInfo } from '../http/router.js'
 import { createMetaKey, getMemberMeta, type MemberContext, setMemberMeta } from '../metadata.js'
@@ -70,6 +71,11 @@ export interface ToolCallOptions {
   signal?: AbortSignal
   /** The runtime's bindings for the request (`c.env`), for a route that reads them. */
   env?: unknown
+  /**
+   * The request that the call is made for, when there is one: `clientAddress()` in the route is
+   * then that request's, and a rate limit counts the call for the same client.
+   */
+  from?: Context
 }
 
 /** A route as a tool: what `tools(app)` returns, and what `mcp()` serves. */
@@ -309,19 +315,26 @@ export function tools(app: App, options: ToolsOptions = {}): ToolInfo[] {
           return absent(value) ? '' : `/${encodeURIComponent(String(value))}`
         })
         const queryString = search.toString()
-        const response = await app.fetch(
-          new Request(`http://localhost${path || '/'}${queryString ? `?${queryString}` : ''}`, {
-            method: route.method,
-            headers: {
-              ...versionHeaders,
-              ...call.headers,
-              ...(hasBody ? { 'content-type': 'application/json' } : {}),
-            },
-            ...(hasBody ? { body: JSON.stringify(payload) } : {}),
-            ...(call.signal ? { signal: call.signal } : {}),
-          }),
-          call.env,
-        )
+        const sent = hasBody ? JSON.stringify(payload) : undefined
+        const request = new Request(`http://localhost${path || '/'}${queryString ? `?${queryString}` : ''}`, {
+          method: route.method,
+          headers: {
+            ...versionHeaders,
+            ...call.headers,
+            ...(sent === undefined
+              ? {}
+              : {
+                  'content-type': 'application/json',
+                  // With its length known, a body limit reads the header and not the body, which
+                  // would put another request in the place of this one.
+                  'content-length': String(new TextEncoder().encode(sent).length),
+                }),
+          },
+          ...(sent === undefined ? {} : { body: sent }),
+          ...(call.signal ? { signal: call.signal } : {}),
+        })
+        if (call.from) madeFor(request, call.from)
+        const response = await app.fetch(request, call.env)
         const text = await response.text()
         let data: unknown
         if (text !== '') {
@@ -437,6 +450,7 @@ export function mcp(options: McpOptions): Plugin {
             headers,
             signal: extra.signal,
             env: c.env,
+            from: c,
           })
           const text =
             result.data === undefined

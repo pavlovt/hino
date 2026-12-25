@@ -1,7 +1,8 @@
 import { Redis } from 'ioredis'
 import { afterAll, describe, expect, test } from 'vitest'
 import { createEvent, EventBus, events, OnEvent, redisTransport } from '../../src/events/index.js'
-import { createApp, Injectable } from '../../src/index.js'
+import { Controller, createApp, Get, Injectable } from '../../src/index.js'
+import { rateLimit, redisStore } from '../../src/rate-limit/index.js'
 import { Cron, redisLock, type ScheduleAdapter, schedule } from '../../src/schedule/index.js'
 
 // Needs a Redis server: REDIS_URL=redis://127.0.0.1:6379 pnpm test
@@ -61,6 +62,52 @@ describe.skipIf(!url)('more than one instance, over Redis', () => {
     await a.app.close() // waits for the lock's answer and the run
     await b.app.close()
     expect(runs).toHaveLength(1)
+  })
+
+  test('redisStore counts in one step, and forgets the count when its window ends', async () => {
+    const store = redisStore(redis(), { prefix: `${unique}:rate:` })
+    const other = redisStore(redis(), { prefix: `${unique}:rate:` })
+    const hits = await Promise.all(
+      Array.from({ length: 50 }, (_, i) => (i % 2 ? store : other).hit('ada', 400, 5)),
+    )
+    expect(hits.map((hit) => hit.count).sort((a, b) => a - b)).toEqual(
+      Array.from({ length: 50 }, (_, i) => i + 1),
+    )
+    for (const { resetIn } of hits) {
+      expect(resetIn).toBeGreaterThan(0)
+      expect(resetIn).toBeLessThanOrEqual(400)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    expect((await store.hit('ada', 400, 5)).count).toBe(1)
+    // A key that has lost its end would count for ever.
+    await redis().persist(`${unique}:rate:ada`)
+    expect(await store.hit('ada', 400, 5)).toEqual({ count: 2, resetIn: 400 })
+  })
+
+  test('two apps with a store in Redis share a rate limit', async () => {
+    @Controller('things')
+    class Things {
+      @Get()
+      list() {
+        return []
+      }
+    }
+    const instance = () =>
+      createApp({
+        controllers: [Things],
+        plugins: [
+          rateLimit({ limit: 5, window: 60_000, store: redisStore(redis(), { prefix: `${unique}:app:` }) }),
+        ],
+        logger: false,
+      })
+    const apps = [await instance(), await instance()]
+    const env = { incoming: { socket: { remoteAddress: '203.0.113.1' } } }
+    const all = await Promise.all(
+      Array.from({ length: 20 }, (_, i) => apps[i % 2]!.request('/things', {}, env)),
+    )
+    expect(all.filter((response) => response.status === 200)).toHaveLength(5)
+    expect(all.filter((response) => response.status === 429)).toHaveLength(15)
+    await redis().del(`${unique}:app:default|60000|address:203.0.113.1`)
   })
 
   test('a broadcast reaches the other instance through Redis, and close ends the subscription', async () => {

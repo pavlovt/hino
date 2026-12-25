@@ -9,7 +9,7 @@ the job:
 | a decorator that marks a class or a method, read by your own code | `createMetaKey` and the metadata functions | `@Roles()`, `@Cacheable()` read by a guard or middleware |
 | something that must see the whole application, or start and stop with it | a plugin | a scheduler, a queue consumer, a documentation endpoint |
 
-`schedule()`, `events()`, `queues()` and `openapi()` are plugins, and they use nothing that
+`schedule()`, `events()`, `queues()`, `rateLimit()` and `openapi()` are plugins, and they use nothing that
 your own plugin cannot use.
 
 ## The interface
@@ -41,6 +41,8 @@ A plugin is a function that returns this object, so it can take options. Every f
 | `providers` | registered before anything is created | what the plugin offers for `inject()`; the application's own `providers` replace them |
 | `controllers` | added to the application's before the route table is built | routes that get the prefix, the app's guards, versioning and `requireGuards`, and that are in `app.routes()`, the OpenAPI document and the typed client |
 | `middleware` | compiled with the application's own; runs after it, in the order of `plugins` | what the plugin must do for every request; see [Middleware](#middleware) |
+| `route(route, app)` | once for each route at boot, before anything is created | what the plugin does for the requests of some routes; see [Steps of a route](#steps-of-a-route) |
+| `readsAddress` | read at boot | `true` for a plugin that calls [`clientAddress()`](rate-limiting.md#the-clients-address): the app then notes the address when a request arrives, before the client can have gone |
 | `mapError` | asked for each error, after the application's own `mapError`, in the order of `plugins` | turning the errors the plugin throws into HTTP errors |
 | `setup(app)` | once every singleton exists and the routes are registered; before the bootstrap hooks | looking at the application: collect decorated methods, add a plain route to `app.hono` |
 | `start(app)` | after the bootstrap hooks | starting timers and consumers: the application is ready |
@@ -93,6 +95,26 @@ export function audit(): Plugin {
 - `getMembersWith` also finds methods that a class inherits.
 - For metadata on a route, there is no need to go through instances: `app.routes()` has
   each route's `metadata`, set with `@SetMetadata()` or `createDecorator()`.
+
+### A decorator that must not be ignored
+
+A decorator without its plugin does nothing, and nothing says so. Where that is dangerous,
+as for a limit or a check, let it say what it needs. An app whose controllers have it, and
+whose `plugins` have none of that name, then does not start:
+
+```ts
+import { needsPlugin } from 'hinojs'
+
+export function Audited(action: string) {
+  return (_value: (...args: any[]) => unknown, context: ClassMethodDecoratorContext): void =>
+    // "hino: AccountController.close: @Audited() needs audit() from hino-audit in the `plugins` of the app."
+    needsPlugin(context, 'audit', '@Audited() needs audit() from hino-audit')
+}
+```
+
+It is looked at once, at boot, and on controllers only. It goes by the plugin's `name`: a
+plugin of that name satisfies it, whatever it does, and one that you rename does not.
+`@RateLimit()` uses it.
 
 ## Providers
 
@@ -179,14 +201,15 @@ endpoint and a `404`.
 
 **The application can move it.** A middleware that the application lists in its own
 `middleware` runs where the application put it, and is not added a second time. That is
-for a plugin whose middleware must run early, for example before a rate limit:
+for a plugin whose middleware must run early, for example before `compress()`:
 
 ```ts
 import { AuditHeader, audit } from 'hino-audit'
+import { compress } from 'hono/compress'
 
 const app = await createApp({
   controllers,
-  middleware: [AuditHeader, rateLimit()], // AuditHeader first, and only here
+  middleware: [AuditHeader, compress()], // AuditHeader first, and only here
   plugins: [audit()],
 })
 ```
@@ -194,6 +217,45 @@ const app = await createApp({
 The comparison is by identity. So export the class or the function the plugin uses, and
 when the plugin makes its middleware in a function (`cors()` returns a new one each
 time), make it once and export that one.
+
+## Steps of a route
+
+Middleware runs for every request. What a plugin does for some routes only, or behind their
+guards, it returns from `route`, which is asked about each row of the route table at boot. A
+route it returns nothing for is built as if the plugin were not there:
+
+```ts
+import { createDecorator, type Plugin } from 'hinojs'
+
+export const Audited = createDecorator<string>()
+
+export function audit(): Plugin {
+  return {
+    name: 'audit',
+    route(route, app) {
+      const action = route.metadata.get(Audited.KEY)
+      if (action === undefined) return undefined
+      return {
+        before: async (c, next) => {
+          await next()
+          app.logger.info('audited', { action, status: c.res.status })
+        },
+        afterGuards: (c) => {}, // throw to refuse the request
+        problems: { 429: 'Too many requests' }, // for the OpenAPI document
+      }
+    },
+  }
+}
+```
+
+- **`before`** is Hono middleware in front of the route's own: `@Use()`, the body limit and
+  the guards. It sees the requests that a guard refuses.
+- **`afterGuards`** runs once the guards have let the request pass, before validation.
+- The plugin is asked for each mounted router too, and with `guardUnknownPaths` for each
+  place where guards answer for paths without a route. Such a row has the method `ALL` and
+  the `handlerName` `(mounted router)` or `(no route)`.
+
+It is not a guard: `requireGuards` and `route.guards` do not see it.
 
 ## Mounted routers
 

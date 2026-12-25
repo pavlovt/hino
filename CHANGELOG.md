@@ -2,6 +2,29 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.30.0
+
+Rate limiting, the client's address, and API keys with brace-auth. Nothing that worked changes.
+
+- `hinojs/rate-limit`: the plugin `rateLimit({ limit, window })` limits every route, mounted
+  routers and better-auth's routes included, and `@RateLimit()` gives a controller or a route
+  a limit of its own, or none. Counts are in memory, or shared through `redisStore(redis)`. One
+  request too many is a `429` problem document with `Retry-After` and the `RateLimit` headers,
+  and the OpenAPI document lists it. See the new guide, Rate limiting.
+- With a `key` function, the `401`s of guards are counted by address, and an address that has
+  used them up gets `429` in front of the guards. `refusals` sets that limit and the statuses
+  that count, or turns it off.
+- `createApp({ trustProxy })` and `clientAddress(c)`: the address of the client, also behind
+  proxies. Without `trustProxy` no forwarding header is believed.
+- `@RateLimit()` in an app without the plugin stops the boot.
+- `braceAuthPlugin({ apiKeys: true })` takes brace-auth's API keys beside its sessions, and
+  `apiKeyOf(c)` gives the key's record. The integration is tried with brace-auth 0.6.0, and
+  `problems: true` has words for `last_sign_in`, `no_account`, `oauth_failed` and
+  `oauth_unavailable`.
+- For plugins: `route()` runs steps for single routes, `readsAddress` keeps the address of a
+  client that has gone, and `needsPlugin()` stops the boot when a decorator's plugin is
+  missing. `execute` of an MCP tool takes `from`, the request it is called for.
+
 ## 0.29.0
 
 `hinojs/brace-auth` takes brace-auth 0.5, which runs on Postgres and MySQL beside SQLite and so

@@ -9,7 +9,7 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 - [Getting started](getting-started.md): Hino adds structure to a Hono app: controllers, services, validation, guards and lifecycle. The result is still a plain Hono instance, so every Hono middleware, helper and deployment guide keeps…
 - [Coming from Nest](coming-from-nest.md): Hino keeps Nest's names where the idea is the same, and differs where standard decorators or Hono make another shape better. This page lists both. Hino for agents has the same differences as…
 - [Hino for agents](for-agents.md): This page is for a coding agent, and for anyone who knows Nest well. Hino uses Nest's names (@Controller, @Injectable, @UseGuards), so code written from Nest habit looks right and fails. Each…
-- [Examples](examples.md): Hino comes with 25 small apps, one per feature, in examples. Each is complete, type-checked and tested with the package, so it matches the version it comes with. They are in the npm package too,…
+- [Examples](examples.md): Hino comes with 26 small apps, one per feature, in examples. Each is complete, type-checked and tested with the package, so it matches the version it comes with. They are in the npm package too,…
 
 ## Guides
 
@@ -22,6 +22,7 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 - [Sign-in with brace-auth](brace-auth.md): brace-auth keeps accounts, passwords, sessions, two-factor login, invites, passkeys and sign-in with providers in SQLite, Postgres or MySQL, and has Hono routers for them. hinojs/brace-auth puts…
 - [Errors](errors.md): This page is about API routes. An error on a page, a route with @Render(), is shown as a page: see Views.
 - [Middleware](middleware.md): Hino builds no CORS, CSRF protection, security headers, compression, ETag, time limits or token checks, and it will not. Hono has middleware for all of them, and Hino attaches any Hono middleware…
+- [Rate limiting](rate-limiting.md): Hono has no rate limiter. The rateLimit() plugin of hinojs/rate-limit limits how many requests one client may send, and clientAddress(c) says which client that is, also behind a proxy.
 - [Streaming](streaming.md): A route with @Sse() answers with a stream of server-sent events: the text of a language model as it is written, progress of a long job, a feed of changes.
 - [Views: pages with BraceML](views.md): A route can answer with a page. @Render('home') makes the handler's result the data of a view, and the response the view's HTML. The views are BraceML templates, through the braceml() plugin.
 - [MCP: routes as tools for AI agents](mcp.md): An AI agent can call your routes as tools. @Tool() marks a route, and the mcp() plugin serves the marked routes over the Model Context Protocol (MCP), which agents such as Claude speak.
@@ -67,6 +68,7 @@ One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test
 - [openapi](../examples/openapi/app.ts): OpenAPI: the API description is generated from the routes' schemas, with a Swagger UI page.
 - [plugin](../examples/plugin/app.ts): A plugin of your own: a decorator, a plugin that collects the decorated methods, an event the application can listen to, a middleware, an error mapper, and a clean stop.
 - [queues](../examples/queues/app.ts): Queues: the handler stores a job and answers, and a consumer runs the job afterwards, with retries.
+- [rate-limiting](../examples/rate-limiting/app.ts): Rate limiting: a default limit for the whole app, a stricter one for signing in, none for a status route, and signed-in callers counted by user and not by address.
 - [repository](../examples/repository/app.ts): Repositories: hinojs/drizzle, a layer over Drizzle. A service extends Repository('users') and has findMany, getById, insert, paginate and the rest for that table, a transaction reaches every repository without a tx argument, and the database's errors and a page have a contract. A note has a version, so two edits of it cannot undo each other.
 - [site](../examples/site/app.ts): Pages: server-rendered HTML with BraceML views, beside a JSON API in the same app.
 - [streaming](../examples/streaming/app.ts): Streaming: a route that sends server-sent events, for text that arrives piece by piece or the progress of long work.

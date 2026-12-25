@@ -90,6 +90,8 @@ const response = await app.request('/users/1') // no server needed
   `mapError` function for the errors your own services throw.
 - **Middleware that can inject.** Any Hono middleware works with `@Use()`; a class with
   `use(c, next)` gets services the way a guard does.
+- **Rate limiting.** `rateLimit()` and `@RateLimit()`, counted in memory or Redis, by address
+  or by caller, and `clientAddress(c)`, which believes only the proxies you name.
 - **Streaming.** `@Sse()` turns an async generator into server-sent events, with an abort
   signal for a client that left and for shutdown.
 - **Pages.** `@Render('home')` makes a route a server-rendered page from a

@@ -32,6 +32,7 @@ const app = await createApp({
 | `400` response | added when the route validates anything |
 | `413` response | added when the route has a body limit |
 | `415` response | added when the route has a `body` schema |
+| `429` response | added when the route has a [rate limit](rate-limiting.md) |
 | `403` response | added when the route has guards |
 | `401` response and `security` | added to guarded routes when you pass `security` |
 | | a status that the route declares in `responses` keeps its own schema |

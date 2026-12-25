@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import type { Logger } from '../logger.js'
+import { isLogged } from './logged.js'
 
 /** An RFC 9457 problem document. */
 export interface ProblemDetails {
@@ -236,7 +237,7 @@ export function resolveError(
     }
   }
   if (error instanceof HttpException) {
-    if (error.status >= 500) {
+    if (error.status >= 500 && !isLogged(error)) {
       logger.forRequest(c).error(error.message, { error, method: c.req.method, path: c.req.path })
     }
     return { problem: error.getResponse(), headers: error.headers, error }

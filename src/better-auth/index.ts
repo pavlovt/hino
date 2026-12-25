@@ -87,6 +87,20 @@ const sendRenewed: MiddlewareHandler = async (c, next) => {
   c.res = response
 }
 
+/** Answers what another plugin refuses here, such as a rate limit, as better-auth does its own errors. */
+const inItsShape =
+  (step: MiddlewareHandler): MiddlewareHandler =>
+  async (c, next) => {
+    try {
+      return await step(c, next)
+    } catch (error) {
+      if (!(error instanceof HttpException)) throw error
+      const { title, detail } = error.getResponse()
+      const code = title.toUpperCase().replaceAll(' ', '_')
+      return c.json({ message: detail ?? title, code }, error.status as 429, error.headers)
+    }
+  }
+
 /** `user.role` as better-auth's admin plugin stores it: one role, or several with commas. */
 function rolesOfUser(session: unknown): readonly string[] {
   const role = (session as { user?: { role?: unknown } }).user?.role
@@ -149,17 +163,19 @@ export function betterAuthPlugin<A extends BetterAuthInstance>(options: BetterAu
       const path = `${basePath.replace(/\/+$/, '')}/*`
       // Outside the application's prefix, guards and route table: better-auth's client and
       // its callback URLs are built from this path, and its routes decide access themselves.
-      const serve = (c: Context) => instance.handler(c.req.raw)
-      if (maxBody === false) app.hono.on(['GET', 'POST'], path, serve)
-      else {
+      const handlers: MiddlewareHandler[] = app._stepsAt(basePath).map(inItsShape)
+      if (maxBody !== false) {
         const limit = bodyLimit({
           maxSize: maxBody,
           // In the shape of better-auth's own errors, which its client reads.
           onError: (c) =>
             c.json({ message: 'The request body is too large', code: 'PAYLOAD_TOO_LARGE' }, 413),
         })
-        app.hono.on(['GET', 'POST'], path, limit, serve)
+        handlers.push(limit)
       }
+      app.hono.on(['GET', 'POST'], path, ...(handlers as [MiddlewareHandler]), (c: Context) =>
+        instance.handler(c.req.raw),
+      )
       app.logger.info('better-auth routes', { path })
     },
     // A service calls `auth.api.banUser()` and writes no `try`: what better-auth refuses is

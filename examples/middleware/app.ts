@@ -4,9 +4,9 @@
  *
  * Guide: docs/middleware.md
  *
- * Not like Nest: no `@nestjs/throttler`, `helmet` or `app.enableCors()`, and no
- * `configure(consumer)` in a module. Hino builds none of these: Hono has the middleware,
- * and `@Use()` or `createApp({ middleware })` attaches it. An interceptor becomes a
+ * Not like Nest: no `helmet` or `app.enableCors()`, and no `configure(consumer)` in a
+ * module. Hino builds none of these: Hono has the middleware, and `@Use()` or
+ * `createApp({ middleware })` attaches it. An interceptor becomes a
  * middleware class with `use(c, next)`.
  */
 import {

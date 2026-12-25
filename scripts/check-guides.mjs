@@ -33,6 +33,7 @@ const MODULES = [
   { from: 'hinojs/events' },
   { from: 'hinojs/queue' },
   { from: 'hinojs/openapi' },
+  { from: 'hinojs/rate-limit' },
   { from: 'hinojs/client' },
   { from: 'hinojs/drizzle' },
   { from: 'hinojs/drizzle/zod' },

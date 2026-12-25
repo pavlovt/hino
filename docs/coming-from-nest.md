@@ -75,7 +75,8 @@ factories, replacements, and classes that must exist even though nothing injects
 | Nest | Hino |
 |---|---|
 | `ValidationPipe`, `ParseIntPipe` | the route's schemas |
-| `helmet`, `app.enableCors()`, `@nestjs/throttler` | Hono's middleware: see [Middleware](middleware.md) |
+| `helmet`, `app.enableCors()` | Hono's middleware: see [Middleware](middleware.md) |
+| `@nestjs/throttler`, `@Throttle()`, `@SkipThrottle()` | the `rateLimit()` plugin, `@RateLimit()` and `@RateLimit(false)`: see [Rate limiting](rate-limiting.md) |
 | Interceptors | middleware with `@Use()`: a Hono function, or a class with `use(c, next)` that can `inject()` |
 | `ClassSerializerInterceptor` | the route's `response` schema |
 | Exception filters | every error is rendered as `application/problem+json`; `createApp({ mapError })` turns your own errors into HTTP errors |

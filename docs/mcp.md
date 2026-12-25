@@ -61,7 +61,8 @@ applies to the tool, and nothing is written twice:
 - the route's **schemas** check the arguments,
 - its **guards** and **middleware** run, and `requireGuards` covers it,
 - its **`response` schema** filters what goes back,
-- its **errors** are the same [problem documents](errors.md).
+- its **errors** are the same [problem documents](errors.md),
+- its [**rate limit**](rate-limiting.md) counts the call, for the client that sent it.
 
 Nothing is a tool by default. A route without `@Tool()` is not listed and cannot be
 called.
@@ -205,7 +206,9 @@ const result = await search!.execute({ status: 'open' }, { headers: { authorizat
 ```
 
 The second argument of `execute` takes `headers` for the request to the route, a `signal`
-that stops it, and `env`, the runtime's bindings for a route that reads `c.env`.
+that stops it, and `env`, the runtime's bindings for a route that reads `c.env`. In a handler,
+`from: c` says which request the call is made for: `clientAddress()` in the route and a rate
+limit then see that request's client.
 
 `name`, `description` and `inputSchema` are what an LLM API takes as a tool definition. With
 the tool runner of the Claude SDK (`@anthropic-ai/sdk`):

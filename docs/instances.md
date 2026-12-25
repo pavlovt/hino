@@ -12,14 +12,16 @@ lists what each instance has for itself, and what to do when that is not what yo
 | `@Cron()` | runs on both | [`{ lock: true }`](#a-cron-job-that-one-instance-runs) and a lock they share |
 | `@Interval()`, `@Timeout()` | run on both | right for work on the process itself; for the rest, a cron expression with a lock |
 | `emit` | reaches the listeners of the instance that emitted | [`broadcast`](#an-event-for-every-instance) and a transport |
+| the count of a rate limit | each counts for itself, so two allow twice the limit | [`redisStore(redis)`](rate-limiting.md#more-than-one-instance) |
 | the queue in memory | each has its own, and loses it when it stops | [`bullmq()`](queues.md#bullmq) |
 | an `@Sse()` stream | open on the instance that got the request | `broadcast` the event, and let each instance write to its own streams |
 | a health endpoint | each answers for itself | nothing |
 
 ## One Redis connection
 
-The lock and the transport below take the Redis client the app already has. They use
-[ioredis](https://github.com/redis/ioredis), the client BullMQ uses:
+The lock and the transport below, and the store of a
+[rate limit](rate-limiting.md#more-than-one-instance), take the Redis client the app already
+has. They use [ioredis](https://github.com/redis/ioredis), the client BullMQ uses:
 
 ```powershell
 pnpm add ioredis
@@ -28,6 +30,7 @@ pnpm add ioredis
 ```ts
 import { createApp } from 'hinojs'
 import { events, redisTransport } from 'hinojs/events'
+import { rateLimit, redisStore } from 'hinojs/rate-limit'
 import { redisLock, schedule } from 'hinojs/schedule'
 import { Redis } from 'ioredis'
 
@@ -40,6 +43,7 @@ const app = await createApp({
     { name: 'redis', stop: async () => void (await redis.quit()) },
     schedule({ lock: redisLock(redis) }),
     events({ transport: redisTransport(redis) }),
+    rateLimit({ limit: 100, window: 60_000, store: redisStore(redis) }),
   ],
 })
 ```
@@ -49,9 +53,10 @@ The app made the connection, so the app closes it: that is the first plugin. Wit
 `{ maxRetriesPerRequest: null }` then, which BullMQ asks for.
 
 Two different apps on one Redis must not share keys or a channel:
-`redisLock(redis, { prefix: 'shop:lock:' })` and
-`redisTransport(redis, { channel: 'shop:events' })`. The defaults are `hino:lock:` and
-`hino:events`.
+`redisLock(redis, { prefix: 'shop:lock:' })`,
+`redisTransport(redis, { channel: 'shop:events' })` and
+`redisStore(redis, { prefix: 'shop:rate-limit:' })`. The defaults are `hino:lock:`,
+`hino:events` and `hino:rate-limit:`.
 
 ## A cron job that one instance runs
 

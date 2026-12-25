@@ -147,6 +147,22 @@ answered `403` with the code `cross_site`.
 - An API that pages of another origin are meant to call lists them: `cookieSession({ origins })`.
 - With bearer sessions there is nothing to check, and the plugin adds no middleware.
 
+## Limits per address
+
+brace-auth limits logins, sign-ups and links by the client's address too, but only when the
+application tells it the address. Without `addressOf` most of those limits are skipped, and
+what is left is the limit per email. Give it Hino's address:
+
+```ts no-check
+import { clientAddress, createApp } from 'hinojs'
+
+createAuth(db, { /* ... */ addressOf: (c) => clientAddress(c) ?? null })
+createApp({ trustProxy: 1, plugins }) // behind one proxy; leave `trustProxy` out without one
+```
+
+Do not read `X-Forwarded-For` yourself: its first entry is whatever the client sent. See
+[Rate limiting](rate-limiting.md) for `trustProxy`, and for limits on your own routes.
+
 ## The shape of a refusal
 
 brace-auth answers `{ "error": "invalid_credentials" }`. Hino answers a problem document. An

@@ -26,6 +26,7 @@ for a coding agent.
 - [Sign-in with brace-auth](brace-auth.md)
 - [Errors](errors.md)
 - [Middleware](middleware.md)
+- [Rate limiting](rate-limiting.md)
 - [Streaming](streaming.md)
 - [Views: pages with BraceML](views.md)
 - [MCP: routes as tools for AI agents](mcp.md)

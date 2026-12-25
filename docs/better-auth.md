@@ -261,6 +261,10 @@ to know:
 - It counts in memory, so for one process. With [more than one instance](instances.md) give
   it a `rateLimit.storage`.
 
+The app's own [`rateLimit()`](rate-limiting.md) counts requests to better-auth's routes too,
+under its default limit, and answers there in the shape of better-auth's own errors. Leave
+them out with its `skip` option if better-auth's is enough.
+
 ## OpenAPI
 
 better-auth's routes are not in Hino's OpenAPI document. For the application's own routes,

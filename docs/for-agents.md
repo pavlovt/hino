@@ -22,8 +22,9 @@ the code to write. The errors quoted here are tested, so they are the ones you w
 8. No `experimentalDecorators` and no `emitDecoratorMetadata` in `tsconfig.json`, and no
    `reflect-metadata`.
 9. No `@ApiProperty()` DTOs. The OpenAPI document comes from the route's schemas.
-10. No `helmet`, `@nestjs/throttler`, `app.enableCors()` or Passport. Hono has the
-    middleware: see [Middleware](middleware.md).
+10. No `helmet`, `app.enableCors()` or Passport. Hono has the middleware: see
+    [Middleware](middleware.md). For `@nestjs/throttler`, `rateLimit()` from
+    `hinojs/rate-limit`.
 11. A handler that returns nothing answers `204`, not `200`.
 12. Errors are `application/problem+json`, not `{ statusCode, message }`.
 
@@ -457,7 +458,9 @@ transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md
 | an MCP server module, or a second set of handlers for an agent | `@Tool()` on the route and the `mcp()` plugin from `hinojs/mcp` ([MCP](mcp.md)) |
 | `@Sse()` that returns an Observable | `@Sse()` on an async generator ([Streaming](streaming.md)) |
 | `NestFactory.create(AppModule)`, `app.listen(3000)` | `createApp({ controllers })`, `listen(app, { port: 3000 })` from `hinojs/node` |
-| `helmet`, `app.enableCors()`, `@nestjs/throttler`, `compression` | Hono middleware ([Middleware](middleware.md)) |
+| `helmet`, `app.enableCors()`, `compression` | Hono middleware ([Middleware](middleware.md)) |
+| `ThrottlerModule.forRoot()` with `ThrottlerGuard`, `@Throttle()`, `@SkipThrottle()`, `getTracker()` | the `rateLimit({ limit, window, key })` plugin, `@RateLimit({ limit, window })` and `@RateLimit(false)` from `hinojs/rate-limit` ([Rate limiting](rate-limiting.md)) |
+| `app.set('trust proxy', 1)`, `req.ip` | `createApp({ trustProxy: 1 })`, `clientAddress(c)` ([Rate limiting](rate-limiting.md#the-clients-address)) |
 | a dynamic module (`forRoot()`), `DiscoveryService`, `OnModuleInit` in a library | a plugin: an object with `providers`, `controllers`, `setup`, `start`, `stop` ([Writing a plugin](plugins.md)) |
 | several `@Catch()` filters | `mapError: [a, b]`, and a plugin's own `mapError` ([Errors](errors.md#errors-of-your-own)) |
 | `forwardRef(() => OrderService)`, `ModuleRef.get()` for a cycle | `private orders = inject.lazy(OrderService)`, then `this.orders()` ([Dependency injection](dependency-injection.md#two-services-that-need-each-other)) |

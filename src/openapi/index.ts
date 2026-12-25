@@ -443,6 +443,9 @@ export function createOpenApiDocument(
       if (security?.length) responses[401] ??= problem('Not authenticated')
       responses[403] ??= problem('Not allowed')
     }
+    for (const [status, description] of Object.entries(route.problems ?? {})) {
+      responses[status] ??= problem(description)
+    }
     const declared = [
       ...(getClassMeta(controller, RESPONSES) ?? []),
       ...(getMemberMeta(controller, route.handlerName, RESPONSES) ?? []),

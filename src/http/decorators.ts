@@ -48,6 +48,9 @@ export const BODY_LIMIT = createMetaKey<number>('bodyLimit')
 export const VERSION = createMetaKey<string | string[]>('version')
 export const CUSTOM = createMetaKey<Map<unknown, unknown>>('custom')
 
+/** What a decorated class or method needs: the names of plugins, each with what to say when it is missing. */
+export const NEEDS_PLUGIN = createMetaKey<ReadonlyMap<string, string | false>>('needsPlugin')
+
 /** Metadata key set by `@Public()`. */
 export const IS_PUBLIC_KEY = 'hino:public'
 /** Metadata key set by `@Roles()`. */
@@ -77,6 +80,15 @@ function update<T>(context: Target, key: MetaKey<T>, change: (current: T | undef
 
 function classOrMethod(apply: (context: Target) => void): ClassOrMethodDecorator {
   return ((_value: unknown, context: Target) => apply(context)) as ClassOrMethodDecorator
+}
+
+/**
+ * For a decorator that means nothing without its plugin, and must not be ignored without a
+ * word: an app whose controllers have it, and whose `plugins` have none named `plugin`, does
+ * not start. `why` names the decorator and what to add. `false` takes the need back.
+ */
+export function needsPlugin(context: Target, plugin: string, why: string | false): void {
+  update(context, NEEDS_PLUGIN, (current) => new Map(current).set(plugin, why))
 }
 
 /** Decorators run bottom-up, so new values go in front to keep the order they are written in. */

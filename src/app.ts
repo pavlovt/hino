@@ -2,6 +2,7 @@ import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { matchedRoutes } from 'hono/route'
 import { Container, type Provider } from './di/container.js'
 import { type InjectionToken, Scope } from './di/tokens.js'
+import { arrive, compileTrust, type TrustProxy } from './http/client-address.js'
 import { CONTROLLER } from './http/decorators.js'
 import {
   type ErrorMapper,
@@ -16,6 +17,7 @@ import { compileMiddleware, endingRequest, type MiddlewareLike } from './http/mi
 import { scopeFor } from './http/request-scope.js'
 import {
   assertGuarded,
+  assertPlugins,
   assertUniqueRoutes,
   buildHandlers,
   claimHandlers,
@@ -26,6 +28,7 @@ import {
   onlyForVersion,
   placeRoute,
   type RouteInfo,
+  type RouteSteps,
   type Versioning,
   versionReader,
 } from './http/router.js'
@@ -82,6 +85,19 @@ export interface Plugin {
    * in the order of `plugins`.
    */
   mapError?: ErrorMapper | ErrorMapper[]
+  /**
+   * Asked once for each route at boot, before anything is created: what the plugin runs for the
+   * route's requests, in front of its middleware and guards or behind its guards. Return
+   * nothing for a route the plugin leaves alone. It is asked for a mounted router too, and with
+   * `guardUnknownPaths` for each place whose guards are asked there: such a row has the method
+   * `ALL` and a `handlerName` in parentheses, `(mounted router)` or `(no route)`.
+   */
+  route?(route: RouteInfo, app: App): RouteSteps | undefined
+  /**
+   * The plugin calls `clientAddress()`: the app then notes the other end of the connection when
+   * a request arrives, since a client that has gone has no address any more.
+   */
+  readsAddress?: boolean
   /** Runs once all singletons exist and routes are registered, before bootstrap hooks. */
   setup?(app: App): void | Promise<void>
   /** Runs after bootstrap hooks: start timers and consumers here. */
@@ -140,6 +156,13 @@ export interface AppOptions {
    * every path under it, and does not learn from the answers which routes exist.
    */
   guardUnknownPaths?: boolean
+  /**
+   * The proxies in front of the app, for {@link clientAddress}: how many there are, or a list
+   * of their addresses and CIDR ranges. `X-Forwarded-For` is read only past these. Default:
+   * none, and the header is ignored, because anyone can send it. An instance given in `hono`
+   * must not have routes or middleware yet: they would run before the proxies are known.
+   */
+  trustProxy?: TrustProxy
   /** Pass results through the route's `response` schema. Default `true`. */
   validateResponses?: boolean
   /**
@@ -245,6 +268,7 @@ export class App {
   #closing: Promise<void> | undefined
   #shuttingDown = false
   #healthTimeout = 5_000
+  #stepsAt: (path: string) => MiddlewareHandler[] = () => []
   readonly #claims: Array<(cls: Class) => string | undefined> = []
 
   /** @internal Use {@link createApp}. */
@@ -396,6 +420,19 @@ export class App {
   }
 
   /** @internal */
+  _setStepsAt(stepsAt: (path: string) => MiddlewareHandler[]): void {
+    this.#stepsAt = stepsAt
+  }
+
+  /**
+   * @internal What the plugins run in front of a mounted router at `path`, for a plugin that
+   * adds such routes to `app.hono` itself, in `setup`.
+   */
+  _stepsAt(path: string): MiddlewareHandler[] {
+    return this.#stepsAt(path)
+  }
+
+  /** @internal */
   _setHealthTimeout(ms: number): void {
     this.#healthTimeout = ms
   }
@@ -538,7 +575,30 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     bodyLimit: options.bodyLimit,
     versioning,
   }
-  const routes = controllers.flatMap((controller) => collectRoutes(controller, settings))
+  const trust = compileTrust(options.trustProxy)
+  // What is on the instance already runs in front of everything Hino adds, and would take the
+  // proxy for the client.
+  if (trust && hono.routes.length > 0) {
+    throw new Error(
+      'hino: `trustProxy` is set, and the Hono instance in `hono` already has routes or middleware ' +
+        `(${hono.routes[0]!.method} ${hono.routes[0]!.path}). They would run before the app, where clientAddress() is the ` +
+        "proxy's address. Add them to `app.hono` after createApp, or give them in `middleware` and `mount`.",
+    )
+  }
+  assertPlugins(controllers, new Set(plugins.map((plugin) => plugin.name)))
+  // What the plugins run for a route, asked now, so that a route without any is built as if
+  // there were no plugins.
+  const stepsOf = (route: RouteInfo) => plugins.flatMap((plugin) => plugin.route?.(route, app) ?? [])
+  const routeSteps = new Map<RouteInfo, RouteSteps[]>()
+  const routes = controllers
+    .flatMap((controller) => collectRoutes(controller, settings))
+    .map((collected) => {
+      const steps = stepsOf(collected)
+      if (steps.length === 0) return collected
+      const route = { ...collected, problems: Object.assign({}, ...steps.map((step) => step.problems)) }
+      routeSteps.set(route, steps)
+      return route
+    })
   assertUniqueRoutes(routes)
   if (options.requireGuards) assertGuarded(routes)
   app._setRoutes(routes)
@@ -646,6 +706,14 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
         })
       })
     }
+    if (trust || plugins.some((plugin) => plugin.readsAddress)) {
+      // The first of all: the access log's `skip` may ask for the address, and after anything
+      // that waits the client may have gone.
+      middleware.unshift((c, next) => {
+        arrive(c, trust)
+        return next()
+      })
+    }
     if (middleware.length > 0) {
       app._owning(() => hono.use(endingRequest(middleware[0]!, logger), ...middleware.slice(1)))
     }
@@ -698,12 +766,19 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
           ...routes.filter((route) => route.version === undefined && versioned.has(key(route))),
         ]
       : routes
-    // A guard in front of something that is not a controller's handler. The request scope
-    // ends after it and what follows, unless the app's middleware ends it already.
-    const guarding = (place: RouteInfo): MiddlewareHandler => {
-      const guard = guardsAsMiddleware(place, container)
-      return deps.endsOutside ? guard : endingRequest(guard, logger)
+    // The guards in front of something that is not a controller's handler, with what the
+    // plugins run there. The request scope ends after the first and what follows, unless the
+    // app's middleware ends it already.
+    const guarding = (place: RouteInfo): MiddlewareHandler[] => {
+      const steps = stepsOf(place)
+      const handlers = steps.flatMap((step) => step.before ?? [])
+      if (place.guards.length > 0 || steps.some((step) => step.afterGuards)) {
+        handlers.push(guardsAsMiddleware(place, container, steps))
+      }
+      if (!deps.endsOutside && handlers.length > 0) handlers[0] = endingRequest(handlers[0]!, logger)
+      return handlers
     }
+    app._setStepsAt((path) => guarding(placeRoute(path, NoController, [], '(mounted router)')))
     // A router that is a function is made now: the singletons exist, so it can inject.
     const routers: Hono<any, any, any>[] = []
     for (const mount of mounts) {
@@ -718,11 +793,9 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     app._setMounts(
       mounts.map((mount, index) =>
         app._owning(() => {
-          if (mount.guards.length > 0) {
-            const guard = guarding(placeRoute(mount.path, NoController, mount.guards, '(mounted router)'))
-            // Hono's `/auth/*` is also the path `/auth` itself.
-            hono.use(joinPath(mount.path, '*'), guard)
-          }
+          const guards = guarding(placeRoute(mount.path, NoController, mount.guards, '(mounted router)'))
+          // Hono's `/auth/*` is also the path `/auth` itself.
+          if (guards.length > 0) hono.use(joinPath(mount.path, '*'), ...guards)
           const first = hono.routes.length
           hono.route(mount.path, routers[index]!)
           return {
@@ -739,7 +812,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     )
     const addRoutes = () => {
       for (const route of ordered) {
-        const built = buildHandlers(route, deps)
+        const built = buildHandlers(route, deps, routeSteps.get(route))
         const handlers =
           readVersion && route.version !== undefined
             ? onlyForVersion(built, route.version, readVersion)
@@ -759,19 +832,20 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       // After every route, so only a request that none of them answered comes here. The most
       // specific place asks its guards; then the request goes on to whatever is registered
       // later, or to the 404.
-      const asked = new WeakSet<Request>()
+      const asked = new WeakMap<Request, RouteInfo>()
       const places = controllers.flatMap((controller) => controllerPlaces(controller, routes, settings))
       if (settings.guards.length > 0) {
         places.push(placeRoute(joinPath(settings.prefix), NoController, settings.guards, '(no route)'))
       }
       for (const place of places.sort((a, b) => b.path.length - a.path.length)) {
-        const guard = guarding(place)
-        const once: MiddlewareHandler = (c, next) => {
-          if (asked.has(c.req.raw)) return next()
-          asked.add(c.req.raw)
-          return guard(c, next)
-        }
-        hono.use(place.path === '/' ? '*' : joinPath(place.path, '*'), once)
+        const once = guarding(place).map(
+          (handler): MiddlewareHandler =>
+            (c, next) => {
+              if (!asked.has(c.req.raw)) asked.set(c.req.raw, place)
+              return asked.get(c.req.raw) === place ? handler(c, next) : next()
+            },
+        )
+        hono.use(place.path === '/' ? '*' : joinPath(place.path, '*'), ...once)
       }
     }
     app._owning(addRoutes)

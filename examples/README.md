@@ -46,6 +46,8 @@ npx tsx examples/controllers/main.ts
 | see a small project in several files, with a database and accounts   | [better-auth](better-auth/README.md)                |
 | add CORS, security headers or a request id                           | [middleware](middleware/app.ts)                     |
 | write middleware that uses a service (Nest's interceptor)            | [middleware](middleware/app.ts)                     |
+| limit how many requests a client may send                            | [rate-limiting](rate-limiting/app.ts)               |
+| know the client's address behind a proxy                             | [rate-limiting](rate-limiting/app.ts)               |
 | answer with an error                                                 | [errors](errors/app.ts)                             |
 | turn my own error classes into HTTP errors (Nest's exception filter) | [errors](errors/app.ts)                             |
 | read and check environment variables                                 | [config](config/app.ts)                             |
@@ -80,7 +82,7 @@ What each one shows, and what it needs to start, is in the guide
 
 `auth-jwt`, `basic-api`, `better-auth`, `client`, `config`, `controllers`, `dependency-injection`,
 `drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `mcp`, `middleware`, `openapi`, `plugin`,
-`queues`, `repository`, `site`, `streaming`, `testing`, `validation`, `versioning`.
+`queues`, `rate-limiting`, `repository`, `site`, `streaming`, `testing`, `validation`, `versioning`.
 
 `site` has a `views` folder with its BraceML files beside the three.
 

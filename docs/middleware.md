@@ -4,7 +4,8 @@ Hino builds no CORS, CSRF protection, security headers, compression, ETag, time 
 token checks, and it will not. Hono has middleware for all of them, and Hino attaches any
 Hono middleware to the app, to a controller or to one route. Do not look for a Nest
 package (`helmet`, `@nestjs/throttler`, `app.enableCors()`, Passport): look in the table
-below.
+below. What Hono does not have is a rate limiter: that one is
+[Hino's own](rate-limiting.md).
 
 ## Where middleware goes
 
@@ -131,20 +132,19 @@ The size of a request body needs no middleware: `createApp({ bodyLimit })` and
 | Request id | `requestId()` from `hono/request-id` | app | read it with `c.get('requestId')` |
 | Access log | none: `createApp({ accessLog: true })` | app | JSON lines with the request id; see [Logging](lifecycle.md#access-log) |
 | Body size limit | none: `createApp({ bodyLimit })` and `@BodyLimit()` | app, controller or route | see [Body size](validation.md#body-size) |
+| Rate limit | none: `rateLimit()` from `hinojs/rate-limit` and `@RateLimit()` | app, controller or route | a plugin, not middleware: see [Rate limiting](rate-limiting.md) |
 | Time limit | `timeout(ms)` from `hono/timeout` | controller or route | answers `504` |
 | Compression | `compress()` from `hono/compress` | app | |
 | ETag | `etag()` from `hono/etag` | controller or route | for `GET` routes |
 | JWT | none: `jwtAuth()` from `hinojs/auth/jwt` | app | an authenticator, not middleware: see [Authentication](auth.md). For keys from a JWKS URL, its `jwks` option: see [Tokens of an identity provider](auth.md#tokens-of-an-identity-provider) |
 | Fixed token or password | `bearerAuth()` from `hono/bearer-auth`, `basicAuth()` from `hono/basic-auth` | controller or route | enough for an admin page or the API docs page |
-| Allow or deny addresses | `ipRestriction()` from `hono/ip-restriction` | app or controller | needs `getConnInfo` from `@hono/node-server/conninfo` |
+| Allow or deny addresses | `ipRestriction()` from `hono/ip-restriction` | app or controller | takes `getConnInfo` from `@hono/node-server/conninfo`; behind a proxy, `(c) => clientAddress(c) ?? ''` with [`trustProxy`](rate-limiting.md#the-clients-address) |
 | `Server-Timing` header | `timing()` from `hono/timing` | app | |
 | One of several, or all but some paths | `some()`, `every()`, `except()` from `hono/combine` | anywhere | |
 | The context outside a handler | `contextStorage()` from `hono/context-storage` | app | uses `AsyncLocalStorage`; Hino itself does not |
 
-Two needs have no answer in Hono on Node:
+One need has no answer in Hono on Node:
 
-- **Rate limiting.** Hono has no rate limiter. A third-party one such as
-  `hono-rate-limiter` attaches the same way; it has not been tried with Hino.
 - **Response caching.** `cache()` from `hono/cache` uses the Cache API
   (`globalThis.caches`), which Node does not have, so on Node it does nothing. Send
   `Cache-Control` with `@Header()` and add `etag()`.
