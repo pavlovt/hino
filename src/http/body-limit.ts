@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import { keepAddress } from './client-address.js'
+import { discard } from './discard.js'
 import { PayloadTooLargeException } from './exceptions.js'
 
 /** What `createApp({ bodyLimit })` is when the app does not say: 1 MiB. */
@@ -80,7 +81,7 @@ function count(
         if (size <= max) return controller.enqueue(value)
         const error = tooLarge()
         EXCEEDED.set(c, error)
-        reader.cancel(error).catch(() => {})
+        void discard(reader)
         throw error
       },
       cancel: (reason) => reader.cancel(reason),

@@ -5,6 +5,7 @@
 import type { Readable } from 'node:stream'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
+import { discard } from '../http/discard.js'
 import {
   BadRequestException,
   HttpException,
@@ -117,12 +118,15 @@ export async function* uploadParts(
   let failure: { error: unknown } | undefined
   let wake = noop
 
-  /** The one way out before the end: the files, the connection and the iterator all learn of it. */
+  /**
+   * The one way out before the end: the files and the iterator learn of it, and what is left of
+   * the body is read and dropped.
+   */
   const fail = (error: unknown) => {
     if (ended || failure) return
     failure = { error }
     for (const file of open) file.destroy(error as Error)
-    reader.cancel(error).catch(noop)
+    void discard(reader)
     wake()
   }
   const add = (part: UploadPart) => {

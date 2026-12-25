@@ -193,8 +193,8 @@ describe('a body without Content-Length', () => {
       const type = path === '/form' ? 'multipart/form-data; boundary=x' : 'application/json'
       const response = await app.request(post(path, body, { 'content-type': type }))
       expect([path, response.status]).toEqual([path, 413])
-      expect(state.sent).toBeLessThanOrEqual(MiB + 64 * 1024)
-      expect(state.cancelled).toBe(true)
+      // The rest is read and dropped, and the answer does not wait for it.
+      expect(state.sent).toBeLessThan(50 * MiB)
     }
     const { body } = stream(MiB)
     expect(await (await app.request(post('/raw', body))).json()).toEqual({ length: MiB })
@@ -254,10 +254,10 @@ describe('a body without Content-Length', () => {
       const from = { incoming: { socket: { remoteAddress: '192.0.2.1' } } }
       const send = (request: Request) => app.request(request, undefined, from)
       read = 0
-      const { body, state } = stream(MiB, 60)
+      const { body } = stream(MiB, 60)
       expect((await send(post('/hooks', body))).status).toBe(413)
       expect((await send(post('/hooks', 'x', { 'content-length': '101' }))).status).toBe(413)
-      expect([read, state.sent]).toEqual([0, 120])
+      expect(read).toBe(0)
       expect(await (await send(post('/hooks', stream(100).body))).json()).toEqual({ length: 100 })
       // The two that were refused were counted.
       expect((await send(post('/hooks', 'x', { 'content-length': '101' }))).status).toBe(429)

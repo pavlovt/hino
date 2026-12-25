@@ -2,6 +2,13 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.31.1
+
+- A request that was answered before its body had arrived, by a handler that left the loop over
+  `uploadParts()` or by a `413`, no longer breaks the next request on the same connection. The
+  server closed the connection half a second after the answer. What is left of the body is now
+  read and dropped, up to 64 MiB.
+
 ## 0.31.0
 
 Safe uploads. **Breaking:** a body has a limit now.

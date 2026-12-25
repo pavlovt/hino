@@ -8,7 +8,7 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-25, at 0.31.0: every milestone from M0 to M26 is done except M18 (other
+Status on 2026-12-25, at 0.31.1: every milestone from M0 to M26 is done except M18 (other
 runtimes), which is not started and comes after v1. M27 and M28 are done; M29 to M36 are planned:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
@@ -58,7 +58,7 @@ The version follows the milestones:
 | 0.27.0 | `routeOf`, `guardUnknownPaths`, `mount`, `plainRoutes`, `gracefulShutdown` |
 | 0.28.0, 0.29.0 | `hinojs/brace-auth`, and routers in `mount` that are made at boot |
 | 0.30.0 | M27, and API keys in `hinojs/brace-auth` |
-| 0.31.0 | M28 |
+| 0.31.0, 0.31.1 | M28, and a fix for connections after an early answer |
 
 M21 has no version of its own.
 

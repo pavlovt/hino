@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { getRequestListener } from '@hono/node-server'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { Controller, createApp, Get, Injectable, type OnApplicationShutdown } from '../../src/index.js'
 import { gracefulShutdown } from '../../src/node/index.js'
 
@@ -14,6 +14,7 @@ afterEach(() => {
 })
 
 const events: string[] = []
+let asked = false
 
 @Injectable()
 class Store implements OnApplicationShutdown {
@@ -26,6 +27,7 @@ class Store implements OnApplicationShutdown {
 class Slow {
   @Get()
   async wait() {
+    asked = true
     await new Promise((done) => setTimeout(done, 150))
     events.push('answered')
     return { done: true }
@@ -54,7 +56,8 @@ test('gracefulShutdown() closes a server made by hand: requests in flight finish
   expect(await (await fetch(`${url}/`)).text()).toBe('a page')
 
   const pending = fetch(`${url}/api/slow`)
-  await new Promise((done) => setTimeout(done, 30))
+  // Not a fixed wait: on a slow machine the request is not there yet, and is cut off.
+  await vi.waitFor(() => expect(asked).toBe(true))
   const closing = close('SIGTERM')
   expect(close()).toBe(closing)
   expect(await (await pending).json()).toEqual({ done: true })

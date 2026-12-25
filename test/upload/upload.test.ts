@@ -4,7 +4,7 @@ import { listen } from 'hinojs/node'
 import { RateLimit, rateLimit } from 'hinojs/rate-limit'
 import { type UploadLimits, type UploadPart, uploadParts } from 'hinojs/upload'
 import type { Context } from 'hono'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 type BodyInit = NonNullable<RequestInit['body']>
 
@@ -347,8 +347,9 @@ describe('the end of an upload', () => {
     const { state, body } = endless()
     expect((await send(body)).status).toBe(413)
     expect(String(aborted)).toContain('may be 1048576 bytes at most')
-    expect(state.cancelled).toBe(true)
-    expect(state.sent).toBeLessThan(2 * MiB)
+    // Read and dropped for a while, so that the connection can be used again, and then broken off.
+    await vi.waitFor(() => expect(state.cancelled).toBe(true), 5000)
+    expect(state.sent).toBeLessThan(70 * MiB)
   })
 
   test('leaving the loop, or an error in it, closes the request', async () => {
@@ -361,7 +362,7 @@ describe('the end of an upload', () => {
       })
       const { state, body } = endless()
       expect((await send(body)).status).toBe(leave === 'throw' ? 500 : 204)
-      expect(state.cancelled).toBe(true)
+      await vi.waitFor(() => expect(state.cancelled).toBe(true), 5000)
     }
   })
 
@@ -530,6 +531,53 @@ describe('over HTTP', () => {
     }, {})
     const body = file('doc', 'a', 'abc') + file('more', 'b', 'x'.repeat(600 * KiB)) + END
     for (let i = 0; i < 3; i++) expect(await (await post(url, pieces(body, 32 * KiB))).json()).toBe(3)
+  })
+
+  test.each<[string, Partial<UploadLimits>, number | false, number]>([
+    ['an early answer', {}, false, 201],
+    ['a file over the limit', { maxFileSize: 1 }, false, 413],
+    ['a body over the limit', {}, 100 * KiB, 413],
+  ])('%s leaves the connection open for the next request', async (_name, limits, bodyLimit, status) => {
+    const { port } = await start(
+      async (parts) => {
+        for await (const part of parts) {
+          if (part.kind === 'file' && bodyLimit === false) return (await read(part.stream)).length
+          if (part.kind === 'file') await read(part.stream)
+        }
+      },
+      limits,
+      bodyLimit,
+    )
+    // Not `fetch`: it closes the connection itself when an answer comes early.
+    const socket = connect(port, '127.0.0.1')
+    let answers = ''
+    let closed = false
+    socket.on('data', (chunk) => {
+      answers += chunk
+    })
+    socket.on('close', () => {
+      closed = true
+    })
+    const chunk = (text: string) => `${text.length.toString(16)}\r\n${text}\r\n`
+    const body = file('doc', 'a', 'abc') + file('more', 'b', 'x'.repeat(600 * KiB)) + END
+    const request =
+      `POST /upload HTTP/1.1\r\nhost: x\r\ncontent-type: ${FORM['content-type']}\r\n` +
+      `transfer-encoding: chunked\r\n\r\n${body
+        .match(/.{1,32768}/gs)!
+        .map(chunk)
+        .join('')}0\r\n\r\n`
+    const statuses = () => [...answers.matchAll(/HTTP\/1\.1 (\d+)/g)].map((match) => Number(match[1]))
+    try {
+      socket.write(request)
+      await vi.waitFor(() => expect(statuses()).toEqual([status]), 5000)
+      // The server gives a body that nobody reads half a second, and then closes the connection.
+      await new Promise((done) => setTimeout(done, 700))
+      expect(closed).toBe(false)
+      socket.write(request)
+      await vi.waitFor(() => expect(statuses()).toEqual([status, status]), 5000)
+    } finally {
+      socket.destroy()
+    }
   })
 
   test('a file over the limit is a 413 for a client that is still sending', async () => {

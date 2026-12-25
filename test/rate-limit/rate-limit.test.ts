@@ -864,6 +864,7 @@ describe('without the plugin', () => {
 
 describe('the headers option', () => {
   test('false leaves out all but Retry-After', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }) // or a slow machine has 59 seconds left
     const app = await make({}, { headers: false })
     await statuses(app, '/things', 2)
     const refused = await app.request('/things', {}, ADA)
@@ -906,6 +907,7 @@ describe('what the guards refuse, with a key function', () => {
   const as = (user: string) => ({ headers: { authorization: user } })
 
   test('used up, the address is refused in front of the guards, also with a right credential', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }) // or a slow machine has 59 seconds left
     const app = await guarded()
     // In use from the same address, and from another.
     expect(await statuses(app, '/data', 1, ADA, as('ada'))).toEqual([200])
@@ -1144,6 +1146,7 @@ describe('the memory store when it is full', () => {
 
 describe('with better-auth', () => {
   test("its routes have the default limit, in better-auth's own error shape", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }) // or a slow machine has 59 seconds left
     const auth = betterAuth({
       baseURL: 'http://localhost:3000',
       basePath: '/accounts',
