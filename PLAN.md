@@ -2155,6 +2155,35 @@ tested on the version applications use.
 14. **M35** (tasks) and the parts of **M36**, when an application asks.
 15. **M18** after v1.
 
+### Models for the open milestones
+
+Chosen on 2026-12-25 from Anthropic's guides on choosing a model and on effort. Opus 5.6 and
+Sonnet 5.6 start at `medium` and go higher only where it is worth the cost; Fable 5.2 starts at
+`high`. Fable costs twice what Opus does, and Opus twice what Sonnet does. So: Sonnet for work
+that is well scoped once its interface is settled, Opus for work that reaches into the core or
+runs concurrently, and Fable for the design that is hardest to change later and for the
+review of what is a security or a data-loss matter.
+
+| Milestone | Builds it | Effort | Reviewed by | Why |
+| --- | --- | --- | --- | --- |
+| M27 rate limiting | Opus | medium | Fable, high | reaches into the request order; a trusted header is a security matter |
+| M28 uploads | Opus | medium | Fable, high | streaming and limits on hostile input |
+| M29 OpenTelemetry | Opus | medium | Opus, medium | touches HTTP, queue, cron and events, and must cost nothing when off |
+| M30 cache | Sonnet | high | Opus, medium | small interface; the races of `getOrSet` need more than `medium` |
+| M31 locks, idempotency | Opus | high | Fable, high | concurrency; a mistake runs a payment twice |
+| M32 outbox | Opus | high | Fable, high | a mistake loses or repeats jobs, and a test seldom shows it |
+| M32 webhooks | Sonnet | medium | Fable, high | one guard, but a signature check |
+| M33 WebSockets | Design: Fable. Build: Opus | high | Fable, high | the largest new interface, across guards, client and instances |
+| M34 storage | Sonnet | medium | Opus, medium | one interface and adapters; the path rules of the disk adapter get the review |
+| M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
+| M36 permissions, authenticators | Opus | medium | Fable, high | access control |
+| M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
+| M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
+
+If a step fails its review twice, it goes up one effort level, and then to the next model.
+Milestones are built one at a time: nearly all of them change `package.json`, the guides'
+index and the changelog.
+
 ## Performance rules
 
 - No scanning and no reflection: controllers are listed explicitly, metadata is read once.
