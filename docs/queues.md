@@ -150,6 +150,17 @@ app lists no consumers and only adds jobs; the worker app lists the consumer pro
 
 An adapter implements `add`, `consume` and optionally `close`; see `QueueAdapter`.
 
+`add` may get `headers` in its options: a few strings that belong to the job and not to its
+payload, such as its trace. Store them beside the payload and give them back as `headers` of
+the `AdapterJob`. An adapter that leaves them out still works, and each of its jobs starts a
+trace of its own.
+
+## Traces
+
+With [`otel()`](opentelemetry.md) in the app's plugins, adding a job and running it are spans of
+one trace, across processes too. The payload stays as it is, and jobs that were in the queue
+before still run. `messaging.process.duration` measures the consumers.
+
 ## One consumer per queue
 
 A queue has one consumer per app; a second `@Consume` for the same queue stops the boot.

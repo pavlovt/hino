@@ -39,6 +39,7 @@ for a coding agent.
 - [Scheduled jobs](jobs.md)
 - [Events](events.md)
 - [Queues](queues.md)
+- [OpenTelemetry](opentelemetry.md)
 - [More than one instance](instances.md)
 - [OpenAPI](openapi.md)
 - [Typed client](client.md)

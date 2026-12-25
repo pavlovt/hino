@@ -1,8 +1,12 @@
+import { trace } from '@opentelemetry/api'
+import { Queue } from 'bullmq'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import { createApp, Injectable } from '../../src/index.js'
+import { otel } from '../../src/otel/index.js'
 import { bullmq } from '../../src/queue/bullmq.js'
 import { Consume, createQueue, type JobContext, Queues, queues } from '../../src/queue/index.js'
+import { idOf, parentOf, startSdk, traceOf } from '../otel/sdk.js'
 
 // Needs a Redis server: REDIS_URL=redis://127.0.0.1:6379 pnpm test
 const url = process.env.REDIS_URL
@@ -47,5 +51,50 @@ describe.skipIf(!url)('bullmq adapter', () => {
 
     await worker.close()
     await producer.close()
+  }, 20_000)
+  test('the trace goes with the job through Redis, and jobs of an older version still run', async () => {
+    const { hostname, port } = new URL(url!)
+    const connection = { host: hostname, port: Number(port || 6379) }
+    const name = `hino-test-trace-${Date.now()}`
+    const Tasks = createQueue(name, z.strictObject({ n: z.number() }))
+    const seen: unknown[] = []
+    @Injectable()
+    class Workers {
+      @Consume(Tasks)
+      run(...args: unknown[]) {
+        seen.push(args[0])
+      }
+    }
+    const options = { connection, prefix: 'hino-test' }
+    const sdk = startSdk()
+    const plugins = () => [otel(), queues({ adapter: bullmq(options) })]
+    const producer = await createApp({ plugins: plugins(), logger: false })
+    // As Hino 0.31 stored a job: without anything beside the payload.
+    const raw = new Queue(name, options)
+    await raw.add(name, { n: 1 }, { attempts: 1, removeOnComplete: true })
+    // And as another program may: what is there is not Hino's.
+    await raw.add(name, { n: 2 }, { attempts: 1, telemetry: { metadata: 'not json' } })
+    await trace.getTracer('test').startActiveSpan('request', async (span) => {
+      await producer.get(Queues).add(Tasks, { n: 3 })
+      span.end()
+    })
+    const [stored] = (await raw.getJobs(['waiting'])).filter((job) => job.data.n === 3)
+    expect(stored!.data).toEqual({ n: 3 })
+
+    const worker = await createApp({ plugins: plugins(), providers: [Workers], logger: false })
+    const runs = () => sdk.spans().filter((span) => span.name === `process ${name}`)
+    await expect.poll(() => runs().length, { timeout: 10_000 }).toBe(3)
+    expect(seen).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }])
+    const send = sdk.span(`send ${name}`)
+    expect(parentOf(send)).toBe(idOf(sdk.span('request')))
+    expect(runs().map(parentOf)).toEqual([undefined, undefined, idOf(send)])
+    expect(traceOf(runs()[2]!)).toBe(traceOf(send))
+    expect(send.attributes['messaging.system.name']).toBe('bullmq')
+
+    await worker.close()
+    await producer.close()
+    await raw.obliterate({ force: true })
+    await raw.close()
+    await sdk.stop()
   }, 20_000)
 })

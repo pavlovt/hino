@@ -1,5 +1,6 @@
 // What a plugin can add to an app: providers, controllers, error mappers and events.
 import type { Context, MiddlewareHandler, Next } from 'hono'
+import { Hono } from 'hono'
 import { requestId } from 'hono/request-id'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
@@ -16,6 +17,7 @@ import {
   type ErrorMapper,
   Get,
   getMembersWith,
+  Header,
   Injectable,
   type Input,
   inject,
@@ -26,9 +28,11 @@ import {
   type Plugin,
   Public,
   Scope,
+  Sse,
   setMemberMeta,
   Use,
   UseGuards,
+  type Work,
 } from '../src/index.js'
 import { createOpenApiDocument } from '../src/openapi/index.js'
 import {
@@ -39,6 +43,7 @@ import {
   queues,
   UnrecoverableJobError,
 } from '../src/queue/index.js'
+import { Cron, Scheduler, schedule } from '../src/schedule/index.js'
 
 class NotInStock extends Error {}
 class CardDeclined extends Error {}
@@ -509,5 +514,377 @@ describe("a plugin's middleware", () => {
     const app = await createApp({ controllers: [ScopedController], plugins: [after], logger: false })
     expect(await (await app.request('/scoped')).json()).toEqual({ ok: true })
     expect(ended).toEqual(['plugin middleware done', 'session'])
+  })
+})
+
+describe('what a plugin runs around the work of the app', () => {
+  const around = (name: string, order: string[]): Plugin => ({
+    name,
+    async aroundRequest(c, next, app) {
+      order.push(`${name} in ${app.routePattern(c)}`)
+      await next()
+      app.whenRequestEnds(c, () => void order.push(`${name} out ${c.res.status}`))
+    },
+    async aroundWork(work, run) {
+      order.push(`${name} in ${work.kind} ${work.name}`)
+      try {
+        return await run()
+      } finally {
+        order.push(`${name} out`)
+      }
+    },
+    logFields: () => ({ [name]: order.length }),
+  })
+
+  test('requests: outside the access log and all middleware, the first plugin outermost', async () => {
+    const order: string[] = []
+    const app = await createApp({
+      plugins: [around('a', order), around('b', order)],
+      middleware: [
+        async (_c, next) => {
+          order.push('middleware')
+          await next()
+        },
+      ],
+      accessLog: true,
+      health: true,
+      logger: {
+        debug() {},
+        info: (message, fields) => void order.push(`${message} ${Object.keys(fields ?? {}).slice(0, 2)}`),
+        warn() {},
+        error() {},
+      },
+    })
+    await app.request('/health')
+    expect(order).toEqual([
+      'a in /health',
+      'b in /health',
+      'middleware',
+      'Request a,b',
+      'b out 200',
+      'a out 200',
+    ])
+    await app.close()
+  })
+
+  test('work: also that of a plugin of your own, and without such a plugin there is nothing', async () => {
+    const order: string[] = []
+    const app = await createApp({ plugins: [around('a', order), around('b', order)], logger: false })
+    const work: Work = { kind: 'import.file', name: 'users', detached: true }
+    const result = await app._aroundWork!(work, async () => {
+      order.push('run')
+      return 5
+    })
+    expect(result).toBe(5)
+    expect(order).toEqual(['a in import.file users', 'b in import.file users', 'run', 'b out', 'a out'])
+    await app.close()
+
+    const plain = await createApp({ plugins: [events()], logger: false })
+    expect(plain._aroundWork).toBeUndefined()
+    await plain.close()
+  })
+
+  test('a failure goes through to the outermost, and is logged once', async () => {
+    const seen: unknown[] = []
+    const errors: string[] = []
+    const watch: Plugin = {
+      name: 'watch',
+      aroundWork: (_work, run) =>
+        run().catch((error) => {
+          seen.push(error)
+          throw error
+        }),
+    }
+    const app = await createApp({
+      plugins: [watch, events()],
+      logger: { debug() {}, info() {}, warn() {}, error: (message) => void errors.push(message) },
+    })
+    const failure = new Error('no')
+    app.get(EventBus).on('x', () => {
+      throw failure
+    })
+    await app.get(EventBus).emit('x')
+    expect(seen).toEqual([failure])
+    expect(errors).toEqual(['Event listener failed'])
+    await app.close()
+  })
+
+  /** An app whose error lines are kept, with `Bus` events and the plugins given. */
+  const logged = async (...plugins: Plugin[]) => {
+    const errors: Array<[message: string, error: string]> = []
+    const app = await createApp({
+      controllers: [Watched],
+      plugins: [...plugins, events()],
+      logger: {
+        debug() {},
+        info() {},
+        warn() {},
+        error: (message, fields) => void errors.push([message, (fields?.error as Error)?.message]),
+      },
+    })
+    return { app, errors }
+  }
+  @Controller()
+  class Watched {
+    @Get('one')
+    one() {
+      return 'one'
+    }
+
+    @Get('open')
+    @Sse()
+    async *open() {
+      yield 1
+    }
+  }
+
+  const faults: Array<[string, NonNullable<Plugin['aroundWork']>, string]> = [
+    [
+      'throws before the work',
+      async () => {
+        throw new Error('early')
+      },
+      'early',
+    ],
+    [
+      'throws after the work',
+      async (_work, run) => {
+        await run()
+        throw new Error('late')
+      },
+      'late',
+    ],
+    [
+      'returns without the work',
+      (async () => undefined) as unknown as NonNullable<Plugin['aroundWork']>,
+      'It returned without calling run()',
+    ],
+    [
+      'runs the work twice',
+      async (_work, run) => {
+        await run()
+        return run()
+      },
+      'run() was called a second time, which is refused',
+    ],
+  ]
+  test.each(faults)('a plugin that %s: the work runs once and keeps its result', async (_, fault, reason) => {
+    const { app, errors } = await logged({ name: 'faulty', aroundWork: fault })
+    const line = ['Plugin faulty: aroundWork failed', reason]
+    const work: Work = { kind: 'import.file', name: 'users', detached: true }
+    let ran = 0
+    expect(await app._aroundWork!(work, async () => ++ran)).toBe(1)
+    expect(ran).toBe(1)
+    expect(errors).toEqual([line])
+
+    const failure = new Error('the work failed')
+    const failing = app._aroundWork!(work, async () => {
+      ran++
+      throw failure
+    })
+    await expect(failing).rejects.toBe(failure)
+    expect(ran).toBe(2)
+    await app.close()
+  })
+
+  test('a plugin that keeps the result, or the error, to itself does not change it', async () => {
+    const { app } = await logged({
+      name: 'keeps',
+      aroundWork: (_work, run) =>
+        run().then(
+          () => undefined as never,
+          () => undefined as never,
+        ),
+    })
+    const work: Work = { kind: 'import.file', name: 'users', detached: true }
+    expect(await app._aroundWork!(work, async () => 5)).toBe(5)
+    await expect(app._aroundWork!(work, () => Promise.reject(new Error('no')))).rejects.toThrow('no')
+    await app.close()
+  })
+
+  test('schedules and events log a plugin that fails, and run', async () => {
+    let ticks = 0
+    @Injectable()
+    class Jobs {
+      @Cron('0 0 1 1 *', { name: 'yearly' })
+      tick() {
+        ticks++
+      }
+    }
+    const errors: unknown[] = []
+    const app = await createApp({
+      providers: [Jobs],
+      plugins: [
+        {
+          name: 'faulty',
+          aroundWork: async () => {
+            throw new Error('early')
+          },
+        },
+        events(),
+        schedule(),
+      ],
+      logger: { debug() {}, info() {}, warn() {}, error: (message) => void errors.push(message) },
+    })
+    await app.get(Scheduler).run('yearly')
+    expect(ticks).toBe(1)
+    expect(errors).toEqual(['Plugin faulty: aroundWork failed'])
+    let heard = 0
+    app.get(EventBus).on('x', () => void heard++)
+    await app.get(EventBus).emit('x')
+    expect(heard).toBe(1)
+    expect(errors).toEqual(['Plugin faulty: aroundWork failed', 'Plugin faulty: aroundWork failed'])
+    await app.close()
+  })
+
+  test('a request is answered whatever aroundRequest does wrong', async () => {
+    const { app, errors } = await logged(
+      {
+        name: 'early',
+        aroundRequest: () => {
+          throw new Error('early')
+        },
+      },
+      { name: 'silent', aroundRequest: () => {} },
+      {
+        name: 'late',
+        aroundRequest: async (_c, next) => {
+          await next()
+          throw new Error('late')
+        },
+      },
+    )
+    const response = await app.request('/one')
+    expect([response.status, await response.text()]).toEqual([200, 'one'])
+    expect(errors).toEqual([
+      ['Plugin early: aroundRequest failed', 'early'],
+      ['Plugin silent: aroundRequest failed', 'It returned without calling run()'],
+      ['Plugin late: aroundRequest failed', 'late'],
+    ])
+    await app.close()
+  })
+
+  test.each([
+    ['rejects', () => Promise.reject(new Error('no'))],
+    [
+      'throws',
+      () => {
+        throw new Error('no')
+      },
+    ],
+  ])('a whenRequestEnds callback that %s is logged, the others run, and the app closes', async (_, done) => {
+    const ended: string[] = []
+    const { app, errors } = await logged({
+      name: 'ends',
+      async aroundRequest(c, next, app) {
+        await next()
+        app.whenRequestEnds(c, done)
+        app.whenRequestEnds(c, () => void ended.push(c.req.path))
+      },
+    })
+    for (const path of ['/one', '/open']) {
+      const response = await app.request(path)
+      expect(response.status).toBe(200)
+      await response.text()
+    }
+    await app.close()
+    expect(ended).toEqual(['/one', '/open'])
+    expect(errors).toEqual([
+      ['A whenRequestEnds callback failed', 'no'],
+      ['A whenRequestEnds callback failed', 'no'],
+    ])
+  })
+
+  test('closing does not wait for a stream whose end cannot even be logged', async () => {
+    @Injectable({ scope: Scope.REQUEST })
+    class Session implements OnRequestEnd {
+      onRequestEnd() {
+        throw new Error('no')
+      }
+    }
+    @Controller({ path: 'held', scope: Scope.REQUEST })
+    class Held {
+      private session = inject(Session)
+
+      @Get()
+      @Sse()
+      async *open() {
+        yield this.session !== undefined
+      }
+    }
+    const app = await createApp({
+      controllers: [Held],
+      logger: {
+        debug() {},
+        info() {},
+        warn() {},
+        error() {
+          throw new Error('the disk is full')
+        },
+      },
+    })
+    const response = await app.request('/held')
+    await response.text().catch(() => {})
+    await app.close()
+  }, 3_000)
+
+  test('closing does not wait for a stream that could not start for its headers', async () => {
+    @Controller()
+    class Bad {
+      @Get('bad')
+      @Sse()
+      @Header('x-bad', 'a\nb')
+      async *open() {
+        yield 1
+      }
+    }
+    const app = await createApp({ controllers: [Bad], logger: false })
+    expect((await app.request('/bad')).status).toBe(500)
+    await app.close()
+  }, 3_000)
+
+  test('a line is written without the fields of a logFields that throws', async () => {
+    const lines: unknown[] = []
+    const app = await createApp({
+      plugins: [
+        {
+          name: 'faulty',
+          logFields: () => {
+            throw new Error('no')
+          },
+        },
+        { name: 'fine', logFields: () => ({ pid: 1 }) },
+      ],
+      logger: { debug() {}, info: (...line) => void lines.push(line), warn() {}, error() {} },
+    })
+    app.logger.info('hello', { a: 1 })
+    expect(lines).toEqual([['hello', { pid: 1, a: 1 }]])
+    await app.close()
+  })
+
+  test('the pattern of a route is not that of a wildcard in front of it', async () => {
+    const seen: Array<string | undefined> = []
+    const hono = new Hono()
+    hono.get('*', (_c, next) => next())
+    hono.get('/static/*', (_c, next) => next())
+    const app = await createApp({
+      hono,
+      controllers: [Watched],
+      plugins: [
+        {
+          name: 'sees',
+          async aroundRequest(c, next, app) {
+            seen.push(app.routePattern(c))
+            await next()
+          },
+        },
+      ],
+      logger: false,
+    })
+    app.hono.get('/static/about', (c) => c.text('about'))
+    app.hono.get('/files/*', (c) => c.text('a file'))
+    for (const path of ['/one', '/static/about', '/files/a.css']) await app.request(path)
+    expect(seen).toEqual(['/one', '/static/about', '/files/*'])
+    await app.close()
   })
 })

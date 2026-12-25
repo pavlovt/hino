@@ -8,12 +8,12 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-25, at 0.31.1: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 and M28 are done; M29 to M36 are planned:
+Status on 2026-12-25, at 0.32.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 to M29 are done; M30 to M36 are planned:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
-0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18 and M29 to
+0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18 and M30 to
 M36: publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
 against Nest. The list is under "Open items from finished milestones".
 
@@ -59,6 +59,7 @@ The version follows the milestones:
 | 0.28.0, 0.29.0 | `hinojs/brace-auth`, and routers in `mount` that are made at boot |
 | 0.30.0 | M27, and API keys in `hinojs/brace-auth` |
 | 0.31.0, 0.31.1 | M28, and a fix for connections after an early answer |
+| 0.32.0 | M29 |
 
 M21 has no version of its own.
 
@@ -2057,7 +2058,7 @@ What was decided while building it, and in the review:
   it looks the same in the JSON Schema.
 - **Open:** `uploadParts()` on Bun, Deno, Workers and HTTP/2 is not tried (M18).
 
-**M29. OpenTelemetry.** Hino has logs, request ids and an access log; it has no traces and no
+**M29. OpenTelemetry. Done, 0.32.0.** Hino has logs, request ids and an access log; it has no traces and no
 metrics. A plugin, `hinojs/otel`, on `@opentelemetry/api` only: the application brings the
 SDK and the exporter.
 
@@ -2068,6 +2069,16 @@ SDK and the exporter.
 - Request duration and count, and job duration and failures, as metrics.
 - The trace id in each log line.
 - Without the plugin it costs nothing (see "Performance rules").
+
+What was decided while building it, and in the review:
+
+- **A plugin that watches cannot do harm.** Hino guards `aroundRequest` and `aroundWork`: what
+  fails there is logged, and the request or the job runs once with its own result. The guard and
+  the extra middleware are most of what `otel()` costs: a plain GET in process falls from about
+  90 % to 58 % of plain Hono without an SDK.
+- **Nothing personal by default:** no `url.path`, and of an error only its class.
+- **Jobs carry the trace, not the baggage:** a client can send baggage, and a job is kept.
+- **Open:** a real collector, BullMQ 5, and Bun, Deno and Workers (M18) are not tried.
 
 **M30. Cache.** `cache()` from `hono/cache` does nothing on Node, and there is no cache for a
 service either.
@@ -2175,9 +2186,8 @@ tested on the version applications use.
 8. **M24** (`hino/auth`) and **M25** (`hino/better-auth`), done. M25's probe was done
    before M24, so M24's key was written knowing the session's type.
 9. **M26** (database additions), done.
-10. **M27** (rate limiting) and **M28** (uploads): safety that a public API needs, and M28
-    changes a default, which is cheaper before v1.
-11. **M29** (OpenTelemetry) and **M30** (cache).
+10. **M27** (rate limiting), **M28** (uploads) and **M29** (OpenTelemetry), done.
+11. **M30** (cache).
 12. **M31** (locks, idempotency) before **M32** (outbox, webhooks), whose consumers need it.
 13. **M33** (WebSockets), after its probe. **M34** (storage) needs M28's streams.
 14. **M35** (tasks) and the parts of **M36**, when an application asks.

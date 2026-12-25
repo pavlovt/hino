@@ -9,6 +9,7 @@ import {
   type MemberContext,
   updateMemberMeta,
 } from '../metadata.js'
+import type { AroundWork } from '../work.js'
 
 export interface QueueDefaults {
   /** How many times a job is tried before it counts as failed. Default 1. */
@@ -91,15 +92,23 @@ export interface AdapterJob {
   payload: unknown
   attempt: number
   attempts: number
+  /** The `headers` that `add` was given for the job, if any. */
+  headers?: Record<string, string> | undefined
 }
+
+/** What `QueueAdapter.add` gets besides the payload. */
+export type StoreOptions = Required<QueueDefaults> &
+  Pick<AddOptions, 'delay' | 'id'> & { headers?: Record<string, string> | undefined }
 
 /** Where jobs are stored and how they reach consumers. See `memoryQueue()` and `hinojs/queue/bullmq`. */
 export interface QueueAdapter {
-  add(
-    queue: string,
-    payload: unknown,
-    options: Required<QueueDefaults> & Pick<AddOptions, 'delay' | 'id'>,
-  ): Promise<{ id: string }>
+  /** What the jobs are in, for traces: `bullmq`. Default `hino`. */
+  readonly name?: string
+  /**
+   * Stores a job. `headers` are strings that belong to the job and not to its payload, such as
+   * the trace it is a part of: keep them beside it, and give them back in `AdapterJob.headers`.
+   */
+  add(queue: string, payload: unknown, options: StoreOptions): Promise<{ id: string }>
   /**
    * Starts giving jobs of `queue` to `handler`. A rejected handler means the attempt failed;
    * `UnrecoverableJobError` means do not retry. Resolves to a function that stops taking jobs
@@ -173,6 +182,7 @@ export class Queues {
   #stops: Array<() => Promise<void>> = []
   #logger: Logger | undefined
   #bus: EventBus | undefined
+  #around: AroundWork | undefined
 
   constructor(adapter: QueueAdapter) {
     this.#adapter = adapter
@@ -185,17 +195,41 @@ export class Queues {
     options: AddOptions = {},
   ): Promise<{ id: string }> {
     await validate(queue, payload)
-    return this.#adapter.add(queue.name, payload, {
+    const job = {
       attempts: options.attempts ?? queue.defaults.attempts ?? 1,
       backoff: options.backoff ?? queue.defaults.backoff ?? 1000,
       delay: options.delay,
       id: options.id,
-    })
+    }
+    if (!this.#around) return this.#adapter.add(queue.name, payload, job)
+    const headers: Record<string, string> = {}
+    return this.#around(
+      { kind: 'queue.add', name: queue.name, detached: false, headers, details: { system: this.#system } },
+      () =>
+        this.#adapter.add(queue.name, payload, Object.keys(headers).length > 0 ? { ...job, headers } : job),
+    )
+  }
+
+  get #system(): string {
+    return this.#adapter.name ?? 'hino'
+  }
+
+  /** What runs a job, with what the plugins run around it. */
+  #aroundJob(name: string, run: (job: AdapterJob) => Promise<void>): (job: AdapterJob) => Promise<void> {
+    const around = this.#around
+    if (!around) return run
+    return (job) => {
+      const details = { system: this.#system, id: job.id, attempt: job.attempt }
+      return around({ kind: 'queue.job', name, detached: true, headers: job.headers, details }, () =>
+        run(job),
+      )
+    }
   }
 
   /** @internal */
   _collect(app: App): void {
     this.#logger = app.logger
+    this.#around = app._aroundWork
     this.#adapter.bind?.({ logger: app.logger })
     app.collects((cls) => (getMembersWith(cls, CONSUMERS).length > 0 ? 'consumers (@Consume)' : undefined))
     // Every plugin's providers are registered before any `setup` runs, so this finds the bus
@@ -217,7 +251,7 @@ export class Queues {
           }
           this.#handlers.set(name, {
             consumer,
-            run: async (job) => {
+            run: this.#aroundJob(name, async (job) => {
               const context: JobContext = {
                 id: job.id,
                 queue: name,
@@ -260,7 +294,7 @@ export class Queues {
                 }
                 throw error
               }
-            },
+            }),
           })
         }
       }
@@ -314,6 +348,7 @@ interface MemoryQueue {
  * can lose queued work on a restart.
  */
 export class MemoryQueueAdapter implements QueueAdapter {
+  readonly name = 'memory'
   /** Jobs that used up their attempts, newest last. At most 1000 are kept. */
   readonly failed: FailedJob[] = []
   readonly #queues = new Map<string, MemoryQueue>()
@@ -323,11 +358,7 @@ export class MemoryQueueAdapter implements QueueAdapter {
   #idle: Array<() => void> = []
   #next = 1
 
-  async add(
-    queue: string,
-    payload: unknown,
-    options: Required<QueueDefaults> & Pick<AddOptions, 'delay' | 'id'>,
-  ) {
+  async add(queue: string, payload: unknown, options: StoreOptions) {
     // An id belongs to its queue, as it does in BullMQ. A job with an id that is waiting or
     // running is not added again; a number given here never takes the id of another job.
     let id = options.id
@@ -342,6 +373,7 @@ export class MemoryQueueAdapter implements QueueAdapter {
       attempt: 0,
       attempts: options.attempts,
       backoff: options.backoff,
+      headers: options.headers,
     }
     this.#enqueue(queue, job, options.delay ?? 0)
     return { id }
@@ -412,7 +444,8 @@ export class MemoryQueueAdapter implements QueueAdapter {
       const job = state.waiting.shift()!
       const { handler } = state.consumer
       job.attempt++
-      const run = handler({ id: job.id, payload: job.payload, attempt: job.attempt, attempts: job.attempts })
+      const { id, payload, attempt, attempts, headers } = job
+      const run = handler({ id, payload, attempt, attempts, ...(headers ? { headers } : {}) })
         .then(
           () => void this.#ids.delete(keyOf(queue, job.id)),
           (error: unknown) => {

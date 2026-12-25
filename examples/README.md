@@ -58,6 +58,7 @@ npx tsx examples/controllers/main.ts
 | add health endpoints: liveness and readiness                         | [lifecycle](lifecycle/app.ts)                       |
 | log every request, and find the lines of one request by its id       | [lifecycle](lifecycle/app.ts)                       |
 | shut down without dropping requests behind a load balancer           | [lifecycle](lifecycle/main.ts)                      |
+| trace a request through a queue to its consumer (OpenTelemetry)      | [opentelemetry](opentelemetry/app.ts)               |
 | test routes without a server, with fakes for services                | [testing](testing/app.test.ts)                      |
 | run a method on a schedule (cron, interval)                          | [jobs](jobs/app.ts)                                 |
 | tell other parts of the app that something happened                  | [events](events/app.ts)                             |
@@ -84,8 +85,11 @@ What each one shows, and what it needs to start, is in the guide
 [Examples](../docs/examples.md).
 
 `auth-jwt`, `basic-api`, `better-auth`, `client`, `config`, `controllers`, `dependency-injection`,
-`drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `mcp`, `middleware`, `openapi`, `plugin`,
+`drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `mcp`, `middleware`, `openapi`, `opentelemetry`, `plugin`,
 `queues`, `rate-limiting`, `repository`, `site`, `streaming`, `testing`, `uploads`, `validation`, `versioning`.
+
+`opentelemetry` has a `telemetry.ts` that starts the SDK, and needs two more packages,
+`@opentelemetry/api` and `@opentelemetry/sdk-node`.
 
 `site` has a `views` folder with its BraceML files beside the three.
 

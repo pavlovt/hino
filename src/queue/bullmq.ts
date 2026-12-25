@@ -26,6 +26,17 @@ export interface BullmqOptions {
   worker?: Partial<WorkerOptions>
 }
 
+/** What `add` wrote. A job of an older version has none, and one that is not Hino's may have any text. */
+function headersOf(metadata: string | undefined): Record<string, string> | undefined {
+  if (!metadata) return undefined
+  try {
+    const headers: unknown = JSON.parse(metadata)
+    return typeof headers === 'object' && headers !== null ? (headers as Record<string, string>) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Stores jobs in Redis with BullMQ, so they survive restarts and can be consumed by other
  * processes: `queues({ adapter: bullmq({ connection: { host: 'localhost', port: 6379 } }) })`.
@@ -45,6 +56,7 @@ export function bullmq(options: BullmqOptions): QueueAdapter {
     return queue
   }
   return {
+    name: 'bullmq',
     bind(context) {
       logger = context.logger
     },
@@ -54,6 +66,8 @@ export function bullmq(options: BullmqOptions): QueueAdapter {
         backoff: { type: 'exponential', delay: job.backoff },
         ...(job.delay ? { delay: job.delay } : {}),
         ...(job.id ? { jobId: job.id } : {}),
+        // BullMQ's own place for what a trace needs, beside the payload.
+        ...(job.headers ? { telemetry: { metadata: JSON.stringify(job.headers) } } : {}),
         removeOnComplete: true,
         removeOnFail: options.keepFailed ?? 1000,
       })
@@ -69,6 +83,7 @@ export function bullmq(options: BullmqOptions): QueueAdapter {
               payload: job.data,
               attempt: job.attemptsMade + 1,
               attempts: job.opts.attempts ?? 1,
+              headers: headersOf(job.opts.telemetry?.metadata),
             })
           } catch (error) {
             if (error instanceof UnrecoverableJobError) throw new UnrecoverableError(error.message)

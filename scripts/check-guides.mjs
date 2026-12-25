@@ -35,6 +35,7 @@ const MODULES = [
   { from: 'hinojs/openapi' },
   { from: 'hinojs/rate-limit' },
   { from: 'hinojs/upload' },
+  { from: 'hinojs/otel' },
   { from: 'hinojs/client' },
   { from: 'hinojs/drizzle' },
   { from: 'hinojs/drizzle/zod' },

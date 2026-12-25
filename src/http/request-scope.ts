@@ -61,7 +61,35 @@ export function holdRequest(c: Context): void {
 export function releaseRequest(c: Context, error: unknown, logger: Logger): Promise<void> | undefined {
   const scope = scopes.get(c)
   if (scope) scope.held = false
-  return endRequest(c, error, logger)
+  const ending = endRequest(c, error, logger)
+  const released = scope?.released
+  if (!released) return ending
+  return Promise.resolve(ending).then(() => {
+    for (const done of released) tell(done, error, logger)
+  })
+}
+
+type Done = (error?: unknown) => void | Promise<void>
+
+/** Calls `done`. It cannot fail the request, nor keep the others from being called. */
+function tell(done: Done, error: unknown, logger: Logger): void {
+  const report = (failure: unknown) => logger.error('A whenRequestEnds callback failed', { error: failure })
+  try {
+    Promise.resolve(done(error)).catch(report)
+  } catch (failure) {
+    report(failure)
+  }
+}
+
+/** See `App.whenRequestEnds`. Nobody reads the stream of a `HEAD` request, so its end is not waited for. */
+export function whenRequestEnds(c: Context, done: Done, logger: Logger): void {
+  const scope = scopes.get(c)
+  if (!scope?.held || c.req.method === 'HEAD') {
+    tell(done, undefined, logger)
+    return
+  }
+  scope.released ??= []
+  scope.released.push(done)
 }
 
 const signals = new WeakMap<Context, AbortSignal>()

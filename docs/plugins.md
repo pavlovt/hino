@@ -9,7 +9,7 @@ the job:
 | a decorator that marks a class or a method, read by your own code | `createMetaKey` and the metadata functions | `@Roles()`, `@Cacheable()` read by a guard or middleware |
 | something that must see the whole application, or start and stop with it | a plugin | a scheduler, a queue consumer, a documentation endpoint |
 
-`schedule()`, `events()`, `queues()`, `rateLimit()` and `openapi()` are plugins, and they use nothing that
+`schedule()`, `events()`, `queues()`, `rateLimit()`, `otel()` and `openapi()` are plugins, and they use nothing that
 your own plugin cannot use.
 
 ## The interface
@@ -43,6 +43,9 @@ A plugin is a function that returns this object, so it can take options. Every f
 | `middleware` | compiled with the application's own; runs after it, in the order of `plugins` | what the plugin must do for every request; see [Middleware](#middleware) |
 | `route(route, app)` | once for each route at boot, before anything is created | what the plugin does for the requests of some routes; see [Steps of a route](#steps-of-a-route) |
 | `readsAddress` | read at boot | `true` for a plugin that calls [`clientAddress()`](rate-limiting.md#the-clients-address): the app then notes the address when a request arrives, before the client can have gone |
+| `aroundRequest(c, next, app)` | around every request, outside the access log and all middleware | tracing; see [Around the work of the app](#around-the-work-of-the-app) |
+| `aroundWork(work, run)` | around each job, scheduled run and listener | the same, for work outside a request |
+| `logFields()` | for each line of the app's logger, when it is written | fields to add to the line |
 | `mapError` | asked for each error, after the application's own `mapError`, in the order of `plugins` | turning the errors the plugin throws into HTTP errors |
 | `setup(app)` | once every singleton exists and the routes are registered; before the bootstrap hooks | looking at the application: collect decorated methods, add a plain route to `app.hono` |
 | `start(app)` | after the bootstrap hooks | starting timers and consumers: the application is ready |
@@ -189,10 +192,11 @@ export function audit(): Plugin {
 An entry is a Hono middleware function or a class with `use(c, next)`, as in the
 application's own `middleware`. The order for every request is:
 
-1. the access log, when the app has `accessLog`,
-2. the application's `middleware`, as listed,
-3. each plugin's `middleware`, in the order of `plugins`,
-4. the controller's and the route's `@Use()` middleware, then guards, validation and the
+1. each plugin's `aroundRequest`,
+2. the access log, when the app has `accessLog`,
+3. the application's `middleware`, as listed,
+4. each plugin's `middleware`, in the order of `plugins`,
+5. the controller's and the route's `@Use()` middleware, then guards, validation and the
    handler.
 
 So a plugin's middleware can read what the application's set, such as the request id. It
@@ -256,6 +260,55 @@ export function audit(): Plugin {
   the `handlerName` `(mounted router)` or `(no route)`.
 
 It is not a guard: `requireGuards` and `route.guards` do not see it.
+
+## Around the work of the app
+
+Three fields let a plugin see everything the app does, as tracing must. `hinojs/otel` is made of
+them. Without a plugin that has them they cost nothing.
+
+```ts
+import type { Plugin } from 'hinojs'
+
+export function timing(): Plugin {
+  const report = (name: string, start: number) => console.log(name, performance.now() - start)
+  return {
+    name: 'timing',
+    async aroundRequest(c, next, app) {
+      const start = performance.now()
+      await next()
+      app.whenRequestEnds(c, () => report(`${c.req.method} ${app.routePattern(c)}`, start))
+    },
+    async aroundWork(work, run) {
+      const start = performance.now()
+      try {
+        return await run()
+      } finally {
+        report(`${work.kind} ${work.name}`, start)
+      }
+    },
+    logFields: () => ({ pid: process.pid }),
+  }
+}
+```
+
+- **`aroundRequest`** watches a request and does not answer it: what it returns is ignored. The
+  application cannot move it. Most plugins want [`middleware`](#middleware). Everything of the
+  request runs inside, also `onRequestEnd`. `next()` does not wait for an `@Sse()` stream:
+  `app.whenRequestEnds(c, done)`, called after `next()`, calls `done` when that is over too, with
+  the error if the stream failed.
+- **`app.routePattern(c)`** is the pattern of the route that the request is for, `/users/:id`,
+  or `undefined`. It can be asked before the route is reached.
+- **`aroundWork`** calls `run` once and returns what it returns, or throws what it throws.
+  `work.kind` is `queue.add`, `queue.job`, `schedule.run` or `event.listener`, and `work.name` the
+  name of the queue, the job or the event. `work.detached` is true for what a timer or a
+  message started. What is put in `work.headers` in `queue.add` is in the `work.headers` of that
+  job's `queue.job`, also in another process.
+- **`logFields`** may return nothing. Fields that a line has already win.
+- With several such plugins the first in `plugins` is the outermost.
+- **None of them can break the app.** When one throws, or does not call `next` or `run`, Hino
+  writes an error line with the plugin's name, and the request or the work goes on with its own
+  result. A second call of `next` or `run` is refused, so nothing runs twice. A line whose
+  `logFields` throw is written without them. A plugin that waits for ever still holds its work.
 
 ## Mounted routers
 

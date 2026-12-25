@@ -38,3 +38,4 @@ export {
   updateClassMeta,
   updateMemberMeta,
 } from './metadata.js'
+export type { AroundWork, Work } from './work.js'

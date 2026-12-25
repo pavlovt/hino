@@ -77,6 +77,7 @@ factories, replacements, and classes that must exist even though nothing injects
 | `ValidationPipe`, `ParseIntPipe` | the route's schemas |
 | `helmet`, `app.enableCors()` | Hono's middleware: see [Middleware](middleware.md) |
 | `@nestjs/throttler`, `@Throttle()`, `@SkipThrottle()` | the `rateLimit()` plugin, `@RateLimit()` and `@RateLimit(false)`: see [Rate limiting](rate-limiting.md) |
+| `nestjs-otel`, `@opentelemetry/instrumentation-nestjs-core` | the `otel()` plugin of `hinojs/otel`; the SDK is set up as before: see [OpenTelemetry](opentelemetry.md) |
 | Interceptors | middleware with `@Use()`: a Hono function, or a class with `use(c, next)` that can `inject()` |
 | `ClassSerializerInterceptor` | the route's `response` schema |
 | Exception filters | every error is rendered as `application/problem+json`; `createApp({ mapError })` turns your own errors into HTTP errors |

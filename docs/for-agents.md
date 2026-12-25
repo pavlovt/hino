@@ -454,6 +454,7 @@ transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md
 | `@nestjs/swagger` | the `openapi()` plugin from `hinojs/openapi` ([OpenAPI](openapi.md)) |
 | `@nestjs/terminus` | a `checkHealth()` method on a provider, and `health: { live, ready }` ([Lifecycle](lifecycle.md)) |
 | `new Logger(MyService.name)`, `nestjs-pino` | `inject(Logger).child({ part: 'my-service' })`, `logger.forRequest(c)`, `createApp({ accessLog: true })` ([Lifecycle](lifecycle.md#logging)) |
+| `nestjs-otel`, `@Span()`, `@opentelemetry/instrumentation-nestjs-core` | the `otel()` plugin from `hinojs/otel`, and `tracer.startActiveSpan()` of `@opentelemetry/api` for a span of your own ([OpenTelemetry](opentelemetry.md)) |
 | `@Render('index')` with `app.setViewEngine('hbs')` and `app.setBaseViewsDir()` | `@Render('index')` and the `braceml({ views })` plugin from `hinojs/braceml`; the views are BraceML files ([Views](views.md)) |
 | an MCP server module, or a second set of handlers for an agent | `@Tool()` on the route and the `mcp()` plugin from `hinojs/mcp` ([MCP](mcp.md)) |
 | `@Sse()` that returns an Observable | `@Sse()` on an async generator ([Streaming](streaming.md)) |

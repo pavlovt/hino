@@ -1,6 +1,6 @@
 {
   "name": "hinojs",
-  "version": "0.31.1",
+  "version": "0.32.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -71,6 +71,10 @@
     "./upload": {
       "types": "./dist/upload/index.d.ts",
       "import": "./dist/upload/index.js"
+    },
+    "./otel": {
+      "types": "./dist/otel/index.d.ts",
+      "import": "./dist/otel/index.js"
     },
     "./openapi": {
       "types": "./dist/openapi/index.d.ts",
@@ -144,6 +148,7 @@
     "@hono/node-server": ">=1.13.0",
     "@hono/swagger-ui": ">=0.5.0",
     "@modelcontextprotocol/sdk": ">=1.32.0",
+    "@opentelemetry/api": "^1.9.0",
     "better-auth": ">=1.7.0 <2.0.0",
     "bullmq": ">=5.0.0",
     "croner": ">=9.0.0",
@@ -161,6 +166,13 @@
     "@hono/node-server": "^2.1.13",
     "@hono/swagger-ui": "^0.6.4",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/context-async-hooks": "^3.2.0",
+    "@opentelemetry/core": "^3.2.0",
+    "@opentelemetry/instrumentation-http": "^0.303.0",
+    "@opentelemetry/sdk-metrics": "^3.2.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
+    "@opentelemetry/sdk-trace": "^3.2.0",
     "@seriousme/openapi-schema-validator": "^2.12.0",
     "@swc/core": "^1.16.32",
     "@types/node": "^26.6.12",
@@ -187,6 +199,9 @@
   },
   "peerDependenciesMeta": {
     "@modelcontextprotocol/sdk": {
+      "optional": true
+    },
+    "@opentelemetry/api": {
       "optional": true
     },
     "better-auth": {

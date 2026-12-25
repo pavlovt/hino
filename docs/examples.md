@@ -22,8 +22,8 @@ alone:
 | `main.ts` | Starts the app with `listen()`, on port 3000. |
 | `app.test.ts` | Calls the routes through `createTestApp`, so it also shows how to test the feature. |
 
-Four examples have more files, which the tables below name: `site`, `drizzle`,
-`repository` and `better-auth`.
+Five examples have more files, which the tables below name: `site`, `drizzle`,
+`repository`, `better-auth` and `opentelemetry`.
 
 ## Run one
 
@@ -102,6 +102,8 @@ memory, so they need no database server.
 | [events](../examples/events/app.ts) | One provider says that something happened and others react, in one process. | | [Events](events.md) |
 | [queues](../examples/queues/app.ts) | A handler stores a job and answers, and a consumer runs it afterwards, with retries. | | [Queues](queues.md) |
 | [instances](../examples/instances/app.ts) | The app as several processes: a cron job that one of them runs, and an event that all of them hear. | Runs as one process as it is. To see two share, set the same `REDIS_URL` and start it on `PORT=3000` and `PORT=3001`. | [More than one instance](instances.md) |
+
+| [opentelemetry](../examples/opentelemetry/app.ts) | One trace from a request through a queue to the consumer, a span of the app's own, and the trace's id in the log. `telemetry.ts` starts the SDK. | It sends to a collector on `http://localhost:4318`; `OTEL_TRACES_EXPORTER=console` prints instead. It needs `@opentelemetry/api` and `@opentelemetry/sdk-node`. | [OpenTelemetry](opentelemetry.md) |
 
 ## Pages, documents and clients
 

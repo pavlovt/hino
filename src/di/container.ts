@@ -65,6 +65,8 @@ export interface RequestScope {
   ended?: boolean
   /** Set while an `@Sse()` stream is open: the request ends when the stream does. */
   held?: boolean
+  /** Called once a request that was held is over. */
+  released?: Array<(error?: unknown) => void | Promise<void>>
 }
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {

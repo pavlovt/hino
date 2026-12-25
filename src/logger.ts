@@ -186,6 +186,67 @@ export function toLogger(logger: LoggerLike): Logger {
   return logger instanceof Logger ? logger : new WrappedLogger(logger)
 }
 
+/** What `withFields` asks for the fields of a line: a plugin with `logFields`. */
+interface FieldSource {
+  logFields?(): LogFields | undefined
+}
+
+/** Adds to each line what the sources give when it is written. */
+class SourcedLogger extends Logger {
+  readonly #target: Logger
+  readonly #sources: readonly FieldSource[]
+
+  constructor(target: Logger, sources: readonly FieldSource[]) {
+    super()
+    this.#target = target
+    this.#sources = sources
+  }
+
+  #with(fields: LogFields | undefined): LogFields {
+    const all: LogFields = {}
+    for (const source of this.#sources) {
+      try {
+        Object.assign(all, source.logFields?.())
+      } catch {
+        // The line is written without them: whoever logs must not fail for it.
+      }
+    }
+    return Object.assign(all, fields)
+  }
+
+  debug(message: string, fields?: LogFields): void {
+    this.#target.debug(message, this.#with(fields))
+  }
+
+  info(message: string, fields?: LogFields): void {
+    this.#target.info(message, this.#with(fields))
+  }
+
+  warn(message: string, fields?: LogFields): void {
+    this.#target.warn(message, this.#with(fields))
+  }
+
+  error(message: string, fields?: LogFields): void {
+    this.#target.error(message, this.#with(fields))
+  }
+
+  // The logger's own, which it may have overridden with those of its library.
+  override child(fields: LogFields): Logger {
+    return new SourcedLogger(this.#target.child(fields), this.#sources)
+  }
+
+  override forRequest(c: Context<any, any, any>): Logger {
+    const own = this.#target.forRequest(c)
+    return own === this.#target ? this : new SourcedLogger(own, this.#sources)
+  }
+}
+
+/** The logger as it is, or around it one that adds the fields of the sources that have some. */
+export function withFields(logger: Logger, sources: readonly FieldSource[]): Logger {
+  const having = sources.filter((source) => source.logFields)
+  return having.length > 0 ? new SourcedLogger(logger, having) : logger
+}
+
 /** Discards everything. Used when the `logger` app option is `false`. */
 export class SilentLogger extends Logger {
   debug(): void {}

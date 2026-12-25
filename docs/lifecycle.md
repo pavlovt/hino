@@ -240,6 +240,12 @@ The lines Hino writes for a request itself, such as an unhandled error, carry th
 A service that has no `c` gets the logger, or the id, as an argument: Hino does not keep
 the current request in a global.
 
+### The trace id
+
+With [`otel()`](opentelemetry.md) each line written inside a span also has `trace_id` and
+`span_id`. Nothing has to be passed on for it: OpenTelemetry knows the active span, so the
+lines of a service, of a consumer and of a scheduled job have them too.
+
 ### Access log
 
 ```ts

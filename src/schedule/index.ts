@@ -8,6 +8,7 @@ import {
   type MemberContext,
   updateMemberMeta,
 } from '../metadata.js'
+import type { AroundWork } from '../work.js'
 
 export interface JobOptions {
   /** Name in logs and in `Scheduler`. Default `ClassName.method`. */
@@ -196,6 +197,7 @@ export class Scheduler {
   #stops: Array<() => void> = []
   #logger: Logger | undefined
   #lock: LockAdapter | undefined
+  #around: AroundWork | undefined
 
   /** Every job with its counters. */
   jobs(): JobInfo[] {
@@ -227,6 +229,7 @@ export class Scheduler {
   /** @internal */
   _collect(app: App): void {
     this.#logger = app.logger
+    this.#around = app._aroundWork
     app.collects((cls) =>
       getMembersWith(cls, JOBS).length > 0 ? 'scheduled jobs (@Cron, @Interval, @Timeout)' : undefined,
     )
@@ -327,12 +330,26 @@ export class Scheduler {
     }
     const run = (async () => {
       if (!manual && wantsLock(state.definition) && !(await this.#takes(state, scheduledFor))) return
+      const invoke = async () => {
+        try {
+          await state.invoke()
+          state.lastError = undefined
+        } catch (error) {
+          state.lastError = error
+          this.#logger?.error('Scheduled job failed', { job: state.name, error })
+          throw error
+        }
+      }
+      const { kind } = state.definition
       try {
-        await state.invoke()
-        state.lastError = undefined
-      } catch (error) {
-        state.lastError = error
-        this.#logger?.error('Scheduled job failed', { job: state.name, error })
+        await (this.#around
+          ? this.#around(
+              { kind: 'schedule.run', name: state.name, detached: !manual, details: { type: kind } },
+              invoke,
+            )
+          : invoke())
+      } catch {
+        // Logged above. The error is thrown on for what runs around the job.
       } finally {
         state.runs++
       }

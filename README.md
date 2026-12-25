@@ -114,6 +114,9 @@ const response = await app.request('/users/1') // no server needed
 - **Work outside requests.** `@Cron`, `@Interval` and `@Timeout` jobs, typed in-process
   events, and typed queues (in memory, or Redis through BullMQ), with the same injected
   services. Running jobs finish before shutdown.
+- **OpenTelemetry.** `otel()` makes a span for each request, named by its route, and for each job,
+  schedule and listener. The trace goes with a job from the request to the consumer, and its id
+  is in the log.
 - **Plugins.** Schedules, events, queues and OpenAPI are plugins, built on an interface
   that is yours too: providers, controllers, an error mapper, and `setup`, `start`, `stop`.
 - **Repositories over Drizzle.** `class UserService extends Repository('users')` has

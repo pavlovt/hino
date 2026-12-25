@@ -1,4 +1,4 @@
-import { type Context, Hono, type MiddlewareHandler } from 'hono'
+import { type Context, Hono, type MiddlewareHandler, type Next } from 'hono'
 import { matchedRoutes } from 'hono/route'
 import { Container, type Provider } from './di/container.js'
 import { type InjectionToken, Scope } from './di/tokens.js'
@@ -15,7 +15,7 @@ import {
 } from './http/exceptions.js'
 import type { GuardLike } from './http/guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './http/middleware.js'
-import { scopeFor } from './http/request-scope.js'
+import { scopeFor, whenRequestEnds } from './http/request-scope.js'
 import {
   assertGuarded,
   assertPlugins,
@@ -28,6 +28,7 @@ import {
   joinPath,
   onlyForVersion,
   placeRoute,
+  ROUTE_OF,
   type RouteInfo,
   type RouteSteps,
   type Versioning,
@@ -35,8 +36,17 @@ import {
 } from './http/router.js'
 import { Streams } from './http/sse.js'
 import { checkViews, renderErrorView, VIEW_RENDERER } from './http/view.js'
-import { ConsoleLogger, Logger, type LoggerLike, SilentLogger, toLogger } from './logger.js'
+import {
+  ConsoleLogger,
+  type LogFields,
+  Logger,
+  type LoggerLike,
+  SilentLogger,
+  toLogger,
+  withFields,
+} from './logger.js'
 import { type Class, getClassMeta } from './metadata.js'
+import { type AroundWork, runInside } from './work.js'
 
 /** Implement on a provider to run code once the whole application is built. */
 export interface OnApplicationBootstrap {
@@ -99,6 +109,24 @@ export interface Plugin {
    * a request arrives, since a client that has gone has no address any more.
    */
   readsAddress?: boolean
+  /**
+   * Runs around every request, outside the access log and all middleware, the app's own too.
+   * Call `next()` once. Everything Hino does for the request is inside, `onRequestEnd` included,
+   * but for an `@Sse()` stream, which goes on after `next()`: {@link App.whenRequestEnds} says
+   * when that is over. It watches and does not answer: when it fails, or does not call `next()`,
+   * that is logged and the request goes on without it. What answers belongs in `middleware`.
+   */
+  aroundRequest?(c: Context, next: Next, app: App): void | Promise<void>
+  /**
+   * Runs around each piece of work outside a request: storing a job, a consumer, a scheduled
+   * job, a listener. See {@link Work}.
+   */
+  aroundWork?: AroundWork
+  /**
+   * Asked for each line that the app's logger writes, when it is written: fields to add to it.
+   * Fields given with the line win. `inject(Logger)` is then a `Logger` around the app's own.
+   */
+  logFields?(): LogFields | undefined
   /** Runs once all singletons exist and routes are registered, before bootstrap hooks. */
   setup?(app: App): void | Promise<void>
   /** Runs after bootstrap hooks: start timers and consumers here. */
@@ -248,6 +276,23 @@ export interface HealthOptions {
   timeout?: number
 }
 
+/** The `aroundWork` of every plugin as one, the first plugin outermost. */
+function combineAround(plugins: readonly Plugin[], logger: Logger): AroundWork | undefined {
+  const around = plugins.filter((plugin) => plugin.aroundWork)
+  if (around.length === 0) return undefined
+  return (work, run) =>
+    around.reduceRight(
+      (inner, plugin) => () =>
+        runInside(
+          `Plugin ${plugin.name}: aroundWork`,
+          logger,
+          (once) => plugin.aroundWork!(work, once),
+          inner,
+        ),
+      run,
+    )()
+}
+
 type Hooks = Partial<OnApplicationBootstrap & OnApplicationShutdown & HealthIndicator>
 
 function nameOf(instance: object): string {
@@ -264,6 +309,9 @@ export class App {
   readonly #streamGrace: number
   /** The app's `versioning` option: where a request names the API version it wants. */
   readonly versioning: Versioning | undefined
+  /** @internal What the plugins run around work outside a request, or `undefined` when none does. */
+  readonly _aroundWork: AroundWork | undefined
+  readonly #readVersion: ((c: Context) => string | undefined) | undefined
   #routes: readonly RouteInfo[] = []
   #mounts: readonly MountInfo[] = []
   readonly #own = new WeakSet<object>()
@@ -284,6 +332,8 @@ export class App {
     versioning?: Versioning,
   ) {
     this.versioning = versioning
+    this.#readVersion = versioning && versionReader(versioning)
+    this._aroundWork = combineAround(plugins, logger)
     this.hono = hono
     this.container = container
     this.logger = logger
@@ -327,6 +377,38 @@ export class App {
       plain.push({ method: route.method, path: route.path })
     }
     return plain
+  }
+
+  /**
+   * The pattern of the route that a request is for, such as `/users/:id`, or `undefined` when
+   * it has none. Unlike `routeOf(c)` it can be asked anywhere, also before the route is
+   * reached, and it knows plain Hono routes and mounted routers. A plain route whose path has a
+   * `*`, such as one for static files, counts only when nothing else matches, and one for every
+   * method not at all: Hono does not tell it from middleware.
+   */
+  routePattern(c: Context): string | undefined {
+    let wildcard: string | undefined
+    for (const { handler, method, path } of matchedRoutes(c)) {
+      const route = ROUTE_OF.get(handler)
+      if (route ? this.#asksFor(route, c) : !path.includes('*')) return path
+      // Of several the longest, which is the most specific.
+      if (!route && method !== 'ALL' && path.length > (wildcard?.length ?? 0)) wildcard = path
+    }
+    return wildcard
+  }
+
+  /**
+   * Calls `done` when the request is over: at once, or for an `@Sse()` route when its stream has
+   * ended. `error` is what made the stream fail. Call it once `next()` has resolved: until then
+   * nobody knows whether the route answers with a stream. What `done` throws is logged.
+   */
+  whenRequestEnds(c: Context, done: (error?: unknown) => void | Promise<void>): void {
+    whenRequestEnds(c, done, this.logger)
+  }
+
+  /** With a version in a header, several routes match one path, and each answers for its own. */
+  #asksFor({ version }: RouteInfo, c: Context): boolean {
+    return !this.#readVersion || version === undefined || version === this.#readVersion(c)
   }
 
   /** Returns a singleton or transient provider. */
@@ -518,13 +600,11 @@ function combineMappers(sources: Array<ErrorMapper | ErrorMapper[] | undefined>)
 
 /** Builds the application: creates every singleton, registers the routes, runs bootstrap hooks. */
 export async function createApp(options: AppOptions = {}): Promise<App> {
+  const plugins = options.plugins ?? []
   const logger =
     options.logger === false
       ? new SilentLogger()
-      : options.logger
-        ? toLogger(options.logger)
-        : new ConsoleLogger()
-  const plugins = options.plugins ?? []
+      : withFields(options.logger ? toLogger(options.logger) : new ConsoleLogger(), plugins)
   // A plugin's controllers are the app's: one route table for all of them.
   const controllers = [
     ...new Set([...(options.controllers ?? []), ...plugins.flatMap((plugin) => plugin.controllers ?? [])]),
@@ -710,16 +790,33 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
         })
       })
     }
+    // What runs outside the end of the request scope: `onRequestEnd` is a part of the request.
+    const outside = plugins
+      .filter((plugin) => plugin.aroundRequest)
+      .map(
+        (plugin): MiddlewareHandler =>
+          async (c, next) => {
+            // Nothing is returned: Hono would take what `next()` resolves with for a response.
+            await runInside(
+              `Plugin ${plugin.name}: aroundRequest`,
+              logger,
+              (once) => plugin.aroundRequest!(c, once, app),
+              next,
+            )
+          },
+      )
+    if (outside.length > 0 && middleware.length === 0) middleware.push((_c, next) => next())
     if (trust || plugins.some((plugin) => plugin.readsAddress)) {
       // The first of all: the access log's `skip` may ask for the address, and after anything
       // that waits the client may have gone.
-      middleware.unshift((c, next) => {
+      const first = outside.length > 0 ? outside : middleware
+      first.unshift((c, next) => {
         arrive(c, trust)
         return next()
       })
     }
     if (middleware.length > 0) {
-      app._owning(() => hono.use(endingRequest(middleware[0]!, logger), ...middleware.slice(1)))
+      app._owning(() => hono.use(...outside, endingRequest(middleware[0]!, logger), ...middleware.slice(1)))
     }
 
     const addHealth = () => {

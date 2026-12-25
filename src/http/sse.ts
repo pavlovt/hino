@@ -211,6 +211,8 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
     const done = new Promise<void>((resolve) => {
       finish = resolve
     })
+    // Before the stream counts as open: a header that cannot be set throws.
+    for (const [header, headerValue] of headers) c.header(header, headerValue)
     streams.add({ controller, stop, done })
     // The client went away: nothing can be sent any more, so there is nothing to wait for.
     const request = c.req.raw.signal
@@ -219,7 +221,6 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
 
     // The request is over when the stream is, not when this response object is returned.
     holdRequest(c)
-    for (const [header, headerValue] of headers) c.header(header, headerValue)
 
     return streamSSE(c, async (stream) => {
       stream.onAbort(() => {
@@ -250,9 +251,13 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
       } finally {
         request.removeEventListener('abort', stop)
         release()
-        const ending = releaseRequest(c, failure, logger)
-        if (ending) await ending
-        finish()
+        try {
+          const ending = releaseRequest(c, failure, logger)
+          if (ending) await ending
+        } finally {
+          // Whatever happened, `close()` waits for this.
+          finish()
+        }
       }
     })
   }

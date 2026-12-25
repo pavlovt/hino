@@ -1,0 +1,217 @@
+# OpenTelemetry
+
+`otel()` of `hinojs/otel` gives an application traces and metrics: a span for each request, job,
+scheduled run and event listener, durations as histograms, and the trace's id in every log line.
+Hino uses the OpenTelemetry API only. The SDK, which sends all this somewhere, is yours.
+
+```ts
+import { createApp } from 'hinojs'
+import { otel } from 'hinojs/otel'
+import { queues } from 'hinojs/queue'
+
+const app = await createApp({ controllers, plugins: [otel(), queues()] })
+```
+
+A request that adds a job is then one trace, also when another process runs the job:
+
+```text
+POST /orders/:order/pay          server
+├─ charge card                   a span of the application's own
+└─ send receipts                 producer
+   └─ process receipts           consumer
+```
+
+Without an SDK in the process, all of it does nothing, so `otel()` can stay in the list in
+development and in tests. When a part of the SDK throws, such as a sampler of yours, the request
+or the job goes on without its span, and the error is in OpenTelemetry's own log (`diag`).
+
+## Setup on Node
+
+```powershell
+pnpm add @opentelemetry/api @opentelemetry/sdk-node @opentelemetry/instrumentation-undici
+```
+
+The SDK is started in a file of its own, `src/telemetry.ts`:
+
+```ts
+import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici'
+import { NodeSDK } from '@opentelemetry/sdk-node'
+
+const sdk = new NodeSDK({
+  serviceName: 'shop',
+  instrumentations: [new UndiciInstrumentation()], // a span for each fetch(), and the trace goes along
+})
+sdk.start()
+
+// Once the server has closed nothing is left to run, and what was not sent yet is sent.
+process.once('beforeExit', () => {
+  sdk.shutdown().catch((error) => console.error('Telemetry was not sent', error))
+})
+```
+
+Load it in front of the application, compiled like the rest:
+
+```powershell
+node --import ./dist/telemetry.js dist/main.js
+```
+
+- **It must run before `createApp`.** A tracer finds an SDK that starts later, and a meter does
+  not: the metrics would be missing.
+- **Where it sends** is in the environment: `OTEL_EXPORTER_OTLP_ENDPOINT`, by default a
+  collector on `http://localhost:4318`. `OTEL_TRACES_EXPORTER=console` and
+  `OTEL_METRICS_EXPORTER=console` print to the terminal.
+- **The end.** [`listen()`](lifecycle.md#serving-on-node) finishes requests and jobs after a
+  signal and then lets the process end, so `beforeExit` comes after the last span. A crash, or a
+  process that is killed first, loses what was not sent.
+- **When the collector does not answer,** the shutdown tries again for up to 10 seconds, and only
+  then does the process end. Give the orchestrator that much more time, or lower it with
+  `OTEL_EXPORTER_OTLP_TIMEOUT`, in milliseconds. Without the `catch` the process would then
+  end with exit code 1. On a machine without a collector, `OTEL_SDK_DISABLED=true` turns the
+  SDK off.
+- An instrumentation that patches a package, such as the one for `pg`, needs a loader hook in
+  an application of ES modules: see
+  [OpenTelemetry's page about it](https://github.com/open-telemetry/opentelemetry-js/blob/main/doc/esm-support.md).
+  The one for `fetch()` above does not.
+
+## Requests
+
+The span is named by the method and the route's pattern, `GET /users/:id`, and never by the
+path. It covers everything Hino does for the request: middleware, guards, validation, the
+handler, and `onRequestEnd`. It is the active span there, so your own spans and those of
+instrumented clients are its children.
+
+| | |
+|---|---|
+| No route matches | the name is the method alone, `GET`, and there is no `http.route` |
+| A plain Hono route, a router in `mount` | its pattern, `/auth/*`. A plain `all()` with a `*` has none, because Hono does not tell it from middleware |
+| A status of 500 and above | the span is an error. `error.type` is the class of what was thrown, or the status |
+| 4xx, a guard that refuses | no error: the server did what it should |
+| `traceparent` in the request | the span continues that trace. Anyone can send the header, and with the SDK's default sampler it also decides whether the trace is kept |
+| An [`@Sse()`](streaming.md) stream | the span ends with the stream. One that fails is an error, a client that leaves is not |
+| A `Response` with a stream of your own | the span ends when the handler has returned it |
+| A tool call over [MCP](mcp.md) | a span inside that of the request to `/mcp`, of the kind internal. It is not counted as a request |
+
+**With `@opentelemetry/instrumentation-http`** there is a server span before the request
+reaches Hino. Hino then starts none: it gives that span the route's name and `http.route`, and
+leaves its end, its status and the metric to the instrumentation. You do not need it for the
+requests that Hino answers. It also records the path and the query string, which Hino does not.
+
+### A span of your own
+
+```ts
+import { trace } from '@opentelemetry/api'
+
+const tracer = trace.getTracer('shop')
+
+@Injectable()
+class Prices {
+  load(id: string) {
+    return tracer.startActiveSpan('load prices', async (span) => {
+      try {
+        return await fetchPrices(id)
+      } finally {
+        span.end()
+      }
+    })
+  }
+}
+```
+
+`trace.getActiveSpan()?.setAttribute('shop.plan', 'pro')` adds to the span that Hino made.
+
+### Leaving requests out
+
+The route is known when the span starts, so a sampler can decide by it. The spans under a
+request that is left out are left out too. The metrics still count it. This needs one more
+package, `pnpm add @opentelemetry/sdk-trace`.
+
+```ts
+import { NodeSDK } from '@opentelemetry/sdk-node'
+import { ParentBasedSampler, SamplingDecision } from '@opentelemetry/sdk-trace'
+
+const sdk = new NodeSDK({
+  sampler: new ParentBasedSampler({
+    root: {
+      shouldSample: (_context, _traceId, _name, _kind, attributes) => ({
+        decision:
+          attributes['http.route'] === '/health'
+            ? SamplingDecision.NOT_RECORD
+            : SamplingDecision.RECORD_AND_SAMPLED,
+      }),
+      toString: () => 'without /health',
+    },
+  }),
+})
+```
+
+## Jobs, schedules and events
+
+| Work | Span | Its parent |
+|---|---|---|
+| `Queues.add()` | `send emails`, producer | whatever is active, such as the request |
+| `@Consume()` | `process emails`, consumer, one for each attempt | the span that added the job. The trace travels beside the payload, and neither the consumer nor the schema sees it |
+| `@Cron()`, `@Interval()`, `@Timeout()` | `cron cleanup`, with the job's name | none: a clock started it, so each run is a trace |
+| `Scheduler.run(name)` | the same | what called it |
+| `@OnEvent()` | `on user.created`, one for each listener | what emitted the event, because it runs as a part of that. A listener that nobody waits for may end after its parent |
+| the same, for a `broadcast` of another instance | the same | none: the message does not carry the trace |
+
+- A consumer that throws, a job and a listener that fail are errors, with `error.type`.
+- With `bullmq()` the trace is in BullMQ's own field for it, `telemetry` in the job's options. A
+  job that an older version stored has none and starts a trace. Do not give BullMQ a
+  `telemetry` option of its own as well: each job would have two spans.
+- A job carries the trace alone. The `baggage` that came with a request, which a client may have
+  written, is there in the request and does not go into the queue.
+- An [adapter of your own](queues.md#your-own) carries the trace when it stores `headers`.
+
+## Metrics
+
+| Histogram, in seconds | Attributes |
+|---|---|
+| `http.server.request.duration` | `http.request.method`, `http.route`, `http.response.status_code`, `url.scheme`, `error.type` |
+| `messaging.process.duration` | `messaging.destination.name` (the queue), `messaging.system.name`, `messaging.operation.name`, `error.type` |
+| `hino.schedule.run.duration` | `hino.schedule.name`, `error.type` |
+
+A histogram has the count as well: requests by route, and failures as the points that have an
+`error.type`. For a queue that counts attempts, not jobs. No attribute has a path, an id or
+anything of a user, so the number of time series stays small. An `@Sse()` stream counts with
+the time it was open.
+
+## Logs
+
+Each line that the app's logger writes inside a span has `trace_id` and `span_id`: your own
+lines, the access log, and Hino's lines about errors and failed jobs.
+
+```json
+{"level":"info","time":"2026-12-25T14:05:48.017Z","message":"Receipt sent","trace_id":"699b311fa67c39f59c51f39b8f88009f","span_id":"45445b1acc4edd40","order":"42"}
+```
+
+It works with a [logger of your own](lifecycle.md#logging) too. `inject(Logger)` is then a
+`Logger` around it, so methods that you added to a class of yours are not on it.
+
+## What is not in a span
+
+By default a span has no path, query string, header, body, address or user id, and an error
+is there by its class alone: the message of a database error often has the row's values in
+it. The log line has the error, and the same `trace_id`.
+
+- `otel({ clientAddress: true })` adds `client.address`. Behind a proxy it needs
+  [`trustProxy`](rate-limiting.md#the-clients-address).
+- To have errors with message and stack in the trace, record them where they pass:
+  `mapError: (error) => void trace.getActiveSpan()?.recordException(error as Error)`.
+- The id of a job is in its consumer's span, as `messaging.message.id`. Keep that in mind when
+  you choose [job ids](queues.md#options) yourself.
+
+## Names
+
+Names and attributes follow OpenTelemetry's semantic conventions, version 1.46.0. Those for
+HTTP and `error.type` are stable. Everything that starts with `messaging` is still in
+development there and may be renamed, in a minor version of Hino, and `hino.*` is Hino's own.
+One attribute that the conventions require is missing on purpose: `url.path`.
+
+## Testing
+
+Tests need no SDK. To look at the spans, register one that keeps them in memory, as the test
+of the [opentelemetry example](../examples/opentelemetry/app.ts) does. The example has a
+payment with a span of its own and a job that belongs to the same trace.
+
+All the examples are described in [Examples](examples.md).

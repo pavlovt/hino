@@ -122,8 +122,8 @@ export interface RouteSteps {
   problems?: Readonly<Record<number, string>>
 }
 
-/** Which route each handler that Hino registered belongs to. */
-const ROUTE_OF = new WeakMap<Function, RouteInfo>()
+/** @internal Which route each handler that Hino registered belongs to. */
+export const ROUTE_OF = new WeakMap<Function, RouteInfo>()
 
 /** @internal Records the handlers of a route, so that `routeOf(c)` can name it while one of them runs. */
 export function claimHandlers(route: RouteInfo, handlers: readonly Function[]): void {

@@ -1,5 +1,6 @@
 // Framework overhead against plain Hono, measured in-process (no network), so the numbers
-// show what hino adds per request. Run with `pnpm bench`.
+// show what hino adds per request. Run with `pnpm bench`. With BENCH_OTEL=1 the app has the
+// `otel()` plugin, without an SDK unless one is loaded with `--import`.
 import {
   type CanActivate,
   Controller,
@@ -10,6 +11,7 @@ import {
   Post,
   UseGuards,
 } from 'hinojs'
+import { otel } from 'hinojs/otel'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
@@ -61,7 +63,11 @@ class BenchController {
   }
 }
 
-const hino = await createApp({ controllers: [BenchController], logger: false })
+const hino = await createApp({
+  controllers: [BenchController],
+  logger: false,
+  plugins: process.env.BENCH_OTEL ? [otel()] : [],
+})
 
 const NOTE = '{"text":"hello","tags":["a","b"]}'
 const note = (headers: Record<string, string>) =>

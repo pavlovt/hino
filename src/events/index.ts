@@ -8,6 +8,7 @@ import {
   type MemberContext,
   updateMemberMeta,
 } from '../metadata.js'
+import type { AroundWork } from '../work.js'
 
 /** A named event with a typed payload: `const UserCreated = createEvent<{ id: number }>('user.created')`. */
 export class EventType<T = unknown> {
@@ -127,6 +128,7 @@ export class EventBus {
   /** Names this instance in what it publishes, so that it does not hear its own broadcast twice. */
   readonly #id = randomUUID()
   #logger: Logger | undefined
+  #around: AroundWork | undefined
   #transport: EventTransport | undefined
   #unsubscribe: (() => unknown) | undefined
 
@@ -152,16 +154,30 @@ export class EventBus {
   emit<T>(event: EventType<T>, ...payload: T extends void ? [] : [payload: T]): Promise<void>
   emit(event: string, payload?: unknown): Promise<void>
   emit(event: string | EventType<any>, payload?: unknown): Promise<void> {
-    const name = nameOf(event)
+    return this.#emit(nameOf(event), payload, false)
+  }
+
+  #emit(name: string, payload: unknown, detached: boolean): Promise<void> {
     const listeners = this.#listeners.get(name)
     if (!listeners || listeners.size === 0) return Promise.resolve()
     const run = Promise.all(
-      [...listeners].map(async (listener) => {
-        try {
-          await listener(payload)
-        } catch (error) {
-          this.#logger?.error('Event listener failed', { event: name, error })
+      [...listeners].map((listener) => {
+        const call = async () => {
+          try {
+            await listener(payload)
+          } catch (error) {
+            this.#logger?.error('Event listener failed', { event: name, error })
+            throw error
+          }
         }
+        const run = this.#around
+          ? this.#around(
+              { kind: 'event.listener', name, detached, details: { listener: listener.name } },
+              call,
+            )
+          : call()
+        // Logged above. It is thrown on only for what runs around the listener.
+        return run.catch(() => {})
       }),
     ).then(() => undefined)
     this.#active.add(run)
@@ -205,21 +221,28 @@ export class EventBus {
       }
       // Its own broadcast: the listeners here ran when it was made.
       if (parsed.from === this.#id) return
-      void this.emit(parsed.event, parsed.payload)
+      void this.#emit(parsed.event, parsed.payload, true)
     }, onError)
   }
 
   /** @internal */
   _collect(app: App, transport?: EventTransport): void {
     this.#logger = app.logger
+    this.#around = app._aroundWork
     // From here on a broadcast is published, also one made in a bootstrap hook.
     this.#transport = transport
     app.collects((cls) => (getMembersWith(cls, LISTENERS).length > 0 ? 'listeners (@OnEvent)' : undefined))
     for (const instance of app.instances()) {
       if (typeof instance !== 'object' || instance === null) continue
-      for (const [member, events] of getMembersWith(instance.constructor as Class, LISTENERS)) {
+      const cls = instance.constructor as Class
+      for (const [member, events] of getMembersWith(cls, LISTENERS)) {
         const method = (instance as Record<string | symbol, Listener>)[member]!
-        for (const event of events) this.on(event, (payload) => method.call(instance, payload))
+        for (const event of events) {
+          const listener: Listener = (payload) => method.call(instance, payload)
+          // Its name is what `aroundWork` is told of a listener.
+          Object.defineProperty(listener, 'name', { value: `${cls.name}.${String(member)}` })
+          this.on(event, listener)
+        }
       }
     }
   }

@@ -2,6 +2,29 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.32.0
+
+Traces and metrics through OpenTelemetry.
+
+Added:
+
+- `hinojs/otel`: `otel()` makes a span for each request (named by its route), job, scheduled run
+  and event listener, and histograms of how long requests, jobs and scheduled runs take. One
+  trace goes from a request through a queue to the consumer, and each log line has `trace_id`
+  and `span_id`. It needs `@opentelemetry/api` and an OpenTelemetry SDK that the application
+  starts. No path, query, header, body, client address or error message is recorded by default,
+  and the baggage of a client does not go into jobs. Guide: `docs/opentelemetry.md`.
+- Plugins can have `aroundRequest`, `aroundWork` and `logFields`. One that fails never fails,
+  repeats or loses a request or a job. The failure is logged, but for that of `logFields`.
+- `app.routePattern(c)` names the route of a request anywhere, and `app.whenRequestEnds(c, done)`
+  calls back when a request, or its `@Sse()` stream, is over.
+- A queue adapter may carry `headers` beside a job. The two that Hino has do.
+
+Fixed:
+
+- `app.close()` waited for ever after a request to an `@Sse()` route whose headers could not be
+  set.
+
 ## 0.31.1
 
 - A request that was answered before its body had arrived, by a handler that left the loop over
