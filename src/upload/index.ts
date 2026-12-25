@@ -13,6 +13,9 @@ import {
   UnsupportedMediaTypeException,
 } from '../http/exceptions.js'
 
+/** A content type, with its parameters if it has some, that can be a header or be stored. */
+const TYPE = /^(?=.{3,255}$)[\w!#$&^.+-]+\/[\w!#$&^.+-]+(?: *;[ -~]*)?$/
+
 /** What {@link uploadParts} accepts. Passing one of these is answered with `413`. */
 export interface UploadLimits {
   /** The largest file, in bytes. `Infinity` leaves it to the route's body limit. */
@@ -48,7 +51,10 @@ export interface UploadFile {
    * `undefined` when it named none and only the content type says that this is a file.
    */
   readonly filename: string | undefined
-  /** What the client says the file is. A claim too: look at the first bytes of the content. */
+  /**
+   * What the client says the file is. A claim too: look at the first bytes of the content.
+   * `application/octet-stream` when it said nothing, or something that is no content type.
+   */
   readonly contentType: string
   /**
    * The content. It is read from the connection as fast as you read it here. It fails when the
@@ -145,7 +151,7 @@ export async function* uploadParts(
       kind: 'file',
       name,
       filename: filenameOf(filename),
-      contentType,
+      contentType: TYPE.test(contentType) ? contentType : 'application/octet-stream',
       stream: streamOf(file, () => failure?.error),
     })
   })

@@ -98,7 +98,8 @@ factories, replacements, and classes that must exist even though nothing injects
 | `@Res()`, `res.status(202).json(value)` | `return reply(202, value)`; with `responses` on the route each status has its schema |
 | the body parser's `limit`, 100 kB by default | `createApp({ bodyLimit })` and `@BodyLimit()`, 1 MiB by default |
 | `FileInterceptor`, `@UploadedFile()`, `ParseFilePipe` | `z.file()` in the route's `body` schema: see [Uploads](uploads.md) |
-| multer's `diskStorage` | `uploadParts(c, limits)` from `hinojs/upload`, and a stream to wherever the file goes |
+| multer's `diskStorage` | `uploadParts(c, limits)` from `hinojs/upload`, and `put` of `Storage` from `hinojs/storage`: see [File storage](storage.md) |
+| `StreamableFile`, `@aws-sdk/client-s3` in a service of your own | `inject(Storage)`: `put`, `get`, `delete` and signed URLs, on the disk or S3 |
 
 ### The database
 

@@ -8,8 +8,8 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-25, at 0.34.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 to M31 are done; M32 to M36 are planned:
+Status on 2026-12-25, at 0.35.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 to M31 and M34 are done; the rest up to M36 is planned:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
@@ -62,6 +62,7 @@ The version follows the milestones:
 | 0.32.0 | M29 |
 | 0.33.0 | M30 |
 | 0.34.0 | M31 |
+| 0.35.0 | M34 |
 
 M21 has no version of its own.
 
@@ -2147,9 +2148,21 @@ What was decided while building it, and in the reviews:
 - **First a probe:** which WebSocket support works with Hono 5 and `@hono/node-server` 2. None
   has been tried with Hino.
 
-**M34. File storage.** One interface to put, get, delete and sign a URL, with adapters for the
+**M34. File storage. Done, 0.35.0.** One interface to put, get, delete and sign a URL, with adapters for the
 local disk and S3-compatible stores, and one in memory for tests. It takes the streams of
 M28. An upload straight from the browser to the store is a signed URL.
+
+What was decided while building it, and in the review:
+
+- **One rule for a key, for every adapter**, and it lists what is allowed. So a test in memory
+  says something about the disk and S3.
+- **A file on the disk begins with a line that has its content type**, with a version in it. A
+  second file for the type could be paired with the wrong content after a crash. Other programs
+  cannot read the files as they are.
+- **`aws4fetch` and not the AWS SDK**: 85 KB against 18 MB. The multipart upload is Hino's own.
+- **Disk and memory do not sign**: that would need a route and a secret.
+- **Open:** ranges, `Cache-Control` and `ETag` are not there. AWS, R2 and MinIO, an upload from a
+  browser, and Bun, Deno and Workers (M18) are not tried.
 
 **M35. Tasks from the command line.** A seed or a backfill needs the container without the
 server. A documented way to boot the app without `listen`, run one function with `inject()`
@@ -2218,7 +2231,7 @@ tested on the version applications use.
 10. **M27** (rate limiting), **M28** (uploads) and **M29** (OpenTelemetry), done.
 11. **M30** (cache), done.
 12. **M31** (locks, idempotency), done, before **M32** (outbox, webhooks), whose consumers need it.
-13. **M33** (WebSockets), after its probe. **M34** (storage) needs M28's streams.
+13. **M33** (WebSockets), after its probe. **M34** (storage), done.
 14. **M35** (tasks) and the parts of **M36**, when an application asks.
 15. **M18** after v1.
 

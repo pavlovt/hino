@@ -101,6 +101,9 @@ const response = await app.request('/users/1') // no server needed
 - **Uploads.** A file is a field of the schema, with its size and type; `uploadParts()` streams
   a large one to its destination without holding it in memory. A controller's routes take
   bodies up to 1 MiB unless you say otherwise.
+- **File storage.** `inject(Storage)` keeps files on the disk, in an S3-compatible store or in
+  memory for tests, streams them in and out, and signs URLs with which a browser uploads and
+  downloads straight from the store.
 - **Streaming.** `@Sse()` turns an async generator into server-sent events, with an abort
   signal for a client that left and for shutdown.
 - **Pages.** `@Render('home')` makes a route a server-rendered page from a

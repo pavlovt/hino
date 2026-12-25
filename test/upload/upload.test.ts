@@ -147,6 +147,15 @@ describe('the parts', () => {
     expect(seen.map((part) => part[1])).toEqual(['passwd', 'plan.txt', ''])
   })
 
+  test('a type that is no content type is application/octet-stream', async () => {
+    const { send } = await build(collect)
+    const types = ['image/svg+xml', 'image/é', 'image', 'a/b\tc', `a/${'b'.repeat(254)}`, 'a/b c']
+    const body = types.map((type) => file('doc', 'a', '', type)).join('') + END
+    const parts = (await (await send(body)).json()) as string[][]
+    const other = types.slice(1).map(() => 'application/octet-stream')
+    expect(parts.map((part) => part[2])).toEqual(['image/svg+xml', ...other])
+  })
+
   test('a file that is not read, or not to its end, is skipped', async () => {
     const { send } = await build(async (parts) => {
       const names: string[] = []

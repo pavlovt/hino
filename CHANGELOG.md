@@ -2,6 +2,25 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.35.0
+
+File storage.
+
+Added:
+
+- `hinojs/storage`: `storage()` and `inject(Storage)` with `put`, `get`, `delete`,
+  `signDownload` and `signUpload`. Files are on the local disk (`diskStorage()`), in memory for
+  tests (`memoryStorage()`) or in an S3-compatible store (`s3Storage()` of `hinojs/storage/s3`,
+  which needs `aws4fetch`). A stream is stored without being held in memory, and a failed upload
+  stores nothing. Signed URLs are for S3 only. They expire after `expiresIn` milliseconds, take
+  one size and one content type for an upload, and can name a download. Guide:
+  `docs/storage.md`.
+
+Changed:
+
+- `uploadParts()` gives a file the type `application/octet-stream` when what the client said is
+  no content type.
+
 ## 0.34.0
 
 Locks for any service, and idempotency keys.

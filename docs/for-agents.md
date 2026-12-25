@@ -475,6 +475,7 @@ transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md
 | `app.useBodyParser('json', { limit })` | `createApp({ bodyLimit })`, `@BodyLimit()`; 1 MiB by default ([Validation](validation.md#body-size)) |
 | `FileInterceptor('avatar')`, `FilesInterceptor()`, `@UploadedFile()`, `ParseFilePipe`, `MaxFileSizeValidator` | `body: z.object({ avatar: z.file().max(bytes).mime([...]) })` and `@BodyLimit()` ([Uploads](uploads.md)) |
 | multer with `diskStorage` or a storage engine | `for await (const part of uploadParts(c, { maxFileSize }))` from `hinojs/upload`, on a route without a `body` schema ([Uploads](uploads.md#large-files)) |
+| `StreamableFile`, an S3 client wrapped in a module (`S3Module`, `@InjectS3()`) | `plugins: [storage({ adapter: s3Storage(…) })]` and `inject(Storage)` of `hinojs/storage`: `put(key, stream)`, `get(key)` (or `undefined`), `signDownload`, `signUpload`. Make the key in the application, not from a file name ([File storage](storage.md)) |
 
 ## Not there
 

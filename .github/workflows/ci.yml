@@ -75,6 +75,33 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec vitest run test/queue test/redis
 
+  # S3 storage and its signed URLs, against a server that checks signatures.
+  s3:
+    runs-on: ubuntu-latest
+    services:
+      rustfs:
+        image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+        env:
+          RUSTFS_ACCESS_KEY: hinotest
+          RUSTFS_SECRET_KEY: hinotest-secret
+        ports:
+          - 9000:9000
+    env:
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_ACCESS_KEY_ID: hinotest
+      S3_SECRET_ACCESS_KEY: hinotest-secret
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run test/s3
+
   # Locks and serialization failures need two connections at once, which PGlite does not have.
   postgres:
     runs-on: ubuntu-latest

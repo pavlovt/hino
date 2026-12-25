@@ -12,7 +12,7 @@ held in memory. The routes of controllers take a body of 1 MiB at most, unless y
 | Checks | the schema: a `400` that names the field | limits: a `413` that names the field. The rest is yours |
 
 A file that a browser can send straight to a store such as S3 needs neither: give the browser
-a signed URL.
+a signed URL ([File storage](storage.md#signed-urls)).
 
 ## A file in the body schema
 

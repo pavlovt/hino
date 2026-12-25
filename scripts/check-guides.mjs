@@ -38,6 +38,8 @@ const MODULES = [
   { from: 'hinojs/lock' },
   { from: 'hinojs/idempotency' },
   { from: 'hinojs/upload' },
+  { from: 'hinojs/storage' },
+  { from: 'hinojs/storage/s3' },
   { from: 'hinojs/otel' },
   { from: 'hinojs/client' },
   { from: 'hinojs/drizzle' },
