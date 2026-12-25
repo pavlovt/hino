@@ -33,6 +33,7 @@ const app = await createApp({
 | `413` response | added when the route has a [body limit](validation.md#body-size), as every route that takes a body does by default |
 | `415` response | added when the route has a `body` schema |
 | `429` response | added when the route has a [rate limit](rate-limiting.md) |
+| `Idempotency-Key` header, `409`, `422` and `503` responses | added when the route is [`@Idempotent()`](idempotency.md) |
 | `403` response | added when the route has guards |
 | `401` response and `security` | added to guarded routes when you pass `security` |
 | | a status that the route declares in `responses` keeps its own schema |

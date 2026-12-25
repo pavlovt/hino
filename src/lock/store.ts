@@ -1,0 +1,97 @@
+import type { RedisScripts } from '../store-call.js'
+
+/**
+ * Where locks are kept. Instances of an app that share a store share the locks. Each method must
+ * be one step, and `acquire` must succeed again for the `token` that has the lock already: a
+ * client may send a command twice when its connection breaks.
+ *
+ * Calls for one token must take effect in the order in which they were made. Hino waits a second
+ * for `acquire`, then gives up and calls `release`, while the first may still be on its way. A
+ * release that overtakes it finds nothing to give back, and the lock is then held by nobody until
+ * its `lifetime` is over. One connection that sends commands in turn, as that of ioredis, keeps
+ * the order. A pool of connections does not by itself.
+ */
+export interface LockStore {
+  /**
+   * Takes the lock `name` for `lifetime` milliseconds, unless another token has it. Returns the
+   * fencing token, a number that is higher each time the lock is taken, or `undefined` when
+   * another has the lock.
+   */
+  acquire(name: string, token: string, lifetime: number): number | undefined | PromiseLike<number | undefined>
+  /** Gives the lock another `lifetime` milliseconds from now. `false` when `token` does not have it. */
+  extend(name: string, token: string, lifetime: number): boolean | PromiseLike<boolean>
+  /** Gives the lock back. `false`, and nothing is changed, when `token` does not have it. */
+  release(name: string, token: string): boolean | PromiseLike<boolean>
+}
+
+/**
+ * Locks in the memory of this process. It is the default, and it is what a test of two apps
+ * shares. Two processes do not share it: for those, use `redisStore`.
+ */
+export function memoryStore(): LockStore {
+  const locks = new Map<string, { token: string; end: number }>()
+  let fence = 0
+  const holder = (name: string) => {
+    const lock = locks.get(name)
+    if (!lock || lock.end > Date.now()) return lock
+    locks.delete(name)
+    return undefined
+  }
+  return {
+    acquire(name, token, lifetime) {
+      const lock = holder(name)
+      if (lock && lock.token !== token) return undefined
+      locks.set(name, { token, end: Date.now() + lifetime })
+      fence = Math.max(fence + 1, Date.now() * 1000)
+      return fence
+    },
+    extend(name, token, lifetime) {
+      const lock = holder(name)
+      if (lock?.token !== token) return false
+      lock.end = Date.now() + lifetime
+      return true
+    },
+    release: (name, token) => holder(name)?.token === token && locks.delete(name),
+  }
+}
+
+/** The one command of a Redis client that `redisStore` uses. An ioredis instance fits. */
+export type RedisStoreClient = RedisScripts
+
+// Redis runs a script as one step. The fencing token is a counter that is never behind the
+// server's clock, in microseconds: so it goes on upwards when Redis has lost the counter.
+const ACQUIRE = `local holder = redis.call('GET', KEYS[1])
+if holder and holder ~= ARGV[1] then return false end
+redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+local now = redis.call('TIME')
+local last = tonumber(redis.call('GET', KEYS[2]) or '0')
+local fence = math.max(last + 1, tonumber(now[1]) * 1000000 + tonumber(now[2]))
+redis.call('SET', KEYS[2], string.format('%.0f', fence))
+return fence`
+
+const EXTEND = `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call('PEXPIRE', KEYS[1], ARGV[2])`
+
+const RELEASE = `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call('DEL', KEYS[1])`
+
+/**
+ * Locks in Redis, for instances on more than one machine:
+ * `locks({ store: redisStore(redis) })`, with the ioredis instance the app already has.
+ * `prefix` comes before each key; default `hino:locks:`. Two apps on one Redis need two
+ * prefixes. A Redis Cluster needs one with a hash tag, such as `{shop}:locks:`, because taking
+ * a lock uses two keys.
+ */
+export function redisStore(redis: RedisStoreClient, options: { prefix?: string } = {}): LockStore {
+  const prefix = options.prefix ?? 'hino:locks:'
+  const key = (name: string) => `${prefix}held:${name}`
+  return {
+    async acquire(name, token, lifetime) {
+      const fence = await redis.eval(ACQUIRE, 2, key(name), `${prefix}fence`, token, lifetime)
+      return fence === null ? undefined : Number(fence)
+    },
+    extend: async (name, token, lifetime) =>
+      Number(await redis.eval(EXTEND, 1, key(name), token, lifetime)) === 1,
+    release: async (name, token) => Number(await redis.eval(RELEASE, 1, key(name), token)) === 1,
+  }
+}

@@ -14,6 +14,8 @@ lists what each instance has for itself, and what to do when that is not what yo
 | `@Interval()`, `@Timeout()` | run on both | right for work on the process itself; for the rest, a cron expression with a lock |
 | `emit` | reaches the listeners of the instance that emitted | [`broadcast`](#an-event-for-every-instance) and a transport |
 | the count of a rate limit | each counts for itself, so two allow twice the limit | [`redisStore(redis)`](rate-limiting.md#more-than-one-instance) |
+| a lock around work: `inject(Locks).run()` | each has its own, so it holds for one instance | [`redisStore(redis)`](locks.md) of `hinojs/lock` |
+| an idempotency key | each knows its own, so a repeat may run on the other | [`redisStore(redis)`](idempotency.md) of `hinojs/idempotency` |
 | the queue in memory | each has its own, and loses it when it stops | [`bullmq()`](queues.md#bullmq) |
 | an `@Sse()` stream | open on the instance that got the request | `broadcast` the event, and let each instance write to its own streams |
 | a health endpoint | each answers for itself | nothing |
@@ -21,8 +23,9 @@ lists what each instance has for itself, and what to do when that is not what yo
 ## One Redis connection
 
 The lock and the transport below, and the stores of a
-[rate limit](rate-limiting.md#more-than-one-instance) and of the [cache](cache.md#stores),
-take the Redis client the app already has. They use [ioredis](https://github.com/redis/ioredis), the client BullMQ uses:
+[rate limit](rate-limiting.md#more-than-one-instance), of the [cache](cache.md#stores), of
+[locks](locks.md) and of [idempotency keys](idempotency.md), take the Redis client the app
+already has. They use [ioredis](https://github.com/redis/ioredis), the client BullMQ uses:
 
 ```powershell
 pnpm add ioredis
@@ -57,7 +60,34 @@ Two different apps on one Redis must not share keys or a channel:
 `redisLock(redis, { prefix: 'shop:lock:' })`,
 `redisTransport(redis, { channel: 'shop:events' })` and
 `redisStore(redis, { prefix: 'shop:rate-limit:' })`. The defaults are `hino:lock:`,
-`hino:events` and `hino:rate-limit:`.
+`hino:events` and `hino:rate-limit:`; the one of `hinojs/lock` has `hino:locks:` and
+the one of `hinojs/idempotency` has `hino:idempotency:`, with the same option.
+
+Each module calls its store `redisStore`. An app that uses several names them as it imports them, and
+all of them share the connection:
+
+```ts
+import { cache, redisStore as cacheStore } from 'hinojs/cache'
+import { idempotency, redisStore as idempotencyStore } from 'hinojs/idempotency'
+import { locks, redisStore as lockStore } from 'hinojs/lock'
+import { rateLimit, redisStore as rateLimitStore } from 'hinojs/rate-limit'
+
+const redis = new Redis(process.env.REDIS_URL!)
+
+const app = await createApp({
+  controllers,
+  plugins: [
+    { name: 'redis', stop: async () => void (await redis.quit()) },
+    cache({ store: cacheStore(redis) }),
+    idempotency({ caller: (c) => CurrentUser.find(c)?.id, store: idempotencyStore(redis) }),
+    locks({ store: lockStore(redis) }),
+    rateLimit({ limit: 100, window: 60_000, store: rateLimitStore(redis) }),
+  ],
+})
+```
+
+Locks and idempotency keys must not be evicted, and a cache wants to be. On one Redis the policy is
+`noeviction`; the entries of the cache then go when their time is over.
 
 ## A cron job that one instance runs
 
@@ -188,6 +218,8 @@ and it is tried again when it fails.
 | this instance to react | `emit` |
 | one instance to do it, once, also after a restart | a queue with `bullmq()` |
 | one instance to do it on a schedule | `@Cron(..., { lock: true })` |
+| one caller at a time to do it, and the others to wait or give up | [`inject(Locks).run(name, work)`](locks.md) |
+| a request that is sent twice to be done once | [`@Idempotent()`](idempotency.md) |
 
 ## Testing
 

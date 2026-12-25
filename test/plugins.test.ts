@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import { createClientManifest } from '../src/client/manifest.js'
 import { createEvent, EventBus, events, OnEvent } from '../src/events/index.js'
+import type { InnerSteps } from '../src/http/router.js'
 import {
   type App,
   type CanActivate,
@@ -886,5 +887,94 @@ describe('what a plugin runs around the work of the app', () => {
     for (const path of ['/one', '/static/about', '/files/a.css']) await app.request(path)
     expect(seen).toEqual(['/one', '/static/about', '/files/*'])
     await app.close()
+  })
+})
+
+describe('a plugin around the handler', () => {
+  const log: string[] = []
+  const step =
+    (name: string): MiddlewareHandler =>
+    async (c, next) => {
+      log.push(name)
+      await next()
+      log.push(`${name} after ${c.res.status}${c.error ? `, ${c.error.message}` : ''}`)
+    }
+  const around: Plugin = {
+    name: 'around',
+    route: (route): InnerSteps | undefined =>
+      route.path.startsWith('/things')
+        ? {
+            before: step('before'),
+            afterGuards: () => void log.push('afterGuards'),
+            aroundHandler: async (c, next) => {
+              if (c.req.query('kept')) return c.text('kept')
+              return step('around')(c, next)
+            },
+          }
+        : undefined,
+  }
+  const query = { query: z.object({ kept: z.string().optional(), n: z.coerce.number().default(0) }) }
+
+  @Injectable({ scope: Scope.REQUEST })
+  class Unit implements OnRequestEnd {
+    onRequestEnd(error?: unknown) {
+      log.push(`end ${error instanceof Error ? error.message : 'well'}`)
+    }
+  }
+  @Controller({ path: 'things', scope: Scope.REQUEST })
+  @Use(step('middleware'))
+  class Things {
+    unit = inject(Unit)
+    @Get('', query)
+    @UseGuards(({ c }) => {
+      log.push('guard')
+      return c.req.header('x-out') === undefined
+    })
+    list() {
+      log.push('handler')
+      return []
+    }
+    @Get('fails')
+    fails() {
+      throw new ConflictException('failed')
+    }
+    @Get('stream')
+    @Sse()
+    async *stream({ signal }: Input) {
+      yield signal.aborted
+    }
+  }
+  const get = async (path: string, init?: RequestInit) => {
+    log.length = 0
+    const app = await createApp({ controllers: [Things], plugins: [around], logger: false })
+    const response = await app.request(path, init)
+    return { status: response.status, text: await response.text() }
+  }
+
+  test('runs behind the guards, and in front of the validation', async () => {
+    expect((await get('/things')).status).toBe(200)
+    const outside = ['before', 'middleware', 'guard', 'afterGuards']
+    const back = ['middleware after 200', 'before after 200']
+    expect(log).toEqual([...outside, 'around', 'handler', 'around after 200', ...back, 'end well'])
+    expect((await get('/things?n=x')).status).toBe(400)
+    expect(log).toContain('around after 400, Request validation failed')
+    expect(log).not.toContain('handler')
+  })
+
+  test('may answer without the handler, and is not asked when a guard refuses', async () => {
+    expect(await get('/things?kept=1')).toEqual({ status: 200, text: 'kept' })
+    expect(log).not.toContain('handler')
+    expect((await get('/things?kept=1', { headers: { 'x-out': '1' } })).status).toBe(403)
+    expect(log).not.toContain('afterGuards')
+  })
+
+  test('sees the answer of an error, and the request ends with that error', async () => {
+    expect((await get('/things/fails')).status).toBe(409)
+    expect(log).toContain('around after 409, failed')
+    expect(log.at(-1)).toBe('end failed')
+  })
+
+  test('leaves a stream its signal', async () => {
+    expect((await get('/things/stream')).text).toContain('data: false')
   })
 })

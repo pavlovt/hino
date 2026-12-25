@@ -118,8 +118,32 @@ export interface RouteSteps {
    * to refuse the request.
    */
   afterGuards?: (c: Context) => void | Promise<void>
-  /** The errors that the two may answer with, by status: `{ 429: 'Too many requests' }`. */
+  /** The errors that these may answer with, by status: `{ 429: 'Too many requests' }`. */
   problems?: Readonly<Record<number, string>>
+}
+
+/** @internal A request header as the OpenAPI document describes it. */
+export interface RequestHeader {
+  readonly description: string
+  readonly required: boolean
+}
+
+/** @internal What a plugin of Hino's own may run besides: not public, since one plugin needs it. */
+export interface InnerSteps extends RouteSteps {
+  /**
+   * Hono middleware between the guards, with every `afterGuards`, and the validation.
+   * Its `next()` runs the validation and the handler. What the handler answered is not always
+   * `c.res`: see `ownAnswer()`. It may answer without `next()`. Only for a controller's routes,
+   * not for a mounted router.
+   */
+  aroundHandler?: MiddlewareHandler
+  /** The request headers that these read, for the OpenAPI document. */
+  requestHeaders?: Readonly<Record<string, RequestHeader>>
+}
+
+/** @internal A route with the headers that {@link InnerSteps} read from its requests, by name. */
+export interface InnerRoute extends RouteInfo {
+  readonly requestHeaders?: Readonly<Record<string, RequestHeader>>
 }
 
 /** @internal Which route each handler that Hino registered belongs to. */
@@ -176,6 +200,14 @@ export function placeRoute(
     metadata,
   }
 }
+
+const RAN = new WeakSet<Context>()
+
+/**
+ * @internal Whether the handler of the request's route was called, for `aroundHandler`: an error
+ * before that is of the validation, and nothing has been done.
+ */
+export const handlerRan = (c: Context): boolean => RAN.has(c)
 
 const afterGuardsOf = (steps: readonly RouteSteps[]) => steps.flatMap((step) => step.afterGuards ?? [])
 
@@ -611,14 +643,18 @@ function compileResponder(route: RouteInfo, deps: RouterDeps, endsHere: boolean)
 export function buildHandlers(
   route: RouteInfo,
   deps: RouterDeps,
-  steps: readonly RouteSteps[] = [],
+  steps: readonly InnerSteps[] = [],
 ): Handler[] {
   const { container, logger } = deps
   const name = route.handlerName
   // A plain function may be in front of many routes, and of the app. One of this route's own
   // calls it, so that `routeOf(c)` can tell which route it runs for.
   const before = steps.flatMap((step) => step.before ?? [])
-  const middleware = [...before, ...route.middleware].map((entry) => {
+  // Something runs between the guards and the handler, so the guards are middleware of their own.
+  const around = steps.flatMap((step) => step.aroundHandler ?? [])
+  const apart = around.length > 0
+  const inner = apart ? [guardsAsMiddleware(route, container, steps), ...around] : []
+  const middleware = [...before, ...route.middleware, ...inner].map((entry) => {
     const compiled = compileMiddleware(entry, container)
     return compiled === entry ? (((c, next) => compiled(c, next)) as MiddlewareHandler) : compiled
   })
@@ -627,14 +663,20 @@ export function buildHandlers(
   const endsHere = !deps.endsOutside && middleware.length === 0
   if (!deps.endsOutside && middleware.length > 0) middleware[0] = endingRequest(middleware[0]!, logger)
 
-  const guards = route.guards.map((guard) => compileGuard(guard, container))
-  const afterGuards = afterGuardsOf(steps)
+  const guards = apart ? [] : route.guards.map((guard) => compileGuard(guard, container))
+  const afterGuards = apart ? [] : afterGuardsOf(steps)
   const readInput = compileInput(route.schemas)
   const respond = compileResponder(route, deps, endsHere)
   const resolve = (token: InjectionToken, c: Context) => container.resolve(token, undefined, scopeFor(c))
   const singleton = container.scopeOf(route.controller) === Scope.DEFAULT
   // A stream needs its abort signal before the handler runs, because the handler may read it.
-  const prepare = route.kind === 'sse' ? (c: Context) => deps.streams.prepare(c) : undefined
+  const open = route.kind === 'sse' ? (c: Context) => deps.streams.prepare(c) : undefined
+  const prepare = apart
+    ? (c: Context) => {
+        open?.(c)
+        RAN.add(c)
+      }
+    : open
 
   type Instance = Record<string | symbol, (input?: RouteInput, c?: Context) => unknown>
   let final: Handler

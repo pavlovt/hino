@@ -94,6 +94,10 @@ const response = await app.request('/users/1') // no server needed
   or by caller, and `clientAddress(c)`, which believes only the proxies you name.
 - **Cache.** `inject(Cache)` in a service, with a lifetime and tags, in memory or Redis. Many
   callers of one key run its load once, and what is deleted while it loads is not stored.
+- **Requests that are safe to send again.** `@Idempotent()` runs a request with an
+  `Idempotency-Key` once, and gives a repeat the first answer.
+- **Locks.** `locks.run(name, work)` lets one instance at a time do the work, with a lock in
+  Redis that is extended while it runs.
 - **Uploads.** A file is a field of the schema, with its size and type; `uploadParts()` streams
   a large one to its destination without holding it in memory. A controller's routes take
   bodies up to 1 MiB unless you say otherwise.

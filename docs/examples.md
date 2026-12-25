@@ -1,6 +1,6 @@
 # Examples
 
-Hino comes with 27 small apps, one per feature, in [`examples`](../examples/README.md).
+Hino comes with 31 small apps, one per feature, in [`examples`](../examples/README.md).
 Each is complete, type-checked and tested with the package, so it matches the version it
 comes with. They are in the npm package too, in `node_modules/hinojs/examples`.
 
@@ -64,6 +64,7 @@ The other examples show one feature each.
 | [errors](../examples/errors/app.ts) | Exceptions as RFC 9457 problem documents, and `mapError`, which turns the errors of your own services into HTTP errors in one place. | [Errors](errors.md) |
 | [middleware](../examples/middleware/app.ts) | Hono's middleware for CORS, security headers, request ids and ETags, and a middleware class of your own that uses a service. | [Middleware](middleware.md) |
 | [rate-limiting](../examples/rate-limiting/app.ts) | A default limit for the app, a stricter one for signing in, none for a status route, and callers counted by user. Counts in Redis with `REDIS_URL`. | [Rate limiting](rate-limiting.md) |
+| [idempotency](../examples/idempotency/app.ts) | A payment that a client may send again and that is made once, an error that frees its key, and keys that belong to their caller. Keeps the answers in Redis with `REDIS_URL`. | [Idempotency keys](idempotency.md) |
 | [streaming](../examples/streaming/app.ts) | A route that sends server-sent events from an async generator. | [Streaming](streaming.md) |
 
 ## Services and configuration
@@ -103,7 +104,7 @@ memory, so they need no database server.
 | [events](../examples/events/app.ts) | One provider says that something happened and others react, in one process. | | [Events](events.md) |
 | [queues](../examples/queues/app.ts) | A handler stores a job and answers, and a consumer runs it afterwards, with retries. | | [Queues](queues.md) |
 | [instances](../examples/instances/app.ts) | The app as several processes: a cron job that one of them runs, and an event that all of them hear. | Runs as one process as it is. To see two share, set the same `REDIS_URL` and start it on `PORT=3000` and `PORT=3001`. | [More than one instance](instances.md) |
-
+| [locks](../examples/locks/app.ts) | A slow report that one caller at a time builds, over all instances, and an order that the data lets be paid once. | Runs as one process as it is. Set `REDIS_URL` for locks that instances share. | [Locks](locks.md) |
 | [opentelemetry](../examples/opentelemetry/app.ts) | One trace from a request through a queue to the consumer, a span of the app's own, and the trace's id in the log. `telemetry.ts` starts the SDK. | It sends to a collector on `http://localhost:4318`; `OTEL_TRACES_EXPORTER=console` prints instead. It needs `@opentelemetry/api` and `@opentelemetry/sdk-node`. | [OpenTelemetry](opentelemetry.md) |
 
 ## Pages, documents and clients

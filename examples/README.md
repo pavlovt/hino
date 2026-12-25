@@ -51,6 +51,7 @@ npx tsx examples/controllers/main.ts
 | write middleware that uses a service (Nest's interceptor)            | [middleware](middleware/app.ts)                     |
 | limit how many requests a client may send                            | [rate-limiting](rate-limiting/app.ts)               |
 | know the client's address behind a proxy                             | [rate-limiting](rate-limiting/app.ts)               |
+| let a client send a payment again without paying twice               | [idempotency](idempotency/app.ts)                   |
 | answer with an error                                                 | [errors](errors/app.ts)                             |
 | turn my own error classes into HTTP errors (Nest's exception filter) | [errors](errors/app.ts)                             |
 | read and check environment variables                                 | [config](config/app.ts)                             |
@@ -66,6 +67,7 @@ npx tsx examples/controllers/main.ts
 | drop cached values when a write makes them old (tags)                | [cache](cache/app.ts)                               |
 | do work after the response, with retries                             | [queues](queues/app.ts)                             |
 | run a cron job on one instance when the app runs as several          | [instances](instances/app.ts)                       |
+| let one caller at a time do a piece of work, over all instances      | [locks](locks/app.ts)                               |
 | tell every instance of the app that something changed                | [instances](instances/app.ts)                       |
 | write a plugin: my own decorator, routes, events and a clean stop    | [plugin](plugin/app.ts)                             |
 | publish an OpenAPI document and Swagger UI                           | [openapi](openapi/app.ts)                           |
@@ -87,7 +89,7 @@ What each one shows, and what it needs to start, is in the guide
 [Examples](../docs/examples.md).
 
 `auth-jwt`, `basic-api`, `better-auth`, `cache`, `client`, `config`, `controllers`, `dependency-injection`,
-`drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `mcp`, `middleware`, `openapi`, `opentelemetry`, `plugin`,
+`drizzle`, `errors`, `events`, `guards`, `idempotency`, `instances`, `jobs`, `lifecycle`, `locks`, `mcp`, `middleware`, `openapi`, `opentelemetry`, `plugin`,
 `queues`, `rate-limiting`, `repository`, `site`, `streaming`, `testing`, `uploads`, `validation`, `versioning`.
 
 `opentelemetry` has a `telemetry.ts` that starts the SDK, and needs two more packages,

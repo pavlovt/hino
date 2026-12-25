@@ -25,6 +25,8 @@ import {
   collectRoutes,
   controllerPlaces,
   guardsAsMiddleware,
+  type InnerRoute,
+  type InnerSteps,
   joinPath,
   onlyForVersion,
   placeRoute,
@@ -316,6 +318,7 @@ export class App {
   #mounts: readonly MountInfo[] = []
   readonly #own = new WeakSet<object>()
   #closing: Promise<void> | undefined
+  readonly #drains: Array<() => Promise<void>> = []
   #shuttingDown = false
   #healthTimeout = 5_000
   #stepsAt: (path: string) => MiddlewareHandler[] = () => []
@@ -457,8 +460,8 @@ export class App {
   }
 
   /**
-   * Ends open streams, stops plugins, then calls `onApplicationShutdown` in reverse creation
-   * order. Safe to call twice.
+   * Ends open streams, waits up to five seconds for `@Idempotent()` requests that still run, stops
+   * plugins, then calls `onApplicationShutdown` in reverse creation order. Safe to call twice.
    */
   close(signal?: string): Promise<void> {
     this.#closing ??= this.#close(signal)
@@ -467,7 +470,8 @@ export class App {
 
   async #close(signal?: string): Promise<void> {
     this.#shuttingDown = true
-    await this.endStreams()
+    // At once, for both have a time of their own, and the app has one for everything.
+    await Promise.all([this.endStreams(), ...this.#drains.map((drain) => drain())])
     for (const plugin of [...this.#plugins].reverse()) {
       try {
         await plugin.stop?.(this)
@@ -483,6 +487,14 @@ export class App {
         this.logger.error(`${nameOf(instance as object)}.onApplicationShutdown failed`, { error })
       }
     }
+  }
+
+  /**
+   * @internal Work that has to end before any plugin stops, so that what it uses is still open,
+   * whatever the order of the plugins. `drain` ends by itself, and does not reject.
+   */
+  _beforeStop(drain: () => Promise<void>): void {
+    this.#drains.push(drain)
   }
 
   /** @internal */
@@ -671,14 +683,19 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   assertPlugins(controllers, new Set(plugins.map((plugin) => plugin.name)))
   // What the plugins run for a route, asked now, so that a route without any is built as if
   // there were no plugins.
-  const stepsOf = (route: RouteInfo) => plugins.flatMap((plugin) => plugin.route?.(route, app) ?? [])
-  const routeSteps = new Map<RouteInfo, RouteSteps[]>()
+  const stepsOf = (route: RouteInfo): InnerSteps[] =>
+    plugins.flatMap((plugin) => plugin.route?.(route, app) ?? [])
+  const routeSteps = new Map<RouteInfo, InnerSteps[]>()
   const routes = controllers
     .flatMap((controller) => collectRoutes(controller, settings))
     .map((collected) => {
       const steps = stepsOf(collected)
       if (steps.length === 0) return collected
-      const route = { ...collected, problems: Object.assign({}, ...steps.map((step) => step.problems)) }
+      const route: InnerRoute = {
+        ...collected,
+        problems: Object.assign({}, ...steps.map((step) => step.problems)),
+        requestHeaders: Object.assign({}, ...steps.map((step) => step.requestHeaders)),
+      }
       routeSteps.set(route, steps)
       return route
     })

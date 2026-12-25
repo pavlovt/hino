@@ -462,6 +462,8 @@ transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md
 | `helmet`, `app.enableCors()`, `compression` | Hono middleware ([Middleware](middleware.md)) |
 | `ThrottlerModule.forRoot()` with `ThrottlerGuard`, `@Throttle()`, `@SkipThrottle()`, `getTracker()` | the `rateLimit({ limit, window, key })` plugin, `@RateLimit({ limit, window })` and `@RateLimit(false)` from `hinojs/rate-limit` ([Rate limiting](rate-limiting.md)) |
 | `CacheModule.register()`, `@Inject(CACHE_MANAGER)`, `CacheInterceptor`, `@CacheKey()`, `@CacheTTL()` | the `cache()` plugin of `hinojs/cache`, then `inject(Cache)` in the service: `cache.getOrSet(key, load, { ttl: 60_000, tags })`, `ttl` in milliseconds. No route's response is cached ([Cache](cache.md)) |
+| `redlock`, `nestjs-redlock`, `@Redlock()` around a method | the `locks({ store: redisStore(redis) })` plugin and `inject(Locks).run(name, work)` from `hinojs/lock` ([Locks](locks.md)) |
+| an interceptor that keeps responses by `Idempotency-Key` | `@Idempotent()` on the route and the `idempotency({ caller, store })` plugin from `hinojs/idempotency` ([Idempotency keys](idempotency.md)) |
 | `app.set('trust proxy', 1)`, `req.ip` | `createApp({ trustProxy: 1 })`, `clientAddress(c)` ([Rate limiting](rate-limiting.md#the-clients-address)) |
 | a dynamic module (`forRoot()`), `DiscoveryService`, `OnModuleInit` in a library | a plugin: an object with `providers`, `controllers`, `setup`, `start`, `stop` ([Writing a plugin](plugins.md)) |
 | several `@Catch()` filters | `mapError: [a, b]`, and a plugin's own `mapError` ([Errors](errors.md#errors-of-your-own)) |

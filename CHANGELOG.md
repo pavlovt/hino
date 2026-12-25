@@ -2,6 +2,26 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.34.0
+
+Locks for any service, and idempotency keys.
+
+Added:
+
+- `hinojs/lock`: `inject(Locks).run(name, work)` lets one caller at a time do a piece of work,
+  over all instances. The lock is extended while the work runs and ends by itself when the
+  process dies. `signal` says when it was lost, and `fence` is a fencing token. In memory or in
+  Redis. Guide: `docs/locks.md`.
+- `hinojs/idempotency`: `@Idempotent()` runs a request with an `Idempotency-Key` once and gives a
+  repeat the first answer, errors included, also when the client had left or had the `504` of a
+  timeout. A repeat while the first runs is a `409`, the same key for another request a `422`. A
+  key belongs to its caller. One whose process died is not freed for a day; the `409` and a
+  warning in the log say since when. `releaseIdempotencyKey(c)` frees a key when nothing was
+  done. In memory or in Redis. Guide: `docs/idempotency.md`.
+- When the app closes, it waits up to five seconds for requests with a key, and keeps their
+  answers before any plugin stops. New ones get a `503`.
+- On a request with a key, `input.signal` does not abort when the client goes away.
+
 ## 0.33.0
 
 A cache for services.

@@ -84,7 +84,8 @@ export interface Input<S extends RouteSchemas = {}> {
   readonly body: Part<S, 'body', undefined>
   /**
    * Aborts when the work for this request should stop. On an `@Sse()` route that is when the
-   * client goes away or the app shuts down; on other routes it is the request's own signal.
+   * client goes away or the app shuts down; on other routes it is the request's own signal. With
+   * `@Idempotent()`, a request that has a key goes on without its client, and this never aborts.
    */
   readonly signal: AbortSignal
   /** Type only: the route's schemas, which the typed client reads. Never set at run time. */

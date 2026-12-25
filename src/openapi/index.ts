@@ -2,7 +2,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { MiddlewareHandler } from 'hono'
 import type { App, Plugin } from '../app.js'
 import type { ClassOrMethodDecorator, MethodDecorator } from '../http/decorators.js'
-import type { RouteInfo } from '../http/router.js'
+import type { InnerRoute, RouteInfo } from '../http/router.js'
 import {
   type Class,
   createMetaKey,
@@ -433,6 +433,16 @@ export function createOpenApiDocument(
         description: 'The API version',
         schema: { type: 'string', enum: [route.version] },
       })
+    }
+    for (const [name, { description, required }] of Object.entries(
+      (route as InnerRoute).requestHeaders ?? {},
+    )) {
+      const declared = (requestParameters as Array<{ name: string; in: string }>).some(
+        (parameter) => parameter.in === 'header' && parameter.name.toLowerCase() === name.toLowerCase(),
+      )
+      // A route that has the header in its `headers` schema describes it itself.
+      if (declared) continue
+      requestParameters.push({ name, in: 'header', required, description, schema: { type: 'string' } })
     }
     const described = getMemberMeta(controller, route.handlerName, BODY)
     const body = described ? builder.convert(described.schema, 'input', `${name} @ApiBody`) : input('body')
