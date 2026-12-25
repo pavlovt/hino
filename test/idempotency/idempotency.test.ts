@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { type IncomingHttpHeaders, request } from 'node:http'
+import { gzipSync } from 'node:zlib'
 import type { Context } from 'hono'
 import { compress } from 'hono/compress'
 import { cors } from 'hono/cors'
@@ -918,6 +920,39 @@ describe('a client that did not wait for the answer', () => {
       }
     })
 
+    test('and it can be read when it was built outside the async context, or is encoded', async () => {
+      const gzip = { headers: { 'accept-encoding': 'gzip' } }
+      const packed = gzipSync('packed')
+      for (const [built, encoding] of [
+        [(c: Context) => c.json({ id: 1 }), null],
+        [(c: Context) => c.body(packed, 200, { 'content-encoding': 'gzip' }), 'gzip'],
+      ] as const) {
+        const events = new EventEmitter()
+        const app = await hasty(
+          (_input, c) => new Promise((resolve) => events.once('done', () => resolve(built(c)))),
+          { middleware: [compress({ threshold: 0 })] },
+        )
+        const first = await app.request('/hasty', send('k', undefined, gzip))
+        expect([first.status, first.headers.get('content-encoding')]).toEqual([504, 'gzip'])
+        await until(() => events.emit('done'))
+        const again = await ended(() => app.request('/hasty', send('k')))
+        expect(again.headers.get('content-encoding')).toBe(encoding)
+        const body = Buffer.from(await again.arrayBuffer())
+        expect(body).toEqual(encoding ? packed : Buffer.from('{"id":1}'))
+      }
+    })
+
+    test('what a handler left running sees `c` as without a key', async () => {
+      const seen: unknown[] = []
+      const app = await single((_input, c) => {
+        setTimeout(() => seen.push([c.res.status, c.finalized]), 20)
+        return { id: 1 }
+      })
+      expect((await app.request('/one', send('k'))).status).toBe(201)
+      await until(() => seen.length > 0)
+      expect(seen).toEqual([[201, true]])
+    })
+
     test('and nothing that the handler sets later is in the 504', async () => {
       let late = false
       const app = await hasty(
@@ -1075,6 +1110,26 @@ describe('a client that did not wait for the answer', () => {
 })
 
 describe('when the app closes', () => {
+  test('a wait that fails is logged, and the plugins still stop', async () => {
+    const { lines, logger } = recorder()
+    let stopped = false
+    const app = await make({
+      logger,
+      plugins: [
+        {
+          name: 'last',
+          stop: () => {
+            stopped = true
+          },
+        },
+      ],
+    })
+    app._beforeStop(() => Promise.reject(new Error('No')))
+    await app.close()
+    expect(stopped).toBe(true)
+    expect(lines.map(({ message }) => message)).toContain('Waiting for running requests failed')
+  })
+
   /** A store that says what it was asked, and fails once its plugin has stopped, as Redis does. */
   const closable = (log: string[]) => {
     const store = memoryStore()

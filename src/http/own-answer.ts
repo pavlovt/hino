@@ -29,7 +29,9 @@ export async function ownAnswer(c: Context, next: () => Promise<void>): Promise<
   let early = finalized
   let answer: Response | undefined
   const isInside = () => inside.getStore() === c
-  const apart = () => early && isInside()
+  // What the handler left running after its answer sees `c` as Hono has it.
+  let running = true
+  const apart = () => running && early && isInside()
 
   const put = (name: string, get: () => unknown, set?: (value: never) => void) =>
     Object.defineProperty(c, name, { get, ...(set && { set }) })
@@ -60,6 +62,10 @@ export async function ownAnswer(c: Context, next: () => Promise<void>): Promise<
       else early = true
     },
   )
-  await inside.run(c, next)
+  try {
+    await inside.run(c, next)
+  } finally {
+    running = false
+  }
   return answer ?? own.res
 }

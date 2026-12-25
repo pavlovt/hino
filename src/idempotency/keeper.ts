@@ -213,6 +213,14 @@ async function takeBody(c: Context, res: Response): Promise<Uint8Array<ArrayBuff
   return undefined
 }
 
+/** Whether a body can be what its `content-encoding` says. One that is not known here is believed. */
+function isEncoded(body: Uint8Array, encoding: string): boolean {
+  const [first = 0, second = 0] = body
+  if (encoding === 'gzip') return first === 0x1f && second === 0x8b
+  if (encoding === 'deflate') return (first & 15) === 8 && (first * 256 + second) % 31 === 0
+  return true
+}
+
 /**
  * The response of a request as it is kept: what the handler answered, also when the client had
  * another answer by then, such as the `504` of a timeout. `before` are the headers that were
@@ -220,11 +228,16 @@ async function takeBody(c: Context, res: Response): Promise<Uint8Array<ArrayBuff
  */
 async function keptOf(c: Context, res: Response, before: Headers): Promise<Kept> {
   const { status } = res
+  const late = c.res !== res
   const body = await takeBody(c, res)
   if (!body) return { status, headers: {}, body: null }
   const headers: Record<string, string> = {}
   for (const [name, value] of res.headers) {
-    if (!NOT_KEPT.has(name) && before.get(name) !== value) headers[name] = value
+    if (NOT_KEPT.has(name) || before.get(name) === value) continue
+    // Built in a callback that has lost the async context, it began with the headers of the early
+    // answer. Of those this one would make the body unreadable.
+    if (late && name === 'content-encoding' && !isEncoded(body, value)) continue
+    headers[name] = value
   }
   return { status, headers, body: Buffer.from(body).toString('base64') }
 }

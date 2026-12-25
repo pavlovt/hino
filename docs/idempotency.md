@@ -178,7 +178,9 @@ answer that the first one missed:
 - **With a timeout in front**, such as `@Use(timeout(5_000))` of `hono/timeout`, the first client gets
   the `504` and the handler goes on. What is kept is the handler's answer and not the `504`. A repeat
   is a `409` until the handler has ended, and then gets that answer. Since the client has a `504`
-  for a payment that may be made, tell it to repeat with the same key.
+  for a payment that may be made, tell it to repeat with the same key. Return a value, or build the
+  response after an `await`: a response that is built in the callback of an event emitter may keep
+  headers of the `504`.
 
 ## When the process dies
 

@@ -471,7 +471,14 @@ export class App {
   async #close(signal?: string): Promise<void> {
     this.#shuttingDown = true
     // At once, for both have a time of their own, and the app has one for everything.
-    await Promise.all([this.endStreams(), ...this.#drains.map((drain) => drain())])
+    const drained = this.#drains.map(async (drain) => {
+      try {
+        await drain()
+      } catch (error) {
+        this.logger.error('Waiting for running requests failed', { error })
+      }
+    })
+    await Promise.all([this.endStreams(), ...drained])
     for (const plugin of [...this.#plugins].reverse()) {
       try {
         await plugin.stop?.(this)
@@ -491,7 +498,7 @@ export class App {
 
   /**
    * @internal Work that has to end before any plugin stops, so that what it uses is still open,
-   * whatever the order of the plugins. `drain` ends by itself, and does not reject.
+   * whatever the order of the plugins. `drain` ends by itself.
    */
   _beforeStop(drain: () => Promise<void>): void {
     this.#drains.push(drain)
