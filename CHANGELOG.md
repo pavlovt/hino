@@ -2,6 +2,17 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.29.0
+
+`hinojs/brace-auth` takes brace-auth 0.5, which runs on Postgres and MySQL beside SQLite and so
+answers with promises. Nothing that worked changes: 0.3 and 0.4 fit as before.
+
+- The instance's `userOf(c)` and `mustSetUpTwoFactor(id)` may return a promise. `userKey()` and
+  `UserOf` still give the user's own type.
+- The plugin waits for the instance's `ready` at boot, when it has one, so an application whose
+  database lacks a table or a column of brace-auth's does not start.
+- `problems: true` has words for the refusals `banned`, `impersonating` and `setup_required`.
+
 ## 0.28.0
 
 Sign-in with brace-auth, and what it needed from the core. Nothing that worked changes.

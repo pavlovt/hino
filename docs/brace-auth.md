@@ -1,8 +1,8 @@
 # Sign-in with brace-auth
 
 [brace-auth](https://github.com/pavlovt/brace-auth) keeps accounts, passwords, sessions,
-two-factor login, invites, passkeys and sign-in with providers in SQLite, and has Hono routers
-for them. `hinojs/brace-auth` puts it in a Hino application. The plugin does four things:
+two-factor login, invites, passkeys and sign-in with providers in SQLite, Postgres or MySQL, and
+has Hono routers for them. `hinojs/brace-auth` puts it in a Hino application. The plugin does four things:
 
 - it makes the brace-auth instance at boot, from the application's providers,
 - it mounts brace-auth's routes under the app's prefix, open and listed in `app.mounts()`,
@@ -12,8 +12,9 @@ for them. `hinojs/brace-auth` puts it in a Hino application. The plugin does fou
 
 It does not wrap brace-auth's options: the application calls `createAuth()` itself. Hino does
 not import brace-auth, so there is no version of it to match beyond **0.3.0 or later**, which
-has `userOf(c)` and the session transport. Read [Authentication](auth.md) first: this page is
-about what brace-auth adds to it.
+has `userOf(c)` and the session transport. This page is written for **0.5.0 or later**, where
+everything that touches the database returns a promise; with 0.3 or 0.4, leave the `await`s
+out. Read [Authentication](auth.md) first: this page is about what brace-auth adds to it.
 
 ```powershell
 pnpm add brace-auth
@@ -36,8 +37,8 @@ export interface User {
   role: string
 }
 
-export const makeAuth = (db: DatabaseSync) => {
-  createTables(db)
+export const makeAuth = async (db: DatabaseSync) => {
+  await createTables(db)
   // a column of the application's own, once: ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'member'
   return createAuth<User>(db, {
     issuer: 'My App',
@@ -49,8 +50,11 @@ export const makeAuth = (db: DatabaseSync) => {
   })
 }
 
-export type AuthInstance = ReturnType<typeof makeAuth>
+export type AuthInstance = Awaited<ReturnType<typeof makeAuth>>
 ```
+
+`db` is a SQLite connection here. For Postgres or MySQL it is `fromDrizzle(yourDrizzleDatabase)`
+of `brace-auth/drizzle`, and nothing else on this page changes.
 
 Two names carry the types of that instance to the rest of the application:
 
@@ -89,7 +93,7 @@ const app = await createApp({
   prefix: 'api',
   plugins: [
     braceAuthPlugin({
-      // Runs once at boot, so the database comes from a provider.
+      // Runs once at boot, so the database comes from a provider. It may be async.
       auth: () => makeAuth(inject(Database).sql),
       roles: (user) => [user.role],
     }),
@@ -105,7 +109,7 @@ authenticator.
 
 | Option | |
 |---|---|
-| `auth` | returns the instance. Runs once at boot in an injection context |
+| `auth` | returns the instance, or a promise of it. Runs once at boot in an injection context. The plugin then waits for `auth.ready`, so an application whose database lacks a table does not start |
 | `path` | where the routes go, under the app's `prefix`. Default `auth` |
 | `routers` | more routers for the same path, made from the instance: see [Passkeys and providers](#passkeys-and-providers) |
 | `roles` | which roles a user has, for `RolesGuard` and `@Roles()` |
@@ -186,8 +190,8 @@ braceAuthPlugin({
 class People {
   private accounts = inject(Accounts) // typed as your instance
 
-  find(email: string) {
-    return this.accounts.accountByEmail(email)
+  async find(email: string) {
+    return await this.accounts.accountByEmail(email)
   }
 }
 ```

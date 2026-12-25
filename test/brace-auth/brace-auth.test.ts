@@ -220,6 +220,63 @@ describe('braceAuthPlugin', () => {
     await app.close()
   })
 
+  test('an instance that answers with promises fits, as brace-auth 0.5 does', async () => {
+    let ready = false
+    const later = (db: Database) => {
+      const now = makeAuth(db, { twoFactor: true })
+      return {
+        ...now,
+        userOf: async (c: Context) => now.userOf(c),
+        mustSetUpTwoFactor: async (id: string) => now.mustSetUpTwoFactor(id),
+        accountByEmail: async (email: string) => now.accountByEmail(email),
+        ready: Promise.resolve().then(() => {
+          ready = true
+        }),
+      } satisfies BraceAuthInstance<User> & Record<string, unknown>
+    }
+    const LaterUser = userKey<ReturnType<typeof later>>()
+
+    @Controller('later')
+    class Later {
+      @Get()
+      who(_input: Input, c: Context) {
+        // typed as the user, not as a promise of one
+        return { for: LaterUser.get(c).email }
+      }
+    }
+
+    const app = await createApp({
+      controllers: [Later],
+      providers: [Database],
+      plugins: [braceAuthPlugin({ auth: () => later(inject(Database)), roles: (user) => [user.role] })],
+      guards: [SignedIn, TwoFactorReady, RolesGuard],
+      logger: false,
+    })
+    // the plugin waited for the database at boot
+    expect(ready).toBe(true)
+    expect((await app.request('/later')).status).toBe(401)
+    expect(await (await app.request('/later', { headers: as('t-ada') })).json()).toEqual({
+      for: 'ada@example.com',
+    })
+    expect(await (await app.request('/later', { headers: as('t-bob') })).json()).toMatchObject({
+      code: 'two_factor_setup',
+    })
+    await app.close()
+
+    // a database that is not ready stops the application at boot
+    const broken = (db: Database) => ({
+      ...makeAuth(db),
+      ready: Promise.reject(new Error('the database lacks users.banned_at')),
+    })
+    await expect(
+      createApp({
+        providers: [Database],
+        plugins: [braceAuthPlugin({ auth: () => broken(inject(Database)) })],
+        logger: false,
+      }),
+    ).rejects.toThrow(/banned_at/)
+  })
+
   test('signedInAs() takes the place of the session in a test', async () => {
     const app = await createTestApp({
       ...options(),

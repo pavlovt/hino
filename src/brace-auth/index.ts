@@ -11,21 +11,29 @@ import type { Middleware } from '../http/middleware.js'
 
 /**
  * What the plugin uses of brace-auth. The result of `createAuth()` of `brace-auth/hono` fits
- * (0.3.0 or later), and so does a stand-in in a test. Hino does not import brace-auth.
+ * (0.3.0 or later), and so does a stand-in in a test. Hino does not import brace-auth. Since
+ * 0.5.0 brace-auth answers with promises, as its database may be Postgres or MySQL; before, it
+ * answered at once. Both fit.
  */
 export interface BraceAuthInstance<U = unknown> {
   /** The router with the login, setup, invite and two-factor routes. */
   routes: Hono<any, any, any>
   /** The signed-in user of a request, wherever the session keeps its token. */
-  userOf(c: Context): U | undefined
+  userOf(c: Context): U | undefined | Promise<U | undefined>
   /** Two-factor login is required and this user has not set it up. */
-  mustSetUpTwoFactor(userId: string): boolean
+  mustSetUpTwoFactor(userId: string): boolean | Promise<boolean>
+  /**
+   * Of brace-auth 0.5.0 or later: settled when the database has what brace-auth needs, refused
+   * otherwise. The plugin waits for it at boot, so the application does not start on a database
+   * that is not ready.
+   */
+  ready?: Promise<unknown>
   /** How the session travels. With cookies it has `refuses`, the check against other sites. */
   session: { refuses?(c: Context): boolean }
 }
 
 /** The user of a brace-auth instance: `{ id, email }` and the columns the application named. */
-export type UserOf<A extends BraceAuthInstance> = NonNullable<ReturnType<A['userOf']>>
+export type UserOf<A extends BraceAuthInstance> = NonNullable<Awaited<ReturnType<A['userOf']>>>
 
 /**
  * The application's brace-auth instance, made at boot by the `auth` function of
@@ -88,10 +96,12 @@ const CROSS_SITE = { detail: 'This request was started by another site', code: '
 /** What a refusal of brace-auth says, for the `detail` of the problem document. */
 const details: Record<string, string> = {
   already_enabled: 'Two-factor login is already on',
+  banned: 'This account is shut out',
   cross_site: CROSS_SITE.detail,
   email_taken: 'There is an account with this email already',
   invalid: 'The email or the password is not valid',
   invalid_code: 'The code is not right',
+  impersonating: 'Only the user themself may do this',
   invalid_credentials: 'The email or the password is not right',
   login_expired: 'The login took too long: start again',
   no_setup: 'Two-factor login has not been set up',
@@ -101,6 +111,7 @@ const details: Record<string, string> = {
   passkey_failed: 'The passkey was not accepted',
   refused: 'This account may not be made',
   setup_done: 'The first account exists already',
+  setup_required: 'The first account has to be made first',
   sign_in_again: 'Sign in again first',
   too_large: 'The request body is too large',
   too_many_attempts: 'Too many attempts: wait and try again',
@@ -149,7 +160,7 @@ export class TwoFactorReady implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const user = (await this.#auth.caller(context.c)) as { id?: unknown } | null
-    if (user && typeof user.id === 'string' && this.#instance.mustSetUpTwoFactor(user.id)) {
+    if (user && typeof user.id === 'string' && (await this.#instance.mustSetUpTwoFactor(user.id))) {
       throw new ForbiddenException({ detail: 'Set up two-factor login first', code: 'two_factor_setup' })
     }
     return true
@@ -171,10 +182,17 @@ export function braceAuthPlugin<A extends BraceAuthInstance>(options: BraceAuthO
   const base = authPlugin<UserOf<A>>({
     authenticator: () => {
       const instance = inject(BraceAuth)
-      return { authenticate: (c) => (instance.userOf(c) as UserOf<A> | undefined) ?? null }
+      return { authenticate: async (c) => ((await instance.userOf(c)) as UserOf<A> | undefined) ?? null }
     },
     ...(options.roles ? { roles: options.roles } : {}),
   })
+
+  /** The instance, once its database is known to be ready. */
+  const instanceAtBoot = async (): Promise<A> => {
+    const instance = await options.auth()
+    await instance.ready
+    return instance
+  }
 
   const mount: Mount = {
     path,
@@ -195,7 +213,7 @@ export function braceAuthPlugin<A extends BraceAuthInstance>(options: BraceAuthO
 
   return {
     name: 'brace-auth',
-    providers: [{ provide: BraceAuth, useFactory: options.auth }, ...(base.providers ?? [])],
+    providers: [{ provide: BraceAuth, useFactory: instanceAtBoot }, ...(base.providers ?? [])],
     ...(crossSite ? { middleware: [OwnPagesOnly] } : {}),
     mount: [mount],
     setup: (app) => base.setup?.(app),

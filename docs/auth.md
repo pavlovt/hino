@@ -274,8 +274,8 @@ openapi({
 ## With brace-auth
 
 `braceAuthPlugin()` of `hinojs/brace-auth` is an authenticator over the sessions of
-[brace-auth](https://github.com/pavlovt/brace-auth), which keeps accounts in SQLite. It also
-mounts brace-auth's routes for the login, invites and two-factor login. See
+[brace-auth](https://github.com/pavlovt/brace-auth), which keeps accounts in SQLite, Postgres or
+MySQL. It also mounts brace-auth's routes for the login, invites and two-factor login. See
 [Sign-in with brace-auth](brace-auth.md).
 
 ## With better-auth
