@@ -18,6 +18,8 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 - [Validation and contracts](validation.md): A route's schemas are its contract. They validate the request, give the handler its types and filter the response. Any Standard Schema library works; the examples use zod.
 - [Uploads](uploads.md): A small file is a field of the route's body schema, checked like any other field. A large one is read in the handler as it arrives, with uploadParts() of hinojs/upload, and is never held in…
 - [File storage](storage.md): Storage of hinojs/storage keeps files by key: on the local disk, in an S3-compatible store, or in memory for tests. It takes a stream without holding it in memory, gives one back, and for S3 signs…
+- [Mail](mail.md): hinojs/mail sends mail through a queue: the request stores a job and answers, and a consumer talks to the mail server, with retries.
+- [Translations](i18n.md): hinojs/i18n has messages with typed keys, the language of each request, and validation messages in that language. It adds no dependency.
 - [Guards and access rules](guards.md): A guard decides whether a request reaches the handler. Return true to continue, false for a 403, or throw an exception.
 - [Webhooks received](webhooks.md): A sender of webhooks signs each request with a secret that you share with it. The signature is over the bytes of the body as they were sent, so it cannot be checked against the parsed value.…
 - [Tasks from the command line](tasks.md): A seed, a backfill or a one-off repair needs your services, and no server. hinojs/tasks boots the app without listen(), runs your function and closes the app.
@@ -71,11 +73,13 @@ One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test
 - [errors](../examples/errors/app.ts): Errors: exceptions become RFC 9457 problem documents, and mapError turns the errors of your own services into HTTP errors in one place.
 - [events](../examples/events/app.ts): Events: one provider says that something happened, others react, and neither imports the other. In one process only.
 - [guards](../examples/guards/app.ts): Guards: who may call a route.
+- [i18n](../examples/i18n/app.ts): Messages in the caller's language: typed keys, plurals, zod's validation messages, and a cached value that is kept once for each language.
 - [idempotency](../examples/idempotency/app.ts): Idempotency keys: a payment that the client may send again when it got no answer. It is made once, and the repeat gets the first answer. An error that has changed nothing frees the key.
 - [instances](../examples/instances/app.ts): More than one instance of the app: a cron job that one of them runs, and an event that all of them hear.
 - [jobs](../examples/jobs/app.ts): Scheduled jobs: methods that run on a clock, with the same injected services as a controller.
 - [lifecycle](../examples/lifecycle/app.ts): Lifecycle: code that runs when the app starts and when it stops, health endpoints, a graceful shutdown, and logs with the request id.
 - [locks](../examples/locks/app.ts): Locks: a report that is slow to build is built by one caller at a time, over all instances, and an order is paid once by a rule of the data and not by the lock.
+- [mail](../examples/mail/app.ts): Mail sent through a queue: a service that sends a welcome mail, and a test that reads it.
 - [mcp](../examples/mcp/app.ts): MCP: routes that an AI agent can call as tools, over the Model Context Protocol.
 - [middleware](../examples/middleware/app.ts): Middleware: Hono's own for CORS, security headers, request ids and ETags, and a class of your own where middleware needs a service.
 - [openapi](../examples/openapi/app.ts): OpenAPI: the API description is generated from the routes' schemas, with a Swagger UI page.

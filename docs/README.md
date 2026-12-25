@@ -22,6 +22,8 @@ for a coding agent.
 - [Validation and contracts](validation.md)
 - [Uploads](uploads.md)
 - [File storage](storage.md)
+- [Mail](mail.md)
+- [Translations](i18n.md)
 - [Guards and access rules](guards.md)
 - [Webhooks received](webhooks.md)
 - [Tasks from the command line](tasks.md)

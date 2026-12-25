@@ -61,8 +61,16 @@ jobs:
         image: redis:7-alpine
         ports:
           - 6379:6379
+      # A real SMTP server for test/mail/mailpit.test.ts.
+      mailpit:
+        image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+        ports:
+          - 1025:1025
+          - 8025:8025
     env:
       REDIS_URL: redis://127.0.0.1:6379
+      MAILPIT_SMTP_URL: smtp://127.0.0.1:1025
+      MAILPIT_API_URL: http://127.0.0.1:8025
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -73,7 +81,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run test/queue test/redis
+      - run: pnpm exec vitest run test/queue test/redis test/mail/mailpit
 
   # S3 storage and its signed URLs, against a server that checks signatures.
   s3:

@@ -103,6 +103,9 @@ const response = await app.request('/users/1') // no server needed
   bodies up to 1 MiB unless you say otherwise.
 - **Webhooks received.** `webhookSignature()` checks the HMAC signature and the time of a
   webhook over the bytes that were sent, and the route keeps its `body` schema.
+- **Mail and translations.** `inject(Mailer)` sends through a queue, over SMTP or into a list for
+  tests ([guide](docs/mail.md)); `hinojs/i18n` has messages with typed keys in the caller's
+  language, also for validation ([guide](docs/i18n.md)).
 - **File storage.** `inject(Storage)` keeps files on the disk, in an S3-compatible store or in
   memory for tests, streams them in and out, and signs URLs with which a browser uploads and
   downloads straight from the store.

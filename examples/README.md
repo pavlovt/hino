@@ -69,6 +69,8 @@ npx tsx examples/controllers/main.ts
 | keep what is costly to load, in memory or Redis (cache)              | [cache](cache/app.ts)                               |
 | drop cached values when a write makes them old (tags)                | [cache](cache/app.ts)                               |
 | do work after the response, with retries                             | [queues](queues/app.ts)                             |
+| send mail through a queue, over SMTP, and read it in a test          | [mail](mail/app.ts)                                 |
+| answer in the caller's language (translations, validation messages)  | [i18n](i18n/app.ts)                                 |
 | add a job or emit an event together with the data, and lose neither  | [outbox](outbox/app.ts)                             |
 | do a job once though it comes twice                                  | [outbox](outbox/app.ts)                             |
 | run a cron job on one instance when the app runs as several          | [instances](instances/app.ts)                       |
@@ -97,7 +99,7 @@ What each one shows, and what it needs to start, is in the guide
 [Examples](../docs/examples.md).
 
 `auth-jwt`, `basic-api`, `better-auth`, `cache`, `client`, `config`, `controllers`, `dependency-injection`,
-`drizzle`, `errors`, `events`, `guards`, `idempotency`, `instances`, `jobs`, `lifecycle`, `locks`, `mcp`, `middleware`, `openapi`, `opentelemetry`, `outbox`, `plugin`,
+`drizzle`, `errors`, `events`, `guards`, `i18n`, `idempotency`, `instances`, `jobs`, `lifecycle`, `locks`, `mail`, `mcp`, `middleware`, `openapi`, `opentelemetry`, `outbox`, `plugin`,
 `queues`, `rate-limiting`, `repository`, `site`, `storage`, `streaming`, `tasks`, `testing`, `uploads`, `validation`, `versioning`, `webhooks`, `websockets`.
 
 `opentelemetry` has a `telemetry.ts` that starts the SDK, and needs two more packages,

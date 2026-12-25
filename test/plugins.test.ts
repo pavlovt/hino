@@ -2,7 +2,7 @@
 import type { Context, MiddlewareHandler, Next } from 'hono'
 import { Hono } from 'hono'
 import { requestId } from 'hono/request-id'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 import { createClientManifest } from '../src/client/manifest.js'
 import { createEvent, EventBus, events, OnEvent } from '../src/events/index.js'
@@ -345,10 +345,11 @@ describe('a plugin of your own', () => {
       }
     }
     const app = await createApp({ providers: [Counter], plugins: [events(), ticker()], logger: false })
-    await new Promise((done) => setTimeout(done, 40))
+    const counter = app.get(Counter)
+    // Not a fixed time: on a busy machine the timer is late.
+    await vi.waitFor(() => expect(counter.count).toBeGreaterThan(1), { timeout: 4_000 })
     await app.close()
 
-    const counter = app.get(Counter)
     expect(counter.count).toBeGreaterThan(1)
     expect(counter.seen[0]).toBe('Counter.tick')
     const after = counter.count

@@ -2,6 +2,24 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.39.0
+
+Mail and translations.
+
+Added:
+
+- `hinojs/mail`: `inject(Mailer).send()` stores a job, and the queue sends the mail with retries
+  for about an hour. A recipient refused for now is tried again alone, without a second copy for
+  the others. With `{ outbox }` nothing leaves for a transaction that is rolled back.
+  Attachments go by storage key, 25 MB together; `sendNow()` waits for the mail server. Errors and
+  logs name no address. `smtp()` of `hinojs/mail/smtp` needs `nodemailer` 11.1 or later, always
+  checks certificates and sends no password without TLS; `memoryMail()` keeps the mails for a
+  test. Guide: `docs/mail.md`.
+- `hinojs/i18n`: `defineMessages()` has typed keys, parameters and plural forms, and a key that a
+  language lacks does not compile. `i18n()` takes the language from `Accept-Language`, translates
+  validation messages with zod's locales or with keys of your own, and says `Vary` and
+  `Content-Language` on answers that depend on it. Guide: `docs/i18n.md`.
+
 ## 0.38.0
 
 Tasks from the command line.

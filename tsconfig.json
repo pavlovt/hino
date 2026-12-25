@@ -18,6 +18,7 @@
       "hinojs/queue/bullmq": ["./src/queue/bullmq.ts"],
       "hinojs/drizzle/zod": ["./src/drizzle/zod.ts"],
       "hinojs/storage/s3": ["./src/storage/s3.ts"],
+      "hinojs/mail/smtp": ["./src/mail/smtp.ts"],
       "hinojs/auth/jwt": ["./src/auth/jwt.ts"],
       "hinojs/*": ["./src/*/index.ts"]
     }

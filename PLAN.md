@@ -8,8 +8,8 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-25, at 0.38.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 to M35 are done; M36 is planned:
+Status on 2026-12-25, at 0.39.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 to M35 are done, and of M36 mail and translations:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
@@ -66,6 +66,7 @@ The version follows the milestones:
 | 0.36.0 | M32 |
 | 0.37.0 | M33 |
 | 0.38.0 | M35 |
+| 0.39.0 | Mail and translations of M36 |
 
 M21 has no version of its own.
 
@@ -2215,10 +2216,13 @@ Decided while building it:
 
 **M36. Smaller additions.** Each is a change of its own, in any order:
 
-- **Mail:** a mailer that sends through a queue, an adapter for SMTP, and one that keeps the
-  mails for a test.
-- **Translations:** the caller's language from the request, messages with typed keys, and
-  validation messages in that language. `hono/language` exists and has not been tried.
+- **Mail. Done, 0.39.0:** a mailer that sends through a queue, an adapter for SMTP, and one that
+  keeps the mails for a test. Without `cc`, `bcc` and mails from views, until an application asks.
+  A server's lost answer after the mail's data can still lead to a second copy.
+- **Translations. Done, 0.39.0:** the caller's language from the request, messages with typed
+  keys, and validation messages in that language. Only the header detection of `hono/language` is
+  used, because its middleware sets a cookie. The own texts of other libraries than zod, problem
+  titles and exception messages are not translated.
 - **Permissions:** `@Permission()` for rules finer than roles (named in M24).
 - **Authenticators:** `firstOf(a, b)` and keys from a JWKS URL (named in M24).
 - **Log redaction**, signed cursors, and Dependabot with `pnpm audit` in CI (from the audit).

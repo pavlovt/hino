@@ -1,6 +1,6 @@
 {
   "name": "hinojs",
-  "version": "0.38.0",
+  "version": "0.39.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -155,6 +155,18 @@
     "./brace-auth": {
       "types": "./dist/brace-auth/index.d.ts",
       "import": "./dist/brace-auth/index.js"
+    },
+    "./mail": {
+      "types": "./dist/mail/index.d.ts",
+      "import": "./dist/mail/index.js"
+    },
+    "./mail/smtp": {
+      "types": "./dist/mail/smtp.d.ts",
+      "import": "./dist/mail/smtp.js"
+    },
+    "./i18n": {
+      "types": "./dist/i18n/index.d.ts",
+      "import": "./dist/i18n/index.js"
     }
   },
   "scripts": {
@@ -192,6 +204,7 @@
     "drizzle-orm": ">=1.0.0-rc.6",
     "esbuild": ">=0.21.0",
     "hono": "^5.0.0",
+    "nodemailer": ">=11.1.0",
     "ws": ">=8.17.1",
     "zod": ">=4.0.0"
   },
@@ -227,6 +240,7 @@
     "hono": "^5.0.0",
     "ioredis": "^6.2.0",
     "marked": "^18.4.2",
+    "nodemailer": "~11.1.0",
     "pg": "^8.23.1",
     "shiki": "^4.7.0",
     "tsx": "^4.23.16",
@@ -239,49 +253,52 @@
     "@standard-schema/spec": "^1.1.0"
   },
   "peerDependenciesMeta": {
+    "@braceml/html": {
+      "optional": true
+    },
+    "@electric-sql/pglite": {
+      "optional": true
+    },
+    "@fastify/busboy": {
+      "optional": true
+    },
+    "@hono/node-server": {
+      "optional": true
+    },
+    "@hono/swagger-ui": {
+      "optional": true
+    },
     "@modelcontextprotocol/sdk": {
       "optional": true
     },
     "@opentelemetry/api": {
       "optional": true
     },
+    "aws4fetch": {
+      "optional": true
+    },
     "better-auth": {
-      "optional": true
-    },
-    "@braceml/html": {
-      "optional": true
-    },
-    "esbuild": {
-      "optional": true
-    },
-    "@hono/node-server": {
-      "optional": true
-    },
-    "croner": {
-      "optional": true
-    },
-    "@hono/swagger-ui": {
-      "optional": true
-    },
-    "@fastify/busboy": {
       "optional": true
     },
     "bullmq": {
       "optional": true
     },
+    "croner": {
+      "optional": true
+    },
     "drizzle-orm": {
       "optional": true
     },
-    "zod": {
+    "esbuild": {
       "optional": true
     },
-    "@electric-sql/pglite": {
-      "optional": true
-    },
-    "aws4fetch": {
+    "nodemailer": {
       "optional": true
     },
     "ws": {
+      "optional": true
+    },
+    "zod": {
       "optional": true
     }
   }

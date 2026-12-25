@@ -7,6 +7,7 @@ import {
   ValidationException,
   type ValidationIssue,
 } from './exceptions.js'
+import { type Localizer, localizerFor } from './localize.js'
 import { requestSignal } from './request-scope.js'
 
 /** Schemas for one route. Any Standard Schema library works: zod, valibot, arktype. */
@@ -156,11 +157,20 @@ function pathOf(issue: StandardSchemaV1.Issue): string {
   return issue.path.map((segment) => String(typeof segment === 'object' ? segment.key : segment)).join('.')
 }
 
-async function check(schema: StandardSchemaV1, value: unknown, where: Where, issues: ValidationIssue[]) {
-  let result = schema['~standard'].validate(value)
+async function check(
+  schema: StandardSchemaV1,
+  value: unknown,
+  where: Where,
+  issues: ValidationIssue[],
+  localizer: Localizer | undefined,
+) {
+  let result = localizer ? localizer.validate(schema, value) : schema['~standard'].validate(value)
   if (result instanceof Promise) result = await result
   if (result.issues) {
-    for (const issue of result.issues) issues.push({ in: where, path: pathOf(issue), message: issue.message })
+    for (const issue of result.issues) {
+      const message = localizer ? localizer.message(issue.message) : issue.message
+      issues.push({ in: where, path: pathOf(issue), message })
+    }
     return undefined
   }
   return result.value
@@ -270,12 +280,15 @@ export function compileInput(schemas: RouteSchemas): ((c: Context) => Promise<Ro
   return async (c) => {
     const input = new RouteInput(c)
     const issues: ValidationIssue[] = []
-    if (params) input._params = await check(params, c.req.param(), 'params', issues)
-    if (query) input._query = await check(query, queryOf(c), 'query', issues)
-    if (headers) input._headers = await check(headers, c.req.header(), 'headers', issues)
-    if (cookies) input._cookies = await check(cookies, getCookie(c), 'cookies', issues)
-    if (body)
-      input._body = await check(body, await bodyOf(c, () => (lists ??= listFields(body))), 'body', issues)
+    const own = localizerFor(c)
+    if (params) input._params = await check(params, c.req.param(), 'params', issues, own)
+    if (query) input._query = await check(query, queryOf(c), 'query', issues, own)
+    if (headers) input._headers = await check(headers, c.req.header(), 'headers', issues, own)
+    if (cookies) input._cookies = await check(cookies, getCookie(c), 'cookies', issues, own)
+    if (body) {
+      const value = await bodyOf(c, () => (lists ??= listFields(body)))
+      input._body = await check(body, value, 'body', issues, own)
+    }
     if (issues.length > 0) throw new ValidationException(issues)
     return input
   }
