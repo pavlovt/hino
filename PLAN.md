@@ -8,12 +8,12 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-25, at 0.32.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 to M29 are done; M30 to M36 are planned:
+Status on 2026-12-25, at 0.33.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 to M30 are done; M31 to M36 are planned:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
-0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18 and M30 to
+0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18 and M31 to
 M36: publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
 against Nest. The list is under "Open items from finished milestones".
 
@@ -60,6 +60,7 @@ The version follows the milestones:
 | 0.30.0 | M27, and API keys in `hinojs/brace-auth` |
 | 0.31.0, 0.31.1 | M28, and a fix for connections after an early answer |
 | 0.32.0 | M29 |
+| 0.33.0 | M30 |
 
 M21 has no version of its own.
 
@@ -2080,7 +2081,7 @@ What was decided while building it, and in the review:
 - **Jobs carry the trace, not the baggage:** a client can send baggage, and a job is kept.
 - **Open:** a real collector, BullMQ 5, and Bun, Deno and Workers (M18) are not tried.
 
-**M30. Cache.** `cache()` from `hono/cache` does nothing on Node, and there is no cache for a
+**M30. Cache. Done, 0.33.0.** `cache()` from `hono/cache` does nothing on Node, and there is no cache for a
 service either.
 
 - `inject(Cache)` with `get`, `set`, `delete` and `getOrSet`, each entry with a lifetime.
@@ -2090,6 +2091,18 @@ service either.
 - Tags, so that a write can drop what depends on it.
 - Caching a route's response is a second step, and only for a route that says so: a response
   that depends on the caller must never reach another one.
+
+What was decided while building it, and in the review:
+
+- **Both stores hold JSON**, so memory does not behave unlike Redis, and nobody can change an
+  entry through the object it was given.
+- **A store that fails:** a read is a miss and the value is loaded; a write or a delete rejects,
+  since the old value may be there still.
+- **Tags in Redis are tokens**, one key per tag. To drop a tag deletes its key: no scan, no lists
+  of members, and an eviction costs a miss only. It does not work on Redis Cluster.
+- **Open:** with Redis and no `events()`, a caller that joins a load which is running on its
+  instance gets the value from before a change by another one; it is not stored. Caching of
+  routes is not built. Bun, Deno and Workers are not tried (M18).
 
 **M31. Locks and idempotency keys.**
 
@@ -2187,7 +2200,7 @@ tested on the version applications use.
    before M24, so M24's key was written knowing the session's type.
 9. **M26** (database additions), done.
 10. **M27** (rate limiting), **M28** (uploads) and **M29** (OpenTelemetry), done.
-11. **M30** (cache).
+11. **M30** (cache), done.
 12. **M31** (locks, idempotency) before **M32** (outbox, webhooks), whose consumers need it.
 13. **M33** (WebSockets), after its probe. **M34** (storage) needs M28's streams.
 14. **M35** (tasks) and the parts of **M36**, when an application asks.

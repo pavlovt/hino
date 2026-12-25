@@ -8,7 +8,8 @@ lists what each instance has for itself, and what to do when that is not what yo
 | What | With two instances | What to do |
 |---|---|---|
 | a request | one of them answers it | nothing |
-| a field of a singleton: a cache, a counter | each has its own | keep what must be shared in the database or in Redis; drop a cached value everywhere with [`broadcast`](#an-event-for-every-instance) |
+| a field of a singleton: a counter, a map | each has its own | keep what must be shared in the database or in Redis; drop what each keeps with [`broadcast`](#an-event-for-every-instance) |
+| an entry of the [cache](cache.md), which is what to use instead of a field as a cache | the default store is per instance: each has its own entries, and a `delete` reaches one of them | [`redisStore(redis)`, or `events({ transport })`](cache.md#more-than-one-instance) |
 | `@Cron()` | runs on both | [`{ lock: true }`](#a-cron-job-that-one-instance-runs) and a lock they share |
 | `@Interval()`, `@Timeout()` | run on both | right for work on the process itself; for the rest, a cron expression with a lock |
 | `emit` | reaches the listeners of the instance that emitted | [`broadcast`](#an-event-for-every-instance) and a transport |
@@ -19,9 +20,9 @@ lists what each instance has for itself, and what to do when that is not what yo
 
 ## One Redis connection
 
-The lock and the transport below, and the store of a
-[rate limit](rate-limiting.md#more-than-one-instance), take the Redis client the app already
-has. They use [ioredis](https://github.com/redis/ioredis), the client BullMQ uses:
+The lock and the transport below, and the stores of a
+[rate limit](rate-limiting.md#more-than-one-instance) and of the [cache](cache.md#stores),
+take the Redis client the app already has. They use [ioredis](https://github.com/redis/ioredis), the client BullMQ uses:
 
 ```powershell
 pnpm add ioredis

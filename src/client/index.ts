@@ -72,14 +72,28 @@ type Shape<D> = Simplify<
 /** What a call takes: declared parts are typed, and required unless everything in them is optional. */
 export type ClientInput<I> = Shape<Declared<I>>
 
+// A tuple is of a fixed length, or has elements before or behind its rest. An array, and a type
+// that extends one such as `RegExpMatchArray`, is not.
+type IsTuple<T extends ReadonlyArray<unknown>> = number extends T['length']
+  ? T extends readonly [unknown, ...unknown[]] | readonly [...unknown[], unknown]
+    ? true
+    : false
+  : true
+
 /** A value after a trip through JSON: dates arrive as strings. */
-export type Jsonify<T> = T extends Date
-  ? string
-  : T extends ReadonlyArray<infer U>
-    ? Jsonify<U>[]
-    : T extends object
-      ? { [K in keyof T]: Jsonify<T[K]> }
-      : T
+export type Jsonify<T> =
+  // Before the objects: a branded string or number is one too, and would lose what it is.
+  T extends string | number | boolean | bigint | symbol | null | undefined
+    ? T
+    : T extends Date
+      ? string
+      : T extends ReadonlyArray<infer U>
+        ? IsTuple<T> extends true
+          ? { -readonly [K in keyof T]: Jsonify<T[K]> }
+          : Jsonify<U>[]
+        : T extends object
+          ? { [K in keyof T]: Jsonify<T[K]> }
+          : T
 
 /**
  * What a call resolves to: the handler's return value as JSON, `undefined` for an empty

@@ -34,6 +34,7 @@ const MODULES = [
   { from: 'hinojs/queue' },
   { from: 'hinojs/openapi' },
   { from: 'hinojs/rate-limit' },
+  { from: 'hinojs/cache' },
   { from: 'hinojs/upload' },
   { from: 'hinojs/otel' },
   { from: 'hinojs/client' },

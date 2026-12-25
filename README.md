@@ -92,6 +92,8 @@ const response = await app.request('/users/1') // no server needed
   `use(c, next)` gets services the way a guard does.
 - **Rate limiting.** `rateLimit()` and `@RateLimit()`, counted in memory or Redis, by address
   or by caller, and `clientAddress(c)`, which believes only the proxies you name.
+- **Cache.** `inject(Cache)` in a service, with a lifetime and tags, in memory or Redis. Many
+  callers of one key run its load once, and what is deleted while it loads is not stored.
 - **Uploads.** A file is a field of the schema, with its size and type; `uploadParts()` streams
   a large one to its destination without holding it in memory. A controller's routes take
   bodies up to 1 MiB unless you say otherwise.

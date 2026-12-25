@@ -2,6 +2,24 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.33.0
+
+A cache for services.
+
+Added:
+
+- `hinojs/cache`: `cache()` and `inject(Cache)` with `get`, `set`, `delete`, `deleteTags` and
+  `getOrSet`, each entry with a lifetime. Callers of one key share one load, and a value that is
+  deleted while it loads is not stored. Entries are in memory, where the least recently used go
+  first, or in Redis (`redisStore()`). With `events({ transport })` a change drops the entry in
+  the other instances. Responses of routes are not cached. Guide: `docs/cache.md`.
+
+Fixed:
+
+- The typed client gave a branded string or number, such as one of zod's `.brand()`, the type of
+  an object of its methods, and a tuple that of an array. Both keep their type now. Code that
+  relied on the array type of a tuple may need a change.
+
 ## 0.32.0
 
 Traces and metrics through OpenTelemetry.

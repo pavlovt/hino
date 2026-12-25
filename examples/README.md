@@ -62,6 +62,8 @@ npx tsx examples/controllers/main.ts
 | test routes without a server, with fakes for services                | [testing](testing/app.test.ts)                      |
 | run a method on a schedule (cron, interval)                          | [jobs](jobs/app.ts)                                 |
 | tell other parts of the app that something happened                  | [events](events/app.ts)                             |
+| keep what is costly to load, in memory or Redis (cache)              | [cache](cache/app.ts)                               |
+| drop cached values when a write makes them old (tags)                | [cache](cache/app.ts)                               |
 | do work after the response, with retries                             | [queues](queues/app.ts)                             |
 | run a cron job on one instance when the app runs as several          | [instances](instances/app.ts)                       |
 | tell every instance of the app that something changed                | [instances](instances/app.ts)                       |
@@ -84,7 +86,7 @@ npx tsx examples/controllers/main.ts
 What each one shows, and what it needs to start, is in the guide
 [Examples](../docs/examples.md).
 
-`auth-jwt`, `basic-api`, `better-auth`, `client`, `config`, `controllers`, `dependency-injection`,
+`auth-jwt`, `basic-api`, `better-auth`, `cache`, `client`, `config`, `controllers`, `dependency-injection`,
 `drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `mcp`, `middleware`, `openapi`, `opentelemetry`, `plugin`,
 `queues`, `rate-limiting`, `repository`, `site`, `streaming`, `testing`, `uploads`, `validation`, `versioning`.
 

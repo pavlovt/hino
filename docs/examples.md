@@ -73,6 +73,7 @@ The other examples show one feature each.
 | [dependency-injection](../examples/dependency-injection/app.ts) | Services, tokens, the four provider shapes, a list of providers under one token, scopes, and two services that need each other. | | [Dependency injection](dependency-injection.md) |
 | [config](../examples/config/app.ts) | Environment variables checked against a schema at boot and injected with their types. | Set `PUBLIC_URL`. Without it the app does not start, which is the point. | [Configuration](configuration.md) |
 | [lifecycle](../examples/lifecycle/app.ts) | Code at startup and at shutdown, health endpoints, a graceful shutdown, and logs with the request id. | | [Lifecycle, health and shutdown](lifecycle.md) |
+| [cache](../examples/cache/app.ts) | Single products and searches kept for a minute with `getOrSet`, dropped by the write that changes them, with tags. Keeps them in Redis with `REDIS_URL`. | | [Cache](cache.md) |
 | [testing](../examples/testing/app.test.ts) | The test file is the example: routes called without a server, with a fake for a service, for a value behind a token and for the configuration. | | [Testing](testing.md) |
 
 ## Who may call a route

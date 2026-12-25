@@ -77,6 +77,7 @@ factories, replacements, and classes that must exist even though nothing injects
 | `ValidationPipe`, `ParseIntPipe` | the route's schemas |
 | `helmet`, `app.enableCors()` | Hono's middleware: see [Middleware](middleware.md) |
 | `@nestjs/throttler`, `@Throttle()`, `@SkipThrottle()` | the `rateLimit()` plugin, `@RateLimit()` and `@RateLimit(false)`: see [Rate limiting](rate-limiting.md) |
+| `@nestjs/cache-manager`, `CACHE_MANAGER`, `CacheInterceptor`, `@CacheTTL()` | the `cache()` plugin and `inject(Cache)` in the service. `get`, then `set` on a miss, is `getOrSet`: `set` says that a value has changed, and other instances drop theirs. No route's response is cached: see [Cache](cache.md) |
 | `nestjs-otel`, `@opentelemetry/instrumentation-nestjs-core` | the `otel()` plugin of `hinojs/otel`; the SDK is set up as before: see [OpenTelemetry](opentelemetry.md) |
 | Interceptors | middleware with `@Use()`: a Hono function, or a class with `use(c, next)` that can `inject()` |
 | `ClassSerializerInterceptor` | the route's `response` schema |

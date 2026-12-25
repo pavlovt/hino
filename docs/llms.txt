@@ -24,6 +24,7 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 - [Errors](errors.md): This page is about API routes. An error on a page, a route with @Render(), is shown as a page: see Views.
 - [Middleware](middleware.md): Hino builds no CORS, CSRF protection, security headers, compression, ETag, time limits or token checks, and it will not. Hono has middleware for all of them, and Hino attaches any Hono middleware…
 - [Rate limiting](rate-limiting.md): Hono has no rate limiter. The rateLimit() plugin of hinojs/rate-limit limits how many requests one client may send, and clientAddress(c) says which client that is, also behind a proxy.
+- [Cache](cache.md): Hono's cache() middleware does nothing on Node, and it keeps responses, not what a service reads. hinojs/cache keeps what is costly to make: each entry has a lifetime, can have tags, and is kept…
 - [Streaming](streaming.md): A route with @Sse() answers with a stream of server-sent events: the text of a language model as it is written, progress of a long job, a feed of changes.
 - [Views: pages with BraceML](views.md): A route can answer with a page. @Render('home') makes the handler's result the data of a view, and the response the view's HTML. The views are BraceML templates, through the braceml() plugin.
 - [MCP: routes as tools for AI agents](mcp.md): An AI agent can call your routes as tools. @Tool() marks a route, and the mcp() plugin serves the marked routes over the Model Context Protocol (MCP), which agents such as Claude speak.
@@ -54,6 +55,7 @@ One small app per feature, each with `app.ts`, `main.ts` and a test in `app.test
 - [auth-jwt](../examples/auth-jwt/app.ts): Sign-in with JSON Web Tokens: jwtAuth() of hinojs/auth/jwt reads the token, and the guards SignedIn and RolesGuard of hinojs/auth decide.
 - [basic-api](../examples/basic-api/app.ts): A small API that uses the features together: configuration, a service, a global guard with a public route, validated routes, a health endpoint, shutdown and OpenAPI.
 - [better-auth](../examples/better-auth/app.ts): Sign-in with better-auth, as a small project: accounts, a user's own notes and an admin area. better-auth keeps the users, passwords and sessions and serves the sign-in routes; Hino's guards, @Public() and @Roles() decide who reaches a handler.
+- [cache](../examples/cache/app.ts): Caching: single products and searches kept for a minute, and dropped by the write that makes them old.
 - [client](../examples/client/app.ts): Typed client: call the API through the controllers' own methods, with inputs and results checked by the compiler and no generated code.
 - [config](../examples/config/app.ts): Configuration: environment variables checked against a schema at boot, then injected with their types.
 - [controllers](../examples/controllers/app.ts): Controllers and routes: paths, what a handler returns, status codes, headers, redirects.

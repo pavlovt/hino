@@ -28,6 +28,7 @@ for a coding agent.
 - [Errors](errors.md)
 - [Middleware](middleware.md)
 - [Rate limiting](rate-limiting.md)
+- [Cache](cache.md)
 - [Streaming](streaming.md)
 - [Views: pages with BraceML](views.md)
 - [MCP: routes as tools for AI agents](mcp.md)
