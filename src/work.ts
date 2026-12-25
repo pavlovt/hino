@@ -2,16 +2,19 @@ import type { Logger } from './logger.js'
 
 /**
  * A piece of work that a plugin runs for the application: a job of a queue, a tick of a
- * schedule, an event's listener. What {@link Plugin.aroundWork} is told about it.
+ * schedule, an event's listener, a message of a socket. What {@link Plugin.aroundWork} is told about it.
  */
 export interface Work {
   /**
    * What it is: `queue.add` (a job is stored), `queue.job` (a consumer runs one),
-   * `schedule.run`, `event.listener` or `event.emit` (an event is written to the outbox). More may
-   * come.
+   * `schedule.run`, `event.listener`, `event.emit` (an event is written to the outbox) or
+   * `socket.message`. More may come.
    */
   readonly kind: string
-  /** The name of the queue, the scheduled job or the event. From the code, so there are few. */
+  /**
+   * The name of the queue, the scheduled job or the event; for a message the route's pattern and
+   * the event. From the code, so there are few.
+   */
   readonly name: string
   /**
    * True for work that a timer or a message started. It has nothing to do with the code that

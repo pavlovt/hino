@@ -1,6 +1,6 @@
 import type { Context, Handler, MiddlewareHandler } from 'hono'
 import { matchedRoutes } from 'hono/route'
-import type { Container } from '../di/container.js'
+import { type Container, INJECTABLE } from '../di/container.js'
 import { type InjectionToken, Scope } from '../di/tokens.js'
 import type { Logger } from '../logger.js'
 import { type Class, getClassMeta, getMemberMeta, getMembersWith } from '../metadata.js'
@@ -19,6 +19,8 @@ import {
   REDIRECT,
   RENDER,
   ROUTES,
+  type RouteDefinition,
+  SOCKET,
   SSE,
   VERSION,
 } from './decorators.js'
@@ -77,9 +79,9 @@ export interface RouteInfo {
   readonly middleware: readonly MiddlewareLike[]
   /**
    * What the route sends: the handler's result as JSON, a stream of events (`@Sse()`), or a
-   * page made from the handler's result (`@Render()`).
+   * page made from the handler's result (`@Render()`). `socket` is a WebSocket (`@Socket()`).
    */
-  readonly kind: 'json' | 'sse' | 'view'
+  readonly kind: 'json' | 'sse' | 'view' | 'socket'
   /** The view of a `@Render()` route. */
   readonly view?: string | undefined
   /**
@@ -144,9 +146,17 @@ export interface InnerSteps extends RouteSteps {
    * not for a mounted router.
    */
   aroundHandler?: MiddlewareHandler
+  /**
+   * Calls the route's handler in place of Hino, after the guards and the validation. What it
+   * returns is the handler's result. Only for a controller's routes.
+   */
+  call?: (c: Context, input: RouteInput, instance: Handlers) => unknown
   /** The request headers that these read, for the OpenAPI document. */
   requestHeaders?: Readonly<Record<string, RequestHeader>>
 }
+
+/** @internal A controller, as the router calls it. */
+export type Handlers = Record<string | symbol, (input?: unknown, second?: unknown) => unknown>
 
 /** @internal A route with the headers that {@link InnerSteps} read from its requests, by name. */
 export interface InnerRoute extends RouteInfo {
@@ -278,6 +288,57 @@ export function joinPath(...parts: string[]): string {
   return `/${segments.join('/')}`
 }
 
+/**
+ * Stops the boot for a `@Socket()` route that has something which only an answer has, and for
+ * `receive` and `send` on a route that is no socket: neither would do anything.
+ */
+function checkSocket(
+  where: string,
+  controller: Class,
+  name: string | symbol,
+  kind: RouteInfo['kind'],
+  definitions: readonly RouteDefinition[],
+): void {
+  if (kind !== 'socket') {
+    const key = (['receive', 'send'] as const).find((part) =>
+      definitions.some(({ schemas }) => schemas[part]),
+    )
+    if (!key) return
+    throw new Error(
+      `hino: ${where} has a \`${key}\` schema, which is for a route with @Socket() of hinojs/ws.`,
+    )
+  }
+  if (definitions.length !== 1) {
+    throw new Error(
+      `hino: ${where} has @Socket() and another route decorator. A method answers for one socket route: write a second method.`,
+    )
+  }
+  const decorators = [
+    ['@Sse()', SSE],
+    ['@Render()', RENDER],
+    ['@HttpCode()', HTTP_CODE],
+    ['@Redirect()', REDIRECT],
+  ] as const
+  for (const [decorator, key] of decorators) {
+    if (getMemberMeta(controller, name, key as typeof SSE) === undefined) continue
+    throw new Error(`hino: ${where} has both @Socket() and ${decorator}. A socket has no response.`)
+  }
+  for (const key of ['body', 'response', 'responses'] as const) {
+    if (!definitions[0]!.schemas[key]) continue
+    throw new Error(
+      `hino: ${where} has @Socket() and a \`${key}\` schema. The messages of a socket have a schema for each ` +
+        'event: `receive` for what the client sends, `send` for what the server sends.',
+    )
+  }
+  const scope = getClassMeta(controller, INJECTABLE)?.scope ?? Scope.DEFAULT
+  if (scope !== Scope.DEFAULT) {
+    throw new Error(
+      `hino: ${where} has @Socket(), and the scope of ${controller.name} is ${scope}. A socket outlives the ` +
+        'request that opened it, so its controller must be a singleton. Move the route to a controller without a `scope`.',
+    )
+  }
+}
+
 /** Methods whose requests usually carry a body: the ones `createApp({ bodyLimit })` applies to. */
 const WITH_BODY = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE', 'ALL'])
 
@@ -315,7 +376,9 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
         `hino: ${controller.name}.${String(name)} has both @Render() and @Sse(). A route sends a page or a stream.`,
       )
     }
-    const kind = stream ? 'sse' : view !== undefined ? 'view' : 'json'
+    const socket = getMemberMeta(controller, name, SOCKET)
+    const kind = socket ? 'socket' : stream ? 'sse' : view !== undefined ? 'view' : 'json'
+    checkSocket(`${controller.name}.${String(name)}`, controller, name, kind, definitions)
     const memberGuards = getMemberMeta(controller, name, GUARDS) ?? []
     const own = [...classGuards, ...memberGuards]
     if (isPublic) {
@@ -701,12 +764,12 @@ export function buildHandlers(
       }
     : open
 
-  type Instance = Record<string | symbol, (input?: RouteInput, c?: Context) => unknown>
+  const instead = steps.find((step) => step.call)?.call
   let final: Handler
 
-  if (singleton && guards.length === 0 && afterGuards.length === 0 && !readInput) {
+  if (singleton && guards.length === 0 && afterGuards.length === 0 && !readInput && !instead) {
     // Fast path: one closure, no promise unless the handler returns one.
-    const instance = container.resolve(route.controller) as Instance
+    const instance = container.resolve(route.controller) as Handlers
     // The input is always passed. The number of parameters a handler declares does not say
     // whether it reads them: a method that a decorator wrapped, `(...args) => method.apply(this, args)`,
     // declares none. The input reads the request only when a part of it is asked for.
@@ -729,7 +792,7 @@ export function buildHandlers(
         }
       : (c) => respond(c, call(c))
   } else {
-    const fixed = singleton ? (container.resolve(route.controller) as Instance) : undefined
+    const fixed = singleton ? (container.resolve(route.controller) as Handlers) : undefined
     final = async (c) => {
       let result: unknown
       try {
@@ -741,9 +804,9 @@ export function buildHandlers(
         }
         for (const step of afterGuards) await step(c)
         const input = readInput ? await readInput(c) : new RouteInput(c)
-        const instance = fixed ?? (resolve(route.controller, c) as Instance)
+        const instance = fixed ?? (resolve(route.controller, c) as Handlers)
         prepare?.(c)
-        result = instance[name]!(input, c)
+        result = instead ? await instead(c, input, instance) : instance[name]!(input, c)
       } catch (error) {
         // A guard, the validation or the handler threw before `respond` could end the request.
         const ending = endsHere ? endRequest(c, error, logger) : undefined

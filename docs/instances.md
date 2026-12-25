@@ -19,6 +19,8 @@ lists what each instance has for itself, and what to do when that is not what yo
 | the queue in memory | each has its own, and loses it when it stops | [`bullmq()`](queues.md#bullmq) |
 | the [outbox](outbox.md) | both send from one table, and each message is taken by one of them | nothing |
 | an `@Sse()` stream | open on the instance that got the request | `broadcast` the event, and let each instance write to its own streams |
+| a [WebSocket](websockets.md) | open on the instance that got the request; a send to a room reaches the sockets of that instance | [`sockets({ transport })`](websockets.md#more-than-one-instance): then a send and `disconnect()` reach all of them |
+| the count of a caller's sockets, `maxPerCaller` | each counts for itself | right for what it protects, the memory of the instance |
 | a health endpoint | each answers for itself | nothing |
 
 ## One Redis connection
@@ -59,7 +61,7 @@ The app made the connection, so the app closes it: that is the first plugin. Wit
 
 Two different apps on one Redis must not share keys or a channel:
 `redisLock(redis, { prefix: 'shop:lock:' })`,
-`redisTransport(redis, { channel: 'shop:events' })` and
+`redisTransport(redis, { channel: 'shop:events' })` (and a third name, `shop:sockets`, for [`sockets()`](websockets.md#more-than-one-instance)) and
 `redisStore(redis, { prefix: 'shop:rate-limit:' })`. The defaults are `hino:lock:`,
 `hino:events` and `hino:rate-limit:`; the one of `hinojs/lock` has `hino:locks:` and
 the one of `hinojs/idempotency` has `hino:idempotency:`, with the same option.

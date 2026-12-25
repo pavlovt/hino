@@ -37,6 +37,7 @@ import {
   type Versioning,
   versionReader,
 } from './http/router.js'
+import { type SocketsHost, sentStatus } from './http/socket.js'
 import { Streams } from './http/sse.js'
 import { checkViews, renderErrorView, VIEW_RENDERER } from './http/view.js'
 import {
@@ -135,7 +136,7 @@ export interface Plugin {
   /** Runs after bootstrap hooks: start timers and consumers here. */
   start?(app: App): void | Promise<void>
   /**
-   * Runs when the app closes, once its open streams have ended and before the shutdown hooks:
+   * Runs when the app closes, once its open streams and sockets have ended and before the shutdown hooks:
    * stop taking new work here. Also called when the boot failed, whether or not `setup` and
    * `start` ran.
    */
@@ -223,7 +224,7 @@ export interface AppOptions {
   accessLog?: boolean | { skip?: (c: Context) => boolean }
   /**
    * Milliseconds an open `@Sse()` stream gets to finish once the app starts to close, before
-   * it is ended. Default 2000.
+   * it is ended, and a WebSocket to answer the close. Default 2000.
    */
   streamGrace?: number
 }
@@ -314,6 +315,12 @@ export class App {
   readonly versioning: Versioning | undefined
   /** @internal What the plugins run around work outside a request, or `undefined` when none does. */
   readonly _aroundWork: AroundWork | undefined
+  /** @internal The sockets of the app: set by the `sockets()` plugin when a route has one. */
+  _sockets: SocketsHost | undefined
+  /** @internal The app's `validateResponses` option. */
+  _validateResponses = true
+  /** @internal What an error comes to, with the app's `mapError`. Set before the routes are registered. */
+  _resolveError: (error: unknown, c: Context, logger: Logger) => ReturnType<typeof resolveError>
   readonly #readVersion: ((c: Context) => string | undefined) | undefined
   #routes: readonly RouteInfo[] = []
   #mounts: readonly MountInfo[] = []
@@ -338,6 +345,7 @@ export class App {
     this.versioning = versioning
     this.#readVersion = versioning && versionReader(versioning)
     this._aroundWork = combineAround(plugins, logger)
+    this._resolveError = (error, c, log) => resolveError(error, c, log)
     this.hono = hono
     this.container = container
     this.logger = logger
@@ -445,6 +453,15 @@ export class App {
     return this.#streams.end(this.#streamGrace)
   }
 
+  /**
+   * Ends open WebSockets: each is closed with 1001, and one that is still open after
+   * `streamGrace` is cut. New ones are refused with a 503. `close()` and `listen()` call it, as
+   * they do {@link endStreams}. Without the `sockets()` plugin of `hinojs/ws` it does nothing.
+   */
+  endSockets(): Promise<void> {
+    return this._sockets?.end(this.#streamGrace) ?? Promise.resolve()
+  }
+
   /** Whether the app has started to close. */
   get closing(): boolean {
     return this.#shuttingDown
@@ -461,8 +478,9 @@ export class App {
   }
 
   /**
-   * Ends open streams, waits up to five seconds for `@Idempotent()` requests that still run and for
-   * messages of the outbox that are on their way, stops plugins, then calls `onApplicationShutdown`
+   * Ends open streams and sockets, waits up to five seconds for `@Idempotent()` requests and
+   * handlers of socket messages that still run and for messages of the outbox that are on their
+   * way, stops plugins, then calls `onApplicationShutdown`
    * in reverse creation order. Safe to call twice.
    */
   close(signal?: string): Promise<void> {
@@ -480,7 +498,7 @@ export class App {
         this.logger.error('Waiting for running requests failed', { error })
       }
     })
-    await Promise.all([this.endStreams(), ...drained])
+    await Promise.all([this.endStreams(), this.endSockets(), ...drained])
     for (const plugin of [...this.#plugins].reverse()) {
       try {
         await plugin.stop?.(this)
@@ -749,6 +767,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
 
     const mapError = combineMappers([options.mapError, ...plugins.map((plugin) => plugin.mapError)])
     const { renderProblem } = options
+    app._resolveError = (error, c, log) => resolveError(error, c, log, mapError)
+    app._validateResponses = options.validateResponses ?? true
     const render = (error: unknown, c: Context) =>
       renderError(overLimit(c) ?? error, c, logger, mapError, renderProblem)
     const send = (
@@ -827,7 +847,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
         logger.forRequest(c).info('Request', {
           method: c.req.method,
           path: c.req.path,
-          status: c.res.status,
+          status: sentStatus(c),
           duration: Math.round((performance.now() - start) * 100) / 100,
         })
       })

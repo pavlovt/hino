@@ -392,7 +392,9 @@ export function createOpenApiDocument(
   options: OpenApiOptions,
 ): OpenApiDocument {
   // A page is not part of the API.
-  const all = ('routes' in source ? source.routes() : source).filter((route) => route.kind !== 'view')
+  const all = ('routes' in source ? source.routes() : source).filter(
+    ({ kind }) => kind !== 'view' && kind !== 'socket',
+  )
   const versioning = 'routes' in source ? source.versioning : undefined
   const routes =
     options.apiVersion === undefined

@@ -440,6 +440,57 @@ TypeORM's `@VersionColumn()` is `Repository('users', { version: 'version' })` wi
 `getById(id, { lock: 'update' })` inside `transaction()`. A retry loop around a
 transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md).
 
+## WebSockets: `@WebSocketGateway()`
+
+```ts no-check
+// Nest
+@WebSocketGateway()
+export class ChatGateway {
+  @WebSocketServer() server: Server
+
+  @SubscribeMessage('say')
+  say(@MessageBody() dto: SayDto, @ConnectedSocket() client: Socket) {
+    this.server.to('lobby').emit('said', dto)
+  }
+}
+```
+
+What happens: it does not compile, and Hino has no gateway class. A socket is a route of a
+controller. Its method runs once for each connection, behind the guards, and returns one handler for
+each event of `receive`:
+
+```ts
+import { Controller, type Input } from 'hinojs'
+import { type Connection, type Handlers, Socket } from 'hinojs/ws'
+import { z } from 'zod'
+
+const chat = {
+  receive: { say: z.object({ text: z.string().max(500) }) }, // the DTO is a schema
+  send: { said: z.object({ text: z.string() }) },
+}
+
+@Controller('chat')
+class ChatController {
+  @Socket('', chat)
+  open(_input: Input<typeof chat>, socket: Connection<typeof chat>): Handlers<typeof chat> {
+    // handleConnection is this body, and handleDisconnect is socket.onClose()
+    socket.join('lobby')
+    return { say: ({ text }) => socket.room('lobby').send('said', { text }) }
+  }
+}
+```
+
+- Add `sockets({ caller })` of `hinojs/ws` to `plugins`, and the package `ws`. Without the plugin the
+  app does not start.
+- Write the return type `Handlers<typeof chat>`: without it the handlers' arguments have no type.
+- The guards run once, for the upgrade, and not for each message. Where a user is signed out, call
+  `inject(Sockets).disconnect(id)`.
+- It is not Socket.IO: no `emit`, no acknowledgements, and a Socket.IO client cannot connect. Use the
+  [typed client](websockets.md#the-client) or a plain `WebSocket`.
+- In a test, `connect(app, '/chat')` of `hinojs/testing`.
+
+See [WebSockets](websockets.md) and `examples/websockets`.
+
 ## Other Nest packages
 
 | Nest | Hino |
@@ -459,6 +510,7 @@ transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md
 | `@Render('index')` with `app.setViewEngine('hbs')` and `app.setBaseViewsDir()` | `@Render('index')` and the `braceml({ views })` plugin from `hinojs/braceml`; the views are BraceML files ([Views](views.md)) |
 | an MCP server module, or a second set of handlers for an agent | `@Tool()` on the route and the `mcp()` plugin from `hinojs/mcp` ([MCP](mcp.md)) |
 | `@Sse()` that returns an Observable | `@Sse()` on an async generator ([Streaming](streaming.md)) |
+| `@nestjs/websockets`, `@nestjs/platform-ws`, `@nestjs/platform-socket.io`, `RedisIoAdapter` | `@Socket()` and the `sockets({ caller, transport: redisTransport(redis, { channel: 'shop:sockets' }) })` plugin from `hinojs/ws` ([WebSockets](websockets.md)) |
 | `NestFactory.create(AppModule)`, `app.listen(3000)` | `createApp({ controllers })`, `listen(app, { port: 3000 })` from `hinojs/node` |
 | `helmet`, `app.enableCors()`, `compression` | Hono middleware ([Middleware](middleware.md)) |
 | `ThrottlerModule.forRoot()` with `ThrottlerGuard`, `@Throttle()`, `@SkipThrottle()`, `getTracker()` | the `rateLimit({ limit, window, key })` plugin, `@RateLimit({ limit, window })` and `@RateLimit(false)` from `hinojs/rate-limit` ([Rate limiting](rate-limiting.md)) |
@@ -482,7 +534,7 @@ transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md
 ## Not there
 
 Modules, dynamic modules, pipes, interceptors, exception-filter classes, parameter
-decorators, WebSocket gateways, microservice transports and the CLI are not part of Hino.
+decorators, gateway classes, Socket.IO, microservice transports and the CLI are not part of Hino.
 Do not import them and do not write a replacement for them: the sections above say what
 does the job. [Coming from Nest](coming-from-nest.md) has the same differences as a short
 reference.

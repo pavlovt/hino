@@ -49,6 +49,7 @@ export function createClientManifest(
         path: route.path,
         ...versionHeaders(app, route.version),
         ...(route.schemas.responses ? { withStatus: true as const } : {}),
+        ...(route.kind === 'socket' ? { socket: true as const } : {}),
       }
     }
     if (Object.keys(routes).length === 0) {

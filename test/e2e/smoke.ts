@@ -1,8 +1,21 @@
 // End-to-end check of the example app over real HTTP, including a graceful shutdown on SIGTERM.
 // Run with `pnpm test:e2e`. Exits non-zero on the first failed expectation.
-import { type LogFields, Logger } from 'hinojs'
+import { Controller, type LogFields, Logger } from 'hinojs'
 import { listen } from 'hinojs/node'
-import { buildApp } from '../../examples/basic-api/app.js'
+import { type Connection, type Handlers, Socket, sockets } from 'hinojs/ws'
+import { z } from 'zod'
+import { buildApp, options } from '../../examples/basic-api/app.js'
+
+const echo = { receive: { say: z.string() }, send: { said: z.string() } }
+
+/** Behind the example's own guard, which reads a bearer token. */
+@Controller('echo')
+class EchoController {
+  @Socket('', echo)
+  open(_input: unknown, socket: Connection<typeof echo>): Handlers<typeof echo> {
+    return { say: (text) => socket.send('said', text) }
+  }
+}
 
 class RecordingLogger extends Logger {
   messages: string[] = []
@@ -27,7 +40,11 @@ function expect(name: string, actual: unknown, expected: unknown) {
 
 process.env.API_TOKEN = 'smoke-test-token'
 const logger = new RecordingLogger()
-const app = await buildApp({ logger })
+const app = await buildApp({
+  logger,
+  controllers: [...options.controllers, EchoController],
+  plugins: [...options.plugins, sockets()],
+})
 // app.hono is a plain Hono instance, so ordinary routes can sit next to controllers.
 app.hono.get('/slow', async (c) => {
   await new Promise((done) => setTimeout(done, 200))
@@ -111,11 +128,27 @@ expect(
   [200, { status: 'ok', checks: { UserStore: { status: 'up', detail: { users: 1 } } } }],
 )
 
+// A WebSocket, with the client that Node has.
+const closed = (socket: WebSocket) =>
+  new Promise<number>((resolve) =>
+    socket.addEventListener('close', ({ code }) => resolve(code), { once: true }),
+  )
+const socketUrl = `${base.replace('http', 'ws')}/echo`
+expect('socket without credentials does not open', await closed(new WebSocket(socketUrl)), 1006)
+const socket = new WebSocket(socketUrl, ['hino.bearer', 'smoke-test-token'])
+const said = new Promise((resolve) =>
+  socket.addEventListener('message', ({ data }) => resolve(data), { once: true }),
+)
+socket.addEventListener('open', () => socket.send('{"event":"say","data":"hello"}'))
+expect('socket opens with a token and answers', await said, '{"event":"said","data":"hello"}')
+const socketClosed = closed(socket)
+
 // Graceful shutdown: a request in flight finishes, then hooks run, then the port is closed.
 const inFlight = fetch(`${base}/slow`)
 await new Promise((done) => setTimeout(done, 50)) // let the server start handling it
 process.emit('SIGTERM', 'SIGTERM')
 expect('request in flight during SIGTERM completes', await (await inFlight).text(), 'finished')
+expect('open socket is told that the server goes away', await socketClosed, 1001)
 await server.close()
 expect('shutdown hook ran with the signal', logger.messages.includes('User store closed:SIGTERM'), true)
 expect(

@@ -33,6 +33,7 @@ const TITLES: Record<number, string> = {
   413: 'Payload Too Large',
   415: 'Unsupported Media Type',
   422: 'Unprocessable Entity',
+  426: 'Upgrade Required',
   429: 'Too Many Requests',
   500: 'Internal Server Error',
   501: 'Not Implemented',
@@ -41,7 +42,8 @@ const TITLES: Record<number, string> = {
   504: 'Gateway Timeout',
 }
 
-function titleFor(status: number): string {
+/** @internal */
+export function titleFor(status: number): string {
   return TITLES[status] ?? (status >= 500 ? 'Server Error' : 'Error')
 }
 

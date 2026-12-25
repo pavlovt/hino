@@ -8,12 +8,12 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-25, at 0.36.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 to M32 and M34 are done; M33, M35 and M36 are planned:
+Status on 2026-12-25, at 0.37.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 to M34 are done; M35 and M36 are planned:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
-0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18, M33, M35
+0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18, M35
 and M36: publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
 against Nest. The list is under "Open items from finished milestones".
 
@@ -64,6 +64,7 @@ The version follows the milestones:
 | 0.34.0 | M31 |
 | 0.35.0 | M34 |
 | 0.36.0 | M32 |
+| 0.37.0 | M33 |
 
 M21 has no version of its own.
 
@@ -2155,15 +2156,31 @@ What was decided while building it, and in the review:
 - **Senders have names** (`'stripe'`): settings that are copied from a guide are copied wrongly.
 - **Open:** no delivery of a real sender was tried, and no lost connection during the COMMIT.
 
-**M33. WebSockets.** Server-sent events cover one direction (M10). This is for both.
+**M33. WebSockets. Done, 0.37.0.** Server-sent events cover one direction (M10). This is for both.
 
 - A route that upgrades, with the same guards, `params` and `query` schemas as any other, and
   a schema for the messages of each direction. The typed client knows them.
 - Rooms, and sending to a room across instances through Redis.
 - `close()` ends the open sockets within the grace period.
 - The origin is checked, because a browser does not apply CORS to a WebSocket.
-- **First a probe:** which WebSocket support works with Hono 5 and `@hono/node-server` 2. None
-  has been tried with Hino.
+- **First a probe:** which WebSocket support works with Hono 5 and `@hono/node-server` 2. It was
+  the adapter's own `upgradeWebSocket`, over `ws`: the whole Hono chain runs for the upgrade.
+
+What was decided while building it, and in the review:
+
+- **A decorated method that returns one function for each event.** It runs once for a connection,
+  before the upgrade is answered, so what it throws is an HTTP error. State lives in its closure.
+- **The request scope ends with the upgrade**, and the controller must be a singleton: a unit of
+  work must not live for hours.
+- **Guards run once.** `disconnect(caller)` and `maxAge` (an hour) are for what changes later.
+- **The origin is the same host by default**, and a browser that has only a token offers it as a
+  subprotocol, `hino.bearer`.
+- **A room belongs to a route** and reaches other instances on a channel of its own. Delivery is
+  at most once.
+- **A place is only given to a real handshake.** An `Upgrade` header without `Connection` had held
+  the places of a whole address.
+- **Left out:** binary messages, replies to a message, presence. AsyncAPI is not built.
+- **Open:** a proxy in front, Firefox and Safari, and load with many sockets are not tried.
 
 **M34. File storage. Done, 0.35.0.** One interface to put, get, delete and sign a URL, with adapters for the
 local disk and S3-compatible stores, and one in memory for tests. It takes the streams of
@@ -2248,7 +2265,7 @@ tested on the version applications use.
 10. **M27** (rate limiting), **M28** (uploads) and **M29** (OpenTelemetry), done.
 11. **M30** (cache), done.
 12. **M31** (locks, idempotency), done, before **M32** (outbox, webhooks), done, whose consumers need it.
-13. **M33** (WebSockets), after its probe. **M34** (storage), done.
+13. **M33** (WebSockets), done. **M34** (storage), done.
 14. **M35** (tasks) and the parts of **M36**, when an application asks.
 15. **M18** after v1.
 

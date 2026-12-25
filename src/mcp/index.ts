@@ -179,8 +179,13 @@ export function tools(app: App, options: ToolsOptions = {}): ToolInfo[] {
     const where = describe(route)
 
     if (route.kind !== 'json') {
+      const kinds = {
+        sse: 'a stream (@Sse())',
+        view: 'a page (@Render())',
+        socket: 'a WebSocket (@Socket())',
+      }
       throw new Error(
-        `hino: @Tool() on ${where}: a tool answers with JSON, and this route is ${route.kind === 'sse' ? 'a stream (@Sse())' : 'a page (@Render())'}.`,
+        `hino: @Tool() on ${where}: a tool answers with JSON, and this route is ${kinds[route.kind]}.`,
       )
     }
     if (route.method === 'ALL' || route.path.includes('*')) {

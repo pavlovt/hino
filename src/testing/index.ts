@@ -3,6 +3,8 @@ import { Container, type Provider } from '../di/container.js'
 import type { InjectionToken } from '../di/tokens.js'
 import { Logger, SilentLogger } from '../logger.js'
 
+export { connect, SocketRefused, type TestSocket } from './connect.js'
+
 export interface TestAppOptions extends AppOptions {
   /** Providers that replace real ones: `{ provide: Db, useValue: fakeDb }`. They win over everything else. */
   overrides?: Provider[]

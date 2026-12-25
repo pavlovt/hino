@@ -23,12 +23,12 @@ const out = join(root, `.tmp/guides-${process.pid}`)
 /**
  * Where a name that a block does not import is looked for, in this order. From Hono and zod only
  * the names in `only`: both export short words (`Env`, `email`, `file`) that a block also uses
- * for things of its own.
+ * for things of its own. `except` is for the same reason: a guide's `connect()` opens its database.
  */
 const MODULES = [
   { from: 'hinojs' },
   { from: 'hinojs/node' },
-  { from: 'hinojs/testing' },
+  { from: 'hinojs/testing', except: ['connect'] },
   { from: 'hinojs/schedule' },
   { from: 'hinojs/events' },
   { from: 'hinojs/queue' },
@@ -42,6 +42,7 @@ const MODULES = [
   { from: 'hinojs/storage' },
   { from: 'hinojs/storage/s3' },
   { from: 'hinojs/webhooks' },
+  { from: 'hinojs/ws' },
   { from: 'hinojs/otel' },
   { from: 'hinojs/client' },
   { from: 'hinojs/drizzle' },
@@ -60,7 +61,10 @@ const AMBIENT = {
   Repository: "import { Repository } from '../../test/drizzle/fixture.js'",
 }
 /** The first module from `start` on that may export `name`, or -1. */
-const moduleFor = (name, start) => MODULES.findIndex(({ only }, i) => i >= start && (!only || only.includes(name)))
+const moduleFor = (name, start) =>
+  MODULES.findIndex(
+    ({ only, except }, i) => i >= start && (!only || only.includes(name)) && !except?.includes(name),
+  )
 
 const pages = ['README.md', ...readdirSync(join(root, 'docs')).filter((name) => name.endsWith('.md')).map((name) => `docs/${name}`)]
 

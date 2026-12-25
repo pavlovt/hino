@@ -134,6 +134,20 @@ connection, and so does the `signal` option. An error before the first event rej
 call; an error inside the stream is thrown by the loop. Both are a `ClientError`. The names
 and ids of events are not passed on: where they matter, read the response yourself.
 
+## Sockets
+
+A call to a [`@Socket()` route](websockets.md) returns at once, and not a promise: a socket that
+connects, and connects again by itself.
+
+```ts
+const room = client.chat.join({ params: { room: 'lobby' } })
+room.on('said', show)
+room.send('say', { text: 'Hello' })
+```
+
+What it sends and what `on` gets have the types of the route's schemas. When it connects again, and
+which tokens can be sent, is in [WebSockets](websockets.md#the-client).
+
 ## Errors
 
 A call throws a plain `Error`, before any request is made, when a path parameter is missing,
@@ -161,6 +175,7 @@ createClient<Api>(manifest, {
   baseUrl: 'https://api.example.com', // default: relative URLs, the page's own origin
   headers: async () => ({ authorization: `Bearer ${await getToken()}` }),
   fetch: customFetch,
+  WebSocket: customWebSocket, // default: the global one
 })
 
 await client.users.get({ params: { id: 7 } }, { signal, headers: { 'x-trace': id } })

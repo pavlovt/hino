@@ -2,7 +2,8 @@
 
 A route with `@Sse()` answers with a stream of
 [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html): the
-text of a language model as it is written, progress of a long job, a feed of changes.
+text of a language model as it is written, progress of a long job, a feed of changes. For a
+connection on which the client sends too, see [WebSockets](websockets.md).
 
 ```ts
 import { Controller, type Input, inject, Post, Sse } from 'hinojs'

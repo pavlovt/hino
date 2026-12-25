@@ -108,6 +108,9 @@ const response = await app.request('/users/1') // no server needed
   downloads straight from the store.
 - **Streaming.** `@Sse()` turns an async generator into server-sent events, with an abort
   signal for a client that left and for shutdown.
+- **WebSockets.** `@Socket()` is a route of a controller, behind the same guards, with a schema
+  for each event of each direction. Rooms over several instances through Redis, limits that are
+  on by default, a check of the origin, and a typed client that connects again.
 - **Pages.** `@Render('home')` makes a route a server-rendered page from a
   [BraceML](https://github.com/pavlovt/braceml) view, with error pages, beside the API
   routes of the same app. Every view is compiled at boot.

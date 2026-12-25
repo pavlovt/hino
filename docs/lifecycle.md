@@ -44,9 +44,9 @@ On `SIGTERM` or `SIGINT`, `listen`:
 1. marks the app as closing, so the [readiness endpoint](#liveness-and-readiness) answers
    `503`, and waits `shutdownDelay` (0 by default) while requests are served as usual,
 2. stops accepting connections,
-3. tells open [streams](streaming.md) to finish, and ends those that are still open after
-   `streamGrace`,
-4. lets requests that are running finish, up to `shutdownTimeout` (10 seconds by default),
+3. tells open [streams](streaming.md) to finish, closes open [WebSockets](websockets.md#the-server)
+   with the code 1001, and ends those that are still open after `streamGrace`,
+4. lets requests and the message handlers of sockets that are running finish, up to `shutdownTimeout` (10 seconds by default),
 5. calls `app.close(signal)`. It waits up to five seconds for [`@Idempotent()`](idempotency.md#when-the-process-dies)
    requests that go on without their client, and for messages that the [outbox](outbox.md#shutdown) is
    sending, stops the plugins, and runs the shutdown hooks.
@@ -93,7 +93,8 @@ const { close } = gracefulShutdown(app, server, { shutdownDelay: 5_000 })
 
 It installs the signal listeners at once and returns `close()`, which does the five steps
 above from code. The options are those of `listen` without `port` and `hostname`. It works
-with any server that has `close()`: `node:http`, `node:https` and `node:http2`.
+with any server that has `close()`: `node:http`, `node:https` and `node:http2`. An app with
+[WebSockets](websockets.md#the-server) also gives its server `websocket: await websocket(app)`.
 
 A request that arrives on a kept-alive connection at the very moment the server stops can
 still be cut off; clients should retry idempotent requests. This is true of every HTTP

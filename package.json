@@ -1,6 +1,6 @@
 {
   "name": "hinojs",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -96,6 +96,10 @@
       "types": "./dist/webhooks/index.d.ts",
       "import": "./dist/webhooks/index.js"
     },
+    "./ws": {
+      "types": "./dist/ws/index.d.ts",
+      "import": "./dist/ws/index.js"
+    },
     "./otel": {
       "types": "./dist/otel/index.d.ts",
       "import": "./dist/otel/index.js"
@@ -184,6 +188,7 @@
     "drizzle-orm": ">=1.0.0-rc.6",
     "esbuild": ">=0.21.0",
     "hono": "^5.0.0",
+    "ws": ">=8.17.1",
     "zod": ">=4.0.0"
   },
   "devDependencies": {
@@ -206,6 +211,7 @@
     "@swc/core": "^1.16.32",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
     "@vitest/coverage-v8": "^5.1.2",
     "aws4fetch": "^1.0.20",
     "better-auth": "1.7.31",
@@ -222,6 +228,7 @@
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "dependencies": {
@@ -268,6 +275,9 @@
       "optional": true
     },
     "aws4fetch": {
+      "optional": true
+    },
+    "ws": {
       "optional": true
     }
   }

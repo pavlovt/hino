@@ -1,6 +1,6 @@
 # Examples
 
-Hino comes with 34 small apps, one per feature, in [`examples`](../examples/README.md).
+Hino comes with 35 small apps, one per feature, in [`examples`](../examples/README.md).
 Each is complete, type-checked and tested with the package, so it matches the version it
 comes with. They are in the npm package too, in `node_modules/hinojs/examples`.
 
@@ -23,7 +23,7 @@ alone:
 | `app.test.ts` | Calls the routes through `createTestApp`, so it also shows how to test the feature. |
 
 Six examples have more files, which the tables below name: `site`, `drizzle`,
-`repository`, `outbox`, `better-auth` and `opentelemetry`.
+`repository`, `outbox`, `better-auth`, `opentelemetry` and `websockets`.
 
 ## Run one
 
@@ -68,6 +68,7 @@ The other examples show one feature each.
 | [idempotency](../examples/idempotency/app.ts) | A payment that a client may send again and that is made once, an error that frees its key, and keys that belong to their caller. Keeps the answers in Redis with `REDIS_URL`. | [Idempotency keys](idempotency.md) |
 | [webhooks](../examples/webhooks/app.ts) | Signed webhooks of a Standard Webhooks sender and of GitHub, behind a global login, with their work queued under the id of the delivery. | [Webhooks received](webhooks.md) |
 | [streaming](../examples/streaming/app.ts) | A route that sends server-sent events from an async generator. | [Streaming](streaming.md) |
+| [websockets](../examples/websockets/app.ts) | A chat with rooms behind a cookie login, with a schema for each event, a service that sends to a room, a sign-out that closes the sockets, and a page to try it in. | [WebSockets](websockets.md) |
 
 ## Services and configuration
 

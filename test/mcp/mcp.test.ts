@@ -26,6 +26,7 @@ import {
   VIEW_RENDERER,
 } from '../../src/index.js'
 import { mcp, Tool, tools } from '../../src/mcp/index.js'
+import { Socket, sockets } from '../../src/ws/index.js'
 
 interface Task {
   id: number
@@ -418,6 +419,20 @@ describe('tools()', () => {
     await expect(
       boot(Page, { providers: [{ provide: VIEW_RENDERER, useValue: { render: () => '' } }] }),
     ).rejects.toThrow('this route is a page (@Render())')
+
+    @Controller('f')
+    class Live {
+      @Socket()
+      @Tool({ description: 'A socket.' })
+      open() {}
+    }
+    await expect(
+      createApp({
+        controllers: [Live],
+        plugins: [sockets(), mcp({ name: 't', version: '1' })],
+        logger: false,
+      }),
+    ).rejects.toThrow('this route is a WebSocket (@Socket())')
 
     @Controller('f')
     class BadName {

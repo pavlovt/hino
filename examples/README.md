@@ -86,6 +86,9 @@ npx tsx examples/controllers/main.ts
 | serve pages and a JSON API from one app                              | [site](site/app.ts)                                 |
 | let an AI agent call routes as tools (MCP)                           | [mcp](mcp/app.ts)                                   |
 | stream a response (server-sent events)                               | [streaming](streaming/app.ts)                       |
+| keep a connection open that both sides send on (WebSocket)           | [websockets](websockets/app.ts)                     |
+| send to everyone in a room, from a route or a service                | [websockets](websockets/app.ts)                     |
+| test a WebSocket without a server                                    | [websockets](websockets/app.test.ts)                |
 
 ## By folder
 
@@ -94,12 +97,13 @@ What each one shows, and what it needs to start, is in the guide
 
 `auth-jwt`, `basic-api`, `better-auth`, `cache`, `client`, `config`, `controllers`, `dependency-injection`,
 `drizzle`, `errors`, `events`, `guards`, `idempotency`, `instances`, `jobs`, `lifecycle`, `locks`, `mcp`, `middleware`, `openapi`, `opentelemetry`, `outbox`, `plugin`,
-`queues`, `rate-limiting`, `repository`, `site`, `storage`, `streaming`, `testing`, `uploads`, `validation`, `versioning`, `webhooks`.
+`queues`, `rate-limiting`, `repository`, `site`, `storage`, `streaming`, `testing`, `uploads`, `validation`, `versioning`, `webhooks`, `websockets`.
 
 `opentelemetry` has a `telemetry.ts` that starts the SDK, and needs two more packages,
 `@opentelemetry/api` and `@opentelemetry/sdk-node`.
 
-`site` has a `views` folder with its BraceML files beside the three.
+`site` has a `views` folder with its BraceML files beside the three, and `websockets` has the page
+to try it in, `page.ts`.
 
 `drizzle`, `repository` and `outbox` have more files than the three: their tables, their Drizzle
 Kit configuration and their migrations. Their own READMEs list them

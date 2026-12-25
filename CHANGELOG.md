@@ -2,6 +2,36 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.37.0
+
+WebSockets.
+
+Added:
+
+- `hinojs/ws`: `@Socket(path, schemas)` makes a controller's method a WebSocket route, behind the
+  same guards and validation as any route, with a schema for each event of each direction
+  (`receive`, `send`). `sockets()` checks the origin and limits message size, rate, sockets per
+  caller, unread bytes and age. Rooms, `inject(Sockets)` for sending from a service, and
+  `disconnect(caller)` reach every instance with `redisTransport()`, on a channel of the
+  application's own. Needs the `ws` package; Node 22.21, 24.9 or later is best. Guide:
+  `docs/websockets.md`.
+- `hinojs/client`: a socket route returns a typed socket that connects again by itself.
+- `hinojs/testing`: `connect()` opens a socket without a server.
+- `hinojs/node`: `websocket(app)` for a server of your own.
+- `otel()` and `aroundWork` see each message as `socket.message`.
+
+Changed:
+
+- `RouteInfo.kind` can be `'socket'`, and `work.kind` can be `'socket.message'`: a `switch` that
+  names every kind needs one more case.
+- In an app with sockets, `listen()` and `gracefulShutdown()` close them with 1001, wait for their
+  running handlers, and cut every connection that is left at `shutdownTimeout`.
+
+Fixed:
+
+- `diskStorage()` on Windows no longer gives up on a busy file after one try when the system has
+  held that try up.
+
 ## 0.36.0
 
 The transactional outbox, and webhooks received.

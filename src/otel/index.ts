@@ -21,6 +21,7 @@ import {
 import type { Context, Next } from 'hono'
 import type { App, Plugin } from '../app.js'
 import { clientAddress } from '../http/client-address.js'
+import { sentStatus } from '../http/socket.js'
 import type { Work } from '../work.js'
 
 // The names are those of the semantic conventions 1.46.0. The HTTP ones and `error.type` are
@@ -229,7 +230,7 @@ export function otel(options: OtelOptions = {}): Plugin {
       throw error
     }
     // Nothing has answered: Hono makes that a 500 further out. Reading `c.res` would make an answer.
-    const status = c.finalized ? c.res.status : 500
+    const status = c.finalized ? sentStatus(c) : 500
     // A 4xx is the client's mistake, and no error of the server.
     const failure = status >= 500 ? (c.error ? errorType(c.error) : String(status)) : undefined
     app.whenRequestEnds(c, (error) => end(status, error === undefined ? failure : errorType(error)))

@@ -1,6 +1,10 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { TypedResponse } from 'hono'
 import type { SseMessage } from '../http/sse.js'
+import type { SocketSchemas } from '../ws/index.js'
+import { type ClientSocket, openSocket, type WebSocketClass } from './socket.js'
+
+export type { ClientSocket, WebSocketClass, WebSocketLike } from './socket.js'
 
 // This module has no runtime import from the rest of Hino, so it is safe to bundle for a browser.
 
@@ -16,6 +20,8 @@ export type ClientManifest = Record<
       headers?: Record<string, string>
       /** The route has `responses`: the call resolves to the status together with the data. */
       withStatus?: true
+      /** The route is a `@Socket()`: the call opens a WebSocket. */
+      socket?: true
     }
   >
 >
@@ -133,7 +139,18 @@ type ResultOf<I, R> = '~schemas' extends keyof I
     : ClientResult<R>
   : ClientResult<R>
 
-type Call<F> = F extends (input: infer I, ...rest: any[]) => infer R
+/** A socket takes no headers and no cookies: a browser lets nobody set them, and sends its own cookies. */
+type SocketInput<I> = Omit<ClientInput<I>, 'headers' | 'cookies' | 'body'>
+
+type Call<F> = [SocketSchemas<F>] extends [never] ? RequestCall<F> : SocketCall<F>
+
+type SocketCall<F> = F extends (input: infer I, ...rest: any[]) => unknown
+  ? {} extends SocketInput<I>
+    ? (input?: SocketInput<I>) => ClientSocket<SocketSchemas<F>>
+    : (input: SocketInput<I>) => ClientSocket<SocketSchemas<F>>
+  : never
+
+type RequestCall<F> = F extends (input: infer I, ...rest: any[]) => infer R
   ? {} extends ClientInput<I>
     ? (input?: ClientInput<I>, options?: CallOptions) => Promise<ResultOf<I, R>>
     : (input: ClientInput<I>, options?: CallOptions) => Promise<ResultOf<I, R>>
@@ -155,6 +172,8 @@ export interface ClientOptions {
   headers?: Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>)
   /** Default: the global `fetch`. In tests: `(url, init) => app.request(url, init)`. */
   fetch?: FetchLike
+  /** For `@Socket()` routes. Default: the global `WebSocket`, which browsers and Node have. */
+  WebSocket?: WebSocketClass
 }
 
 /** A response with a status outside 200 to 299. `problem` is the problem document, when the server sent one. */
@@ -298,17 +317,52 @@ export function createClient<Api extends Record<string, ControllerClass>>(
   const send: FetchLike = options.fetch ?? ((input, init) => fetch(input, init))
   const base = (options.baseUrl ?? '').replace(/\/+$/, '')
 
+  const routeOf = (group: string, name: string) => {
+    const route = manifest[group]?.[name]
+    if (route) return route
+    throw new Error(`hino client: ${group}.${name} is not a route in the manifest. Regenerate the manifest?`)
+  }
+
+  const open = (
+    route: ClientManifest[string][string],
+    input: Partial<LooseInput> = {},
+    extra?: CallOptions,
+  ) => {
+    const given = [...Object.keys(input), ...Object.keys(extra ?? {})]
+    const wrong = given.find((part) => part !== 'params' && part !== 'query')
+    if (wrong !== undefined) {
+      throw new Error(
+        `hino client: a socket takes \`params\` and \`query\`, not \`${wrong}\`: a browser sends its own cookies ` +
+          'with it and no other header. A bearer token goes in the `headers` option of createClient().',
+      )
+    }
+    if (route.headers) {
+      throw new Error(
+        `hino client: ${route.path} is one version of a route that a header names, and a browser sends no header ` +
+          'with a socket. Use versions in the path for it.',
+      )
+    }
+    const path = `${base}${buildPath(route.path, input.params)}${buildQuery(input.query)}`
+    const page = (globalThis as { location?: { href?: string } }).location?.href
+    if (!URL.canParse(path, page)) {
+      throw new Error('hino client: outside a page a socket needs the `baseUrl` option of createClient().')
+    }
+    const url = new URL(path, page)
+    url.protocol = url.protocol.replace(/^http/, 'ws')
+    const Socket = options.WebSocket ?? (globalThis as { WebSocket?: WebSocketClass }).WebSocket
+    if (!Socket)
+      throw new Error('hino client: there is no global WebSocket. Give createClient() a `WebSocket`.')
+    const { headers } = options
+    return openSocket(url.href, Socket, typeof headers === 'function' ? headers : () => headers)
+  }
+
   const call = async (
     group: string,
     name: string,
     input: Partial<LooseInput> = {},
     callOptions: CallOptions = {},
   ) => {
-    const route = manifest[group]?.[name]
-    if (!route)
-      throw new Error(
-        `hino client: ${group}.${name} is not a route in the manifest. Regenerate the manifest?`,
-      )
+    const route = routeOf(group, name)
     const defaults = typeof options.headers === 'function' ? await options.headers() : options.headers
     // Header names have no case, so a later `authorization` replaces an earlier `Authorization`.
     // Left as they are, both would be sent, joined with a comma.
@@ -374,8 +428,12 @@ export function createClient<Api extends Record<string, ControllerClass>>(
             // function's `return`, which would call it as a route and wait for ever.
             get: (_methods, name) =>
               typeof name === 'string' && name !== 'then'
-                ? (input?: Partial<LooseInput>, callOptions?: CallOptions) =>
-                    call(group, name, input, callOptions)
+                ? (input?: Partial<LooseInput>, callOptions?: CallOptions) => {
+                    const route = manifest[group]?.[name]
+                    return route?.socket
+                      ? open(route, input, callOptions)
+                      : call(group, name, input, callOptions)
+                  }
                 : undefined,
           },
         )

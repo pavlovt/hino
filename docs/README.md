@@ -33,6 +33,7 @@ for a coding agent.
 - [Cache](cache.md)
 - [Idempotency keys](idempotency.md)
 - [Streaming](streaming.md)
+- [WebSockets](websockets.md)
 - [Views: pages with BraceML](views.md)
 - [MCP: routes as tools for AI agents](mcp.md)
 - [Configuration](configuration.md)

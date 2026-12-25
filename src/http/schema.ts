@@ -26,6 +26,10 @@ export interface RouteSchemas {
    * together with `response`.
    */
   responses?: { readonly [status: number]: StandardSchemaV1 | null }
+  /** For a `@Socket()` route: the data of each event that a client may send. */
+  receive?: { readonly [event: string]: StandardSchemaV1 }
+  /** For a `@Socket()` route: the data of each event that the server sends. */
+  send?: { readonly [event: string]: StandardSchemaV1 }
 }
 
 /** A handler's result together with its status. Made with {@link reply}. */
@@ -84,7 +88,8 @@ export interface Input<S extends RouteSchemas = {}> {
   readonly body: Part<S, 'body', undefined>
   /**
    * Aborts when the work for this request should stop. On an `@Sse()` route that is when the
-   * client goes away or the app shuts down; on other routes it is the request's own signal. With
+   * client goes away or the app shuts down; on a `@Socket()` route it is when the socket has
+   * ended; on other routes it is the request's own signal. With
    * `@Idempotent()`, a request that has a key goes on without its client, and this never aborts.
    */
   readonly signal: AbortSignal

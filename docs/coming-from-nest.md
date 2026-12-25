@@ -101,6 +101,7 @@ factories, replacements, and classes that must exist even though nothing injects
 | `FileInterceptor`, `@UploadedFile()`, `ParseFilePipe` | `z.file()` in the route's `body` schema: see [Uploads](uploads.md) |
 | multer's `diskStorage` | `uploadParts(c, limits)` from `hinojs/upload`, and `put` of `Storage` from `hinojs/storage`: see [File storage](storage.md) |
 | `StreamableFile`, `@aws-sdk/client-s3` in a service of your own | `inject(Storage)`: `put`, `get`, `delete` and signed URLs, on the disk or S3 |
+| `@WebSocketGateway()`, `@SubscribeMessage()`, `handleConnection()`, `server.to(room).emit()` | `@Socket(path, schemas)` on a method of a controller, which returns one handler for each event; `socket.onClose()`, `socket.room(name).send()`, and the `sockets()` plugin of `hinojs/ws`: see [WebSockets](websockets.md#not-like-nest) |
 
 ### The database
 
@@ -140,4 +141,4 @@ body.
 ## Not there
 
 Modules, dynamic modules, pipes, interceptors, exception-filter classes, parameter
-decorators, WebSocket gateways, microservice transports and the CLI are not part of Hino.
+decorators, gateway classes, Socket.IO, microservice transports and the CLI are not part of Hino.

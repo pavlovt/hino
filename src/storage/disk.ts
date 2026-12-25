@@ -35,12 +35,14 @@ const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code
  */
 async function patiently<T>(action: () => Promise<T>): Promise<T> {
   const until = Date.now() + 1000
+  // Counted too: under load Windows has held up a single call for 16 seconds.
+  const least = 20
   for (let attempt = 1; ; attempt++) {
     try {
       return await action()
     } catch (error) {
       const busy = ['EPERM', 'EACCES', 'EBUSY'].includes(codeOf(error)!)
-      if (process.platform !== 'win32' || !busy || Date.now() > until) throw error
+      if (process.platform !== 'win32' || !busy || (attempt >= least && Date.now() > until)) throw error
       await new Promise((done) => setTimeout(done, Math.min(attempt * 2, 50)))
     }
   }

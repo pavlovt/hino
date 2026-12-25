@@ -53,6 +53,21 @@ request. See [Authentication](auth.md#tests).
 With the [outbox](outbox.md#testing), `testOutbox()` in `overrides` keeps what would be sent, and
 `app.get(Outbox).messages()` returns it.
 
+## A WebSocket
+
+`connect()` opens a [`@Socket()`](websockets.md) route without a server:
+
+```ts
+import { connect } from 'hinojs/testing'
+
+const socket = await connect(app, '/chat/lobby', { headers: { authorization: 'Bearer ada' } })
+socket.send('say', { text: 'Hello' })
+expect((await socket.next('said')).data).toMatchObject({ text: 'Hello' })
+```
+
+An upgrade that is refused rejects with `SocketRefused`, which has the `status`. See
+[WebSockets](websockets.md#tests).
+
 ## One service
 
 A class with `inject()` fields cannot be made with `new UserService(fakeDb)`.

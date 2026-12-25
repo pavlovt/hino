@@ -63,6 +63,8 @@ export interface RequestScope {
   instances: Map<InjectionToken, unknown>
   /** Set once `onRequestEnd` has been called for the request. */
   ended?: boolean
+  /** Set once a `@Socket()` route's socket is open: the request is over, and its context lives on. */
+  over?: boolean
   /** Set while an `@Sse()` stream is open: the request ends when the stream does. */
   held?: boolean
   /** Called once a request that was held is over. */
@@ -293,6 +295,13 @@ export class Container {
         throw new Error(`hino: request-scoped ${tokenName(token)} was resolved outside a request.`)
       }
       if (token === CONTEXT) return request.context
+      if (request.over) {
+        throw new Error(
+          `hino: request-scoped ${tokenName(token)} was resolved for the request that opened a socket. That ` +
+            'request ended when the socket opened, and what it held is released. In a message handler ' +
+            'use a singleton, or a value that the method kept before it returned its handlers.',
+        )
+      }
       if (request.instances.has(token)) return request.instances.get(token)
       const value = this.#sync(record, this.#create(record, request))
       request.instances.set(token, value)

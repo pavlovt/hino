@@ -277,6 +277,7 @@ export const databaseStore: RateLimitStore = {
 | a plain route on `app.hono`, the OpenAPI document | no |
 | a CORS preflight | not when `cors()` is in the app's `middleware`, which answers it first. An `OPTIONS` request that reaches a route counts like any other |
 | an `@Sse()` stream | once, when it is opened. How long it stays open is not limited |
+| a [WebSocket](websockets.md) | once, when it is opened. Its messages have a limit of their own, `sockets({ rate })` |
 | two versions of one route | counted together |
 | a tool call over [MCP](mcp.md) | once, as a request to the tool's route by the client that called the endpoint. Listing the tools is not limited |
 

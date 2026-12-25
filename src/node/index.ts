@@ -1,11 +1,17 @@
 import type { Server } from 'node:http'
 import { type ServerType, serve } from '@hono/node-server'
 import type { App } from '../app.js'
+import { isOpenSocket, isWebSocket, type WebSocketOption, websocket } from './sockets.js'
+
+export { type WebSocketOption, websocket } from './sockets.js'
 
 export interface ShutdownOptions {
   /** Signals that start a graceful shutdown. Default `['SIGTERM', 'SIGINT']`; `false` installs none. */
   signals?: NodeJS.Signals[] | false
-  /** Milliseconds to wait for requests in flight before their connections are cut. Default 10000. */
+  /**
+   * Milliseconds to wait for requests in flight, and for handlers of socket messages, before their
+   * connections are cut. Default 10000.
+   */
   shutdownTimeout?: number
   /**
    * Milliseconds between the start of a shutdown and the moment the server stops taking
@@ -60,7 +66,8 @@ export interface ClosableServer {
  * The shutdown of `listen()` for a server you made yourself: one that also serves what is not
  * the app (pages, files, another handler), or that has TLS options of its own. Give it the
  * server that `app.fetch` answers through. On a signal, and when `close()` is called, it stops
- * taking connections, lets requests in flight finish, ends open streams, and closes the app.
+ * taking connections, lets requests in flight finish, ends open streams and sockets, and closes
+ * the app.
  * The signal listeners are installed at once; `close()` removes them.
  */
 export function gracefulShutdown(app: App, server: ClosableServer, options: ShutdownOptions = {}): Shutdown {
@@ -69,6 +76,7 @@ export function gracefulShutdown(app: App, server: ClosableServer, options: Shut
   const delay = options.shutdownDelay ?? 0
   const closeTimeout = options.closeTimeout ?? 10_000
   let closing: Promise<void> | undefined
+  const connections = app._sockets ? connectionsOf(server) : undefined
 
   const shutdown = async (signal?: string): Promise<void> => {
     for (const name of signals) process.off(name, onSignal)
@@ -79,11 +87,24 @@ export function gracefulShutdown(app: App, server: ClosableServer, options: Shut
     server.closeIdleConnections?.()
     // An open stream is a request in flight that may never finish by itself.
     void app.endStreams()
+    // `server.close()` waits for the sockets, and `closeAllConnections()` does not know them. Their
+    // handlers get the time of a request in flight: after a socket has closed they may still write.
+    const sockets = app._sockets
+    const handled = app.endSockets().then(() => sockets?.idle())
     // A response that began before the shutdown keeps its connection alive when it ends, so
     // connections are closed as they become idle, not only once.
     const sweep = setInterval(() => server.closeIdleConnections?.(), 50)
-    const force = setTimeout(() => server.closeAllConnections?.(), timeout)
+    let force: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<void>((resolve) => {
+      force = setTimeout(() => {
+        server.closeAllConnections?.()
+        // An upgrade that is not answered yet is no request for Node any more, and not a WebSocket either.
+        for (const connection of connections ?? []) if (!isOpenSocket(connection)) connection.destroy()
+        resolve()
+      }, timeout)
+    })
     await closed
+    if (sockets) await Promise.race([handled, late])
     clearInterval(sweep)
     clearTimeout(force)
     await app.close(signal)
@@ -119,22 +140,62 @@ export function gracefulShutdown(app: App, server: ClosableServer, options: Shut
   return { close }
 }
 
-/** Serves the app with `@hono/node-server` and shuts it down gracefully on SIGTERM and SIGINT. */
-export function listen(app: App, options: ListenOptions = {}): Promise<Listening> {
+type Connection = import('node:net').Socket
+
+/**
+ * The connections that a server has. Not from its `upgrade` event: the adapter answers refusals only
+ * while it is the one listener of that.
+ */
+function connectionsOf(server: ClosableServer): Set<Connection> {
+  const connections = new Set<Connection>()
+  const { on, setSecureContext } = server as Partial<import('node:https').Server>
+  const event = setSecureContext ? 'secureConnection' : 'connection'
+  on?.call(server, event, (connection: Connection) => {
+    connections.add(connection)
+    connection.once('close', () => connections.delete(connection))
+  })
+  return connections
+}
+
+/**
+ * Serves the app with `@hono/node-server` and shuts it down gracefully on SIGTERM and SIGINT. An
+ * app with `@Socket()` routes takes WebSockets too, and needs the `ws` package.
+ */
+export async function listen(app: App, options: ListenOptions = {}): Promise<Listening> {
+  // Only for an app with sockets: without them there is nothing to wait for or to install.
+  const sockets = app._sockets && (await websocket(app))
+  return start(app, options, sockets)
+}
+
+function start(app: App, options: ListenOptions, sockets: WebSocketOption | undefined): Promise<Listening> {
   return new Promise((resolve, reject) => {
+    const { requestTimeout } = options
     const server = serve(
       {
         fetch: app.fetch,
         port: options.port ?? 3000,
         hostname: options.hostname,
-        ...(options.requestTimeout === undefined
+        ...(requestTimeout === undefined && !sockets
           ? {}
-          : { serverOptions: { requestTimeout: options.requestTimeout } }),
-      },
+          : {
+              serverOptions: {
+                ...(requestTimeout === undefined ? {} : { requestTimeout }),
+                ...(sockets ? { shouldUpgradeCallback: isWebSocket } : {}),
+              },
+            }),
+        ...(sockets ? { websocket: sockets } : {}),
+      } as Parameters<typeof serve>[0],
       (info) => {
         server.off('error', reject)
         // Only now: a port that is taken leaves no signal listener behind.
         const { close } = gracefulShutdown(app, server as Server, options)
+        if (sockets && !('shouldUpgradeCallback' in server)) {
+          app.logger.warn(
+            'This version of Node gives every request that offers another protocol, such as `Upgrade: h2c`, to the ' +
+              'WebSocket server, which answers it with a 400. Node 22.21 and 24.9 do not.',
+            { version: process.version },
+          )
+        }
         app.logger.info('Listening', { port: info.port, address: info.address })
         resolve({ server, port: info.port, hostname: info.address, close })
       },

@@ -88,6 +88,7 @@ instrumented clients are its children.
 | 4xx, a guard that refuses | no error: the server did what it should |
 | `traceparent` in the request | the span continues that trace. Anyone can send the header, and with the SDK's default sampler it also decides whether the trace is kept |
 | An [`@Sse()`](streaming.md) stream | the span ends with the stream. One that fails is an error, a client that leaves is not |
+| A [WebSocket](websockets.md) | the span is that of the upgrade, with the status 101. Each message has a span in a trace of its own, `socket.message /chat/:room say`: the connection may be hours old |
 | A `Response` with a stream of your own | the span ends when the handler has returned it |
 | A tool call over [MCP](mcp.md) | a span inside that of the request to `/mcp`, of the kind internal. It is not counted as a request |
 
