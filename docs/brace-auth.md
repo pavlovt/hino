@@ -14,7 +14,11 @@ It does not wrap brace-auth's options: the application calls `createAuth()` itse
 not import brace-auth, so there is no version of it to match beyond **0.3.0 or later**, which
 has `userOf(c)` and the session transport. This page is written for **0.5.0 or later**, where
 everything that touches the database returns a promise; with 0.3 or 0.4, leave the `await`s
-out. Read [Authentication](auth.md) first: this page is about what brace-auth adds to it.
+out. Hino is tried with 0.6.0. That version calls its table of API keys `auth_api_keys`, so an
+application may have a table `api_keys` of its own. `createTables()` renames the old one. With
+Drizzle's migrations, generate a migration, and make sure it renames the table instead of
+dropping it, or the keys are lost. Read [Authentication](auth.md) first: this page is about
+what brace-auth adds to it.
 
 ```powershell
 pnpm add brace-auth
@@ -113,6 +117,7 @@ authenticator.
 | `path` | where the routes go, under the app's `prefix`. Default `auth` |
 | `routers` | more routers for the same path, made from the instance: see [Passkeys and providers](#passkeys-and-providers) |
 | `roles` | which roles a user has, for `RolesGuard` and `@Roles()` |
+| `apiKeys` | take brace-auth's [API keys](#api-keys) beside its sessions, from `x-api-key` or `{ header }`. Default `false` |
 | `crossSite` | `false` turns off the check of [requests from other sites](#requests-from-other-sites). Default `true` |
 | `problems` | `true` answers brace-auth's refusals as [problem documents](#the-shape-of-a-refusal). Default `false` |
 | `bodyLimit` | the largest body, in bytes, that the routes read. Default 100 kB; `false` for none |
@@ -152,6 +157,30 @@ application whose client reads one shape turns the other into it:
   `renderProblem` sees it like any other error.
 - Or keep brace-auth's shape for the whole API with a
   [`renderProblem`](errors.md) that answers `{ error }`, as brace-cms does.
+
+## API keys
+
+A program calls the application in a user's name with a key of brace-auth's. `apiKeys: true`
+takes one from the `x-api-key` header, and `apiKeys: { header: 'x-token' }` from another:
+
+```ts no-check
+braceAuthPlugin({ auth: () => makeAuth(inject(Database).sql), apiKeys: true })
+```
+
+The guards and `CurrentUser` then work as they do for a session. What one key may do is the
+application's rule. `apiKeyOf(c)` gives the key's record, and nothing for a session:
+
+```ts no-check
+import { apiKeyOf } from 'hinojs/brace-auth'
+
+const scopes = apiKeyOf<AuthInstance>(c)?.data?.scopes
+```
+
+- A request with the header is its key's: a key that is unknown, has expired or belongs to a
+  banned user is a `401`, whatever session comes with it.
+- A key has all the rights of its user until the application checks `data`.
+- brace-auth's own routes take no key, so a key cannot change a password or make another key.
+- `createAuth({ apiKeys: true })` is another thing: the routes with which users make keys.
 
 ## Requiring two-factor login
 

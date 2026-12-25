@@ -4,6 +4,7 @@ import { getCookie, setCookie } from 'hono/cookie'
 import { describe, expect, test } from 'vitest'
 import { RolesGuard, SignedIn, signedInAs } from '../../src/auth/index.js'
 import {
+  apiKeyOf,
   type BraceAuthInstance,
   braceAuthPlugin,
   braceAuthToken,
@@ -205,6 +206,58 @@ describe('braceAuthPlugin', () => {
     expect((await app.request('/api/session/me', { headers: as('t-ada') })).status).toBe(200)
     expect((await app.request('/api/auth/me', { headers: as('t-ada') })).status).toBe(404)
     await app.close()
+  })
+
+  test('takes API keys beside the sessions, when asked to', async () => {
+    const keyed = () => {
+      const instance = makeAuth(new Database(), { cookies: true })
+      const keys = new Map([
+        [
+          'bk_bob',
+          {
+            user: { id: '2', email: 'bob@example.com', role: 'member' },
+            key: { data: { scopes: ['read'] } },
+          },
+        ],
+      ])
+      return { ...instance, userForApiKey: async (key: unknown) => keys.get(String(key)) }
+    }
+    @Controller('whoami')
+    class WhoAmI {
+      @Get()
+      get(_input: Input, c: Context) {
+        const key = apiKeyOf<ReturnType<typeof keyed>>(c)
+        return { email: CurrentUser.get(c).email, scopes: key?.data.scopes ?? null }
+      }
+    }
+    const make = (more: object) =>
+      createApp({
+        controllers: [WhoAmI],
+        plugins: [braceAuthPlugin({ auth: keyed, ...more })],
+        guards: [SignedIn],
+      })
+    const ask = async (app: Awaited<ReturnType<typeof make>>, headers: Record<string, string>) => {
+      const res = await app.request('/whoami', { headers })
+      return res.status === 200 ? await res.json() : res.status
+    }
+
+    const app = await make({ apiKeys: true })
+    expect(await ask(app, { 'x-api-key': 'bk_bob' })).toEqual({ email: 'bob@example.com', scopes: ['read'] })
+    expect(await ask(app, { cookie: 'session=t-ada' })).toEqual({ email: 'ada@example.com', scopes: null })
+    // a key that is not valid is refused, also beside a session that is
+    expect(await ask(app, { 'x-api-key': 'bk_no', cookie: 'session=t-ada' })).toBe(401)
+    expect(await ask(app, { 'x-api-key': '', cookie: 'session=t-ada' })).toBe(401)
+    // brace-auth's own routes take no key
+    expect((await app.request('/auth/me', { headers: { 'x-api-key': 'bk_bob' } })).status).toBe(401)
+
+    const named = await make({ apiKeys: { header: 'x-token' } })
+    expect(await ask(named, { 'x-token': 'bk_bob' })).toMatchObject({ email: 'bob@example.com' })
+    expect(await ask(named, { 'x-api-key': 'bk_bob' })).toBe(401)
+    expect(await ask(await make({}), { 'x-api-key': 'bk_bob' })).toBe(401)
+  })
+
+  test('`apiKeys` with a brace-auth that has none stops the boot', async () => {
+    await expect(createApp(options({}, { apiKeys: true }))).rejects.toThrow(/userForApiKey/)
   })
 
   test('TwoFactorReady holds back a user who still has to set it up', async () => {

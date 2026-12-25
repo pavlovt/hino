@@ -28,9 +28,21 @@ export interface BraceAuthInstance<U = unknown> {
    * that is not ready.
    */
   ready?: Promise<unknown>
+  /**
+   * Of brace-auth 0.4.0 or later: the user an API key belongs to, and the key's record.
+   * Nothing for a key that is unknown or has expired, or whose user is banned.
+   */
+  userForApiKey?(key: unknown): MaybePromise<{ user: U; key: unknown } | undefined>
   /** How the session travels. With cookies it has `refuses`, the check against other sites. */
   session: { refuses?(c: Context): boolean }
 }
+
+type MaybePromise<T> = T | Promise<T>
+
+/** The record of an API key of a brace-auth instance: its `id`, `name`, `data` and dates. */
+export type ApiKeyOf<A extends BraceAuthInstance> = NonNullable<
+  Awaited<ReturnType<NonNullable<A['userForApiKey']>>>
+>['key']
 
 /** The user of a brace-auth instance: `{ id, email }` and the columns the application named. */
 export type UserOf<A extends BraceAuthInstance> = NonNullable<Awaited<ReturnType<A['userOf']>>>
@@ -60,6 +72,18 @@ export function userKey<A extends BraceAuthInstance>(): CallerKey<UserOf<A>> {
   return callerKey<UserOf<A>>()
 }
 
+/** Where the plugin keeps the record of the API key that a request came with. */
+const API_KEY = 'hino.brace-auth.api-key'
+
+/**
+ * The record of the API key that signed this request in, for a rule on what a key may do:
+ * `apiKeyOf<AuthInstance>(c)?.data`. Nothing for a request with a session, and before a guard
+ * has asked who the caller is. Needs `apiKeys` of `braceAuthPlugin()`.
+ */
+export function apiKeyOf<A extends BraceAuthInstance>(c: Context): ApiKeyOf<A> | undefined {
+  return c.get(API_KEY) as ApiKeyOf<A> | undefined
+}
+
 export interface BraceAuthOptions<A extends BraceAuthInstance> {
   /**
    * Returns the brace-auth instance. Runs once at boot in an injection context, so the
@@ -75,6 +99,13 @@ export interface BraceAuthOptions<A extends BraceAuthInstance> {
   routers?: (auth: A) => ReadonlyArray<Hono<any, any, any>>
   /** Which roles a user has, for `RolesGuard` and `@Roles()`: `(user) => [user.role]`. */
   roles?: (user: UserOf<A>) => readonly string[]
+  /**
+   * Take brace-auth's API keys (0.4.0 or later) beside its sessions, from the header
+   * `x-api-key` or the one named here. A request with the header is its key's and nothing else:
+   * a key that is not valid is not signed in, whatever session comes with it. brace-auth's own
+   * routes never take a key. Default `false`.
+   */
+  apiKeys?: boolean | { header: string }
   /**
    * With cookie sessions, a request that changes something and that another site started is
    * answered `403` with the code `cross_site`, for every route of the application. `false`
@@ -103,10 +134,14 @@ const details: Record<string, string> = {
   invalid_code: 'The code is not right',
   impersonating: 'Only the user themself may do this',
   invalid_credentials: 'The email or the password is not right',
+  last_sign_in: 'This is the only way left to sign in to the account',
   login_expired: 'The login took too long: start again',
+  no_account: 'There is no account for this sign-in',
   no_setup: 'Two-factor login has not been set up',
   not_enabled: 'Two-factor login is not on',
   not_found: 'Not found, or the link is used or expired',
+  oauth_failed: 'Signing in with the provider did not work',
+  oauth_unavailable: 'The provider cannot be reached: try again later',
   password_login_off: 'Logging in with a password is turned off',
   passkey_failed: 'The passkey was not accepted',
   refused: 'This account may not be made',
@@ -135,6 +170,10 @@ const asProblems: MiddlewareHandler = async (c, next) => {
     retry ? { headers: { 'retry-after': retry } } : {},
   )
 }
+
+const NO_API_KEYS =
+  'hinojs/brace-auth: `apiKeys` is on, but the brace-auth instance has no `userForApiKey`. ' +
+  'It needs brace-auth 0.4.0 or later.'
 
 /** Refuses a request that another site started, when the session is one a browser sends by itself. */
 @Injectable()
@@ -179,10 +218,23 @@ export class TwoFactorReady implements CanActivate {
 export function braceAuthPlugin<A extends BraceAuthInstance>(options: BraceAuthOptions<A>): Plugin {
   const { path = 'auth', crossSite = true, problems = false, bodyLimit: maxBody = 100 * 1024 } = options
 
+  const { apiKeys = false } = options
+  const keyHeader = apiKeys === false ? undefined : apiKeys === true ? 'x-api-key' : apiKeys.header
+
   const base = authPlugin<UserOf<A>>({
     authenticator: () => {
       const instance = inject(BraceAuth)
-      return { authenticate: async (c) => ((await instance.userOf(c)) as UserOf<A> | undefined) ?? null }
+      if (keyHeader !== undefined && !instance.userForApiKey) throw new Error(NO_API_KEYS)
+      return {
+        authenticate: async (c) => {
+          const key = keyHeader === undefined ? undefined : c.req.header(keyHeader)
+          if (key === undefined) return ((await instance.userOf(c)) as UserOf<A> | undefined) ?? null
+          const found = await instance.userForApiKey?.(key)
+          if (!found) return null
+          c.set(API_KEY, found.key)
+          return found.user as UserOf<A>
+        },
+      }
     },
     ...(options.roles ? { roles: options.roles } : {}),
   })
