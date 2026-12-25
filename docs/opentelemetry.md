@@ -154,6 +154,8 @@ const sdk = new NodeSDK({
 | `Scheduler.run(name)` | the same | what called it |
 | `@OnEvent()` | `on user.created`, one for each listener | what emitted the event, because it runs as a part of that. A listener that nobody waits for may end after its parent |
 | the same, for a `broadcast` of another instance | the same | none: the message does not carry the trace |
+| `Outbox.add()` | `send receipts`, producer, when it is called | whatever is active. The job goes on with this trace, whichever process sends it |
+| `Outbox.emit()`, `Outbox.broadcast()` | `event.emit order.placed` when it is called, then `on order.placed` for each listener | whatever is active, and the listener's is the first of the two |
 
 - A consumer that throws, a job and a listener that fail are errors, with `error.type`.
 - With `bullmq()` the trace is in BullMQ's own field for it, `telemetry` in the job's options. A

@@ -37,6 +37,7 @@ import {
 } from '../http/exceptions.js'
 import { Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
+import { type Enlist, enlisting } from './enlist.js'
 
 /**
  * A Drizzle database on PostgreSQL, whatever the driver: `drizzle-orm/node-postgres`,
@@ -244,10 +245,73 @@ export interface DatabaseOptions<R extends AnyRelations> {
   close?: (db: Db<R>) => unknown
 }
 
+/** A row that waits for the commit. */
+interface Enlisted {
+  /** Settles when `row` is known. */
+  ready: Promise<unknown>
+  /** `undefined` when there is nothing to write, or `ready` has not settled. */
+  row: unknown
+  settled: boolean
+  write: (tx: Db<any>, rows: any[]) => Promise<void>
+}
+
+/** A transaction or a savepoint. */
 interface TransactionScope<R extends AnyRelations> {
-  tx: Db<R>
+  /** Set when the database has opened it. */
+  tx: Db<R> | undefined
+  /** Opens a savepoint in it, as Drizzle does it. */
+  nest: Db<R>['transaction'] | undefined
+  /** What a savepoint is in. */
+  readonly outer: TransactionScope<R> | undefined
   /** Callbacks for after the commit of the outermost transaction. */
-  hooks: Array<() => unknown>
+  readonly hooks: Array<() => unknown>
+  /** Rows for right before that commit. */
+  readonly enlisted: Enlisted[]
+  /** False from the moment `fn` has ended: code it left running has no transaction any more. */
+  open: boolean
+  /** The savepoints that are open in it. */
+  readonly inside: Set<TransactionScope<R>>
+  /** Two of them were open at once. Drizzle gives both the same name, so a rollback may hit either. */
+  crowded: boolean
+  /** One was rolled back then: what the database has is not what the code thinks. */
+  mixed: boolean
+}
+
+const scopeIn = <R extends AnyRelations>(outer: TransactionScope<R> | undefined): TransactionScope<R> => ({
+  tx: undefined,
+  nest: undefined,
+  outer,
+  hooks: [],
+  enlisted: [],
+  open: true,
+  inside: new Set(),
+  crowded: false,
+  mixed: false,
+})
+
+/** The transaction or savepoint, and all it is in. */
+function* around<R extends AnyRelations>(scope: TransactionScope<R>): Generator<TransactionScope<R>> {
+  for (let at: TransactionScope<R> | undefined = scope; at; at = at.outer) yield at
+}
+
+const hasRows = (scope: TransactionScope<any>): boolean =>
+  scope.enlisted.some(({ row, settled }) => row !== undefined || !settled) || [...scope.inside].some(hasRows)
+
+/** Rows wait for the commit, so a savepoint has to have ended by then, and it must be known how. */
+function checkSavepoints(scope: TransactionScope<any>): void {
+  if (!hasRows(scope)) return
+  if (scope.inside.size > 0) {
+    throw new Error(
+      'hino: a transaction() inside this one still runs, so nobody knows whether the messages in the outbox ' +
+        'are right. Await it.',
+    )
+  }
+  if (scope.mixed) {
+    throw new Error(
+      'hino: two transaction() ran at once inside this one, and one was rolled back. PostgreSQL may have ' +
+        'undone the work of the other, so the messages in the outbox may be wrong. Run them one after the other.',
+    )
+  }
 }
 
 /** What `testDatabase` needs to know about a class that `defineDatabase` made. */
@@ -397,6 +461,98 @@ export function defineDatabase<R extends AnyRelations>(
 } {
   const storage = new AsyncLocalStorage<TransactionScope<R>>()
 
+  /** Runs `fn` in the scope, and at the end of the outermost one writes the rows. */
+  const within = async <T>(
+    scope: TransactionScope<R>,
+    tx: Db<R>,
+    fn: (tx: Db<R>) => Promise<T>,
+  ): Promise<T> => {
+    scope.tx = tx
+    scope.nest = tx.transaction.bind(tx) as Db<R>['transaction']
+    // Drizzle's own `tx.transaction()` too: what is rolled back in it takes its rows and callbacks along.
+    tx.transaction = ((inner: (tx: Db<R>) => Promise<unknown>, config?: PgTransactionConfig) =>
+      savepoint(scope, inner, config)) as Db<R>['transaction']
+    try {
+      const result = await storage.run(scope, () => fn(tx))
+      // Again while there are new ones: one may come while the others are waited for.
+      for (let seen = 0; seen < scope.enlisted.length; ) {
+        seen = scope.enlisted.length
+        await Promise.all(scope.enlisted.map(({ ready }) => ready))
+      }
+      checkSavepoints(scope)
+      if (scope.outer) return result
+      scope.open = false
+      const writes = new Map<Enlisted['write'], unknown[]>()
+      for (const { write, row } of scope.enlisted) {
+        if (row !== undefined) writes.set(write, [...(writes.get(write) ?? []), row])
+      }
+      for (const [write, rows] of writes) await write(tx, rows)
+      return result
+    } finally {
+      scope.open = false
+    }
+  }
+
+  /**
+   * Its callbacks and rows wait for the outermost commit, and are dropped if it is rolled back.
+   * `retry` means nothing here: after a serialization failure or a deadlock the whole transaction
+   * is lost, so only the outermost one can be run again.
+   */
+  const savepoint = async <T>(
+    outer: TransactionScope<R>,
+    fn: (tx: Db<R>) => Promise<T>,
+    config: PgTransactionConfig | undefined,
+  ): Promise<T> => {
+    const scope = scopeIn(outer)
+    if (outer.inside.size > 0) outer.crowded = true
+    outer.inside.add(scope)
+    try {
+      const result = await outer.nest!((tx) => within(scope, tx, fn), config)
+      outer.hooks.push(...scope.hooks)
+      outer.enlisted.push(...scope.enlisted)
+      outer.mixed ||= scope.mixed
+      return result
+    } catch (error) {
+      for (const at of around(outer)) at.mixed ||= at.crowded
+      throw error
+    } finally {
+      outer.inside.delete(scope)
+      if (outer.inside.size === 0) outer.crowded = false
+    }
+  }
+
+  const enlist: Enlist = (prepare, write) => {
+    const scope = storage.getStore()
+    if (!scope) {
+      return Promise.reject(new Error('hino: this needs a transaction. Call it inside transaction().'))
+    }
+    const checkOpen = () => {
+      for (const { open } of around(scope)) {
+        if (!open)
+          throw new Error('hino: the transaction is over. Await what you start inside transaction().')
+      }
+    }
+    // No transaction is left to report it, so without an `await` it has to be an unhandled rejection.
+    try {
+      checkOpen()
+    } catch (error) {
+      return Promise.reject(error)
+    }
+    const entry: Enlisted = { ready: Promise.resolve(), row: undefined, settled: false, write }
+    const ready = (async () => {
+      const { result, row } = await prepare()
+      checkOpen()
+      entry.row = row
+      entry.settled = true
+      return result
+    })()
+    // The transaction reports a failure, so a caller that does not await is no unhandled rejection.
+    ready.catch(() => {})
+    entry.ready = ready
+    scope.enlisted.push(entry)
+    return ready
+  }
+
   @Injectable()
   class Database implements DatabaseService<R> {
     readonly root: Db<R>
@@ -405,6 +561,7 @@ export function defineDatabase<R extends AnyRelations>(
     constructor() {
       // A subclass made by `testDatabase` brings its own connection.
       this.root = (connections.get(new.target)?.() ?? connect()) as Db<R>
+      enlisting.set(this, enlist)
     }
 
     get db(): Db<R> {
@@ -436,21 +593,13 @@ export function defineDatabase<R extends AnyRelations>(
       }
       const pgConfig = Object.keys(rest).length > 0 ? (rest as PgTransactionConfig) : undefined
       const outer = storage.getStore()
-      if (outer) {
-        // A savepoint. Its callbacks wait for the outermost commit, and are dropped if it rolls
-        // back. `retry` means nothing here: after a serialization failure or a deadlock the
-        // whole transaction is lost, so only the outermost one can be run again.
-        const hooks: Array<() => unknown> = []
-        const result = await outer.tx.transaction((tx) => storage.run({ tx, hooks }, () => fn(tx)), pgConfig)
-        outer.hooks.push(...hooks)
-        return result
-      }
+      if (outer) return savepoint(outer, fn, pgConfig)
       for (let attempt = 0; ; attempt++) {
-        // New for each attempt: the callbacks of one that failed are dropped with it.
-        const hooks: Array<() => unknown> = []
+        // New for each attempt: the callbacks and the rows of one that failed are dropped with it.
+        const scope = scopeIn<R>(undefined)
         let result: T
         try {
-          result = await this.root.transaction((tx) => storage.run({ tx, hooks }, () => fn(tx)), pgConfig)
+          result = await this.root.transaction((tx) => within(scope, tx, fn), pgConfig)
         } catch (error) {
           const code = driverError(error)?.code
           if (attempt >= retry || code === undefined || !REFUSED.has(code)) throw error
@@ -458,7 +607,7 @@ export function defineDatabase<R extends AnyRelations>(
           await delay(Math.random() * Math.min(20 * 2 ** attempt, 500))
           continue
         }
-        for (const hook of hooks) await this.#afterCommit(hook)
+        for (const hook of scope.hooks) await this.#afterCommit(hook)
         return result
       }
     }

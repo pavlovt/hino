@@ -299,10 +299,10 @@ export function timing(): Plugin {
 - **`app.routePattern(c)`** is the pattern of the route that the request is for, `/users/:id`,
   or `undefined`. It can be asked before the route is reached.
 - **`aroundWork`** calls `run` once and returns what it returns, or throws what it throws.
-  `work.kind` is `queue.add`, `queue.job`, `schedule.run` or `event.listener`, and `work.name` the
-  name of the queue, the job or the event. `work.detached` is true for what a timer or a
+  `work.kind` is `queue.add`, `queue.job`, `schedule.run`, `event.listener` or `event.emit` (an event
+  is written to the [outbox](outbox.md)), and `work.name` the name of the queue, the job or the event. `work.detached` is true for what a timer or a
   message started. What is put in `work.headers` in `queue.add` is in the `work.headers` of that
-  job's `queue.job`, also in another process.
+  job's `queue.job`, also in another process, and so it is from `event.emit` to `event.listener`.
 - **`logFields`** may return nothing. Fields that a line has already win.
 - With several such plugins the first in `plugins` is the outermost.
 - **None of them can break the app.** When one throws, or does not call `next` or `run`, Hino

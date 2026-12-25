@@ -48,6 +48,11 @@ expect((await app.request('/audit')).status).toBe(200)
 `signedInAs(null)` is nobody, and a function of the request chooses a caller for each
 request. See [Authentication](auth.md#tests).
 
+## Jobs and events of a transaction
+
+With the [outbox](outbox.md#testing), `testOutbox()` in `overrides` keeps what would be sent, and
+`app.get(Outbox).messages()` returns it.
+
 ## One service
 
 A class with `inject()` fields cannot be made with `new UserService(fakeDb)`.

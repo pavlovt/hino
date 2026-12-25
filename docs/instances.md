@@ -17,6 +17,7 @@ lists what each instance has for itself, and what to do when that is not what yo
 | a lock around work: `inject(Locks).run()` | each has its own, so it holds for one instance | [`redisStore(redis)`](locks.md) of `hinojs/lock` |
 | an idempotency key | each knows its own, so a repeat may run on the other | [`redisStore(redis)`](idempotency.md) of `hinojs/idempotency` |
 | the queue in memory | each has its own, and loses it when it stops | [`bullmq()`](queues.md#bullmq) |
+| the [outbox](outbox.md) | both send from one table, and each message is taken by one of them | nothing |
 | an `@Sse()` stream | open on the instance that got the request | `broadcast` the event, and let each instance write to its own streams |
 | a health endpoint | each answers for itself | nothing |
 
@@ -217,6 +218,7 @@ and it is tried again when it fails.
 | every instance to react | `broadcast` |
 | this instance to react | `emit` |
 | one instance to do it, once, also after a restart | a queue with `bullmq()` |
+| the same, for data that is written in a transaction | [`outbox.add()`](outbox.md), and a queue with `bullmq()` |
 | one instance to do it on a schedule | `@Cron(..., { lock: true })` |
 | one caller at a time to do it, and the others to wait or give up | [`inject(Locks).run(name, work)`](locks.md) |
 | a request that is sent twice to be done once | [`@Idempotent()`](idempotency.md) |

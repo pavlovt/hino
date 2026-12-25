@@ -1,6 +1,6 @@
 {
   "name": "hinojs",
-  "version": "0.35.0",
+  "version": "0.36.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -92,6 +92,10 @@
       "types": "./dist/storage/s3.d.ts",
       "import": "./dist/storage/s3.js"
     },
+    "./webhooks": {
+      "types": "./dist/webhooks/index.d.ts",
+      "import": "./dist/webhooks/index.js"
+    },
     "./otel": {
       "types": "./dist/otel/index.d.ts",
       "import": "./dist/otel/index.js"
@@ -123,6 +127,10 @@
     "./drizzle/zod": {
       "types": "./dist/drizzle/zod.d.ts",
       "import": "./dist/drizzle/zod.js"
+    },
+    "./outbox": {
+      "types": "./dist/outbox/index.d.ts",
+      "import": "./dist/outbox/index.js"
     },
     "./auth": {
       "types": "./dist/auth/index.d.ts",

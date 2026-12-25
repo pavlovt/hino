@@ -59,6 +59,13 @@ Without a schema, give the type yourself: `createQueue<{ id: number }>('reports'
 
 Payloads must be JSON values.
 
+## A job and a transaction
+
+`queues.add()` sends at once. Inside a database transaction the job is out before the data is
+committed, and stays when the transaction is rolled back. After the commit it is lost when the process
+dies in between, or when Redis is down. For a job that belongs to data, use `outbox.add()`, which
+stores it in the same transaction: see [Outbox](outbox.md).
+
 ## Options
 
 | Where | Option | Meaning |
@@ -66,7 +73,7 @@ Payloads must be JSON values.
 | `createQueue`, `add` | `attempts` | tries before the job counts as failed; default `1` |
 | `createQueue`, `add` | `backoff` | wait before the second try, in ms; doubles each time; default `1000` |
 | `add` | `delay` | wait before the first try, in ms |
-| `add` | `id` | your own job id; adding an id that is still queued does nothing |
+| `add` | `id` | your own job id; adding an id that is still queued does nothing. BullMQ refuses a number (`'42'`) and a colon: write `'order-42'` |
 | `@Consume` | `concurrency` | jobs of this queue running at once in this process; default `1` |
 
 ## Failures
@@ -148,7 +155,8 @@ app lists no consumers and only adds jobs; the worker app lists the consumer pro
 
 ### Your own
 
-An adapter implements `add`, `consume` and optionally `close`; see `QueueAdapter`.
+An adapter implements `add`, `consume` and optionally `close`; see `QueueAdapter`. With `check` it refuses
+a job id before the transaction of an [outbox](outbox.md) commits.
 
 `add` may get `headers` in its options: a few strings that belong to the job and not to its
 payload, such as its trace. Store them beside the payload and give them back as `headers` of

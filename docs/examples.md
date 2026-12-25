@@ -1,6 +1,6 @@
 # Examples
 
-Hino comes with 32 small apps, one per feature, in [`examples`](../examples/README.md).
+Hino comes with 34 small apps, one per feature, in [`examples`](../examples/README.md).
 Each is complete, type-checked and tested with the package, so it matches the version it
 comes with. They are in the npm package too, in `node_modules/hinojs/examples`.
 
@@ -22,8 +22,8 @@ alone:
 | `main.ts` | Starts the app with `listen()`, on port 3000. |
 | `app.test.ts` | Calls the routes through `createTestApp`, so it also shows how to test the feature. |
 
-Five examples have more files, which the tables below name: `site`, `drizzle`,
-`repository`, `better-auth` and `opentelemetry`.
+Six examples have more files, which the tables below name: `site`, `drizzle`,
+`repository`, `outbox`, `better-auth` and `opentelemetry`.
 
 ## Run one
 
@@ -66,6 +66,7 @@ The other examples show one feature each.
 | [middleware](../examples/middleware/app.ts) | Hono's middleware for CORS, security headers, request ids and ETags, and a middleware class of your own that uses a service. | [Middleware](middleware.md) |
 | [rate-limiting](../examples/rate-limiting/app.ts) | A default limit for the app, a stricter one for signing in, none for a status route, and callers counted by user. Counts in Redis with `REDIS_URL`. | [Rate limiting](rate-limiting.md) |
 | [idempotency](../examples/idempotency/app.ts) | A payment that a client may send again and that is made once, an error that frees its key, and keys that belong to their caller. Keeps the answers in Redis with `REDIS_URL`. | [Idempotency keys](idempotency.md) |
+| [webhooks](../examples/webhooks/app.ts) | Signed webhooks of a Standard Webhooks sender and of GitHub, behind a global login, with their work queued under the id of the delivery. | [Webhooks received](webhooks.md) |
 | [streaming](../examples/streaming/app.ts) | A route that sends server-sent events from an async generator. | [Streaming](streaming.md) |
 
 ## Services and configuration
@@ -92,8 +93,9 @@ The other examples show one feature each.
 | --- | --- | --- | --- |
 | [drizzle](../examples/drizzle/README.md) | Drizzle on PostgreSQL: a provider for the connection, tables that give the routes their schemas, a transaction, and migrations by Drizzle Kit. | PostgreSQL with the migrations applied, and `DATABASE_URL`. | [Database](database.md) |
 | [repository](../examples/repository/README.md) | The same app on `hinojs/drizzle`: services that extend `Repository`, a transaction across services, an event after commit, a page with a cursor, and a note with a version, so two edits cannot undo each other. | PostgreSQL with the migrations applied, and `DATABASE_URL`. | [Repositories](repositories.md), [Concurrency](concurrency.md) |
+| [outbox](../examples/outbox/README.md) | An order whose receipt job and event are stored in its transaction and sent after the commit, and a consumer that does a message once though it comes twice. | PostgreSQL with the migrations applied, and `DATABASE_URL`. Set `REDIS_URL` for a queue that outlives the process. | [Outbox](outbox.md) |
 
-Each of the two has its tables in `schema.ts`, the connection in `database.ts`, a
+Each of the three has its tables in `schema.ts`, the connection in `database.ts`, a
 `drizzle.config.ts` and a `migrations` folder. Their tests run on PGlite, PostgreSQL in
 memory, so they need no database server.
 

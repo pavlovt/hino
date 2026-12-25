@@ -13,6 +13,22 @@ export function checkBodyLimit(limit: number | false | undefined, where: string)
 }
 
 const EXCEEDED = new WeakMap<Context, PayloadTooLargeException>()
+/** The requests for which a limit has run. */
+const LIMITED = new WeakSet<Context>()
+/** How many bytes `rawBody()` has read and kept, which no count of the stream sees again. */
+const KEPT = new WeakMap<Context, number>()
+
+export function keptBytes(c: Context, size: number): void {
+  KEPT.set(c, size)
+}
+
+/**
+ * The default limit for a request that none was applied to: `rawBody()` holds the whole body,
+ * also for app middleware, a mounted router and a route with no limit of its own.
+ */
+export function limitIfUnlimited(c: Context): void {
+  if (!LIMITED.has(c)) limitBody(DEFAULT_BODY_LIMIT)(c)
+}
 
 /**
  * The error of a request whose body went over the limit while it was read. It is answered in
@@ -31,6 +47,8 @@ export function overLimit(c: Context): PayloadTooLargeException | undefined {
 export function limitBody(max: number): (c: Context) => void {
   const tooLarge = () => new PayloadTooLargeException(`The request body may be ${max} bytes at most`)
   return (c) => {
+    LIMITED.add(c)
+    if ((KEPT.get(c) ?? 0) > max) throw tooLarge()
     // First, because it is the cheapest: a server makes the headers of `raw` when they are asked for.
     if (hasNoBody(c)) return
     const { raw } = c.req

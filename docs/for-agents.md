@@ -449,6 +449,7 @@ transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md
 | `@nestjs/schedule`, `ScheduleModule.forRoot()` | `@Cron()`, `@Interval()`, `@Timeout()` and the `schedule()` plugin from `hinojs/schedule` ([Scheduled jobs](jobs.md)) |
 | `@nestjs/event-emitter` | `createEvent()`, `@OnEvent()` and the `events()` plugin from `hinojs/events` ([Events](events.md)) |
 | `@nestjs/bullmq`, `@Processor()` | `createQueue()`, `@Consume()` and the `queues()` plugin from `hinojs/queue` ([Queues](queues.md)) |
+| `queue.add()` after `dataSource.transaction()`, an outbox entity with a cron job | `outbox.add(queue, payload)`, `outbox.emit(event, payload)` inside `this.transaction()`, with `private outbox = inject(Outbox)` and the plugin `outbox({ database: Database, table })` from `hinojs/outbox`. Outside a transaction it rejects. A message may come twice, with the same `job.id` ([Outbox](outbox.md)) |
 | a Redis lock around a `@Cron()` method, `@nestjs/microservices` with the Redis transport for events | `@Cron(expression, { lock: true })` with `redisLock(redis)`, and `EventBus.broadcast()` with `redisTransport(redis)` ([More than one instance](instances.md)) |
 | `@nestjs/typeorm`, `@nestjs/mongoose`, a Prisma module | one provider that holds the connection ([Database](database.md)) |
 | `@nestjs/swagger` | the `openapi()` plugin from `hinojs/openapi` ([OpenAPI](openapi.md)) |
@@ -476,6 +477,7 @@ transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md
 | `FileInterceptor('avatar')`, `FilesInterceptor()`, `@UploadedFile()`, `ParseFilePipe`, `MaxFileSizeValidator` | `body: z.object({ avatar: z.file().max(bytes).mime([...]) })` and `@BodyLimit()` ([Uploads](uploads.md)) |
 | multer with `diskStorage` or a storage engine | `for await (const part of uploadParts(c, { maxFileSize }))` from `hinojs/upload`, on a route without a `body` schema ([Uploads](uploads.md#large-files)) |
 | `StreamableFile`, an S3 client wrapped in a module (`S3Module`, `@InjectS3()`) | `plugins: [storage({ adapter: s3Storage(…) })]` and `inject(Storage)` of `hinojs/storage`: `put(key, stream)`, `get(key)` (or `undefined`), `signDownload`, `signUpload`. Make the key in the application, not from a file name ([File storage](storage.md)) |
+| `NestFactory.create(AppModule, { rawBody: true })` and a guard that checks `req.rawBody` | `@UseGuards(webhookSignature({ secret: () => inject(Env).SECRET, scheme: 'stripe' }))` of `hinojs/webhooks`, with `@Public()` on a route without a login; the route keeps its `body` schema. `rawBody(c)` gives the bytes, with `@Use(keepRawBody)` on a route that has a `body` schema and no such guard ([Webhooks received](webhooks.md)) |
 
 ## Not there
 

@@ -82,7 +82,11 @@ validation.
 
 ## Public routes
 
-`@Public()` on a route or a controller means no guards run for it.
+`@Public()` on a route or a controller means no guards run for it. The one exception is
+[`webhookSignature()`](webhooks.md), which proves who sent the request and is not about who is
+logged in: it runs on a public route too. A guard declared where the `@Public()` is, or below
+it, would never run, so the app does not start: a guard of a route with `@Public()`, or of a
+controller that is `@Public()`. The same holds for a mounted router with `public: true`.
 
 ```ts
 @Public()

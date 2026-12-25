@@ -51,6 +51,11 @@ instance hears no broadcast; the bus logs `Event transport error` then.
 
 On `app.close()`, listeners that are still running are awaited.
 
+A listener is called with the payload alone. The one exception, since 0.36.0, is an event that came
+through the [outbox](outbox.md#events): it has a second argument, `(payload, message?: EventMessage)`,
+with the event's `id`. A method with an optional second parameter of its own, such as
+`send(user, force = false)`, gets the message there for such an event, so give it a listener of its own.
+
 ## Every instance: `broadcast`
 
 `emit` reaches the listeners of this process. In an app that runs as more than one
@@ -88,7 +93,8 @@ in an app that has `events()`. Without it nothing is emitted, and nothing says s
 An `emit` stays inside one process, and no event is stored: if the process stops before a
 listener runs, the event is gone, and a `broadcast` does not reach an instance that is
 down. For work that must survive a restart, or that one machine must do once, use a
-[queue](queues.md).
+[queue](queues.md). For an event that belongs to data in a database, [`outbox.emit()`](outbox.md#events)
+stores it in the same transaction and emits it after the commit.
 
 ## Example
 

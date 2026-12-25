@@ -238,6 +238,10 @@ The same goes for adding a job to a [queue](queues.md) and for sending mail. A c
 that throws is logged, and the transaction still counts as done, because the data is
 committed. `transaction()` returns after the callbacks have finished.
 
+A callback is lost when the process dies between the commit and its end, or when the queue it talks to
+is down. For a job or an event that must not get lost, `outbox.add()` and `outbox.emit()` write it as a
+row in the transaction: see [Outbox](outbox.md).
+
 There is no automatic event for every write. A query through `this.db` would emit nothing,
 and "a row changed" is rarely what a listener wants to know: emit what happened.
 

@@ -21,12 +21,25 @@ export function createEvent<T = void>(name: string): EventType<T> {
   return new EventType<T>(name)
 }
 
-type Listener = (payload: any) => unknown
+/** What a listener gets after the payload, for an event that came through the outbox. */
+export interface EventMessage {
+  /**
+   * The event's own id. An event of the outbox may come more than once, each time with the same
+   * id. Two events never share one.
+   */
+  readonly id: string
+}
+
+type Listener = (payload: any, message?: EventMessage) => unknown
 const nameOf = (event: string | EventType<any>) => (typeof event === 'string' ? event : event.name)
 
 const LISTENERS = createMetaKey<string[]>('events.listeners')
 
-/** Calls the method when the event is emitted. With an `EventType`, the payload type is checked. */
+/**
+ * Calls the method when the event is emitted. With an `EventType`, the payload type is checked.
+ * When the event came through the outbox, the method gets a second argument:
+ * `(payload, message?: EventMessage)`.
+ */
 export function OnEvent<T>(
   event: EventType<T>,
 ): <This, V extends (this: This, payload: T) => unknown>(
@@ -132,7 +145,8 @@ export class EventBus {
   #transport: EventTransport | undefined
   #unsubscribe: (() => unknown) | undefined
 
-  /** Adds a listener and returns a function that removes it. */
+  /** Adds a listener and returns a function that removes it. It is called as with {@link OnEvent}. */
+  on<T>(event: EventType<T>, listener: (payload: T, message?: EventMessage) => unknown): () => void
   on<T>(event: EventType<T>, listener: (payload: T) => unknown): () => void
   on(event: string, listener: Listener): () => void
   on(event: string | EventType<any>, listener: Listener): () => void {
@@ -157,14 +171,35 @@ export class EventBus {
     return this.#emit(nameOf(event), payload, false)
   }
 
-  #emit(name: string, payload: unknown, detached: boolean): Promise<void> {
+  /** @internal Whether a listener in this process would hear the event. */
+  _hears(name: string): boolean {
+    return (this.#listeners.get(name)?.size ?? 0) > 0
+  }
+
+  /** @internal `emit` for the outbox: not a part of the code that runs now, and with an id. */
+  _deliver(
+    name: string,
+    payload: unknown,
+    message: EventMessage,
+    headers?: Record<string, string>,
+  ): Promise<void> {
+    return this.#emit(name, payload, true, message, headers)
+  }
+
+  #emit(
+    name: string,
+    payload: unknown,
+    detached: boolean,
+    message?: EventMessage,
+    headers?: Record<string, string>,
+  ): Promise<void> {
     const listeners = this.#listeners.get(name)
     if (!listeners || listeners.size === 0) return Promise.resolve()
     const run = Promise.all(
       [...listeners].map((listener) => {
         const call = async () => {
           try {
-            await listener(payload)
+            await (message ? listener(payload, message) : listener(payload))
           } catch (error) {
             this.#logger?.error('Event listener failed', { event: name, error })
             throw error
@@ -172,7 +207,13 @@ export class EventBus {
         }
         const run = this.#around
           ? this.#around(
-              { kind: 'event.listener', name, detached, details: { listener: listener.name } },
+              {
+                kind: 'event.listener',
+                name,
+                detached,
+                ...(headers ? { headers } : {}),
+                details: { listener: listener.name },
+              },
               call,
             )
           : call()
@@ -198,18 +239,22 @@ export class EventBus {
     const name = nameOf(event)
     const local = this.emit(name, payload)
     if (!this.#transport) return local
-    const published = (async () =>
-      this.#transport!.publish(JSON.stringify({ from: this.#id, event: name, payload })))()
+    const published = this._publish(name, payload)
     // The local listeners are waited for also when publishing fails.
     await Promise.all([local, published.catch(() => undefined)])
     await published
+  }
+
+  /** @internal Sends the event to the other instances, and not to the listeners here. */
+  async _publish(name: string, payload: unknown, message?: EventMessage): Promise<void> {
+    await this.#transport?.publish(JSON.stringify({ from: this.#id, event: name, payload, id: message?.id }))
   }
 
   /** @internal Starts to listen for what the other instances broadcast. */
   async _connect(): Promise<void> {
     const onError = (error: unknown) => this.#logger?.warn('Event transport error', { error })
     this.#unsubscribe = await this.#transport?.subscribe((message) => {
-      let parsed: { from?: unknown; event?: unknown; payload?: unknown }
+      let parsed: { from?: unknown; event?: unknown; payload?: unknown; id?: unknown }
       try {
         parsed = JSON.parse(message)
       } catch {
@@ -221,7 +266,8 @@ export class EventBus {
       }
       // Its own broadcast: the listeners here ran when it was made.
       if (parsed.from === this.#id) return
-      void this.#emit(parsed.event, parsed.payload, true)
+      const about = typeof parsed.id === 'string' ? { id: parsed.id } : undefined
+      void this.#emit(parsed.event, parsed.payload, true, about)
     }, onError)
   }
 
@@ -238,7 +284,7 @@ export class EventBus {
       for (const [member, events] of getMembersWith(cls, LISTENERS)) {
         const method = (instance as Record<string | symbol, Listener>)[member]!
         for (const event of events) {
-          const listener: Listener = (payload) => method.call(instance, payload)
+          const listener: Listener = (...heard) => method.apply(instance, heard)
           // Its name is what `aroundWork` is told of a listener.
           Object.defineProperty(listener, 'name', { value: `${cls.name}.${String(member)}` })
           this.on(event, listener)

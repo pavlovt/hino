@@ -7,7 +7,8 @@ import type { Logger } from './logger.js'
 export interface Work {
   /**
    * What it is: `queue.add` (a job is stored), `queue.job` (a consumer runs one),
-   * `schedule.run` or `event.listener`. More may come.
+   * `schedule.run`, `event.listener` or `event.emit` (an event is written to the outbox). More may
+   * come.
    */
   readonly kind: string
   /** The name of the queue, the scheduled job or the event. From the code, so there are few. */
@@ -19,8 +20,9 @@ export interface Work {
    */
   readonly detached: boolean
   /**
-   * Strings that travel beside a job, from `queue.add` to its `queue.job`. In the first a plugin
-   * adds to them; in the second it finds what was added there. The payload does not have them.
+   * Strings that travel beside a job, from `queue.add` to its `queue.job`, and beside an event of
+   * the outbox, from `event.emit` to its `event.listener`. In the first a plugin adds to them; in
+   * the second it finds what was added there. The payload does not have them.
    */
   readonly headers?: Record<string, string> | undefined
   /** What else is known, such as the job's `id` and `attempt`. May have many values. */

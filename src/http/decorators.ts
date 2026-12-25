@@ -163,7 +163,10 @@ export function createDecorator<T>(key: unknown = Symbol('hino.decorator')) {
   return decorator
 }
 
-/** Opens a route, or every route of a controller, to everyone: no guards run for it. */
+/**
+ * Opens a route, or every route of a controller, to everyone: no guards run for it, except
+ * `webhookSignature()` of `hinojs/webhooks`, which checks who sent the request.
+ */
 export function Public(): ClassOrMethodDecorator {
   return SetMetadata(IS_PUBLIC_KEY, true)
 }

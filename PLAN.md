@@ -8,13 +8,13 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-25, at 0.35.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 to M31 and M34 are done; the rest up to M36 is planned:
+Status on 2026-12-25, at 0.36.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 to M32 and M34 are done; M33, M35 and M36 are planned:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
-0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18 and M32 to
-M36: publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
+0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18, M33, M35
+and M36: publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
 against Nest. The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -63,6 +63,7 @@ The version follows the milestones:
 | 0.33.0 | M30 |
 | 0.34.0 | M31 |
 | 0.35.0 | M34 |
+| 0.36.0 | M32 |
 
 M21 has no version of its own.
 
@@ -2130,13 +2131,29 @@ What was decided while building it, and in the reviews:
   is there for what must be sure.
 - **Open:** Redis Cluster, a real failover, and Bun, Deno and Workers (M18) are not tried.
 
-**M32. Outbox and webhooks.**
+**M32. Outbox and webhooks. Done, 0.36.0.**
 
 - **Outbox:** a job or an event written in the same Drizzle transaction as the data, and sent
   after the commit. It closes the gap in which the data is saved and the job is lost.
   Delivery is at least once, so the guide sends the reader to idempotent consumers.
 - **Webhooks received:** the raw body next to the validated one, and a guard that checks an
-  HMAC signature and its time. Today a route has to give up its `body` schema for this.
+  HMAC signature and its time. Before this a route had to give up its `body` schema for this.
+
+What was decided while building it, and in the review:
+
+- **The outbox is asked for.** `queues.add()` in a transaction sends at once, as it did: what a
+  call does must not depend on who called it. Outside a transaction the outbox rejects.
+- **The messages are the last statements before the commit.** Written when they were added, one
+  was lost when a savepoint beside it rolled back.
+- **PostgreSQL only**, as `hinojs/drizzle` is.
+- **No order is promised, and no message is given up.** New messages and those that were tried
+  share each batch, so that neither keeps the other waiting.
+- **The payload is not logged by the outbox.** Open: a logger of the application's own gets a
+  driver's error as it is, and a Drizzle error elsewhere is logged with its parameters.
+- **`webhookSignature()` stays on `@Public()` routes**, and a guard that `@Public()` would take
+  off in silence stops the boot: a wrapped signature check had been dropped that way.
+- **Senders have names** (`'stripe'`): settings that are copied from a guide are copied wrongly.
+- **Open:** no delivery of a real sender was tried, and no lost connection during the COMMIT.
 
 **M33. WebSockets.** Server-sent events cover one direction (M10). This is for both.
 
@@ -2230,7 +2247,7 @@ tested on the version applications use.
 9. **M26** (database additions), done.
 10. **M27** (rate limiting), **M28** (uploads) and **M29** (OpenTelemetry), done.
 11. **M30** (cache), done.
-12. **M31** (locks, idempotency), done, before **M32** (outbox, webhooks), whose consumers need it.
+12. **M31** (locks, idempotency), done, before **M32** (outbox, webhooks), done, whose consumers need it.
 13. **M33** (WebSockets), after its probe. **M34** (storage), done.
 14. **M35** (tasks) and the parts of **M36**, when an application asks.
 15. **M18** after v1.

@@ -2,6 +2,40 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.36.0
+
+The transactional outbox, and webhooks received.
+
+Breaking:
+
+- The app does not start when `@Public()`, or `public: true` of a mount, takes off a guard that
+  was declared in the same place or below it. Before, that guard never ran, and nothing said so.
+  Remove the guard or the `@Public()`. Guards of the app or the controller that a method's
+  `@Public()` takes off are as before.
+
+Added:
+
+- `hinojs/outbox`: `outbox()` and `inject(Outbox)` with `add`, `emit` and `broadcast` store a job
+  or an event in the transaction of the data and send it after the commit. A rollback sends
+  nothing, and a crash or a queue that is down loses nothing. A message is sent at least once,
+  each time with the same id. `outboxTable()` is the table for the schema, `testOutbox()` keeps
+  the messages in a test. For PostgreSQL, with `hinojs/drizzle`. Guide: `docs/outbox.md`.
+- `hinojs/webhooks`: `webhookSignature()`, a guard for the HMAC signature and the time of a
+  received webhook. The schemes `standard` (Standard Webhooks, the default), `svix`, `stripe`,
+  `github` and `slack`, or a description of another. `secret` may be a function that injects. It
+  runs on a `@Public()` route too. Guide: `docs/webhooks.md`.
+- `rawBody(c)` and `@Use(keepRawBody)`: the bytes of a request body, next to its validated
+  `body`. Where no body limit has run, they take 1 MiB at most.
+- A listener gets `{ id }` as its second argument for an event that came through the outbox.
+- `Work.kind` may be `event.emit`, and a queue adapter may have a `check` for job ids.
+
+Fixed:
+
+- The console logger no longer writes the arguments of a Redis command that failed: they hold
+  the data, such as the payload of a job.
+- With `guardUnknownPaths`, a guard that reads the body no longer makes the app's guards run twice.
+- The types of `hinojs/storage` work with TypeScript before 5.7.
+
 ## 0.35.0
 
 File storage.

@@ -14,6 +14,7 @@ import {
   sendProblem,
 } from './http/exceptions.js'
 import type { GuardLike } from './http/guards.js'
+import { assertNotTakenOff, SENDER_GUARDS } from './http/guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './http/middleware.js'
 import { scopeFor, whenRequestEnds } from './http/request-scope.js'
 import {
@@ -460,8 +461,9 @@ export class App {
   }
 
   /**
-   * Ends open streams, waits up to five seconds for `@Idempotent()` requests that still run, stops
-   * plugins, then calls `onApplicationShutdown` in reverse creation order. Safe to call twice.
+   * Ends open streams, waits up to five seconds for `@Idempotent()` requests that still run and for
+   * messages of the outbox that are on their way, stops plugins, then calls `onApplicationShutdown`
+   * in reverse creation order. Safe to call twice.
    */
   close(signal?: string): Promise<void> {
     this.#closing ??= this.#close(signal)
@@ -700,8 +702,12 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       if (steps.length === 0) return collected
       const route: InnerRoute = {
         ...collected,
-        problems: Object.assign({}, ...steps.map((step) => step.problems)),
-        requestHeaders: Object.assign({}, ...steps.map((step) => step.requestHeaders)),
+        problems: Object.assign({}, collected.problems, ...steps.map((step) => step.problems)),
+        requestHeaders: Object.assign(
+          {},
+          (collected as InnerRoute).requestHeaders,
+          ...steps.map((step) => step.requestHeaders),
+        ),
       }
       routeSteps.set(route, steps)
       return route
@@ -709,13 +715,25 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   assertUniqueRoutes(routes)
   if (options.requireGuards) assertGuarded(routes)
   app._setRoutes(routes)
+  if (settings.guards.some((guard) => SENDER_GUARDS.has(guard))) {
+    throw new Error(
+      'hino: createApp({ guards }) has a webhookSignature(), which every route of the app would ask for. ' +
+        'Give it to @UseGuards() of the route or controller that receives the webhooks.',
+    )
+  }
   const mounts = [...(options.mount ?? []), ...plugins.flatMap((plugin) => plugin.mount ?? [])].map(
-    (mount) => ({
-      router: mount.router,
-      path: joinPath(settings.prefix, mount.path),
-      public: mount.public === true,
-      guards: mount.public === true ? [] : [...settings.guards, ...(mount.guards ?? [])],
-    }),
+    (mount) => {
+      if (mount.public === true) {
+        assertNotTakenOff(mount.guards ?? [], '`public: true`', `the router mounted at ${mount.path}`)
+      }
+      return {
+        router: mount.router,
+        path: joinPath(settings.prefix, mount.path),
+        public: mount.public === true,
+        // A public router has only guards that prove who sent the request: see SENDER_GUARDS.
+        guards: mount.public === true ? (mount.guards ?? []) : [...settings.guards, ...(mount.guards ?? [])],
+      }
+    },
   )
   const open = mounts.filter((mount) => !mount.public && mount.guards.length === 0)
   if (options.requireGuards && open.length > 0) {
@@ -967,7 +985,12 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
           (handler): MiddlewareHandler =>
             (c, next) => {
               if (!asked.has(c.req.raw)) asked.set(c.req.raw, place)
-              return asked.get(c.req.raw) === place ? handler(c, next) : next()
+              if (asked.get(c.req.raw) !== place) return next()
+              // A guard that reads the body puts another request in the place of this one.
+              return handler(c, () => {
+                asked.set(c.req.raw, place)
+                return next()
+              })
             },
         )
         hono.use(place.path === '/' ? '*' : joinPath(place.path, '*'), ...once)

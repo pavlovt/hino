@@ -1,0 +1,267 @@
+# Outbox
+
+The outbox stores a job or an event in the same database transaction as the data it is about,
+and sends it after the commit. So there is no order without its receipt job, and no job for an
+order that was rolled back.
+
+With `this.afterCommit(() => this.queues.add(...))` one gap is left: when the process dies after
+the commit and before the job has reached Redis, or when Redis is down at that moment, the order is
+there and the job is lost. `hinojs/outbox` closes the gap. It works with the transactions of
+[`hinojs/drizzle`](repositories.md), so it is for PostgreSQL, and experimental as that is.
+
+## Setting it up
+
+The table goes into the application's schema, and Drizzle Kit writes its migration like that of
+any other table: `drizzle-kit generate`, then `drizzle-kit migrate`.
+
+```ts
+// schema.ts
+import { outboxTable } from 'hinojs/outbox'
+
+export const outboxMessages = outboxTable()
+```
+
+The plugin gets the `Database` that `defineDatabase()` returned, and the table:
+
+```ts
+import { createApp } from 'hinojs'
+import { events } from 'hinojs/events'
+import { outbox } from 'hinojs/outbox'
+import { queues } from 'hinojs/queue'
+import { bullmq } from 'hinojs/queue/bullmq'
+
+const app = await createApp({
+  controllers,
+  plugins: [
+    queues({ adapter: bullmq({ connection: { host: 'localhost', port: 6379 } }) }),
+    events(),
+    outbox({ database: Database, table: outboxMessages }),
+  ],
+})
+```
+
+`queues()` is needed for jobs and `events()` for events. With the queue in memory a job is safe
+until it is sent, and lost with the process after that: use [BullMQ](queues.md#bullmq).
+
+## Writing a message
+
+```ts
+import { Injectable, inject } from 'hinojs'
+import { createEvent } from 'hinojs/events'
+import { Outbox } from 'hinojs/outbox'
+import { createQueue } from 'hinojs/queue'
+
+export const Welcome = createQueue<{ userId: number }>('welcome', undefined, { attempts: 5 })
+export const UserRegistered = createEvent<{ userId: number }>('user.registered')
+
+@Injectable()
+export class UserService extends Repository('users') {
+  private outbox = inject(Outbox)
+
+  register(input: { email: string; name: string; passwordHash: string }) {
+    return this.transaction(async () => {
+      const user = await this.insert(input)
+      await this.outbox.add(Welcome, { userId: user.id })
+      await this.outbox.emit(UserRegistered, { userId: user.id })
+      return user
+    })
+  }
+}
+```
+
+| Method | It is | It resolves |
+|---|---|---|
+| `add(queue, payload, options)` | `queues.add()`, with the same options | with `{ id }`, the job's id, once the job is checked |
+| `emit(event, payload)` | `bus.emit()` | once the event is checked, not when the listeners have run |
+| `broadcast(event, payload)` | `bus.broadcast()` | the same |
+
+- **Outside `transaction()` each of them rejects.** Without a transaction there is nothing to be a
+  part of, and a direct send would look as safe as this and not be. Use `Queues` or `EventBus` there.
+- **The rows are written right before the commit**, all of a transaction in one statement. So
+  `messages()` and a query on the table show them after it, and not inside.
+- **`queues.add()` inside a transaction is still a direct send**, at once, and is not taken back by a
+  rollback. What a call does is in the line that makes it, and does not depend on who called the
+  method. `this.outbox` is the one for a transaction.
+- **A message that cannot be written fails the transaction**, also when you did not `await` the call
+  or caught its error: the data is not stored without its message. To go on without it, put the
+  call in a `transaction()` of its own inside the first, which is a savepoint, and catch that.
+- **A rollback takes the messages back**, that of a savepoint those of the savepoint. A transaction
+  that is [run again](concurrency.md) sends those of the run that committed. A savepoint is a
+  `transaction()` inside another, or Drizzle's own `tx.transaction()`. One that you open in SQL
+  (`savepoint a`) is unknown to the outbox, and its messages stay when it is rolled back.
+- **Run savepoints one after the other.** They share one connection, and when one of several that run at
+  once is rolled back, PostgreSQL may undo the work of another. With messages in the outbox such a
+  transaction fails, and so does one that ends while a `transaction()` in it still runs.
+- **The payload is checked as the consumer will see it**, after JSON: `z.date()` for a `Date` fails
+  here, and `z.coerce.date()` works. As in a [queue](queues.md#payloads), a payload is a JSON value.
+- **`delay`** counts from the sending, not from the commit.
+- **A job id of your own** has to be one that BullMQ takes: not a number (`'42'`), and without a colon.
+  Write `'order-42'`. Another one fails the transaction, also with the queue in memory, and so does a
+  queue name with a colon.
+- **`emit` with no listener in the app** writes nothing, as `bus.emit()` does nothing then. When web and
+  workers are different apps, the event of a web app is lost that way, so the log warns once for each
+  event. Register the listener in the app that emits, or use a job or a `broadcast`.
+
+## What happens then
+
+After the commit the message is sent at once, by this process. `transaction()` does not wait for it, so
+a queue that is down makes no request slow. Every instance also looks into the table every five
+seconds and sends what is left there: by a process that died, or while the queue was down.
+
+A row is deleted once its message is sent. So the table holds what is waiting and nothing else, and
+there is nothing to clean up. PostgreSQL's autovacuum takes the space back; a transaction that
+stays open for hours keeps it from doing so, here as for every table.
+
+Several instances share the work. One takes a message for 60 seconds with one statement
+(`for update skip locked`), and no transaction is open while it talks to Redis. When it dies, the
+message is free again after what is left of the 60 seconds. An event whose listener runs longer stays
+taken while its process lives. A queue that has not answered in that time counts as failed. The times are the database's, so the clocks of the instances do not
+matter.
+
+### At least once
+
+**A message is sent at least once, and sometimes twice.** A process can die after Redis has the job
+and before the row is deleted, or stand still for longer than its 60 seconds. Or Redis is away for
+longer than that: BullMQ keeps what it was given and adds it when Redis is back, beside the next try.
+Nobody can know then, so the message is sent again. It never gets lost instead.
+
+A repeat has the same id. The consumer gets it as `job.id`:
+
+- With BullMQ it is the job's id there, so a repeat is dropped while the first one is waiting or
+  running. A job that is done is deleted from Redis, and a repeat after that runs.
+- So the consumer has to be safe to run twice. Often it is by itself: it sets a value, or a unique
+  constraint refuses the second row. When it is not, store the id with the work, in one transaction:
+
+```ts
+import { Consume, createQueue, type JobContext } from 'hinojs/queue'
+import { handledMessages } from './schema.js' // pgTable('handled_messages', { id: text().primaryKey() })
+
+export const Bonus = createQueue<{ accountId: number; amount: number }>('bonus')
+
+@Injectable()
+export class Accounts extends Repository('accounts') {
+  @Consume(Bonus)
+  pay(bonus: { accountId: number; amount: number }, job: JobContext) {
+    return this.transaction(async () => {
+      const first = await this.db
+        .insert(handledMessages)
+        .values({ id: job.id })
+        .onConflictDoNothing()
+        .returning()
+      if (first.length === 0) return // it was done before
+      const account = await this.getById(bonus.accountId, { lock: 'update' })
+      await this.update(account.id, { balance: account.balance + bonus.amount })
+    })
+  }
+}
+```
+
+When the work fails, the id is rolled back with it, and the next attempt runs. Delete old ids with a
+[scheduled job](jobs.md); a repeat comes within minutes, unless the outbox was stuck for longer.
+
+What is done elsewhere, such as a mail or a payment, cannot be in that transaction. Give the id to the
+other side when it takes an idempotency key: `job.id` is the same for each repeat and each attempt.
+
+### Events
+
+- **`emit`** runs the listeners of one instance: this one, or after a crash another. The event counts
+  as sent when they have finished. A listener that throws is logged and the event is not repeated,
+  as always with [events](events.md). Work that must succeed is a job.
+- **A listener learns the id** from its second argument, `(payload, message)`, as `message.id`. It is
+  there for events of the outbox alone, so its type is `message?: EventMessage`.
+- **Slow listeners hold up other events.** An instance has at most 100 events of `emit` on their way, and
+  each keeps its place until its listeners have finished. Work that takes long is a job.
+- **`broadcast`** is published until the transport takes it. The listeners here run after that. An
+  instance that is not connected at that moment does not hear it: Redis pub/sub keeps nothing.
+- **Two different apps on one database** need a table each, `outboxTable('shop_outbox')`. Otherwise
+  one may take the events of the other.
+
+### Order
+
+**None is promised.** The messages of one transaction are sent in the order they were written when all
+goes well. A retry comes later, and a consumer with `concurrency` or on another instance does not wait
+for the one before. Two transactions are sent as they commit, which is not the order of their ids.
+
+When order matters, do not rely on the message. Let it carry the id, and let the consumer read the row
+as it is now; or let it carry a version, and refuse an older one than the row has.
+
+## When a message cannot be sent
+
+It stays, and is tried again: after about a second, then twice as long each time, up to a minute. It
+is never given up, because only you can know whether it may be dropped. One that always fails does not
+hold up the others: of the 100 that are on their way for each kind, messages that were tried before get
+up to half of the free places, and new ones the rest.
+
+Two warnings in the log say so. They have the error's name, message, code and stack, and never the
+payload. Alert on the second one:
+
+| Line | When |
+|---|---|
+| `Outbox: a message could not be sent and will be tried again` | a send failed. It has the error, the queue and the id. Once a minute for each kind; `notLogged` counts the others |
+| `Outbox: messages are waiting to be sent` | there are messages older than a minute, whatever the reason: `waiting` and `oldestSeconds`. Once a minute, from each instance |
+
+For a dashboard, ask the table:
+
+```sql
+select kind, name, count(*), min(created_at) as oldest, max(attempts) as attempts
+from outbox_messages group by kind, name;
+```
+
+A message that can never be sent, such as one for a queue that Redis has under another type, is deleted by hand:
+`delete from outbox_messages where message_id = '...'`.
+
+The [health endpoint](lifecycle.md) does not report any of this: to take an instance out of the load
+balancer would not send a message sooner.
+
+An `emit` that no running instance has a listener for waits too. That is so during a deployment, until
+the instances with the listener are there, and for ever when the listener was removed.
+
+## Shutdown
+
+`app.close()` first sends what was just committed, and waits up to five seconds for what is on its way,
+before any plugin stops. Then nothing more is sent. What a consumer commits while the queue
+stops is in the table, for another instance or for the next start.
+
+## Traces
+
+With [`otel()`](opentelemetry.md) a job goes on with the trace of the request that wrote it, also when
+another process sends it: `POST /orders`, `send receipts` when `add()` is called, `process receipts`.
+The listeners of an event are in that trace too.
+
+## Testing
+
+`testOutbox()` writes the messages and does not send them. `messages()` is what would be sent, and
+`flush()` sends it:
+
+```ts
+import { testDatabase } from 'hinojs/drizzle'
+import { Outbox, testOutbox } from 'hinojs/outbox'
+import { createTestApp } from 'hinojs/testing'
+import { expect, test } from 'vitest'
+
+test('a new user gets a welcome', async () => {
+  const app = await createTestApp({
+    ...options,
+    overrides: [await testDatabase(Database, { migrations }), testOutbox()],
+  })
+  await app.get(UserService).register(ada)
+
+  expect(await app.get(Outbox).messages()).toMatchObject([
+    { kind: 'job', name: 'welcome', payload: { userId: 1 } },
+    { kind: 'emit', name: 'user.registered', payload: { userId: 1 } },
+  ])
+  await app.get(Outbox).flush() // now the consumers get them
+  await app.close()
+})
+```
+
+Without `testOutbox()` the app sends as in production, and `await app.get(Outbox).flush()` waits until
+it has. Inside `transaction()` it rejects, for nothing is written yet. A rolled-back transaction is worth
+a test: `messages()` is empty after it.
+
+## Example
+
+The [outbox example](../examples/outbox/README.md) stores an order with its job and its event, and has a
+consumer that does a message once.
+
+All the examples are described in [Examples](examples.md).

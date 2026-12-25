@@ -7,6 +7,7 @@ import {
   type WorkerOptions,
 } from 'bullmq'
 import type { Logger } from '../logger.js'
+import { checkJobId } from './ids.js'
 import { type QueueAdapter, UnrecoverableJobError } from './index.js'
 
 export interface BullmqOptions {
@@ -60,6 +61,7 @@ export function bullmq(options: BullmqOptions): QueueAdapter {
     bind(context) {
       logger = context.logger
     },
+    check: checkJobId,
     async add(queue, payload, job) {
       const added = await queueFor(queue).add(queue, payload, {
         attempts: job.attempts,

@@ -23,7 +23,14 @@ import {
   VERSION,
 } from './decorators.js'
 import { ForbiddenException, InternalServerErrorException } from './exceptions.js'
-import { type CanActivate, ExecutionContext, type GuardFunction, type GuardLike } from './guards.js'
+import {
+  assertNotTakenOff,
+  type CanActivate,
+  ExecutionContext,
+  type GuardFunction,
+  type GuardLike,
+  SENDER_GUARDS,
+} from './guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './middleware.js'
 import { endRequest, fail, scopeFor, settle } from './request-scope.js'
 import { checkResponse, compileInput, Reply, RouteInput, type RouteSchemas } from './schema.js'
@@ -309,9 +316,22 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
       )
     }
     const kind = stream ? 'sse' : view !== undefined ? 'view' : 'json'
-    const guards = isPublic
-      ? []
-      : [...settings.guards, ...classGuards, ...(getMemberMeta(controller, name, GUARDS) ?? [])]
+    const memberGuards = getMemberMeta(controller, name, GUARDS) ?? []
+    const own = [...classGuards, ...memberGuards]
+    if (isPublic) {
+      // A member's `@Public()` takes off the class's guards, as it is meant to; not its own.
+      const wholeClass = classCustom?.get(IS_PUBLIC_KEY) === true
+      assertNotTakenOff(wholeClass ? own : memberGuards, '@Public()', `${controller.name}.${String(name)}`)
+    }
+    const guards = isPublic ? own.filter((guard) => SENDER_GUARDS.has(guard)) : [...settings.guards, ...own]
+    const senders = guards.flatMap((guard) => SENDER_GUARDS.get(guard) ?? [])
+    const described: Pick<InnerRoute, 'problems' | 'requestHeaders'> =
+      senders.length === 0
+        ? {}
+        : {
+            problems: Object.assign({}, ...senders.map((sender) => sender.problems)),
+            requestHeaders: Object.assign({}, ...senders.map((sender) => sender.requestHeaders)),
+          }
     const routeLimit = getMemberMeta(controller, name, BODY_LIMIT) ?? classLimit
     checkBodyLimit(routeLimit, `@BodyLimit() on ${controller.name}.${String(name)}`)
 
@@ -367,6 +387,7 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
           headers: getMemberMeta(controller, name, HEADERS) ?? [],
           redirect: getMemberMeta(controller, name, REDIRECT),
           metadata,
+          ...described,
         })
       }
     }
@@ -477,6 +498,8 @@ export interface RouterDeps {
 }
 
 function compileGuard(guard: GuardLike, container: Container): GuardFunction {
+  const boot = SENDER_GUARDS.get(guard)?.boot
+  if (boot) return boot(container)
   if (typeof guard !== 'function') return (context) => guard.canActivate(context)
   if (typeof guard.prototype?.canActivate !== 'function') return guard as GuardFunction
   const cls = guard as Class<CanActivate>

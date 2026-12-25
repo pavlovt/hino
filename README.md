@@ -101,6 +101,8 @@ const response = await app.request('/users/1') // no server needed
 - **Uploads.** A file is a field of the schema, with its size and type; `uploadParts()` streams
   a large one to its destination without holding it in memory. A controller's routes take
   bodies up to 1 MiB unless you say otherwise.
+- **Webhooks received.** `webhookSignature()` checks the HMAC signature and the time of a
+  webhook over the bytes that were sent, and the route keeps its `body` schema.
 - **File storage.** `inject(Storage)` keeps files on the disk, in an S3-compatible store or in
   memory for tests, streams them in and out, and signs URLs with which a browser uploads and
   downloads straight from the store.
@@ -123,6 +125,8 @@ const response = await app.request('/users/1') // no server needed
 - **Work outside requests.** `@Cron`, `@Interval` and `@Timeout` jobs, typed in-process
   events, and typed queues (in memory, or Redis through BullMQ), with the same injected
   services. Running jobs finish before shutdown.
+- **An outbox.** `outbox.add()` stores a job or an event in the transaction of the data and sends
+  it after the commit, so neither a crash nor a Redis that is down loses it.
 - **OpenTelemetry.** `otel()` makes a span for each request, named by its route, and for each job,
   schedule and listener. The trace goes with a job from the request to the consumer, and its id
   is in the log.
@@ -184,7 +188,7 @@ pnpm test:coverage    # the same, with the coverage of src; fails under the thre
 pnpm typecheck        # includes compile-time checks in test/types
 pnpm test:toolchains  # tsc, esbuild, tsx, SWC, Vitest
 pnpm test:e2e         # the example app over real HTTP
-pnpm check:migrations # examples/drizzle: its migrations match its schema
+pnpm check:migrations # the examples with a database: their migrations match their schemas
 pnpm check:starter    # the project that create-hinojs makes installs, builds and runs
 pnpm check:pack       # the package has every file that `exports` names, and nothing else
 pnpm bench

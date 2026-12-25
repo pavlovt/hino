@@ -89,7 +89,8 @@ describe('diskStorage', () => {
     expect(await readdir(root)).toEqual(['kept'])
   })
 
-  test('a put that cannot be moved to its place leaves no temporary file', async () => {
+  // Windows under load has held up a single rename for 16 seconds, and this one tries many.
+  test('a put that cannot be moved to its place leaves no temporary file', { timeout: 90_000 }, async () => {
     const root = await folder()
     await mkdir(join(root, 'taken'))
     await writeFile(join(root, 'taken', 'inside'), 'x')

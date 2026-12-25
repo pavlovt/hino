@@ -230,6 +230,10 @@ Hino has no transaction per request. One can be built from a
 provider, but it holds a connection for the whole request, also while the request waits
 for something that is not the database. Prefer the method above.
 
+A job that is added after the commit is lost when the process dies in between. With the
+transactions of [`hinojs/drizzle`](#a-repository-layer) the [outbox](outbox.md) stores the job in the
+transaction itself.
+
 ## Errors
 
 A service should not catch the database's errors to turn them into HTTP errors. Say once

@@ -122,7 +122,9 @@ const noop = () => {}
  * The chunks of a body. A stream that is not read to its end, because storing failed, is
  * cancelled: a part of `uploadParts()` must be, or the parts behind it never arrive.
  */
-export async function* chunksOf(body: ReadableStream<Uint8Array> | Uint8Array) {
+export async function* chunksOf(
+  body: ReadableStream<Uint8Array> | Uint8Array,
+): AsyncGenerator<Uint8Array, void, undefined> {
   if (body instanceof Uint8Array) {
     yield body
     return

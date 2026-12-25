@@ -143,7 +143,8 @@ class AccountService extends Repository('accounts') {
   default is `0`.
 - **The function runs more than once.** Everything it does outside the database belongs
   in [`afterCommit()`](repositories.md#events-after-a-commit): the callbacks of an attempt
-  that failed are dropped, and those of the one that committed run once.
+  that failed are dropped, and those of the one that committed run once. A job or an event may go
+  into the [outbox](outbox.md) instead, whose rows are rolled back with the attempt.
 - There is a short random wait before each new attempt, so that two transactions that
   failed on each other do not meet again.
 - When the last attempt fails too, the error goes on, and `databaseErrors()` turns it

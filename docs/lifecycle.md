@@ -48,7 +48,8 @@ On `SIGTERM` or `SIGINT`, `listen`:
    `streamGrace`,
 4. lets requests that are running finish, up to `shutdownTimeout` (10 seconds by default),
 5. calls `app.close(signal)`. It waits up to five seconds for [`@Idempotent()`](idempotency.md#when-the-process-dies)
-   requests that go on without their client, stops the plugins, and runs the shutdown hooks.
+   requests that go on without their client, and for messages that the [outbox](outbox.md#shutdown) is
+   sending, stops the plugins, and runs the shutdown hooks.
 
 `server.close()` does the same from code. Options: `port`, `hostname`, `signals`
 (`false` to install none), `shutdownTimeout`, `shutdownDelay` and `closeTimeout`.

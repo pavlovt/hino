@@ -73,8 +73,11 @@ const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 
 function serialise(_key: string, value: unknown): unknown {
   if (value instanceof Error) {
     // Its own fields too: the `code` and `constraint` of a database error say what happened.
+    // Of the `command` in an error of ioredis only the name: its arguments are the data.
+    const { command } = value as { command?: { name?: unknown; args?: unknown } }
     return {
       ...value,
+      ...(Array.isArray(command?.args) ? { command: command.name } : {}),
       name: value.name,
       message: value.message,
       stack: value.stack,

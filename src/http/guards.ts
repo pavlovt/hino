@@ -1,4 +1,5 @@
 import type { Context } from 'hono'
+import type { Container } from '../di/container.js'
 import type { InjectionToken } from '../di/tokens.js'
 import type { Class } from '../metadata.js'
 import type { RouteInfo } from './router.js'
@@ -12,6 +13,40 @@ export type GuardFunction = (context: ExecutionContext) => boolean | Promise<boo
 
 /** A guard class (created by hino), a guard instance, or a plain function. */
 export type GuardLike = Class<CanActivate> | CanActivate | GuardFunction
+
+/**
+ * @internal The guards that prove who sent the request by themselves, as a signature does, with
+ * what the OpenAPI document says of them. `@Public()`, which is about who is logged in, does not
+ * take them off a route.
+ */
+export const SENDER_GUARDS = new WeakMap<GuardLike, SenderGuard>()
+
+/** @internal */
+export interface SenderGuard {
+  readonly problems: Readonly<Record<number, string>>
+  readonly requestHeaders: Readonly<
+    Record<string, { readonly description: string; readonly required: boolean }>
+  >
+  /** The guard of one app, for what has to be asked of its providers at boot. */
+  readonly boot?: (container: Container) => GuardFunction
+}
+
+/**
+ * @internal Stops the boot when `@Public()`, or `public: true`, would take off a guard that was
+ * declared for the same place or for a part of it: whoever wrote it meant it to run, and it
+ * would be gone without a word.
+ */
+export function assertNotTakenOff(guards: readonly GuardLike[], mark: string, where: string): void {
+  const guard = guards.find((entry) => !SENDER_GUARDS.has(entry))
+  if (!guard) return
+  const name = typeof guard === 'function' ? guard.name : guard.constructor.name
+  throw new Error(
+    `hino: ${where}: ${mark} takes off the guard ${name || '(a function without a name)'}, which would ` +
+      `never run. Remove the guard, or ${mark}. A webhook's signature stays when \`webhookSignature()\` ` +
+      'is given to the guards itself and not wrapped in a guard of your own; its `secret` may be a ' +
+      'function that injects.',
+  )
+}
 
 /** What a guard knows about the current request. */
 export class ExecutionContext {

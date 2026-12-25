@@ -10,6 +10,7 @@ import {
   updateMemberMeta,
 } from '../metadata.js'
 import type { AroundWork } from '../work.js'
+import { checkJobId } from './ids.js'
 
 export interface QueueDefaults {
   /** How many times a job is tried before it counts as failed. Default 1. */
@@ -110,6 +111,11 @@ export interface QueueAdapter {
    */
   add(queue: string, payload: unknown, options: StoreOptions): Promise<{ id: string }>
   /**
+   * Throws for a queue name or a job id that `add` would always refuse. The outbox asks before the
+   * commit, for after it nobody can choose another id.
+   */
+  check?(queue: string, id: string | undefined): void
+  /**
    * Starts giving jobs of `queue` to `handler`. A rejected handler means the attempt failed;
    * `UnrecoverableJobError` means do not retry. Resolves to a function that stops taking jobs
    * and waits for the running ones.
@@ -194,6 +200,16 @@ export class Queues {
     payload: In,
     options: AddOptions = {},
   ): Promise<{ id: string }> {
+    return this._produce(queue, payload, options, (job) => this._store(queue.name, payload, job))
+  }
+
+  /** @internal What `add` does around the storing: the check, the defaults and the trace. */
+  async _produce<In>(
+    queue: QueueDefinition<In, any>,
+    payload: In,
+    options: AddOptions,
+    store: (job: StoreOptions) => Promise<{ id: string }>,
+  ): Promise<{ id: string }> {
     await validate(queue, payload)
     const job = {
       attempts: options.attempts ?? queue.defaults.attempts ?? 1,
@@ -201,13 +217,22 @@ export class Queues {
       delay: options.delay,
       id: options.id,
     }
-    if (!this.#around) return this.#adapter.add(queue.name, payload, job)
+    if (!this.#around) return store(job)
     const headers: Record<string, string> = {}
     return this.#around(
       { kind: 'queue.add', name: queue.name, detached: false, headers, details: { system: this.#system } },
-      () =>
-        this.#adapter.add(queue.name, payload, Object.keys(headers).length > 0 ? { ...job, headers } : job),
+      () => store(Object.keys(headers).length > 0 ? { ...job, headers } : job),
     )
+  }
+
+  /** @internal Throws for what the adapter would refuse. */
+  _check(queue: string, id: string | undefined): void {
+    this.#adapter.check?.(queue, id)
+  }
+
+  /** @internal Gives the adapter a job that `_produce` has made. */
+  _store(queue: string, payload: unknown, job: StoreOptions): Promise<{ id: string }> {
+    return this.#adapter.add(queue, payload, job)
   }
 
   get #system(): string {
@@ -355,6 +380,7 @@ export class MemoryQueueAdapter implements QueueAdapter {
   /** The timers of delayed jobs, each with the key of its job's id. */
   readonly #timers = new Map<ReturnType<typeof setTimeout>, string>()
   readonly #ids = new Set<string>()
+  readonly check = checkJobId
   #idle: Array<() => void> = []
   #next = 1
 
