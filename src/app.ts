@@ -2,6 +2,7 @@ import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { matchedRoutes } from 'hono/route'
 import { Container, type Provider } from './di/container.js'
 import { type InjectionToken, Scope } from './di/tokens.js'
+import { checkBodyLimit, DEFAULT_BODY_LIMIT, overLimit } from './http/body-limit.js'
 import { arrive, compileTrust, type TrustProxy } from './http/client-address.js'
 import { CONTROLLER } from './http/decorators.js'
 import {
@@ -168,9 +169,10 @@ export interface AppOptions {
   /**
    * The largest request body in bytes for routes that take one (`POST`, `PUT`, `PATCH`,
    * `DELETE`, `@All`). A larger body is answered with `413`. `@BodyLimit()` on a controller
-   * or a route wins. Default: no limit.
+   * or a route wins. Default 1 MiB; `false` for none. It covers the routes of controllers, not
+   * the routers in `mount` or plain Hono routes, which have limits of their own.
    */
-  bodyLimit?: number
+  bodyLimit?: number | false
   /**
    * Turns API versions on: `@Controller({ path, version })` and `@Version()` say which version
    * a route is, and this says where a request names the one it wants.
@@ -572,9 +574,10 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   const settings = {
     prefix: options.prefix ?? '',
     guards: options.guards ?? [],
-    bodyLimit: options.bodyLimit,
+    bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT,
     versioning,
   }
+  checkBodyLimit(options.bodyLimit, 'createApp({ bodyLimit })')
   const trust = compileTrust(options.trustProxy)
   // What is on the instance already runs in front of everything Hino adds, and would take the
   // proxy for the client.
@@ -624,7 +627,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
 
     const mapError = combineMappers([options.mapError, ...plugins.map((plugin) => plugin.mapError)])
     const { renderProblem } = options
-    const render = (error: unknown, c: Context) => renderError(error, c, logger, mapError, renderProblem)
+    const render = (error: unknown, c: Context) =>
+      renderError(overLimit(c) ?? error, c, logger, mapError, renderProblem)
     const send = (
       problem: ProblemDetails,
       headers: Record<string, string> | undefined,
@@ -661,7 +665,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     }
     if (views?.errorView) {
       hono.onError((error, c) => {
-        const resolved = resolveError(error, c, logger, mapError)
+        const resolved = resolveError(overLimit(c) ?? error, c, logger, mapError)
         if (resolved instanceof Response) return resolved
         return answering(c)?.kind === 'view'
           ? renderErrorView(views, resolved.problem, resolved.headers, c, logger)

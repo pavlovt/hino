@@ -1,10 +1,10 @@
-import type { Context, Handler, MiddlewareHandler, Next } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
+import type { Context, Handler, MiddlewareHandler } from 'hono'
 import { matchedRoutes } from 'hono/route'
 import type { Container } from '../di/container.js'
 import { type InjectionToken, Scope } from '../di/tokens.js'
 import type { Logger } from '../logger.js'
 import { type Class, getClassMeta, getMemberMeta, getMembersWith } from '../metadata.js'
+import { checkBodyLimit, limitBody } from './body-limit.js'
 import {
   BODY_LIMIT,
   CONTROLLER,
@@ -22,7 +22,7 @@ import {
   SSE,
   VERSION,
 } from './decorators.js'
-import { ForbiddenException, InternalServerErrorException, PayloadTooLargeException } from './exceptions.js'
+import { ForbiddenException, InternalServerErrorException } from './exceptions.js'
 import { type CanActivate, ExecutionContext, type GuardFunction, type GuardLike } from './guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './middleware.js'
 import { endRequest, fail, scopeFor, settle } from './request-scope.js'
@@ -81,7 +81,10 @@ export interface RouteInfo {
    * path, with the other kinds it answers a request that asks for no version.
    */
   readonly version: string | undefined
-  /** The largest request body in bytes, from `@BodyLimit()` or `createApp({ bodyLimit })`. */
+  /**
+   * The largest request body in bytes, from `@BodyLimit()` or `createApp({ bodyLimit })`.
+   * `undefined` for a route without a limit.
+   */
   readonly bodyLimit: number | undefined
   /** True when the route is marked `@Public()`. */
   readonly public: boolean
@@ -106,8 +109,8 @@ export interface RouteInfo {
  */
 export interface RouteSteps {
   /**
-   * Hono middleware in front of everything the route has: its `@Use()` middleware, its body
-   * limit and its guards. It sees every request to the route, also one that a guard refuses.
+   * Hono middleware in front of everything the route has: its body limit, its `@Use()`
+   * middleware and its guards. It sees every request to the route, also one that a guard refuses.
    */
   before?: MiddlewareHandler
   /**
@@ -242,7 +245,7 @@ const WITH_BODY = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE', 'ALL'])
 export interface RouteSettings {
   prefix: string
   guards: readonly GuardLike[]
-  bodyLimit?: number | undefined
+  bodyLimit?: number | false | undefined
   versioning?: Versioning | undefined
 }
 
@@ -278,6 +281,7 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
       ? []
       : [...settings.guards, ...classGuards, ...(getMemberMeta(controller, name, GUARDS) ?? [])]
     const routeLimit = getMemberMeta(controller, name, BODY_LIMIT) ?? classLimit
+    checkBodyLimit(routeLimit, `@BodyLimit() on ${controller.name}.${String(name)}`)
 
     const declared = getMemberMeta(controller, name, VERSION) ?? meta.version
     if (declared !== undefined && !versioning) {
@@ -291,6 +295,7 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
       version === undefined ? [undefined] : Array.isArray(version) ? version : [version]
 
     for (const definition of definitions) {
+      const limit = routeLimit ?? (WITH_BODY.has(definition.method) ? settings.bodyLimit : undefined)
       if (definition.schemas.response && definition.schemas.responses) {
         throw new Error(
           `hino: ${controller.name}.${String(name)} has both \`response\` and \`responses\`. Use one: ` +
@@ -318,7 +323,7 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
           kind,
           view,
           version,
-          bodyLimit: routeLimit ?? (WITH_BODY.has(definition.method) ? settings.bodyLimit : undefined),
+          bodyLimit: limit === false ? undefined : limit,
           public: isPublic,
           // A stream has begun by the time its status is sent, so a POST that streams is a 200.
           // A page is a 200 unless `@HttpCode()` says otherwise, also after a POST.
@@ -684,19 +689,16 @@ export function buildHandlers(
     }
   }
 
+  const handlers: Handler[] = [...middleware, final]
   if (route.bodyLimit !== undefined) {
-    // Hono's own check, called directly: it compares Content-Length, or reads a body that has
-    // none up to the limit. It runs after the route's middleware and before its guards.
-    const max = route.bodyLimit
-    const limit = bodyLimit({
-      maxSize: max,
-      onError: () => {
-        throw new PayloadTooLargeException(`The request body may be ${max} bytes at most`)
-      },
-    })
-    const inner = final
-    final = (c, next) => limit(c, (() => inner(c, next)) as unknown as Next) as unknown as Promise<Response>
+    // In front of the route's own middleware, which may read the body, and after what plugins
+    // run first, such as a rate limit. A part of that handler, not a handler more.
+    const limit = limitBody(route.bodyLimit)
+    const limited = handlers[before.length]!
+    handlers[before.length] = (c, next) => {
+      limit(c)
+      return limited(c, next)
+    }
   }
-
-  return [...middleware, final]
+  return handlers
 }

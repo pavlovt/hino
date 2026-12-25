@@ -20,6 +20,7 @@ for a coding agent.
 - [Controllers and routes](controllers.md)
 - [Dependency injection](dependency-injection.md)
 - [Validation and contracts](validation.md)
+- [Uploads](uploads.md)
 - [Guards and access rules](guards.md)
 - [Authentication: who the caller is](auth.md)
 - [Sign-in with better-auth](better-auth.md)

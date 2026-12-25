@@ -29,6 +29,9 @@ npx tsx examples/controllers/main.ts
 | read and check cookies                                               | [validation](validation/app.ts)                     |
 | answer with one of several statuses, such as `200` or `202`          | [validation](validation/app.ts)                     |
 | limit the size of a request body                                     | [validation](validation/app.ts)                     |
+| take a file from a form, and check its size and type                 | [uploads](uploads/app.ts)                           |
+| stream a large upload to disk without holding it in memory           | [uploads](uploads/app.ts)                           |
+| send a file back as a download                                       | [uploads](uploads/app.ts)                           |
 | keep two versions of an API side by side                             | [versioning](versioning/app.ts)                     |
 | share a service between controllers                                  | [dependency-injection](dependency-injection/app.ts) |
 | inject a value, a factory or an interface (a token)                  | [dependency-injection](dependency-injection/app.ts) |
@@ -82,7 +85,7 @@ What each one shows, and what it needs to start, is in the guide
 
 `auth-jwt`, `basic-api`, `better-auth`, `client`, `config`, `controllers`, `dependency-injection`,
 `drizzle`, `errors`, `events`, `guards`, `instances`, `jobs`, `lifecycle`, `mcp`, `middleware`, `openapi`, `plugin`,
-`queues`, `rate-limiting`, `repository`, `site`, `streaming`, `testing`, `validation`, `versioning`.
+`queues`, `rate-limiting`, `repository`, `site`, `streaming`, `testing`, `uploads`, `validation`, `versioning`.
 
 `site` has a `views` folder with its BraceML files beside the three.
 

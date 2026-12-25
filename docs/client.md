@@ -77,13 +77,18 @@ with `/`: the request would go to another path than the route's.
 
 **Files and forms.** A body with a `File` or a `Blob` in it is sent as
 `multipart/form-data`, since JSON has no word for a file: the field names are the
-object's, a list is one field several times, and a nested object is JSON in its field.
+object's, a list is one field several times, a date is its ISO text, and a nested object is
+JSON in its field. A form has no way to say "an empty list": the field is then missing, so
+make such a list optional on the server.
 
 ```ts
 const upload = { body: z.object({ title: z.string(), file: z.file() }) }
 
 await client.documents.add({ body: { title: 'Plan', file: input.files[0] } })
 ```
+
+A route that [streams its upload](uploads.md#large-files) has no `body` schema, so its `body` is
+not typed: pass a `FormData`, with the fields that the handler needs first in front of the files.
 
 `body` may also be a `FormData` or a `URLSearchParams` that you filled in yourself, on any
 route; it is sent as it is. `cookies` are sent as a `Cookie` header. A browser ignores that header and sends its

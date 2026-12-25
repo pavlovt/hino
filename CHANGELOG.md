@@ -2,6 +2,34 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.31.0
+
+Safe uploads. **Breaking:** a body has a limit now.
+
+Breaking:
+
+- A request body may be 1 MiB at most on every controller route that takes one (`POST`, `PUT`,
+  `PATCH`, `DELETE`, `@All`). `createApp({ bodyLimit })` and `@BodyLimit()` change it, and
+  `false` turns it off. App middleware, mounted routers and plain Hono routes are not covered.
+- The limit stands in front of a route's `@Use()` middleware, no longer after it.
+- A body without `Content-Length` is counted while it is read and never collected, so its `413`
+  comes when something reads it, and a guard may refuse the request first.
+- In a form, a file input that was left empty is no file, and one file for a list of files is a
+  list. Text fields are as they were.
+- The OpenAPI document lists `413` for every route with a limit.
+
+Added:
+
+- `hinojs/upload`: `uploadParts()` streams the parts of a form, with limits, and never holds a
+  file in memory. It needs `@fastify/busboy`. See the new guide, Uploads.
+- `@ApiBody()`, and the accepted types of each file in the OpenAPI document.
+- `listen({ requestTimeout })`, for uploads that take longer than Node's five minutes.
+
+Fixed:
+
+- The typed client sends a date in a form as ISO text, without quotes.
+- A body of `z.file().or(z.array(z.file()))` is documented as a form.
+
 ## 0.30.0
 
 Rate limiting, the client's address, and API keys with brace-auth. Nothing that worked changes.

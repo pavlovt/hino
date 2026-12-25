@@ -34,10 +34,21 @@ export interface ApiResponseOptions {
   contentType?: string
 }
 
+export interface ApiBodyOptions {
+  description?: string
+  /** A Standard Schema, or a JSON Schema object. It describes the body, and checks nothing. */
+  schema: StandardSchemaV1 | JsonSchema
+  /** Default `multipart/form-data` for a schema with a file in it, else `application/json`. */
+  contentType?: string
+  /** Default `true`. */
+  required?: boolean
+}
+
 const TAGS = createMetaKey<string[]>('openapi.tags')
 const OPERATION = createMetaKey<ApiOperationOptions>('openapi.operation')
 const RESPONSES = createMetaKey<ApiResponseOptions[]>('openapi.responses')
 const SECURITY = createMetaKey<SecurityRequirement[]>('openapi.security')
+const BODY = createMetaKey<ApiBodyOptions>('openapi.body')
 const EXCLUDE = createMetaKey<boolean>('openapi.exclude')
 
 type Target = ClassDecoratorContext | ClassMethodDecoratorContext
@@ -62,6 +73,14 @@ export function ApiOperation(options: ApiOperationOptions): MethodDecorator {
 /** Documents a response that the schemas do not describe, such as a `404`. On a controller it applies to every route. */
 export function ApiResponse(options: ApiResponseOptions): ClassOrMethodDecorator {
   return classOrMethod(RESPONSES, (current = []) => [options, ...current])
+}
+
+/**
+ * Describes the body of a route that reads it by itself and so has no `body` schema, such as
+ * one that streams an upload. It takes the place of a `body` schema in the document.
+ */
+export function ApiBody(options: ApiBodyOptions): MethodDecorator {
+  return (_value, context) => updateMemberMeta(context as MemberContext, BODY, () => options)
 }
 
 /** The security requirement of a route or controller, by scheme name: `@ApiSecurity('bearer')`. */
@@ -205,22 +224,53 @@ function acceptsNothing(schema: StandardSchemaV1): boolean {
   }
 }
 
-/** Whether an object schema has a file among its fields: `z.file()`, or a list of them. */
-function hasFile(schema: JsonSchema, components: Record<string, JsonSchema>): boolean {
+/**
+ * The fields of an object schema that are files, `z.file()` or a list of them, each with the
+ * types it takes. Empty when the schema does not say which.
+ */
+function filesOf(schema: JsonSchema, components: Record<string, JsonSchema>): Map<string, string[]> {
   const resolve = (value: unknown): JsonSchema | undefined => {
     if (typeof value !== 'object' || value === null) return undefined
     const ref = (value as JsonSchema).$ref
     if (typeof ref !== 'string') return value as JsonSchema
     return components[ref.replace('#/components/schemas/', '')]
   }
-  const isFile = (value: unknown): boolean => {
+  const branches = (field: JsonSchema) =>
+    [field.anyOf, field.oneOf].flatMap((list) => list ?? []) as unknown[]
+  /** The types of a field that is a file, or `undefined` for any other field. */
+  const typesOf = (value: unknown): string[] | undefined => {
     const field = resolve(value)
-    if (!field) return false
-    if (field.format === 'binary' || field.contentEncoding === 'binary') return true
-    return field.type === 'array' && isFile(field.items)
+    if (!field) return undefined
+    if (field.type === 'array') return typesOf(field.items)
+    if (field.format === 'binary' || field.contentEncoding === 'binary') {
+      return [field, ...branches(field)].flatMap(
+        (part) => ((part as JsonSchema).contentMediaType as string | undefined) ?? [],
+      )
+    }
+    // `z.file().nullable()`, `z.file().or(z.array(z.file()))`.
+    const files = branches(field).flatMap((branch) => {
+      const types = typesOf(branch)
+      return types ? [types] : []
+    })
+    return files.length > 0 ? files.flat() : undefined
   }
-  const properties = resolve(schema)?.properties
-  return typeof properties === 'object' && properties !== null && Object.values(properties).some(isFile)
+  const files = new Map<string, string[]>()
+  for (const [name, field] of Object.entries(resolve(schema)?.properties ?? {})) {
+    const types = typesOf(field)
+    if (types) files.set(name, [...new Set(types)])
+  }
+  return files
+}
+
+/** The `content` of a request body. A file is no part of JSON: a body with one is a form, and only that. */
+function contentOf(schema: JsonSchema, components: Record<string, JsonSchema>, contentType?: string) {
+  const files = filesOf(schema, components)
+  const type = contentType ?? (files.size > 0 ? 'multipart/form-data' : 'application/json')
+  const encoding = Object.fromEntries(
+    [...files].flatMap(([name, types]) => (types.length ? [[name, { contentType: types.join(', ') }]] : [])),
+  )
+  const encoded = type.startsWith('multipart/') && Object.keys(encoding).length > 0
+  return { [type]: { schema, ...(encoded ? { encoding } : {}) } }
 }
 
 class Builder {
@@ -384,7 +434,8 @@ export function createOpenApiDocument(
         schema: { type: 'string', enum: [route.version] },
       })
     }
-    const body = input('body')
+    const described = getMemberMeta(controller, route.handlerName, BODY)
+    const body = described ? builder.convert(described.schema, 'input', `${name} @ApiBody`) : input('body')
     const guarded = route.guards.length > 0 && !route.public
     const security =
       getMemberMeta(controller, route.handlerName, SECURITY) ??
@@ -489,13 +540,9 @@ export function createOpenApiDocument(
         ...(body
           ? {
               requestBody: {
-                required: schemas.body ? !acceptsNothing(schemas.body) : true,
-                // A file is no part of JSON: a body with one is a form, and only that.
-                content: {
-                  [hasFile(body, builder.schemas) ? 'multipart/form-data' : 'application/json']: {
-                    schema: body,
-                  },
-                },
+                ...(described?.description ? { description: described.description } : {}),
+                required: described?.required ?? (schemas.body ? !acceptsNothing(schemas.body) : true),
+                content: contentOf(body, builder.schemas, described?.contentType),
               },
             }
           : {}),

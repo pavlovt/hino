@@ -1,6 +1,6 @@
 # Examples
 
-Hino comes with 26 small apps, one per feature, in [`examples`](../examples/README.md).
+Hino comes with 27 small apps, one per feature, in [`examples`](../examples/README.md).
 Each is complete, type-checked and tested with the package, so it matches the version it
 comes with. They are in the npm package too, in `node_modules/hinojs/examples`.
 
@@ -60,6 +60,7 @@ The other examples show one feature each.
 | [controllers](../examples/controllers/app.ts) | Paths, what a handler returns, status codes such as `201` and `204`, headers and redirects. | [Controllers and routes](controllers.md) |
 | [versioning](../examples/versioning/app.ts) | Two versions of a controller side by side, and one route that both share. | [Controllers and routes](controllers.md#api-versions) |
 | [validation](../examples/validation/app.ts) | One set of schemas per route that checks the body, the path parameters, the query string and the cookies, types the handler and filters the response. Also several response statuses and a limit on the body's size. | [Validation and contracts](validation.md) |
+| [uploads](../examples/uploads/app.ts) | A picture checked by the schema and by its first bytes, a video streamed to disk without holding it in memory, and both sent back as downloads. | [Uploads](uploads.md) |
 | [errors](../examples/errors/app.ts) | Exceptions as RFC 9457 problem documents, and `mapError`, which turns the errors of your own services into HTTP errors in one place. | [Errors](errors.md) |
 | [middleware](../examples/middleware/app.ts) | Hono's middleware for CORS, security headers, request ids and ETags, and a middleware class of your own that uses a service. | [Middleware](middleware.md) |
 | [rate-limiting](../examples/rate-limiting/app.ts) | A default limit for the app, a stricter one for signing in, none for a status route, and callers counted by user. Counts in Redis with `REDIS_URL`. | [Rate limiting](rate-limiting.md) |

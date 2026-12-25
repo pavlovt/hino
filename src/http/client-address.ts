@@ -164,6 +164,16 @@ export function madeFor(request: Request, c: Context): void {
   MADE_FOR.set(request, c)
 }
 
+/**
+ * @internal For a step that puts another `Request` in the place of the one of `c`: whose request
+ * it is stays known.
+ */
+export function keepAddress(c: Context, request: Request): void {
+  const origin = MADE_FOR.get(c.req.raw)
+  if (origin) MADE_FOR.set(request, origin)
+  else if (!ARRIVALS.has(c)) arrive(c, undefined)
+}
+
 /** @internal The request that this one was made for: a tool call of `hinojs/mcp` has one. */
 export function originOf(c: Context): Context | undefined {
   return MADE_FOR.get(c.req.raw)

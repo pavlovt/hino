@@ -215,6 +215,10 @@ The app's `guards` run first, then the router's own; `public: true` runs none. W
 lists them with their guards and routes. A guard there gets an `ExecutionContext` whose
 route has no controller method: `handlerName` is `'(mounted router)'`.
 
+The app's `bodyLimit` does not cover a mounted router, which may take larger bodies than Hino
+knows of. Where it should have one, use Hono's:
+`legacy.use(bodyLimit({ maxSize: 1024 * 1024 }))` from `hono/body-limit`.
+
 ## Routes from data
 
 A controller is a class, and a class can be made in a function. That is how routes that are

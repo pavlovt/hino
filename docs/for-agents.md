@@ -468,7 +468,9 @@ transaction is `transaction(fn, { retry: 3 })`. See [Concurrency](concurrency.md
 | `app.enableVersioning()`, `@Version('2')` | `createApp({ versioning })`, and the same decorators ([Controllers](controllers.md#api-versions)) |
 | `cookie-parser`, `request.cookies` | a `cookies` schema, or `input.cookies` ([Validation](validation.md#cookies)) |
 | `@Res() res`, then `res.status(202).json(value)` | `return reply(202, value)` ([Validation](validation.md#more-than-one-response)) |
-| `app.useBodyParser('json', { limit })` | `createApp({ bodyLimit })`, `@BodyLimit()` ([Validation](validation.md#body-size)) |
+| `app.useBodyParser('json', { limit })` | `createApp({ bodyLimit })`, `@BodyLimit()`; 1 MiB by default ([Validation](validation.md#body-size)) |
+| `FileInterceptor('avatar')`, `FilesInterceptor()`, `@UploadedFile()`, `ParseFilePipe`, `MaxFileSizeValidator` | `body: z.object({ avatar: z.file().max(bytes).mime([...]) })` and `@BodyLimit()` ([Uploads](uploads.md)) |
+| multer with `diskStorage` or a storage engine | `for await (const part of uploadParts(c, { maxFileSize }))` from `hinojs/upload`, on a route without a `body` schema ([Uploads](uploads.md#large-files)) |
 
 ## Not there
 

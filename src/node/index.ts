@@ -26,6 +26,13 @@ export interface ListenOptions extends ShutdownOptions {
   /** Default 3000. Use 0 for a free port. */
   port?: number
   hostname?: string
+  /**
+   * Milliseconds that a request may take to arrive, its body included. Node answers a slower
+   * one with `408` and closes the connection. Default 300000, five minutes, which a large upload
+   * may need more than. 0 is no limit: then a client that sends a byte now and then keeps its
+   * connection for ever, unless a proxy in front stops it.
+   */
+  requestTimeout?: number
 }
 
 export interface Shutdown {
@@ -116,7 +123,14 @@ export function gracefulShutdown(app: App, server: ClosableServer, options: Shut
 export function listen(app: App, options: ListenOptions = {}): Promise<Listening> {
   return new Promise((resolve, reject) => {
     const server = serve(
-      { fetch: app.fetch, port: options.port ?? 3000, hostname: options.hostname },
+      {
+        fetch: app.fetch,
+        port: options.port ?? 3000,
+        hostname: options.hostname,
+        ...(options.requestTimeout === undefined
+          ? {}
+          : { serverOptions: { requestTimeout: options.requestTimeout } }),
+      },
       (info) => {
         server.off('error', reject)
         // Only now: a port that is taken leaves no signal listener behind.

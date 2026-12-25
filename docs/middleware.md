@@ -118,8 +118,8 @@ const officeOnly = ipRestriction(getConnInfo, { allowList: ['203.0.113.0/24'] },
 })
 ```
 
-The size of a request body needs no middleware: `createApp({ bodyLimit })` and
-`@BodyLimit()` answer with a `413` problem document. See
+The size of a request body needs no middleware: more than 1 MiB is answered with a `413`
+problem document, and `createApp({ bodyLimit })` and `@BodyLimit()` set another limit. See
 [Validation and contracts](validation.md#body-size).
 
 ## Which middleware for which need

@@ -63,17 +63,23 @@ class BenchController {
 
 const hino = await createApp({ controllers: [BenchController], logger: false })
 
+const NOTE = '{"text":"hello","tags":["a","b"]}'
+const note = (headers: Record<string, string>) =>
+  new Request('http://localhost/notes', { method: 'POST', headers, body: NOTE })
+
 type Fetch = (request: Request) => Response | Promise<Response>
 const cases: Array<{ name: string; request: () => Request; status: number }> = [
   { name: 'GET, no schema', request: () => new Request('http://localhost/hello/ada'), status: 200 },
   {
+    // With its length, as a client sends it: the body limit then only reads the header.
     name: 'POST, validated JSON body',
-    request: () =>
-      new Request('http://localhost/notes', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: '{"text":"hello","tags":["a","b"]}',
-      }),
+    request: () => note({ 'content-type': 'application/json', 'content-length': String(NOTE.length) }),
+    status: 201,
+  },
+  {
+    // Counted while it is read. Plain Hono has no limit here, so this is the price of one.
+    name: 'POST, body without length',
+    request: () => note({ 'content-type': 'application/json' }),
     status: 201,
   },
   {

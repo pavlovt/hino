@@ -189,7 +189,7 @@ describe('openapi', () => {
       { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
     ])
     expect(remove.security).toEqual([{ apiKey: [] }])
-    expect(Object.keys(remove.responses).sort()).toEqual(['204', '401', '403', '429'])
+    expect(Object.keys(remove.responses).sort()).toEqual(['204', '401', '403', '413', '429'])
 
     const count = document.paths['/users/count']!.get as any
     expect(count.tags).toEqual(['Stats'])
@@ -197,7 +197,7 @@ describe('openapi', () => {
     expect(count.responses[403]).toBeUndefined()
 
     expect((document.paths['/old']!.get as any).responses[301]).toMatchObject({ description: 'Redirect' })
-    expect(Object.keys((document.paths['/imports']!.post as any).responses)).toEqual(['202'])
+    expect(Object.keys((document.paths['/imports']!.post as any).responses)).toEqual(['202', '413'])
     expect(Object.keys(document.paths['/files/{path}']!).sort()).toEqual([
       'delete',
       'get',

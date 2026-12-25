@@ -26,11 +26,11 @@ const app = await createApp({
 |---|---|
 | path and method | the route; `:id` becomes `{id}` |
 | path, query, header and cookie parameters | the `params`, `query`, `headers` and `cookies` schemas |
-| request body | the `body` schema, as `application/json`. As `multipart/form-data` when the schema has a file in it (`z.file()`). Not required when the schema takes a request without a body |
+| request body | the `body` schema, as `application/json`. As `multipart/form-data` when the schema has a file in it (`z.file()`), with the size and the types of each file. `@ApiBody()` for a route without the schema. Not required when the schema takes a request without a body |
 | success response | the `response` schema, with the route's status (`201` for `@Post`, or `@HttpCode`) |
 | one response for each status | the `responses` map; a `null` entry is a response without a body |
 | `400` response | added when the route validates anything |
-| `413` response | added when the route has a body limit |
+| `413` response | added when the route has a [body limit](validation.md#body-size), as every route that takes a body does by default |
 | `415` response | added when the route has a `body` schema |
 | `429` response | added when the route has a [rate limit](rate-limiting.md) |
 | `403` response | added when the route has guards |
@@ -76,7 +76,7 @@ openapi({
 For what the schemas cannot say:
 
 ```ts
-import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from 'hinojs/openapi'
+import { ApiBody, ApiOperation, ApiResponse, ApiSecurity, ApiTags } from 'hinojs/openapi'
 
 @Controller('users')
 @ApiTags('Accounts')
@@ -91,6 +91,10 @@ class UserController {
   @ApiSecurity('apiKey')
   @ApiResponse({ status: 204, description: 'Deleted' })
   remove() {}
+
+  @Post('import')
+  @ApiBody({ contentType: 'text/csv', schema: { type: 'string' } })
+  import() {} // reads the body by itself, so it has no `body` schema
 }
 ```
 
@@ -99,6 +103,7 @@ class UserController {
 | `@ApiTags(...names)` | on a controller or a route; both apply |
 | `@ApiOperation({ summary, description, operationId, deprecated })` | on a route |
 | `@ApiResponse({ status, description, schema, contentType })` | on a controller or a route; `schema` is a Standard Schema or a JSON Schema object |
+| `@ApiBody({ schema, contentType, description, required })` | on a route that reads its body by itself, such as a [streamed upload](uploads.md#large-files). It describes the body and checks nothing. `contentType` is `multipart/form-data` for a schema with a file in it, else `application/json` |
 | `@ApiSecurity(scheme, scopes)` | replaces the default requirement |
 | `@ApiExcludeEndpoint()`, `@ApiExcludeController()` | leave routes out |
 

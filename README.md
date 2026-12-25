@@ -92,6 +92,9 @@ const response = await app.request('/users/1') // no server needed
   `use(c, next)` gets services the way a guard does.
 - **Rate limiting.** `rateLimit()` and `@RateLimit()`, counted in memory or Redis, by address
   or by caller, and `clientAddress(c)`, which believes only the proxies you name.
+- **Uploads.** A file is a field of the schema, with its size and type; `uploadParts()` streams
+  a large one to its destination without holding it in memory. A controller's routes take
+  bodies up to 1 MiB unless you say otherwise.
 - **Streaming.** `@Sse()` turns an async generator into server-sent events, with an abort
   signal for a client that left and for shutdown.
 - **Pages.** `@Render('home')` makes a route a server-rendered page from a

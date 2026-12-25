@@ -183,7 +183,7 @@ mcp({
 | `allowedOrigins`, `allowedHosts` | the `Origin` and `Host` values the endpoint answers to |
 | `toJsonSchema` | JSON Schema for a schema library that does not make it itself |
 | `apiVersion` | the version of the API that the tools call, for routes with several |
-| `bodyLimit` | the largest request body the endpoint reads, in bytes. Default 1 MB; `false` for none. The app's own `bodyLimit` does not cover the endpoint |
+| `bodyLimit` | the largest request body the endpoint reads, in bytes. Default 1 MB; `false` for none. The app's own `bodyLimit` does not cover the endpoint, and it does cover the tool call: arguments over the limit of the route, 1 MiB by default, are a `413` for the model |
 
 **An endpoint that a browser can reach**, on localhost too, should have `allowedOrigins`.
 Without it, a page of another site that is open in the same browser can call the endpoint.
@@ -253,6 +253,8 @@ const message = await client.beta.messages.toolRunner({
 ## Limits
 
 - **Tools only.** MCP also has resources and prompts; `mcp()` does not serve them.
+- **No files.** The arguments are JSON, so a route with a file in its `body` schema refuses
+  every call of its tool.
 - **No session and no stream.** Each request to the endpoint is answered by itself, with
   JSON, so the app can run as several instances with no shared state. The server sends
   nothing on its own: no progress messages, no notice that the list of tools changed.

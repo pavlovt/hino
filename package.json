@@ -1,6 +1,6 @@
 {
   "name": "hinojs",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -67,6 +67,10 @@
     "./rate-limit": {
       "types": "./dist/rate-limit/index.d.ts",
       "import": "./dist/rate-limit/index.js"
+    },
+    "./upload": {
+      "types": "./dist/upload/index.d.ts",
+      "import": "./dist/upload/index.js"
     },
     "./openapi": {
       "types": "./dist/openapi/index.d.ts",
@@ -136,6 +140,7 @@
   "peerDependencies": {
     "@braceml/html": ">=0.8.0",
     "@electric-sql/pglite": ">=0.3.0",
+    "@fastify/busboy": "^3.2.7",
     "@hono/node-server": ">=1.13.0",
     "@hono/swagger-ui": ">=0.5.0",
     "@modelcontextprotocol/sdk": ">=1.32.0",
@@ -152,6 +157,7 @@
     "@biomejs/biome": "^2.6.11",
     "@braceml/html": "^0.8.1",
     "@electric-sql/pglite": "^0.6.4",
+    "@fastify/busboy": "^3.2.7",
     "@hono/node-server": "^2.1.13",
     "@hono/swagger-ui": "^0.6.4",
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -199,6 +205,9 @@
       "optional": true
     },
     "@hono/swagger-ui": {
+      "optional": true
+    },
+    "@fastify/busboy": {
       "optional": true
     },
     "bullmq": {

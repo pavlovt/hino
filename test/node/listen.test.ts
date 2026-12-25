@@ -1,3 +1,4 @@
+import type { Server } from 'node:http'
 import { expect, test } from 'vitest'
 import {
   Controller,
@@ -104,4 +105,17 @@ test('an open stream does not hold the shutdown for the whole timeout', async ()
   expect(state.ended).toBe(true)
   // The stream was closed, not cut: the client reads to its end without an error.
   while (!(await reader.read()).done) {}
+})
+
+test('requestTimeout is the time that a whole request may take', async () => {
+  const start = async (options: { requestTimeout?: number }) => {
+    const app = await createApp({ logger: false })
+    const listening = await listen(app, { port: 0, hostname: '127.0.0.1', signals: false, ...options })
+    const { requestTimeout } = listening.server as Server
+    await listening.close()
+    return requestTimeout
+  }
+  expect(await start({})).toBe(300_000)
+  expect(await start({ requestTimeout: 3_600_000 })).toBe(3_600_000)
+  expect(await start({ requestTimeout: 0 })).toBe(0)
 })

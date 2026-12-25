@@ -92,7 +92,9 @@ factories, replacements, and classes that must exist even though nothing injects
 | `forwardRef(() => OrderService)` | `inject.lazy(OrderService)`, which returns a getter |
 | `cookie-parser`, `request.cookies` | a `cookies` schema on the route, or `input.cookies` |
 | `@Res()`, `res.status(202).json(value)` | `return reply(202, value)`; with `responses` on the route each status has its schema |
-| the body parser's `limit` | `createApp({ bodyLimit })` and `@BodyLimit()` |
+| the body parser's `limit`, 100 kB by default | `createApp({ bodyLimit })` and `@BodyLimit()`, 1 MiB by default |
+| `FileInterceptor`, `@UploadedFile()`, `ParseFilePipe` | `z.file()` in the route's `body` schema: see [Uploads](uploads.md) |
+| multer's `diskStorage` | `uploadParts(c, limits)` from `hinojs/upload`, and a stream to wherever the file goes |
 
 ### The database
 

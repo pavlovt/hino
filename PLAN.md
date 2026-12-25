@@ -8,12 +8,12 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-25, at 0.30.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 is done; M28 to M36 are planned:
+Status on 2026-12-25, at 0.31.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 and M28 are done; M29 to M36 are planned:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
-0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18 and M28 to
+0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18 and M29 to
 M36: publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
 against Nest. The list is under "Open items from finished milestones".
 
@@ -58,6 +58,7 @@ The version follows the milestones:
 | 0.27.0 | `routeOf`, `guardUnknownPaths`, `mount`, `plainRoutes`, `gracefulShutdown` |
 | 0.28.0, 0.29.0 | `hinojs/brace-auth`, and routers in `mount` that are made at boot |
 | 0.30.0 | M27, and API keys in `hinojs/brace-auth` |
+| 0.31.0 | M28 |
 
 M21 has no version of its own.
 
@@ -2032,7 +2033,7 @@ What was decided while building it, and in two reviews:
   would see the proxy's address.
 - **Open:** Bun, Deno, Workers and HTTP/2 are not tried (M18).
 
-**M28. Safe uploads.** A form is read into memory whole (`parseBody` in
+**M28. Safe uploads. Done, 0.31.0.** A form is read into memory whole (`parseBody` in
 `src/http/schema.ts`), and `bodyLimit` has no default, so one large request can use up the
 memory of a default application.
 
@@ -2043,6 +2044,18 @@ memory of a default application.
   guide says so, and how to check the content.
 - **Large files:** a way to stream a part to its destination without holding it in memory.
 - A guide of its own for uploads.
+
+What was decided while building it, and in the review:
+
+- **The limit is Hino's own, not Hono's `bodyLimit`**, which collects a body without a length
+  up to the limit and so defeats streaming.
+- **Mounted routers have no limit**: Hino cannot know what they take.
+- **Files use the schema library's own rules**, such as `z.file()`; Hino adds none.
+- **`@fastify/busboy` parses the stream**: it is maintained and has limits built in.
+  `multipasta` refused a valid form in a test, and `busboy` has had no release since 2022.
+- **One text is not made a list**, though the schema says list: a `z.preprocess()` that splits
+  it looks the same in the JSON Schema.
+- **Open:** `uploadParts()` on Bun, Deno, Workers and HTTP/2 is not tried (M18).
 
 **M29. OpenTelemetry.** Hino has logs, request ids and an access log; it has no traces and no
 metrics. A plugin, `hinojs/otel`, on `@opentelemetry/api` only: the application brings the

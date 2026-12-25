@@ -44,7 +44,7 @@ export const HEADERS = createMetaKey<Array<[name: string, value: string]>>('head
 export const REDIRECT = createMetaKey<{ url: string; status: number }>('redirect')
 export const SSE = createMetaKey<true>('sse')
 export const RENDER = createMetaKey<string>('render')
-export const BODY_LIMIT = createMetaKey<number>('bodyLimit')
+export const BODY_LIMIT = createMetaKey<number | false>('bodyLimit')
 export const VERSION = createMetaKey<string | string[]>('version')
 export const CUSTOM = createMetaKey<Map<unknown, unknown>>('custom')
 
@@ -184,10 +184,10 @@ export function HttpCode(status: number): MethodDecorator {
 
 /**
  * The largest request body, in bytes, that a route or every route of a controller accepts. A
- * larger one is answered with `413`. A route value wins over a controller value, and both
- * over `createApp({ bodyLimit })`.
+ * larger one is answered with `413`. `false` is no limit. A route value wins over a controller
+ * value, and both over `createApp({ bodyLimit })`.
  */
-export function BodyLimit(bytes: number): ClassOrMethodDecorator {
+export function BodyLimit(bytes: number | false): ClassOrMethodDecorator {
   return classOrMethod((context) => update(context, BODY_LIMIT, () => bytes))
 }
 

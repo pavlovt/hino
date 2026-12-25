@@ -1,0 +1,426 @@
+// The default body limit, and a body without a length: counted as it is read, never collected.
+
+import { connect as connectHttp2, createServer as createHttp2Server } from 'node:http2'
+import { type AddressInfo, connect } from 'node:net'
+import { serve } from '@hono/node-server'
+import {
+  All,
+  BodyLimit,
+  type CanActivate,
+  Controller,
+  clientAddress,
+  createApp,
+  Delete,
+  Get,
+  type Input,
+  Post,
+  Sse,
+  Use,
+  UseGuards,
+} from 'hinojs'
+import { listen } from 'hinojs/node'
+import { rateLimit } from 'hinojs/rate-limit'
+import { type Context, Hono } from 'hono'
+import { afterEach, describe, expect, test } from 'vitest'
+import { z } from 'zod'
+
+type BodyInit = NonNullable<RequestInit['body']>
+
+const MiB = 1024 * 1024
+const note = { body: z.object({ text: z.string() }) }
+
+class Nobody implements CanActivate {
+  canActivate() {
+    return false
+  }
+}
+
+@Controller()
+class NoteController {
+  @Post('notes', note)
+  add({ body }: Input<typeof note>) {
+    return { length: body.text.length }
+  }
+
+  @Post('raw')
+  async raw(_input: Input, c: Context) {
+    return { length: (await c.req.arrayBuffer()).byteLength }
+  }
+
+  /** Reads the body as a form by itself: the error of the form parser is not what is answered. */
+  @Post('form')
+  async form(_input: Input, c: Context) {
+    try {
+      await c.req.formData()
+    } catch (cause) {
+      throw new Error('no form', { cause })
+    }
+  }
+
+  @Post('unread')
+  unread() {
+    return { ok: true }
+  }
+
+  @Post('open')
+  @BodyLimit(false)
+  async open(_input: Input, c: Context) {
+    return { length: (await c.req.arrayBuffer()).byteLength }
+  }
+
+  @Post('guarded')
+  @UseGuards(Nobody)
+  guarded() {}
+
+  @Post('address')
+  async address(_input: Input, c: Context) {
+    await c.req.text()
+    return { address: clientAddress(c) }
+  }
+
+  @Get('list')
+  list() {
+    return []
+  }
+
+  @Get('events')
+  @Sse()
+  async *events() {
+    yield 1
+  }
+
+  @Delete('notes')
+  remove() {}
+
+  @All('all')
+  all() {
+    return { ok: true }
+  }
+}
+
+/** A body that comes in pieces and has no length; `sent` says how much of it was asked for. */
+function stream(size: number, piece = 64 * 1024) {
+  const state = { sent: 0, cancelled: false }
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        if (state.sent >= size) return controller.close()
+        const bytes = new Uint8Array(Math.min(piece, size - state.sent)).fill(120)
+        state.sent += bytes.length
+        controller.enqueue(bytes)
+      },
+      cancel() {
+        state.cancelled = true
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  return { state, body }
+}
+const post = (path: string, body: BodyInit, headers: Record<string, string> = {}) =>
+  new Request(`http://localhost${path}`, { method: 'POST', body, headers, duplex: 'half' } as RequestInit)
+const json = { 'content-type': 'application/json' }
+const text = (length: number) => JSON.stringify({ text: 'x'.repeat(length) })
+
+const build = (options = {}) => createApp({ controllers: [NoteController], logger: false, ...options })
+
+describe('the default limit', () => {
+  test('is 1 MiB for the routes that take a body, and for no other', async () => {
+    const app = await build()
+    const limits = Object.fromEntries(
+      app.routes().map((route) => [`${route.method} ${route.path}`, route.bodyLimit]),
+    )
+    expect(limits).toMatchObject({
+      'POST /notes': MiB,
+      'POST /open': undefined,
+      'DELETE /notes': MiB,
+      'ALL /all': MiB,
+      'GET /list': undefined,
+      'GET /events': undefined,
+    })
+    expect((await app.request('/notes', { method: 'POST', body: text(1000), headers: json })).status).toBe(
+      201,
+    )
+    const refused = await app.request('/notes', { method: 'POST', body: text(MiB), headers: json })
+    expect(refused.status).toBe(413)
+    expect(await refused.json()).toMatchObject({ detail: 'The request body may be 1048576 bytes at most' })
+    expect((await app.request('/all')).status).toBe(200)
+    expect((await app.request('/open', { method: 'POST', body: text(2 * MiB) })).status).toBe(201)
+  })
+
+  test('`false` for the app is no limit, and a route can still have one', async () => {
+    @Controller('small')
+    class SmallController {
+      @Post()
+      @BodyLimit(10)
+      async add(_input: Input, c: Context) {
+        return { length: (await c.req.arrayBuffer()).byteLength }
+      }
+    }
+    const app = await build({ controllers: [NoteController, SmallController], bodyLimit: false })
+    expect((await app.request('/raw', { method: 'POST', body: text(2 * MiB) })).status).toBe(201)
+    expect((await app.request('/small', { method: 'POST', body: 'x'.repeat(10) })).status).toBe(201)
+    expect((await app.request('/small', { method: 'POST', body: 'x'.repeat(11) })).status).toBe(413)
+  })
+
+  test('a limit that is no number stops the boot', async () => {
+    await expect(build({ bodyLimit: Number(undefined) })).rejects.toThrow(
+      'hino: createApp({ bodyLimit }): a body limit is a number of bytes, or `false` for none, not NaN.',
+    )
+    @Controller()
+    class Wrong {
+      @Post()
+      @BodyLimit(-1)
+      add() {}
+    }
+    await expect(build({ controllers: [Wrong] })).rejects.toThrow('@BodyLimit() on Wrong.add')
+  })
+
+  test('a mounted router keeps the bodies it takes today', async () => {
+    const router = new Hono().post('/', async (c) => c.json((await c.req.arrayBuffer()).byteLength))
+    const app = await build({ mount: [{ path: 'plain', router, public: true }] })
+    expect(
+      await (await app.request('/plain', { method: 'POST', body: text(2 * MiB) })).json(),
+    ).toBeGreaterThan(2 * MiB)
+  })
+})
+
+describe('a body without Content-Length', () => {
+  test('is left at the limit, not collected', async () => {
+    const app = await build()
+    for (const path of ['/raw', '/notes', '/form']) {
+      const { state, body } = stream(50 * MiB)
+      const type = path === '/form' ? 'multipart/form-data; boundary=x' : 'application/json'
+      const response = await app.request(post(path, body, { 'content-type': type }))
+      expect([path, response.status]).toEqual([path, 413])
+      expect(state.sent).toBeLessThanOrEqual(MiB + 64 * 1024)
+      expect(state.cancelled).toBe(true)
+    }
+    const { body } = stream(MiB)
+    expect(await (await app.request(post('/raw', body))).json()).toEqual({ length: MiB })
+  })
+
+  test('is not read for a guard that refuses, nor for a handler that does not ask', async () => {
+    const app = await build()
+    for (const [path, status] of [
+      ['/guarded', 403],
+      ['/unread', 201],
+    ] as const) {
+      const { state, body } = stream(50 * MiB)
+      expect((await app.request(post(path, body))).status).toBe(status)
+      expect(state.sent).toBe(0)
+    }
+  })
+
+  test('a Content-Length that is no number, or that Transfer-Encoding overrules, is not believed', async () => {
+    const app = await build()
+    for (const headers of [
+      { 'content-length': '' },
+      { 'content-length': '-1' },
+      { 'content-length': '10, 10' },
+      { 'content-length': '10', 'transfer-encoding': 'chunked' },
+    ]) {
+      const { body } = stream(2 * MiB)
+      expect((await app.request(post('/raw', body, headers as Record<string, string>))).status).toBe(413)
+    }
+  })
+
+  test("the route's own middleware is behind the limit, and a rate limit in front of it", async () => {
+    let read = 0
+    /** As a check of a webhook's signature does, with an error of its own for what goes wrong. */
+    const signed = async (c: Context, next: () => Promise<void>) => {
+      try {
+        read = (await c.req.arrayBuffer()).byteLength
+      } catch (cause) {
+        throw new Error('no signature', { cause })
+      }
+      await next()
+    }
+    @Controller('hooks')
+    class HookController {
+      @Post()
+      @Use(signed)
+      @BodyLimit(100)
+      async hook(_input: Input, c: Context) {
+        return { length: (await c.req.text()).length }
+      }
+    }
+    for (const middleware of [[], [(_c: Context, next: () => Promise<void>) => next()]]) {
+      const app = await build({
+        controllers: [HookController],
+        plugins: [rateLimit({ limit: 3, window: 60_000, key: 'address' })],
+        middleware,
+      })
+      const from = { incoming: { socket: { remoteAddress: '192.0.2.1' } } }
+      const send = (request: Request) => app.request(request, undefined, from)
+      read = 0
+      const { body, state } = stream(MiB, 60)
+      expect((await send(post('/hooks', body))).status).toBe(413)
+      expect((await send(post('/hooks', 'x', { 'content-length': '101' }))).status).toBe(413)
+      expect([read, state.sent]).toEqual([0, 120])
+      expect(await (await send(post('/hooks', stream(100).body))).json()).toEqual({ length: 100 })
+      // The two that were refused were counted.
+      expect((await send(post('/hooks', 'x', { 'content-length': '101' }))).status).toBe(429)
+    }
+  })
+
+  test('a middleware that has read the body leaves it as it is', async () => {
+    const app = await build({
+      middleware: [
+        async (c: Context, next: () => Promise<void>) => {
+          await c.req.text()
+          await next()
+        },
+      ],
+    })
+    const response = await app.request(post('/notes', new Blob([text(5)]).stream(), json))
+    expect(await response.json()).toEqual({ length: 5 })
+  })
+})
+
+describe('over HTTP', () => {
+  let close: (() => Promise<void>) | undefined
+  afterEach(() => close?.())
+  const start = async () => {
+    const server = await listen(await build(), { port: 0, hostname: '127.0.0.1', signals: false })
+    close = () => server.close()
+    return server.port
+  }
+  /** Writes to a socket and collects what comes back until the server or the time ends it. */
+  const talk = (port: number, chunks: Array<string | Uint8Array>, ms = 500) =>
+    new Promise<string>((resolve) => {
+      let answer = ''
+      const socket = connect(port, '127.0.0.1', () => {
+        for (const chunk of chunks) socket.write(chunk)
+      })
+      const timer = setTimeout(() => socket.destroy(), ms)
+      socket.on('data', (data) => {
+        answer += data
+      })
+      socket.on('error', () => {})
+      socket.on('close', () => {
+        clearTimeout(timer)
+        resolve(answer)
+      })
+    })
+  const head = (path: string, ...headers: string[]) =>
+    [`POST ${path} HTTP/1.1`, 'Host: localhost', 'Content-Type: application/json', ...headers, '', ''].join(
+      '\r\n',
+    )
+
+  test('a chunked body is counted, and the client keeps its address', async () => {
+    const port = await start()
+    const url = `http://127.0.0.1:${port}`
+    const send = (path: string, body: BodyInit) =>
+      fetch(`${url}${path}`, { method: 'POST', body, headers: json, duplex: 'half' } as RequestInit)
+    expect(await (await send('/notes', new Blob([text(100)]).stream())).json()).toEqual({ length: 100 })
+    expect((await send('/raw', stream(MiB + 1).body)).status).toBe(413)
+    expect((await send('/raw', 'x'.repeat(MiB + 1))).status).toBe(413)
+    expect((await send('/unread', stream(1000).body)).status).toBe(201)
+    expect(await (await send('/address', stream(1000).body)).json()).toEqual({ address: '127.0.0.1' })
+  })
+
+  test('a Content-Length that lies gets no further than it says', async () => {
+    const port = await start()
+    // Shorter than the body: the server reads what was announced, and the rest is no request of its own.
+    const short = await talk(port, [head('/notes', 'Content-Length: 5'), text(200)])
+    expect(short).toMatch(/^HTTP\/1\.1 400 /)
+    // Longer than the limit: refused by the number, before anything of the body has come.
+    expect(await talk(port, [head('/notes', `Content-Length: ${50 * MiB}`)])).toMatch(/^HTTP\/1\.1 413 /)
+  })
+
+  test('HTTP/1 has no body without a length, and none gets past the limit without one', async () => {
+    const seen: number[] = []
+    const replaced: boolean[] = []
+    @Controller()
+    class RawController {
+      @Post('raw')
+      @BodyLimit(1000)
+      async raw(_input: Input, c: Context) {
+        replaced.push(c.req.raw !== c.get('request'))
+        const length = (await c.req.arrayBuffer()).byteLength
+        seen.push(length)
+        return { length }
+      }
+    }
+    // The limit puts a request of its own in the place of the server's when it counts.
+    const keep = (c: Context, next: () => Promise<void>) => {
+      c.set('request', c.req.raw)
+      return next()
+    }
+    const app = await build({ controllers: [RawController], middleware: [keep] })
+    const server = await listen(app, {
+      port: 0,
+      hostname: '127.0.0.1',
+      signals: false,
+    })
+    close = () => server.close()
+    const { port } = server
+
+    // What follows such a request is the next one on the connection, and no body of this one.
+    const next = `${head('/raw', 'Content-Length: 2')}ab`
+    const answers = await talk(port, [head('/raw') + next])
+    expect(answers.match(/\{"length":\d+\}/g)).toEqual(['{"length":0}', '{"length":2}'])
+    // Nothing is put around a body that cannot come.
+    expect(replaced).toEqual([false, false])
+    await talk(port, [head('/raw'), 'x'.repeat(5000)])
+    await talk(port, [head('/raw').replace('HTTP/1.1', 'HTTP/1.0'), 'x'.repeat(5000)])
+
+    const chunked = `1388\r\n${'x'.repeat(5000)}\r\n0\r\n\r\n`
+    for (const headers of [
+      ['Transfer-Encoding: chunked'],
+      ['TRANSFER-ENCODING: Chunked'],
+      ['Transfer-Encoding:\tchunked'],
+      ['Transfer-Encoding: gzip, chunked'],
+      ['Transfer-Encoding: gzip', 'Transfer-Encoding: chunked'],
+      ['Transfer-Encoding: identity'],
+      ['Transfer-Encoding:'],
+      ['Transfer-Encoding : chunked'],
+      ['Transfer-Encoding:', ' chunked'],
+      ['Connection: Transfer-Encoding', 'Transfer-Encoding: chunked'],
+      ['Content-Length: 5', 'Transfer-Encoding: chunked'],
+      ['Content-Length:', 'Transfer-Encoding: chunked'],
+      ['Content-Length: +5000'],
+      ['Content-Length: 5', 'Content-Length: 5000'],
+      ['Content-Length: 5000'],
+      ['X: y\nTransfer-Encoding: chunked'],
+      ['Upgrade: websocket', 'Connection: Upgrade', 'Transfer-Encoding: chunked'],
+    ]) {
+      await talk(port, [head('/raw', ...headers), chunked], 200)
+    }
+    expect(Math.max(...seen)).toBeLessThanOrEqual(1000)
+    // The plain one is refused as it should be.
+    const refused = await talk(port, [head('/raw', 'Transfer-Encoding: chunked'), chunked])
+    expect(refused).toMatch(/^HTTP\/1\.1 413 /)
+    expect(await talk(port, [head('/raw', 'Transfer-Encoding: chunked'), '2\r\nab\r\n0\r\n\r\n'])).toContain(
+      '{"length":2}',
+    )
+    expect(replaced.at(-1)).toBe(true)
+  })
+
+  test('HTTP/2 has bodies without a length, and they are counted', async () => {
+    const app = await build()
+    const server = serve({
+      fetch: app.fetch,
+      port: 0,
+      hostname: '127.0.0.1',
+      createServer: createHttp2Server,
+    })
+    await new Promise((resolve) => server.once('listening', resolve))
+    const client = connectHttp2(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)
+    close = async () => {
+      client.close()
+      await new Promise((resolve) => server.close(resolve))
+    }
+    const send = (size: number) =>
+      new Promise((resolve, reject) => {
+        const request = client.request({ ':method': 'POST', ':path': '/raw' })
+        request.on('response', (headers) => resolve(headers[':status']))
+        request.on('error', reject)
+        request.resume()
+        request.end(Buffer.alloc(size))
+      })
+    expect(await send(1000)).toBe(201)
+    expect(await send(2 * MiB)).toBe(413)
+  })
+})

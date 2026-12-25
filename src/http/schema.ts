@@ -16,7 +16,7 @@ export interface RouteSchemas {
   headers?: StandardSchemaV1
   /** The request's cookies, as an object of names and values. */
   cookies?: StandardSchemaV1
-  /** JSON body, or form fields when the request is a form. */
+  /** JSON body, or form fields when the request is a form. A file is a `File`: `z.file()`. */
   body?: StandardSchemaV1
   /** Shape of the returned value. The value is passed through it before it is sent. */
   response?: StandardSchemaV1
@@ -178,12 +178,62 @@ const FORM = /^(?:multipart\/form-data|application\/x-www-form-urlencoded)\b/i
 /** `application/json` and the types built on it, such as `application/merge-patch+json`. */
 const JSON_TYPE = /^application\/(?:[\w.-]+\+)?json\b/i
 
-async function bodyOf(c: Context): Promise<unknown> {
+/**
+ * The fields of a body schema that are lists. A form does not say it: a list with one file looks
+ * like a single file. The schema does, when its library makes JSON Schema.
+ */
+function listFields(schema: StandardSchemaV1): ReadonlySet<string> {
+  type Json = {
+    $ref?: string
+    type?: unknown
+    properties?: Record<string, Json>
+    $defs?: Record<string, Json>
+  }
+  const lists = new Set<string>()
+  try {
+    const { jsonSchema } = schema['~standard'] as { jsonSchema?: { input(options: object): Json } }
+    // Zod refuses a schema with a date in it unless it is told to pass over what it cannot say.
+    const json = jsonSchema?.input({
+      target: 'draft-2020-12',
+      libraryOptions: { unrepresentable: 'any' },
+    })
+    const resolve = (part?: Json) => (part?.$ref ? json?.$defs?.[part.$ref.replace('#/$defs/', '')] : part)
+    for (const [name, field] of Object.entries(resolve(json)?.properties ?? {})) {
+      if (resolve(field)?.type === 'array') lists.add(name)
+    }
+  } catch {
+    // No JSON Schema for this one: its fields stay as the form has them.
+  }
+  return lists
+}
+
+const isFile = (value: string | File) => typeof value === 'object'
+/** What a browser sends for a file input that was left empty: a file without a name and content. */
+const isEmptyInput = (value: string | File) =>
+  typeof value === 'object' && value.size === 0 && value.name === ''
+
+/**
+ * The fields of a form as a schema expects them: no empty file inputs, and a list of files as a
+ * list. One text stays a text: a schema may split it, or parse it, before it is a list, and the
+ * JSON Schema of such a field shows the list alone.
+ */
+async function formOf(c: Context, lists: ReadonlySet<string>): Promise<Record<string, unknown>> {
+  const fields: Record<string, unknown> = Object.create(null)
+  for (const [name, value] of Object.entries(await c.req.parseBody({ all: true }))) {
+    const given = (Array.isArray(value) ? value : [value]).filter((entry) => !isEmptyInput(entry))
+    // Hono makes a list of a field whose name ends with `[]`.
+    if (name.endsWith('[]') || (lists.has(name) && given.every(isFile))) fields[name] = given
+    else if (given.length > 0) fields[name] = given.length === 1 ? given[0] : given
+  }
+  return fields
+}
+
+async function bodyOf(c: Context, lists: () => ReadonlySet<string>): Promise<unknown> {
   const type = c.req.header('content-type')?.trim()
   if (type) {
     if (FORM.test(type)) {
       try {
-        return await c.req.parseBody({ all: true })
+        return await formOf(c, lists())
       } catch (cause) {
         // A multipart body without a boundary, or one that is cut short: the client's mistake.
         throw new BadRequestException('Request body is not a valid form', { cause })
@@ -209,6 +259,8 @@ async function bodyOf(c: Context): Promise<unknown> {
 export function compileInput(schemas: RouteSchemas): ((c: Context) => Promise<RouteInput>) | undefined {
   const { params, query, headers, cookies, body } = schemas
   if (!params && !query && !headers && !cookies && !body) return undefined
+  // Asked for with the first form: a route that only gets JSON does not need it.
+  let lists: ReadonlySet<string> | undefined
   return async (c) => {
     const input = new RouteInput(c)
     const issues: ValidationIssue[] = []
@@ -216,7 +268,8 @@ export function compileInput(schemas: RouteSchemas): ((c: Context) => Promise<Ro
     if (query) input._query = await check(query, queryOf(c), 'query', issues)
     if (headers) input._headers = await check(headers, c.req.header(), 'headers', issues)
     if (cookies) input._cookies = await check(cookies, getCookie(c), 'cookies', issues)
-    if (body) input._body = await check(body, await bodyOf(c), 'body', issues)
+    if (body)
+      input._body = await check(body, await bodyOf(c, () => (lists ??= listFields(body))), 'body', issues)
     if (issues.length > 0) throw new ValidationException(issues)
     return input
   }

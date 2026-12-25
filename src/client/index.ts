@@ -207,6 +207,7 @@ function formOf(body: unknown): FormData | URLSearchParams | undefined {
     for (const item of Array.isArray(value) ? value : [value]) {
       if (item === undefined || item === null) continue
       if (isBlob(item)) form.append(name, item)
+      else if (item instanceof Date) form.append(name, item.toISOString())
       else form.append(name, typeof item === 'object' ? JSON.stringify(item) : String(item))
     }
   }
