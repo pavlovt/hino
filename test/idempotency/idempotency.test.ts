@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { type IncomingHttpHeaders, request } from 'node:http'
 import { gzipSync } from 'node:zlib'
-import type { Context } from 'hono'
+import type { Context, MiddlewareHandler } from 'hono'
 import { compress } from 'hono/compress'
 import { cors } from 'hono/cors'
 import { requestId } from 'hono/request-id'
@@ -78,6 +78,20 @@ function closeGate(): () => void {
 }
 const until = async (condition: () => boolean) => {
   while (!condition()) await new Promise((resolve) => setTimeout(resolve, 1))
+}
+
+/**
+ * A timeout that the first request with a key runs into. Its repeats have time: on a slow machine
+ * they would else have a `504` of their own.
+ */
+function hurry(): MiddlewareHandler {
+  const seen = new Set<string | undefined>()
+  return (c, next) => {
+    const key = c.req.header('idempotency-key')
+    const first = !seen.has(key)
+    seen.add(key)
+    return timeout(first ? 50 : 10_000)(c, next)
+  }
 }
 
 const pay = { body: z.object({ amount: z.number() }) }
@@ -769,7 +783,7 @@ describe('a client that did not wait for the answer', () => {
     @Controller('hasty')
     class Hasty {
       @Post()
-      @Use(timeout(50))
+      @Use(hurry())
       @Idempotent()
       async run(input: Input, c: Context) {
         runs.push('hasty')
@@ -984,7 +998,7 @@ describe('a client that did not wait for the answer', () => {
       @Controller('one')
       class One {
         @Post('', { response: z.object({ id: z.number() }) })
-        @Use(timeout(50))
+        @Use(hurry())
         @Idempotent()
         @Header('x-from-decorator', 'yes')
         async run() {
@@ -992,7 +1006,7 @@ describe('a client that did not wait for the answer', () => {
           return { id: 1, secret: 2 }
         }
         @Post('fails')
-        @Use(timeout(50))
+        @Use(hurry())
         @Idempotent()
         fails() {
           throw new HttpException('No', 402)
@@ -1020,8 +1034,7 @@ describe('a client that did not wait for the answer', () => {
         expect((await ask()).status).toBe(504)
         open()
         slow = 0
-        await new Promise((resolve) => setTimeout(resolve, 100))
-        const again = await app.request(path, send(`${path}-${wait}`))
+        const again = await ended(() => app.request(path, send(`${path}-${wait}`)))
         expect(again.status).toBe(status)
         expect(again.headers.get('content-type')).toBe(type)
         expect(again.headers.get('content-encoding')).toBeNull()

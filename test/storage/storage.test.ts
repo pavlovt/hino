@@ -259,12 +259,16 @@ describe('diskStorage', () => {
       const root = await folder()
       const files = new Storage(diskStorage(root))
       await files.put('k', new Uint8Array(1_000_000))
-      const drop = async () => {
+      // Held until they are counted: the collector may come at any time.
+      const readers: ReadableStreamDefaultReader<Uint8Array>[] = []
+      const open = async () => {
         const reader = (await files.get('k'))!.stream.getReader()
         await reader.read()
+        readers.push(reader)
       }
-      for (let i = 0; i < 20; i++) await drop()
+      for (let i = 0; i < 20; i++) await open()
       expect(openFiles(root)).toBe(20)
+      readers.length = 0
       setFlagsFromString('--expose-gc')
       const collect = runInNewContext('gc') as () => void
       await vi.waitFor(() => {
