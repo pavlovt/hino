@@ -8,14 +8,16 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-23, at 0.24.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. 0.23.1 and 0.24.0 are the fixes and the
-additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what of them
-was left alone is under 0.24.0 in "Open items from finished milestones". Open: publishing to npm (nothing is
-published, and it waits for a go-ahead), a benchmark against Nest, and M18. The list is
-under "Open items from finished milestones".
+Status on 2026-12-25, at 0.29.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 to M36 are planned and not started:
+what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
+fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
+of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
+0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18 and M27 to
+M36: publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
+against Nest. The list is under "Open items from finished milestones".
 
-When each milestone was added, all on 2026-12-23 after M0 to M8:
+When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
 
 - M9 to M12: docs for coding agents, streaming, BraceML views, MCP.
 - M13 to M19: gaps found in a review of the code.
@@ -25,6 +27,7 @@ When each milestone was added, all on 2026-12-23 after M0 to M8:
   repository layer for Drizzle.
 - M24 and M25: `hino/auth` (who the caller is) and `hino/better-auth`.
 - M26: database additions (concurrency, writes by filter, batches).
+- M27 to M36, on 2026-12-25: gaps found in a comparison with other frameworks.
 
 The version follows the milestones:
 
@@ -50,6 +53,10 @@ The version follows the milestones:
 | 0.21.1, 0.21.2, 0.22.0 | Fixes from a review, a security review and an audit of the whole project |
 | 0.23.0 | M26 |
 | 0.23.1, 0.24.0 | Fixes and additions from a second audit and a review of the whole project |
+| 0.25.0 | `renderProblem`, found while moving brace-cms onto Hino |
+| 0.26.0 | The package is `hinojs`, the starter `create-hinojs` |
+| 0.27.0 | `routeOf`, `guardUnknownPaths`, `mount`, `plainRoutes`, `gracefulShutdown` |
+| 0.28.0, 0.29.0 | `hinojs/brace-auth`, and routers in `mount` that are made at boot |
 
 M21 has no version of its own.
 
@@ -181,7 +188,8 @@ Three later milestones come close to this list without changing it. Injectable m
 (M13) does the work of an interceptor but is Hono middleware, not a new kind of class. The
 starter (M19) is a template to copy, not a generator. Other runtimes (M18) are after v1.
 The database guide (M21) shows Drizzle as one provider and adds no code to `src/`, so
-"ORM" stays on the list.
+"ORM" stays on the list. Two things on the list are planned since 2026-12-25: OpenTelemetry
+(M29) and WebSockets (M33).
 
 ## Architecture
 
@@ -1986,6 +1994,118 @@ Not planned, in addition to M23's list: callbacks on writes, validation in the l
 route's contract validates), rows that know what changed in them, and writes of nested
 relations in one call. A transaction does the last one.
 
+M27 to M36 were added on 2026-12-25, from a comparison of Hino at 0.29.0 with the
+documentation of NestJS, AdonisJS and Fastify, done twice and independently. The HTTP core
+holds up; what is missing is around it. Their numbers are their order. None of them holds
+back the first release on npm. The designs below are proposals: each milestone starts by
+settling its own. Every one brings its guide, an example and tests, as M9 and M20 ask, and
+what it needs from a library is an optional peer dependency behind a subpath.
+
+**M27. Rate limiting, and the caller's address.** Hono has no rate limiter, and Hino has
+nothing that knows the client's address behind a proxy.
+
+- **The address first:** an option that names the trusted proxies, and one function that
+  gives the client's address. Without the option `X-Forwarded-For` is ignored, because
+  anyone can send it.
+- **The limiter:** a plugin with a default limit, and a decorator for a controller or a
+  route that sets another or none. The key is the address, or a function of the context, so
+  a signed-in caller can be counted by `userKey()`.
+- **Stores:** memory, and Redis through the client the app already has (M17). The memory
+  store with several instances is warned about in the way the lock is.
+- **The answer:** 429 as problem+json with `Retry-After`, and the `RateLimit` headers. The
+  OpenAPI document lists the 429.
+- **To settle:** what happens when Redis is down (let through, or refuse), and whether the
+  limiter runs before the guards, which an address needs, or after, which a user needs.
+
+**M28. Safe uploads.** A form is read into memory whole (`parseBody` in
+`src/http/schema.ts`), and `bodyLimit` has no default, so one large request can use up the
+memory of a default application.
+
+- **A default `bodyLimit`**, with `false` for none. This changes what an application on the
+  defaults accepts, so the changelog says it first.
+- **Rules for a file:** its size and its type in the route's schema, a 400 with the field's
+  name, and the same rules in the OpenAPI document. The type a client sends is a claim: the
+  guide says so, and how to check the content.
+- **Large files:** a way to stream a part to its destination without holding it in memory.
+- A guide of its own for uploads.
+
+**M29. OpenTelemetry.** Hino has logs, request ids and an access log; it has no traces and no
+metrics. A plugin, `hinojs/otel`, on `@opentelemetry/api` only: the application brings the
+SDK and the exporter.
+
+- A span for a request, named by the route's pattern and not by its path, for a job of a
+  queue, a cron run and an event listener.
+- The trace goes with a job from the producer to the consumer, and `traceparent` is read
+  from a request.
+- Request duration and count, and job duration and failures, as metrics.
+- The trace id in each log line.
+- Without the plugin it costs nothing (see "Performance rules").
+
+**M30. Cache.** `cache()` from `hono/cache` does nothing on Node, and there is no cache for a
+service either.
+
+- `inject(Cache)` with `get`, `set`, `delete` and `getOrSet`, each entry with a lifetime.
+  `getOrSet` runs its function once for callers that ask at the same time.
+- Stores: memory with a limit on its size, and Redis. Dropping an entry in every instance
+  uses `broadcast` (M17).
+- Tags, so that a write can drop what depends on it.
+- Caching a route's response is a second step, and only for a route that says so: a response
+  that depends on the caller must never reach another one.
+
+**M31. Locks and idempotency keys.**
+
+- **A lock for any service.** Today's `LockAdapter` is made for a cron tick: it is never
+  given back. A general one needs an owner's token, a release that only the owner can do,
+  and an extension for long work. `@Cron` keeps what it has.
+- **Idempotency keys:** a decorator for a route that reads `Idempotency-Key`. The first
+  request's response is kept and given again to a repeat; a repeat while the first still
+  runs is a 409; the same key with another body is a 422. Keys belong to the caller.
+
+**M32. Outbox and webhooks.**
+
+- **Outbox:** a job or an event written in the same Drizzle transaction as the data, and sent
+  after the commit. It closes the gap in which the data is saved and the job is lost.
+  Delivery is at least once, so the guide sends the reader to idempotent consumers.
+- **Webhooks received:** the raw body next to the validated one, and a guard that checks an
+  HMAC signature and its time. Today a route has to give up its `body` schema for this.
+
+**M33. WebSockets.** Server-sent events cover one direction (M10). This is for both.
+
+- A route that upgrades, with the same guards, `params` and `query` schemas as any other, and
+  a schema for the messages of each direction. The typed client knows them.
+- Rooms, and sending to a room across instances through Redis.
+- `close()` ends the open sockets within the grace period.
+- The origin is checked, because a browser does not apply CORS to a WebSocket.
+- **First a probe:** which WebSocket support works with Hono 5 and `@hono/node-server` 2. None
+  has been tried with Hino.
+
+**M34. File storage.** One interface to put, get, delete and sign a URL, with adapters for the
+local disk and S3-compatible stores, and one in memory for tests. It takes the streams of
+M28. An upload straight from the browser to the store is a signed URL.
+
+**M35. Tasks from the command line.** A seed or a backfill needs the container without the
+server. A documented way to boot the app without `listen`, run one function with `inject()`
+and close it, with an example; then named commands with typed arguments, and a console with
+the app's services at hand. Not a code generator: the starter (M19) stays the answer there.
+
+**M36. Smaller additions.** Each is a change of its own, in any order:
+
+- **Mail:** a mailer that sends through a queue, an adapter for SMTP, and one that keeps the
+  mails for a test.
+- **Translations:** the caller's language from the request, messages with typed keys, and
+  validation messages in that language. `hono/language` exists and has not been tried.
+- **Permissions:** `@Permission()` for rules finer than roles (named in M24).
+- **Authenticators:** `firstOf(a, b)` and keys from a JWKS URL (named in M24).
+- **Log redaction**, signed cursors, and Dependabot with `pnpm audit` in CI (from the audit).
+- **MCP resources and prompts**; `hinojs/mcp` serves tools only.
+- **Streams:** a replay of missed events by `Last-Event-ID`.
+- **Tests with a database:** factories, and assertions on rows.
+- **The repository layer on MySQL and SQLite**, not before Drizzle 1.0 is released.
+
+Still not planned after this comparison: GraphQL, transports for microservices (Kafka, NATS,
+gRPC), CQRS, durable workflows, modules, pipes and parameter decorators. Each is large, or
+Hino has another way for it, and none was needed by an application so far.
+
 ### Open items from finished milestones
 
 - `bench/` compares Hino with plain Hono only; the comparison with Nest is missing.
@@ -2027,7 +2147,13 @@ tested on the version applications use.
 8. **M24** (`hino/auth`) and **M25** (`hino/better-auth`), done. M25's probe was done
    before M24, so M24's key was written knowing the session's type.
 9. **M26** (database additions), done.
-10. **M18** after v1.
+10. **M27** (rate limiting) and **M28** (uploads): safety that a public API needs, and M28
+    changes a default, which is cheaper before v1.
+11. **M29** (OpenTelemetry) and **M30** (cache).
+12. **M31** (locks, idempotency) before **M32** (outbox, webhooks), whose consumers need it.
+13. **M33** (WebSockets), after its probe. **M34** (storage) needs M28's streams.
+14. **M35** (tasks) and the parts of **M36**, when an application asks.
+15. **M18** after v1.
 
 ## Performance rules
 
@@ -2095,3 +2221,20 @@ tested on the version applications use.
   work on a queue). The result must type-check, pass its tests and use nothing from Nest.
   Each failure becomes an example, a wrong and right pair or a better error message.
 - **Benchmark:** `pnpm bench` prints the comparison table; result recorded in the README.
+- **Rate limiting (M27):** the request over the limit is a 429 with `Retry-After`; two apps on
+  one store share the count; a forged `X-Forwarded-For` changes nothing without a trusted
+  proxy.
+- **Uploads (M28):** a body over the default limit is a 413; a file too large or of another
+  type is a 400 that names its field; memory stays flat while a large file is streamed.
+- **OpenTelemetry (M29):** with an exporter in memory, a request that adds a job gives one
+  trace with both spans; `pnpm bench` shows no cost without the plugin.
+- **Cache (M30):** many callers of one key run the function once; an entry ends with its
+  lifetime; a tag drops its entries in two apps.
+- **Locks and idempotency (M31):** only the owner releases a lock; two equal requests at the
+  same time run the handler once; two callers with the same key do not meet.
+- **Outbox and webhooks (M32):** a transaction rolled back sends nothing; a crash between the
+  commit and the sending loses nothing; a wrong or old signature is refused.
+- **WebSockets (M33):** a guarded socket without credentials is refused before the upgrade; an
+  invalid message does not reach the handler; `close()` ends open sockets.
+- **Storage (M34):** one set of tests passes on every adapter.
+- **Tasks (M35):** a task runs with the app's services, and the process ends by itself.
