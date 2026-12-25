@@ -200,7 +200,8 @@ class AccountController {
 
 `@Roles('admin')` on a route or a controller records what is needed, and `RolesGuard`
 compares it with what the `roles` option returns for the caller. One role in common is
-enough.
+enough. `roles` returns an array; anything else, such as a claim that is one text, is a `500`
+with the reason in the log, and nobody passes.
 
 | The caller | Answer |
 |---|---|

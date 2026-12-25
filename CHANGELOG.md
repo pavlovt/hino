@@ -2,6 +2,16 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.37.1
+
+Fixed, a security fix for applications whose `roles` option returns a claim of a token as it is:
+
+- `RolesGuard` compared `@Roles('admin')` with a text by looking for it anywhere in the text. A
+  token with the claim `"roles": "not-admin-at-all"` passed, where the application expected a list
+  and wrote `roles: (claims) => claims.roles`. What is not an array is now a `500` with a log line
+  that says what to write. An application whose claim is one text writes
+  `roles: (claims) => [claims.role]`.
+
 ## 0.37.0
 
 WebSockets.

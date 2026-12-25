@@ -50,6 +50,14 @@ const build = (options: Partial<Parameters<typeof jwtAuth<Claims>>[0]> = {}) =>
     requireGuards: true,
   })
 
+test.each(['not-admin-at-all', 'admin', undefined, { admin: true }])(
+  'a claim that is no list of roles, %j, gives no role',
+  async (role) => {
+    const app = await build({ roles: (claims) => claims.role as never })
+    expect((await app.request('/reports', bearer(await token({ role: role as never })))).status).toBe(500)
+  },
+)
+
 test('a token in the Authorization header is the caller, and its claims are the roles', async () => {
   const app = await build()
 

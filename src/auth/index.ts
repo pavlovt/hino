@@ -130,7 +130,9 @@ export class RolesGuard implements CanActivate {
     if (!needed) return true
     const caller = await this.#auth.require(context.c)
     if (!this.#roles) throw new Error(NO_ROLES)
-    const has = this.#roles(caller)
+    const has: unknown = this.#roles(caller)
+    // The types cannot know what a token holds, and a text would match any part of itself.
+    if (!Array.isArray(has)) throw new Error(ROLES_NO_LIST)
     return needed.some((role) => has.includes(role))
   }
 }
@@ -138,6 +140,11 @@ export class RolesGuard implements CanActivate {
 const NO_ROLES =
   'hinojs/auth: RolesGuard is used, but nothing says which roles a caller has. Give `roles` to ' +
   'auth() or jwtAuth(), for example `roles: (caller) => caller.roles`.'
+
+const ROLES_NO_LIST =
+  'hinojs/auth: `roles` has to return an array of the names of roles, and returned something else. A claim ' +
+  'that is one text needs a list around it, `roles: (claims) => [claims.role]`, and one with several names ' +
+  "in a text has to be split, `claims.scope.split(' ')`."
 
 export interface AuthOptions<T> {
   /**
