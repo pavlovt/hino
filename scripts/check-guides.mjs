@@ -29,6 +29,7 @@ const MODULES = [
   { from: 'hinojs' },
   { from: 'hinojs/node' },
   { from: 'hinojs/testing', except: ['connect'] },
+  { from: 'hinojs/tasks' },
   { from: 'hinojs/schedule' },
   { from: 'hinojs/events' },
   { from: 'hinojs/queue' },

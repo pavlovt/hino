@@ -67,6 +67,7 @@ describe('create-hinojs', () => {
       'greeting.service.ts',
       'hello.controller.ts',
       'main.ts',
+      'task.ts',
     ])
     const manifest = await json(join(project, 'package.json'))
     const { version } = await json(join(root, 'package.json'))

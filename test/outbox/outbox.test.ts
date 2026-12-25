@@ -1133,3 +1133,20 @@ test('the data and the message are one: an own id, and a query on the table', as
   expect(JSON.parse(row!.options)).toEqual({ attempts: 3, backoff: 20, delay: 50 })
   expect(await db.$count(orders, sql`true`)).toBe(1)
 })
+
+test('an app that does not serve writes, and leaves the sending to the one that does', async () => {
+  const { app, queue } = await start({ serve: false })
+  const heard: string[] = []
+  app.get(EventBus).on(Placed, ({ sku }) => void heard.push(sku))
+  const outboxService = app.get(Outbox)
+  await app.get(Shop).transaction(async () => {
+    await outboxService.add(Mails, { sku: 'a' })
+    await outboxService.emit(Placed, { sku: 'a' })
+  })
+  // Long enough for a relay that was woken. On a slow machine this can only miss a fault.
+  await pause(200)
+  await app.close()
+  expect(await rows()).toHaveLength(2)
+  expect(queue.added).toHaveLength(0)
+  expect(heard).toEqual([])
+})

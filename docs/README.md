@@ -24,6 +24,7 @@ for a coding agent.
 - [File storage](storage.md)
 - [Guards and access rules](guards.md)
 - [Webhooks received](webhooks.md)
+- [Tasks from the command line](tasks.md)
 - [Authentication: who the caller is](auth.md)
 - [Sign-in with better-auth](better-auth.md)
 - [Sign-in with brace-auth](brace-auth.md)

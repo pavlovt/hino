@@ -2,6 +2,24 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.38.0
+
+Tasks from the command line.
+
+Added:
+
+- `hinojs/tasks`: `runTask()` runs one function with the app's services and without the server,
+  and `runCommands()` runs named commands with options, positionals and `--help`. A command's
+  schema takes exactly the names that the command declares, which the compiler and the command line
+  both check. A failed task or a failed close ends with an exit code that is not 0. SIGINT and
+  SIGTERM abort the task's `signal`, and a second one ends the process at once. `consoleCommand` is
+  a console with the app's services, and `runCommand()` runs a command in a test. Guide:
+  `docs/tasks.md`.
+- `createApp({ serve: false })` and `app.serving`, for a process beside the one that serves: no job
+  is consumed, no schedule runs, the outbox writes and does not send, and `listen()` refuses the
+  app. A plugin's `start` is not called.
+- The starter has `src/task.ts` and a `task` script.
+
 ## 0.37.1
 
 Fixed, a security fix for applications whose `roles` option returns a claim of a token as it is:

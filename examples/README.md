@@ -54,6 +54,7 @@ npx tsx examples/controllers/main.ts
 | know the client's address behind a proxy                             | [rate-limiting](rate-limiting/app.ts)               |
 | let a client send a payment again without paying twice               | [idempotency](idempotency/app.ts)                   |
 | take a signed webhook from another service                           | [webhooks](webhooks/app.ts)                         |
+| run a seed, a script or a console with the app's services            | [tasks](tasks/app.ts)                               |
 | answer with an error                                                 | [errors](errors/app.ts)                             |
 | turn my own error classes into HTTP errors (Nest's exception filter) | [errors](errors/app.ts)                             |
 | read and check environment variables                                 | [config](config/app.ts)                             |
@@ -97,7 +98,7 @@ What each one shows, and what it needs to start, is in the guide
 
 `auth-jwt`, `basic-api`, `better-auth`, `cache`, `client`, `config`, `controllers`, `dependency-injection`,
 `drizzle`, `errors`, `events`, `guards`, `idempotency`, `instances`, `jobs`, `lifecycle`, `locks`, `mcp`, `middleware`, `openapi`, `opentelemetry`, `outbox`, `plugin`,
-`queues`, `rate-limiting`, `repository`, `site`, `storage`, `streaming`, `testing`, `uploads`, `validation`, `versioning`, `webhooks`, `websockets`.
+`queues`, `rate-limiting`, `repository`, `site`, `storage`, `streaming`, `tasks`, `testing`, `uploads`, `validation`, `versioning`, `webhooks`, `websockets`.
 
 `opentelemetry` has a `telemetry.ts` that starts the SDK, and needs two more packages,
 `@opentelemetry/api` and `@opentelemetry/sdk-node`.

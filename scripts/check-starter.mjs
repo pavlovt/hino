@@ -81,6 +81,7 @@ await run('install', 'pnpm', ['install'], project)
 await run('typecheck', 'pnpm', ['typecheck'], project)
 await run('test', 'pnpm', ['test'], project)
 await run('build', 'pnpm', ['build'], project)
+await run('run a task', 'pnpm', ['task', 'hello', '--name', 'Ada'], project)
 
 // The built app, as `start` runs it.
 const port = 3000 + Math.floor(Math.random() * 2000)

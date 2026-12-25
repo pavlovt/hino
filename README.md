@@ -106,6 +106,9 @@ const response = await app.request('/users/1') // no server needed
 - **File storage.** `inject(Storage)` keeps files on the disk, in an S3-compatible store or in
   memory for tests, streams them in and out, and signs URLs with which a browser uploads and
   downloads straight from the store.
+- **Tasks from the command line.** `runCommands()` runs a seed or a backfill with your services
+  and without the server, with typed arguments and a console. Nothing consumes jobs or runs
+  schedules beside production.
 - **Streaming.** `@Sse()` turns an async generator into server-sent events, with an abort
   signal for a client that left and for shutdown.
 - **WebSockets.** `@Socket()` is a route of a controller, behind the same guards, with a schema

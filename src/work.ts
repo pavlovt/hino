@@ -7,8 +7,8 @@ import type { Logger } from './logger.js'
 export interface Work {
   /**
    * What it is: `queue.add` (a job is stored), `queue.job` (a consumer runs one),
-   * `schedule.run`, `event.listener`, `event.emit` (an event is written to the outbox) or
-   * `socket.message`. More may come.
+   * `schedule.run`, `event.listener`, `event.emit` (an event is written to the outbox),
+   * `socket.message` or `task` (a task of `hinojs/tasks`). More may come.
    */
   readonly kind: string
   /**

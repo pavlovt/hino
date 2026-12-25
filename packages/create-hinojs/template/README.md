@@ -10,10 +10,12 @@ dependency injection, validation and lifecycle to a [Hono](https://hono.dev) app
 | `dev`       | starts the server on http://localhost:3000 and restarts it on a change |
 | `test`      | runs the tests once                                                    |
 | `typecheck` | checks the types, without output                                       |
+| `task`      | runs a command of `src/task.ts` without the server: `pnpm task hello`  |
 | `build`     | compiles `src` to JavaScript in `dist`                                 |
 | `start`     | runs the built app: `node dist/main.js`                                |
 
-Run them with your package manager: `pnpm dev`, `npm run dev`.
+Run them with your package manager: `pnpm dev`, `npm run dev`. npm takes flags for itself, so give
+it a command's arguments after `--`: `npm run task -- hello --name Ada`.
 
 Try it: `GET http://localhost:3000/hello/Ada` answers `{"message":"Hello, Ada"}`, and
 `GET /health` says whether the app is up. `PORT` changes the port.

@@ -81,6 +81,7 @@ factories, replacements, and classes that must exist even though nothing injects
 | `redlock`, `nestjs-redlock`, `@Redlock()` | `inject(Locks).run(name, work)` and the `locks()` plugin: see [Locks](locks.md) |
 | an interceptor that keeps responses by `Idempotency-Key` | `@Idempotent()` and the `idempotency()` plugin: see [Idempotency keys](idempotency.md) |
 | `rawBody: true` of `NestFactory.create`, and a guard that checks a signature | `webhookSignature()` from `hinojs/webhooks`; `rawBody(c)` and `@Use(keepRawBody)` for the bytes: see [Webhooks received](webhooks.md) |
+| `createApplicationContext()`, nest-commander, the REPL | `runTask()`, `runCommands()` and `consoleCommand` from `hinojs/tasks` ([Tasks](tasks.md)) |
 | `nestjs-otel`, `@opentelemetry/instrumentation-nestjs-core` | the `otel()` plugin of `hinojs/otel`; the SDK is set up as before: see [OpenTelemetry](opentelemetry.md) |
 | Interceptors | middleware with `@Use()`: a Hono function, or a class with `use(c, next)` that can `inject()` |
 | `ClassSerializerInterceptor` | the route's `response` schema |
@@ -142,3 +143,6 @@ body.
 
 Modules, dynamic modules, pipes, interceptors, exception-filter classes, parameter
 decorators, gateway classes, Socket.IO, microservice transports and the CLI are not part of Hino.
+
+What `NestFactory.createApplicationContext()` and nest-commander do, `runTask()` and
+`runCommands()` of [`hinojs/tasks`](tasks.md) do.

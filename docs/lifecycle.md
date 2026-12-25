@@ -100,6 +100,12 @@ A request that arrives on a kept-alive connection at the very moment the server 
 still be cut off; clients should retry idempotent requests. This is true of every HTTP
 server.
 
+## Without a server
+
+A seed, a script or a console boots the same app with `serve: false`: hooks run as above, and no
+plugin's `start` is called, so no job is consumed and no schedule runs. `runTask()` of
+`hinojs/tasks` does it and closes the app ([Tasks from the command line](tasks.md)).
+
 ## Health
 
 ```ts

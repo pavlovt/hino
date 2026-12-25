@@ -336,7 +336,16 @@ export class Queues {
   }
 
   /** @internal Stops consumers, waits for running jobs, then closes the adapter. */
-  async _stop(): Promise<void> {
+  async _stop(lost?: Logger): Promise<void> {
+    // In a process that consumes nothing, jobs in memory end with it.
+    const waiting = this.#adapter instanceof MemoryQueueAdapter ? this.#adapter._waiting() : 0
+    if (lost && waiting > 0) {
+      lost.warn(
+        'Jobs were added to the queue in memory of a process that does not serve: they are lost. Give ' +
+          'queues() an adapter that the serving app shares, such as bullmq().',
+        { jobs: waiting },
+      )
+    }
     const stops = this.#stops
     this.#stops = []
     try {
@@ -435,6 +444,13 @@ export class MemoryQueueAdapter implements QueueAdapter {
   idle(): Promise<void> {
     if (this.#isIdle()) return Promise.resolve()
     return new Promise((resolve) => this.#idle.push(resolve))
+  }
+
+  /** @internal Every job that waits for a consumer or for its delay. */
+  _waiting(): number {
+    let jobs = this.#timers.size
+    for (const state of this.#queues.values()) jobs += state.waiting.length
+    return jobs
   }
 
   /** Jobs waiting for a consumer or a delay, per queue. */
@@ -537,6 +553,6 @@ export function queues(options: QueuesOptions = {}): Plugin {
       service._collect(app)
     },
     start: (app) => services.get(app)?._start(),
-    stop: (app) => services.get(app)?._stop(),
+    stop: (app) => services.get(app)?._stop(app.serving ? undefined : app.logger),
   }
 }

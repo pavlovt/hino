@@ -162,6 +162,12 @@ function connectionsOf(server: ClosableServer): Set<Connection> {
  * app with `@Socket()` routes takes WebSockets too, and needs the `ws` package.
  */
 export async function listen(app: App, options: ListenOptions = {}): Promise<Listening> {
+  if (!app.serving) {
+    throw new Error(
+      'hino: listen() for an app that was made with `serve: false`: its consumers and schedules never ' +
+        'started. Make the app that serves without it.',
+    )
+  }
   // Only for an app with sockets: without them there is nothing to wait for or to install.
   const sockets = app._sockets && (await websocket(app))
   return start(app, options, sockets)

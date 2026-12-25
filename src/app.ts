@@ -133,7 +133,7 @@ export interface Plugin {
   logFields?(): LogFields | undefined
   /** Runs once all singletons exist and routes are registered, before bootstrap hooks. */
   setup?(app: App): void | Promise<void>
-  /** Runs after bootstrap hooks: start timers and consumers here. */
+  /** Runs after bootstrap hooks: start timers and consumers here. Not called with `serve: false`. */
   start?(app: App): void | Promise<void>
   /**
    * Runs when the app closes, once its open streams and sockets have ended and before the shutdown hooks:
@@ -163,6 +163,13 @@ export interface AppOptions {
    */
   renderProblem?: ProblemRenderer
   plugins?: Plugin[]
+  /**
+   * `false` for a process that does not serve the app, such as a task or a script: the plugins'
+   * `start` is not called, so no job is consumed, no schedule runs, the outbox does not send and
+   * nothing is heard from other instances. Adding jobs, `emit`, `broadcast` and writing to the
+   * outbox work. `listen()` refuses such an app. `runTask()` of `hinojs/tasks` sets it.
+   */
+  serve?: boolean
   /** Path prefix for all controller routes. */
   prefix?: string
   /** Register onto an existing Hono instance instead of a new one. */
@@ -315,6 +322,10 @@ export class App {
   readonly versioning: Versioning | undefined
   /** @internal What the plugins run around work outside a request, or `undefined` when none does. */
   readonly _aroundWork: AroundWork | undefined
+  /** @internal Set by `createApp` before any plugin runs. */
+  _serving = true
+  /** @internal A drain, a plugin's `stop` or a shutdown hook failed. `close()` only logs it. */
+  _closeFailed = false
   /** @internal The sockets of the app: set by the `sockets()` plugin when a route has one. */
   _sockets: SocketsHost | undefined
   /** @internal The app's `validateResponses` option. */
@@ -423,6 +434,11 @@ export class App {
     return !this.#readVersion || version === undefined || version === this.#readVersion(c)
   }
 
+  /** False when the app was made with `serve: false`: nothing of it starts by itself. */
+  get serving(): boolean {
+    return this._serving
+  }
+
   /** Returns a singleton or transient provider. */
   get<T>(token: InjectionToken<T>): T {
     return this.container.resolve(token)
@@ -495,6 +511,7 @@ export class App {
       try {
         await drain()
       } catch (error) {
+        this._closeFailed = true
         this.logger.error('Waiting for running requests failed', { error })
       }
     })
@@ -503,6 +520,7 @@ export class App {
       try {
         await plugin.stop?.(this)
       } catch (error) {
+        this._closeFailed = true
         this.logger.error(`Plugin ${plugin.name} failed to stop`, { error })
       }
     }
@@ -511,6 +529,7 @@ export class App {
       try {
         await (instance as Hooks).onApplicationShutdown?.(signal)
       } catch (error) {
+        this._closeFailed = true
         this.logger.error(`${nameOf(instance as object)}.onApplicationShutdown failed`, { error })
       }
     }
@@ -653,6 +672,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   const streams = new Streams()
   const { versioning } = options
   const app = new App(hono, container, logger, plugins, streams, options.streamGrace ?? 2_000, versioning)
+  app._serving = options.serve !== false
 
   container.register({ provide: Logger, useValue: logger })
   container.register({ provide: App, useValue: app })
@@ -1034,7 +1054,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     for (const instance of [...container.instances()]) {
       if (instance !== app) await (instance as Hooks).onApplicationBootstrap?.()
     }
-    for (const plugin of plugins) await plugin.start?.(app)
+    if (app.serving) for (const plugin of plugins) await plugin.start?.(app)
     // The same for what the boot does not see: a provider that nothing listed, and that only a
     // request-scoped provider or a lazy `inject` reaches, is created with the first request.
     const warned = new Set<Class>()

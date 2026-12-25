@@ -48,6 +48,8 @@ interface Link extends OutboxOptions {
   enlist: Enlist
   /** Writes the messages of one transaction, right before it commits. */
   write: (tx: Db<any>, rows: NewMessage[]) => Promise<void>
+  /** False in a process that does not serve: it writes and does not send. */
+  serving: boolean
 }
 
 type NewMessage = OutboxTable['$inferInsert']
@@ -207,7 +209,8 @@ export class Outbox {
     // The promise itself, and no other one made from it, which nobody would catch.
     return enlist(async () => {
       const { result, row } = await prepare(link)
-      if (row && !this.held) service.afterCommit(() => relay.wake(kind))
+      // A process that does not serve leaves what it wrote to the one that does.
+      if (row && !this.held && link.serving) service.afterCommit(() => relay.wake(kind))
       return row ? { result, row } : { result }
     }, write)
   }
@@ -261,7 +264,8 @@ export class Outbox {
       }
     }
     const { logger, _aroundWork: around } = app
-    this.#link = { database, table, service, queues, bus, around, logger, relay, enlist, write }
+    const { serving } = app
+    this.#link = { database, table, service, queues, bus, around, logger, relay, enlist, write, serving }
     app._beforeStop(() => relay.drain())
   }
 

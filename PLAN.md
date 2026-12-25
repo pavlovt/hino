@@ -8,12 +8,12 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-25, at 0.37.1: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 to M34 are done; M35 and M36 are planned:
+Status on 2026-12-25, at 0.38.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 to M35 are done; M36 is planned:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
-0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18, M35
+0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18
 and M36: publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
 against Nest. The list is under "Open items from finished milestones".
 
@@ -65,6 +65,7 @@ The version follows the milestones:
 | 0.35.0 | M34 |
 | 0.36.0 | M32 |
 | 0.37.0 | M33 |
+| 0.38.0 | M35 |
 
 M21 has no version of its own.
 
@@ -2198,10 +2199,19 @@ What was decided while building it, and in the review:
 - **Open:** ranges, `Cache-Control` and `ETag` are not there. AWS, R2 and MinIO, an upload from a
   browser, and Bun, Deno and Workers (M18) are not tried.
 
-**M35. Tasks from the command line.** A seed or a backfill needs the container without the
+**M35. Tasks from the command line. Done, 0.38.0.** A seed or a backfill needs the container without the
 server. A documented way to boot the app without `listen`, run one function with `inject()`
 and close it, with an example; then named commands with typed arguments, and a console with
 the app's services at hand. Not a code generator: the starter (M19) stays the answer there.
+
+Decided while building it:
+
+- `serve: false` skips every plugin's `start`, so a task never takes work from the app that
+  serves. The outbox writes in a task and leaves the sending to that app.
+- A command's schema and its declared names must be the same set. A schema that dropped
+  `--dry-run` in silence would delete for real.
+- Not tried: the console on a real terminal, a second Ctrl+C on Windows, and the span of a task
+  with a real OpenTelemetry SDK.
 
 **M36. Smaller additions.** Each is a change of its own, in any order:
 
@@ -2380,4 +2390,5 @@ index and the changelog.
 - **WebSockets (M33):** a guarded socket without credentials is refused before the upgrade; an
   invalid message does not reach the handler; `close()` ends open sockets.
 - **Storage (M34):** one set of tests passes on every adapter.
-- **Tasks (M35):** a task runs with the app's services, and the process ends by itself.
+- **Tasks (M35):** a task runs with the app's services, and the process ends by itself
+  or says what keeps it alive.
