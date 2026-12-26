@@ -44,7 +44,7 @@ describe('create-hinojs', () => {
     const cwd = await scratch()
     const result = await create(['My App'], cwd)
     expect(result).toMatchObject({ code: 0, stderr: '' })
-    expect(result.stdout).toContain('cd "My App"')
+    expect(result.stdout).toContain(process.platform === 'win32' ? 'cd "My App"' : "cd 'My App'")
     expect(result.stdout).toContain('pnpm install')
     expect(result.stdout).toContain('pnpm dev')
 
