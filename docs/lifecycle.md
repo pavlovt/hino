@@ -141,7 +141,8 @@ The endpoint answers `503` when any check is down, and says which:
 ```
 
 A check that takes longer than five seconds is down, so a store that does not answer cannot
-keep the endpoint from answering; `health: { timeout: 2000 }` sets another limit. Two
+keep the endpoint from answering; `health: { timeout: 2000 }` sets another limit. Requests that
+come while the checks run share their result, so many of them are one query of the database. Two
 indicators with one class name are `Database` and `Database#2`. Use
 `health: { path: 'healthz' }` for another path, or call `app.health()` yourself.
 
@@ -199,7 +200,8 @@ written, and neither is a number: `pin: 1234`.
 Written are `true`, `false` and `null`, a number under a plural that counts (`inputTokens: 512`,
 `sessions: 3`), and a name that is only about a secret (`tokenId`, `cookieName`, `passwordChangedAt`). So are
 **`key`, `auth` and `pass`** by themselves, which are often something else. It goes by the names of fields:
-a secret in a message, in a URL, in a field called `data` or in a flat list of headers is written.
+a secret in a message, in the query of a URL, as its user name, or in a field called `data` is written.
+**The password of a URL** is not, in any text: `redis://[redacted]@cache`.
 `new ConsoleLogger({ redact: /email|iban/i })` has a list of your own **in place of** this one, and
 `redact: false` none. Another logger redacts by itself, as pino does with its option `redact`.
 

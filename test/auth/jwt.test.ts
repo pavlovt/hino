@@ -111,6 +111,34 @@ test('the token is read from a cookie when the option names one, and the header 
   expect((await plain.request('/me', { headers: { cookie: `session=${ada}` } })).status).toBe(401)
 })
 
+test('a tab before the token does not make the cookie win over the header', async () => {
+  const app = await build({ cookie: 'session' })
+  const headers = {
+    authorization: `Bearer\t${await token({ sub: 'bob' })}`,
+    cookie: `session=${await token()}`,
+  }
+  expect(await (await app.request('/me', { headers })).json()).toMatchObject({ sub: 'bob' })
+})
+
+test('a secret without a value, and an algorithm that there is not, stop the boot', async () => {
+  for (const empty of ['', undefined, null]) {
+    await expect(build({ secret: () => empty as never })).rejects.toThrow(/`secret`.* without a value/)
+  }
+  await expect(async () => build({ secret: '' })).rejects.toThrow(/`secret`.* without a value/)
+  for (const alg of ['none', 'hs256', 'toString']) {
+    await expect(async () => build({ alg: alg as never })).rejects.toThrow(/`alg`.*HS256/)
+  }
+})
+
+test('an `aud` that names nobody and an `iss` that Hono would not check stop the boot', async () => {
+  for (const verify of [{ aud: [] }, { aud: [''] }, { iss: ['https://issuer.example/'] }]) {
+    await expect(async () => build({ verify: verify as never })).rejects.toThrow(/jwtAuth\(\{ verify \}\)/)
+  }
+  const app = await build({ verify: { aud: ['api', 'web'], iss: /^https:/ } })
+  const claims = { aud: 'web', iss: 'https://issuer.example/' }
+  expect((await app.request('/me', bearer(await token(claims)))).status).toBe(200)
+})
+
 test('the secret may be a function that reads the checked configuration at boot', async () => {
   const Env = createConfig(z.object({ JWT_SECRET: z.string() }), { name: 'environment' })
   const app = await createTestApp({
@@ -267,6 +295,121 @@ describe('keys from a JWKS', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  test('a refresh that failed is tried again after the cooldown, and the keys do not count as new', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const pair = await keyPair('k1')
+      const { state, fetch } = provider([pair.public])
+      const app = await boot({ url, fetch, cooldown: 30_000, cacheFor: 600_000 })
+      const ask = async () => (await app.request('/me', bearer(await signed(pair.private)))).status
+      expect(await ask()).toBe(200)
+
+      state.down = true
+      vi.setSystemTime(Date.now() + 601_000)
+      expect(await ask()).toBe(200)
+      // Not for each request.
+      expect(await ask()).toBe(200)
+      expect(state.asked).toBe(2)
+
+      // The provider is back, and has taken the key away.
+      state.down = false
+      state.keys = []
+      vi.setSystemTime(Date.now() + 31_000)
+      await ask()
+      expect(state.asked).toBe(3)
+      expect(await ask()).toBe(401)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('while a provider hangs, a request whose key is there waits for it once', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const pair = await keyPair('k1')
+      const { state, fetch } = provider([pair.public])
+      let hangs = false
+      const slow = (input: string, init: RequestInit) => {
+        if (!hangs) return fetch(input, init)
+        state.asked++
+        return new Promise<Response>(() => {})
+      }
+      const app = await boot({ url, fetch: slow, cooldown: 30_000, cacheFor: 600_000 })
+      const ask = async () => (await app.request('/me', bearer(await signed(pair.private)))).status
+      expect(await ask()).toBe(200)
+      state.down = true
+      vi.setSystemTime(Date.now() + 601_000)
+      expect(await ask()).toBe(200)
+
+      hangs = true
+      vi.setSystemTime(Date.now() + 31_000)
+      expect(await ask()).toBe(200)
+      expect(await ask()).toBe(200)
+      expect(state.asked).toBe(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('long after a failed refresh, a key that was taken back is refused at once', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const pair = await keyPair('k1')
+      const other = await keyPair('k2')
+      const { state, fetch } = provider([pair.public])
+      const app = await boot({ url, fetch })
+      const ask = async () => (await app.request('/me', bearer(await signed(pair.private)))).status
+      expect(await ask()).toBe(200)
+      state.down = true
+      vi.setSystemTime(Date.now() + 601_000)
+      expect(await ask()).toBe(200)
+
+      state.down = false
+      state.keys = [other.public]
+      vi.setSystemTime(Date.now() + 5 * 3_600_000)
+      const answers = await Promise.all(Array.from({ length: 20 }, ask))
+      expect(new Set(answers)).toEqual(new Set([401]))
+      expect(state.asked).toBe(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('an empty kid asks nobody, and a key of another kind under the kid does not hide the new one', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const pair = await keyPair('k1')
+      const { state, fetch } = provider([{ ...pair.public, use: 'enc' }])
+      const app = await boot({ url, fetch })
+      const nameless = await signed({ ...pair.private, kid: '' })
+      expect((await app.request('/me', bearer(nameless))).status).toBe(401)
+      expect(state.asked).toBe(0)
+
+      expect((await app.request('/me', bearer(await signed(pair.private)))).status).toBe(401)
+      state.keys = [pair.public]
+      vi.setSystemTime(Date.now() + 31_000)
+      expect((await app.request('/me', bearer(await signed(pair.private)))).status).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('times that are no numbers stop the boot', async () => {
+    for (const wrong of [
+      { cacheFor: Number.NaN },
+      { cacheFor: -1 },
+      { cooldown: Number.NaN },
+      { timeout: Number.NaN },
+      { timeout: 0 },
+      { timeout: Number.POSITIVE_INFINITY },
+      { cooldown: '30000' },
+    ]) {
+      const [name] = Object.keys(wrong)
+      await expect(async () => boot({ url, ...wrong })).rejects.toThrow(`\`${name}\``)
+    }
+    await expect(boot({ url, cacheFor: Number.POSITIVE_INFINITY, cooldown: 0 })).resolves.toBeDefined()
   })
 
   test('a provider that is away: the keys it gave are still used, and without any it is a 500', async () => {

@@ -77,6 +77,8 @@ export function braceml(options: BracemlOptions): Plugin {
     providers: [{ provide: VIEW_RENDERER, useValue: viewRenderer }],
     setup() {
       for (const name of new Set(Object.values(errorViews ?? {}))) {
+        // `{ 404: undefined }` names no view.
+        if (name === undefined) continue
         try {
           check(name)
         } catch (error) {

@@ -35,7 +35,8 @@ The path is the app `prefix`, the controller prefix and the route path joined:
 `GET /api/articles/:slug`. Paths use Hono's syntax, so `:id{[0-9]+}` and `*` work.
 
 Route decorators: `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@All`. Hono
-answers `HEAD` from the `GET` route.
+answers `HEAD` from the `GET` route. An `@All()` answers what no route before it does: declared before
+another route of the same path it would hide that one and its guards, so the app does not start.
 
 ## The handler
 
@@ -54,7 +55,7 @@ use `Input<typeof schemas>`; see [Validation and contracts](validation.md).
 
 | Returned value | Response |
 |---|---|
-| a `Response` (for example `c.json(...)`) | sent as it is |
+| a `Response` (for example `c.json(...)`) | sent as it is, with the headers of `@Header()` that it does not have |
 | an object or array | JSON |
 | a string | `text/plain` |
 | nothing | `204 No Content` |
@@ -73,6 +74,9 @@ start() {
 ```
 
 ## Headers and redirects
+
+`@Header()` adds a header to what the handler returns. A `Response` that has the header already
+keeps its own.
 
 ```ts
 @Get('report')

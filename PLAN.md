@@ -8,7 +8,7 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-26, at 0.43.0: every milestone from M0 to M26 is done except M18 (other
+Status on 2026-12-26, at 0.44.0: every milestone from M0 to M26 is done except M18 (other
 runtimes), which is not started and comes after v1. M27 to M36 are done:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
@@ -76,6 +76,7 @@ The version follows the milestones:
 | 0.41.0 | Permissions, authenticators, inherited guards and log redaction, the end of M36 |
 | 0.42.0 | Step 1 of M37, the serious findings of the audit, and the examples |
 | 0.43.0 | Step 2 of M37, and what the first evaluation found |
+| 0.44.0 | Step 3 of M37 |
 
 M21 has no version of its own.
 
@@ -2281,6 +2282,15 @@ Decided on 2026-12-26: `hinojs` stays one package, also at 1.0, with the adapter
 BullMQ, Drizzle and the others in it (section 5, 7 proposed to split them). It is simpler to install
 and to keep in step. The price: when such a library breaks its interface, `hinojs` may need a major
 version for it.
+
+Step 3 done, 0.44.0. Not taken over: a limit for how long old keys count while the provider is down
+(it would sign everybody out in an outage; the guide says so), checking `null` against the response
+schema (documented, a 204), hiding the message of Hono's own `HTTPException(500)` (the application wrote
+it), a deep freeze of the configuration, and the guards of every matching place for an unknown path (one
+is asked, the deepest). Known: a schema that names itself at its root gives a wrong `$ref` in OpenAPI.
+
+Evaluation, second round: with three unfair tasks corrected, Haiku passes 91% with the guides alone and
+91% with the examples too. The first round's difference was chance.
 
 Step 2 done, 0.43.0. Did not hold when tested: H9 (a rejected socket method ends the process), H20
 (an upload that goes on after its end), the hot loop of the outbox (H26), the history of the console

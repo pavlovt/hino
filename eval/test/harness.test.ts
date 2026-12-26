@@ -213,6 +213,13 @@ test('compile and boot errors go back, failed tests do not', async () => {
   expect(JSON.stringify(requests)).not.toContain('SECRET')
 })
 
+test('an answer that says `tool_use` and asks for no page is the answer', async () => {
+  replies = [{ ...program('one'), stop: 'tool_use' }]
+  const { results } = await start({ verdicts: [{ outcome: 'passed', codes: [], notes: [] }] })
+  expect(results[0]).toMatchObject({ passed: true, measured: true })
+  expect(requests).toHaveLength(1)
+})
+
 test('there are no more rounds and turns than allowed', async () => {
   const broken: Verdict = { outcome: 'compile_error', codes: [], notes: [], feedback: 'error' }
   replies = [program(), program(), program()]

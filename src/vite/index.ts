@@ -33,13 +33,21 @@ export function decorators(options: DecoratorsPluginOptions = {}): DecoratorsPlu
     enforce: 'pre',
     async transform(code, id) {
       const file = id.split('?', 1)[0] ?? id
-      if (!include.test(file) || file.includes('/node_modules/') || !code.includes('@')) return undefined
+      // Not `test()`, which with the flag `g` goes on where it stopped the last time.
+      if (file.search(include) < 0 || file.includes('/node_modules/') || !code.includes('@')) return undefined
       esbuild ??= await import('esbuild')
       const result = await esbuild.transform(code, {
         loader: file.endsWith('x') ? 'tsx' : 'ts',
         target,
         sourcemap: true,
         sourcefile: file,
+        // Vite compiles JSX afterwards, with the runtime that the project has set. A comment that
+        // names the runtime of one file would be lost on the way, so esbuild compiles that one.
+        jsx: /@jsxImportSource\s/.test(code)
+          ? 'automatic'
+          : /@jsx\s|@jsxRuntime\s+classic/.test(code)
+            ? 'transform'
+            : 'preserve',
         tsconfigRaw: { compilerOptions: { experimentalDecorators: false, useDefineForClassFields: true } },
       })
       return { code: result.code, map: result.map }

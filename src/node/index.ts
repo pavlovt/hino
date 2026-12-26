@@ -87,11 +87,15 @@ export function gracefulShutdown(app: App, server: ClosableServer, options: Shut
     const closed = new Promise<void>((done) => server.close(() => done()))
     server.closeIdleConnections?.()
     // An open stream is a request in flight that may never finish by itself.
-    void app.endStreams()
+    // `app.close()` waits for the same end, and logs when it fails.
+    app.endStreams().catch(() => {})
     // `server.close()` waits for the sockets, and `closeAllConnections()` does not know them. Their
     // handlers get the time of a request in flight: after a socket has closed they may still write.
     const sockets = app._sockets
-    const handled = app.endSockets().then(() => sockets?.idle())
+    const handled = app.endSockets().then(
+      () => sockets?.idle(),
+      () => {},
+    )
     // A response that began before the shutdown keeps its connection alive when it ends, so
     // connections are closed as they become idle, not only once.
     const sweep = setInterval(() => server.closeIdleConnections?.(), 50)

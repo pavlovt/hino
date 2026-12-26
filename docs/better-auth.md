@@ -130,7 +130,7 @@ your `Database` provider as it is. With `joins`, it needs the relation `session.
 ## better-auth's routes
 
 The plugin reads the base path from the instance (`/api/auth`, or the `basePath` you gave
-`betterAuth()`) and passes every `GET` and `POST` under it to better-auth.
+`betterAuth()`) and passes every `GET`, `POST`, `PUT`, `PATCH` and `DELETE` under it to better-auth.
 
 - **They are outside the application's `prefix`, guards and route table.** better-auth's
   client and its callback URLs are built from its own base path, and its routes decide

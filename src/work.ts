@@ -54,8 +54,11 @@ export async function runInside<T>(
   const once = (): Promise<T> => {
     // Neither promise may be left without a handler: the plugin may not look at what it got.
     if (state.running) {
-      state.refusal = new Error('run() was called a second time, which is refused')
-      logger.error(`${who} failed`, { error: forLog(state.refusal) })
+      // Once in the log, however often it is called.
+      if (!state.refusal) {
+        state.refusal = new Error('run() was called a second time, which is refused')
+        logger.error(`${who} failed`, { error: forLog(state.refusal) })
+      }
       const refused = Promise.reject<T>(state.refusal)
       refused.catch(() => {})
       return refused

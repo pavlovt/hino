@@ -173,6 +173,10 @@ export class Mailer {
   /** @internal */
   @Consume(Mails, { concurrency: 5 })
   async _consume(job: OutgoingMail, context: JobContext): Promise<void> {
+    // What is no object cannot become one by trying again.
+    if (typeof job !== 'object' || job === null) {
+      throw new UnrecoverableJobError('hino: mail: the job is no object.')
+    }
     if (unknownField(job)) {
       throw new MailError('EJOB', undefined, false, 'a field that this version does not know')
     }

@@ -147,7 +147,22 @@ export class Container {
 
   /** Scope of the provider behind a token, or `undefined` when nothing provides it. */
   scopeOf(token: InjectionToken): Scope | undefined {
-    return this.#lookup(token)?.scope
+    return this.#target(token)?.scope
+  }
+
+  /** The provider that makes what the token gives: a `useExisting` stands for another one. */
+  #target(token: InjectionToken): ProviderRecord | undefined {
+    const passed: InjectionToken[] = []
+    let record = this.#lookup(token)
+    while (record?.alias) {
+      passed.push(record.token)
+      if (passed.includes(record.alias)) {
+        const cycle = [...passed.slice(passed.indexOf(record.alias)), record.alias].map(tokenName)
+        throw new Error(`hino: circular dependency: ${cycle.join(' -> ')}.`)
+      }
+      record = this.#lookup(record.alias)
+    }
+    return record
   }
 
   /** Singleton instances in the order they were created. */
@@ -210,9 +225,9 @@ export class Container {
    */
   lazy<T>(token: InjectionToken<T>, request?: RequestScope): () => T
   lazy(token: InjectionToken, request?: RequestScope): () => unknown {
-    const record = this.#lookup(token)
-    if (!record) throw this.#missing(token)
-    if (record.scope === Scope.REQUEST) this.#assertNotInSingleton(token)
+    if (!this.#lookup(token)) throw this.#missing(token)
+    // An alias of a token that nothing provides fails when it is resolved.
+    if (this.#target(token)?.scope === Scope.REQUEST) this.#assertNotInSingleton(token)
     let resolved = false
     let value: unknown
     return () => {
@@ -258,13 +273,15 @@ export class Container {
     }
     if (this.#records.has(token)) throw new Error(mixed(token))
     const entries = this.#multi.get(token) ?? []
-    this.#multi.set(token, entries)
     // Each entry is an ordinary provider under a token of its own, so scopes, async
     // factories and lifecycle hooks work for it as for any other.
     const entry = new Token<unknown>(`${tokenName(token)}[${entries.length}]`)
-    entries.push(entry)
     const { multi: _multi, ...rest } = provider
-    return this.register({ ...rest, provide: entry } as Provider)
+    this.register({ ...rest, provide: entry } as Provider)
+    // Only now: a provider that was refused leaves no entry behind.
+    entries.push(entry)
+    this.#multi.set(token, entries)
+    return this
   }
 
   resolve<T>(token: InjectionToken<T>, options?: InjectOptions, request?: RequestScope): T
@@ -274,12 +291,18 @@ export class Container {
       if (options?.optional && !this.#multi.has(token)) return undefined
       throw this.#missing(token)
     }
-    if (record.alias) return this.resolve(record.alias, options, request)
+    if (record.alias) {
+      // Throws for aliases that go in a circle.
+      this.#target(token)
+      return this.resolve(record.alias, options, request)
+    }
 
     if (record.scope === Scope.DEFAULT) {
       if (this.#singletons.has(token)) return this.#singletons.get(token)
       const value = this.#create(record, undefined)
       if (isThenable(value) && record.isFactory) {
+        // The promise is dropped, so its rejection is nobody's.
+        value.then(undefined, () => {})
         throw new Error(
           `hino: ${tokenName(token)} has an async factory and was injected before it finished${this.#trail()}. ` +
             'List it in `providers` before the providers that inject it.',

@@ -264,7 +264,8 @@ export async function run(options: Options): Promise<Run> {
           return finish()
         }
         messages.push({ role: 'assistant', content: message.content })
-        if (message.stop_reason === 'end_turn') {
+        // It may say `tool_use` and ask for nothing: then its text is the answer.
+        if (!message.content.some((block) => block.type === 'tool_use')) {
           text = message.content.map((block) => (block.type === 'text' ? block.text : '')).join('')
           break
         }

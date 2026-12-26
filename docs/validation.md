@@ -172,7 +172,9 @@ arktype object schemas, fields that are not declared are removed, so `internalFl
 never leaves the server. This is the cheap way to make sure a password hash cannot leak.
 
 If the value does not match the schema, the client gets a `500` without details and the
-mismatch is logged with the route's name. Empty results are not checked.
+mismatch is logged with the route's name. Empty results are not checked: a handler that returns
+`null` or nothing answers `204`, whatever the schema says. For something that does not exist, throw
+`new NotFoundException()`.
 
 Turn it off for the whole app when you measure it to matter:
 

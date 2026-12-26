@@ -190,9 +190,9 @@ function queryOf(c: Context): Record<string, string | string[]> {
   return query
 }
 
-const FORM = /^(?:multipart\/form-data|application\/x-www-form-urlencoded)\b/i
+const FORM = /^(?:multipart\/form-data|application\/x-www-form-urlencoded)\s*(?:;|$)/i
 /** `application/json` and the types built on it, such as `application/merge-patch+json`. */
-const JSON_TYPE = /^application\/(?:[\w.-]+\+)?json\b/i
+const JSON_TYPE = /^application\/(?:[\w.-]+\+)?json\s*(?:;|$)/i
 
 /**
  * The fields of a body schema that are lists. A form does not say it: a list with one file looks

@@ -33,6 +33,7 @@ const MODULES = [
   { from: 'hinojs/schedule' },
   { from: 'hinojs/events' },
   { from: 'hinojs/queue' },
+  { from: 'hinojs/queue/bullmq' },
   { from: 'hinojs/openapi' },
   { from: 'hinojs/rate-limit' },
   { from: 'hinojs/cache' },
@@ -49,12 +50,17 @@ const MODULES = [
   { from: 'hinojs/i18n' },
   { from: 'hinojs/otel' },
   { from: 'hinojs/client' },
+  { from: 'hinojs/client/manifest' },
   { from: 'hinojs/drizzle' },
   { from: 'hinojs/drizzle/zod' },
   { from: 'hinojs/drizzle/factory' },
   { from: 'hinojs/auth' },
   { from: 'hinojs/auth/jwt' },
   { from: 'hinojs/better-auth' },
+  { from: 'hinojs/brace-auth' },
+  { from: 'hinojs/braceml' },
+  { from: 'hinojs/mcp' },
+  { from: 'hinojs/vite' },
   { from: 'hono', only: ['Context', 'Hono', 'MiddlewareHandler', 'Next'] },
   { from: 'zod', only: ['z'] },
 ]
@@ -147,12 +153,14 @@ function compile() {
 }
 
 const NO_NAME = new Set([2304, 2552, 2503]) // Cannot find name, ... did you mean, Cannot find namespace
-const NO_EXPORT = new Set([2305, 2614, 2724]) // the module has no such export
+// 2459 and 2460: the module has the name for itself, and does not export it.
+const NO_EXPORT = new Set([2305, 2459, 2460, 2614, 2724]) // the module has no such export
 const SYNTAX = new Set([1003, 1005, 1068, 1109, 1128, 1146, 1434]) // what the parser says about a fragment
 const TYPE_ONLY = 1484 // a type imported without `type`, under verbatimModuleSyntax
 
 let errors = []
-for (let pass = 0; pass < 40; pass++) {
+// A pass tries one module more for a name, so the last of the list needs a pass for each before it.
+for (let pass = 0; pass < MODULES.length + 10; pass++) {
   const found = compile()
   let changed = false
   errors = []

@@ -12,8 +12,8 @@
       "*.json",
       "!dist",
       "!.tmp",
-      "!examples/drizzle/migrations",
-      "!examples/better-auth/migrations",
+      "!!**/.claude",
+      "!examples/*/migrations",
       "!examples/better-auth/auth-schema.ts"
     ]
   },

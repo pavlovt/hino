@@ -181,7 +181,7 @@ function sidebar(current) {
   return sections
     .map(
       (section) =>
-        `<p>${section.title}</p>\n<ul>\n${section.pages
+        `<p>${escape(section.title)}</p>\n<ul>\n${section.pages
           .map(
             ({ title, name }) =>
               `<li><a href="${up}${name}/"${name === current ? ' aria-current="page"' : ''}>${escape(plain(title))}</a></li>`,

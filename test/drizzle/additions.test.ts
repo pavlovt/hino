@@ -1,7 +1,8 @@
 // hinojs/drizzle, the additions of M26, on PostgreSQL in memory: a transaction that is run again,
 // row locks, a version column, writes by filter, batches, pages by number and the query logger.
 // What needs two connections at once is in server.test.ts.
-import { sql } from 'drizzle-orm'
+import { defineRelations, sql } from 'drizzle-orm'
+import { bigint, doublePrecision, integer, pgTable, real } from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/pglite'
 import { describe, expect, test } from 'vitest'
 import {
@@ -300,6 +301,18 @@ describe('a version column', () => {
     expect(() => define('accounts', { version: 'nope' })).toThrow(/accounts has no column nope/)
     expect(() => define('accounts', { version: 'owner' })).toThrow(/integer\(\)\.notNull\(\)\.default\(0\)/)
     expect(() => define('tags', { version: 'id' })).toThrow(/not be part of the primary key/)
+    const rows = pgTable('rows', {
+      id: integer().primaryKey(),
+      a: real().notNull(),
+      b: doublePrecision().notNull(),
+      c: bigint({ mode: 'number' }).notNull(),
+    })
+    const Rows = defineDatabase(defineRelations({ rows }), () => drizzle())
+      .Repository as unknown as typeof define
+    for (const version of ['a', 'b']) {
+      expect(() => Rows('rows', { version })).toThrow(/must hold a whole number/)
+    }
+    expect(() => Rows('rows', { version: 'c' })).not.toThrow()
   })
 
   test('`{ version }` in a repository without a version column is an error', async () => {

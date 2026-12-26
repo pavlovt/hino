@@ -96,7 +96,8 @@ function headerName(name: unknown, what: string): string {
 
 const STANDARD: Compiled = {
   header: 'webhook-signature',
-  split: / +/,
+  // A proxy that joins two headers of one name puts a comma before the space.
+  split: /,? +/,
   prefix: 'v1,',
   decode: DECODE.base64,
   time: { header: 'webhook-timestamp' },

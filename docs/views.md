@@ -160,8 +160,9 @@ The view's data is the [problem](errors.md) that an API route would have sent: `
 | anything else, such as an API route | a problem document, as before |
 
 - An error that `mapError` turned into a `Response` is sent as it is.
-- A status without a view, when there is no `default`, is a problem document.
-- When an error view itself fails, the problem document is sent and the failure is logged.
+- A status without a view, when there is no `default`, is a problem document, or what
+  [`renderProblem`](errors.md#another-shape-than-a-problem-document) makes of it.
+- When an error view itself fails, the same is sent and the failure is logged.
 
 ## Checked at boot
 

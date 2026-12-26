@@ -26,6 +26,7 @@ import {
   assertRolesRead,
   assertUniqueRoutes,
   buildHandlers,
+  bySpecificity,
   claimHandlers,
   collectRoutes,
   controllerPlaces,
@@ -41,6 +42,7 @@ import {
   type RouteSteps,
   type Versioning,
   versionReader,
+  versionsFirst,
 } from './http/router.js'
 import { type SocketsHost, sentStatus } from './http/socket.js'
 import { Streams } from './http/sse.js'
@@ -345,6 +347,7 @@ export class App {
   readonly #drains: Array<() => Promise<void>> = []
   #shuttingDown = false
   #healthTimeout = 5_000
+  #checking: ReturnType<App['health']> | undefined
   #stepsAt: (path: string) => MiddlewareHandler[] = () => []
   readonly #claims: Array<(cls: Class) => string | undefined> = []
 
@@ -511,8 +514,9 @@ export class App {
 
   async #close(signal?: string): Promise<void> {
     this.#shuttingDown = true
-    // At once, for both have a time of their own, and the app has one for everything.
-    const drained = this.#drains.map(async (drain) => {
+    // At once, for all have a time of their own, and the app has one for everything.
+    const waits = [...this.#drains, () => this.endStreams(), () => this.endSockets()]
+    const waited = waits.map(async (drain) => {
       try {
         await drain()
       } catch (error) {
@@ -520,7 +524,7 @@ export class App {
         this.logger.error('Waiting for running requests failed', { error: forLog(error) })
       }
     })
-    await Promise.all([this.endStreams(), this.endSockets(), ...drained])
+    await Promise.all(waited)
     for (const plugin of [...this.#plugins].reverse()) {
       try {
         await plugin.stop?.(this)
@@ -602,11 +606,21 @@ export class App {
     return this.#claims.flatMap((claim) => claim(cls) ?? [])
   }
 
-  /** Runs every `checkHealth()`. */
-  async health(): Promise<{
+  /**
+   * Runs every `checkHealth()`. Calls that come while the checks run share their result: the
+   * endpoint is open, and must not become a query of the database for each request.
+   */
+  health(): Promise<{
     status: 'ok' | 'error'
     checks: Record<string, { status: 'up' | 'down'; detail?: unknown }>
   }> {
+    this.#checking ??= this.#health().finally(() => {
+      this.#checking = undefined
+    })
+    return this.#checking
+  }
+
+  async #health(): ReturnType<App['health']> {
     const indicators = this.container
       .instances()
       .filter(
@@ -663,9 +677,73 @@ function combineMappers(sources: Array<ErrorMapper | ErrorMapper[] | undefined>)
   }
 }
 
+/** The longest time of a timer: a longer one, and one that is no number, ends at once. */
+const LONGEST = 2_147_483_647
+
+function checkTime(value: number | undefined, name: string, least: number): void {
+  if (value === undefined || (typeof value === 'number' && value >= least && value <= LONGEST)) return
+  throw new Error(
+    `hino: createApp({ ${name} }) is ${String(value)}. It is a number of milliseconds, from ${least} to ${LONGEST}.`,
+  )
+}
+
+/** What the headers of an answer say about its body alone. */
+const OF_THE_BODY = [
+  'content-disposition',
+  'content-encoding',
+  'content-length',
+  'content-range',
+  'etag',
+  'last-modified',
+  'transfer-encoding',
+]
+/** What they say about keeping it. */
+const OF_CACHES = ['cache-control', 'cdn-cache-control', 'surrogate-control', 'expires']
+
+/** A time of 0 is there too: without it a cache may keep a `404` for as long as it likes. */
+const FORBIDS = /\b(?:no-store|no-cache|private|must-revalidate|(?:s-maxage|max-age)=0+(?=\s*(?:,|$)))/g
+
+/** What is left of such a header for an error: what forbids, and nothing that allows to keep it. */
+function forbidding(name: string, value: string): string | undefined {
+  // `Expires: 0` forbids too.
+  if (name === 'expires') return Date.parse(value) > Date.now() ? undefined : value
+  const found = value.toLowerCase().match(FORBIDS)
+  return found ? [...new Set(found)].join(', ') : undefined
+}
+
+/**
+ * For an error that was thrown after an answer was made, or its headers were set: Hono sends them with
+ * the answer for the error. A `content-length` would cut it, and a `cache-control` keep it for a year.
+ * The others stay, such as cookies, and so does a `no-store` of the app's middleware.
+ */
+function forgetBody(c: Context): void {
+  // Before there is an answer, not through `c.res`: once that was read, Hono sends every header that
+  // was set. A response that is made here gets them too, and changes nothing.
+  const headers = new Headers(c.finalized ? c.res.headers : c.newResponse(null, 200).headers)
+  let changed = false
+  const put = (name: string, value: string | undefined) => {
+    if (headers.get(name) === (value ?? null)) return
+    changed = true
+    if (value === undefined) headers.delete(name)
+    else headers.set(name, value)
+    if (!c.finalized) c.header(name, value)
+  }
+  for (const name of OF_THE_BODY) put(name, undefined)
+  for (const name of OF_CACHES) {
+    const value = headers.get(name)
+    if (value !== null) put(name, forbidding(name, value))
+  }
+  if (!c.finalized || !changed) return
+  // A new one: the headers of a response of `fetch()` cannot be changed.
+  c.res = undefined
+  c.res = new Response(null, { headers })
+}
+
 /** Builds the application: creates every singleton, registers the routes, runs bootstrap hooks. */
 export async function createApp(options: AppOptions = {}): Promise<App> {
   const plugins = options.plugins ?? []
+  checkTime(options.streamGrace, 'streamGrace', 0)
+  if (typeof options.health === 'object') checkTime(options.health.timeout, 'health: { timeout }', 1)
   const logger =
     options.logger === false
       ? new SilentLogger()
@@ -801,6 +879,10 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     app._validateResponses = options.validateResponses ?? true
     const render = (error: unknown, c: Context) =>
       renderError(overLimit(c) ?? error, c, logger, mapError, renderProblem)
+    const onError = (error: unknown, c: Context) => {
+      forgetBody(c)
+      return render(error, c)
+    }
     const send = (
       problem: ProblemDetails,
       headers: Record<string, string> | undefined,
@@ -838,20 +920,29 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     }
     if (views?.errorView) {
       hono.onError((error, c) => {
+        forgetBody(c)
         const resolved = resolveError(overLimit(c) ?? error, c, logger, mapError)
         if (resolved instanceof Response) return resolved
         return answering(c)?.kind === 'view'
-          ? renderErrorView(views, resolved.problem, resolved.headers, c, logger)
+          ? renderErrorView(
+              views,
+              resolved.problem,
+              resolved.headers,
+              c,
+              logger,
+              renderProblem,
+              resolved.error,
+            )
           : send(resolved.problem, resolved.headers, c, resolved.error)
       })
       // No route: a page for a request that asks for one, as a browser does, and the document for the rest.
       hono.notFound((c) =>
         c.req.header('accept')?.includes('text/html')
-          ? renderErrorView(views, noRoute(c), undefined, c, logger)
+          ? renderErrorView(views, noRoute(c), undefined, c, logger, renderProblem)
           : send(noRoute(c), undefined, c),
       )
     } else {
-      hono.onError(render)
+      hono.onError(onError)
       hono.notFound((c) => send(noRoute(c), undefined, c))
     }
     // The first one also ends the request scope, after all the others and the route have finished.
@@ -968,16 +1059,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       renderError: render,
       views,
     }
-    // With a version in a header, several routes share one path. Each runs only for its own
-    // version, and a route without a version answers what is left, so it is registered last.
-    const key = (route: RouteInfo) => `${route.method} ${route.path}`
-    const versioned = new Set(routes.filter((route) => route.version !== undefined).map(key))
-    const ordered = readVersion
-      ? [
-          ...routes.filter((route) => route.version !== undefined || !versioned.has(key(route))),
-          ...routes.filter((route) => route.version === undefined && versioned.has(key(route))),
-        ]
-      : routes
+    // Each runs only for its own version.
+    const ordered = readVersion ? versionsFirst(routes) : routes
     // The guards in front of something that is not a controller's handler, with what the
     // plugins run there. The request scope ends after the first and what follows, unless the
     // app's middleware ends it already.
@@ -1054,7 +1137,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       if (settings.guards.length > 0) {
         places.push(placeRoute(joinPath(settings.prefix), NoController, settings.guards, '(no route)'))
       }
-      for (const place of places.sort((a, b) => b.path.length - a.path.length)) {
+      for (const place of places.sort((a, b) => bySpecificity(a.path, b.path))) {
         const once = guarding(place).map(
           (handler): MiddlewareHandler =>
             (c, next) => {

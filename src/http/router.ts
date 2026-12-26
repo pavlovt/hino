@@ -53,7 +53,7 @@ import { compileMiddleware, endingRequest, type MiddlewareLike } from './middlew
 import { endRequest, fail, scopeFor, settle } from './request-scope.js'
 import { checkResponse, compileInput, Reply, RouteInput, type RouteSchemas } from './schema.js'
 import { compileSse, type Streams } from './sse.js'
-import { compileView, type ViewRenderer } from './view.js'
+import { compileView, type ViewRenderer, withHeaders } from './view.js'
 
 /**
  * How a request says which version of the API it wants: in the path (`/v1/users`), in a
@@ -655,14 +655,78 @@ export function onlyForVersion(
   )
 }
 
+/**
+ * The requests that a route matches. The name of a parameter does not tell two routes apart:
+ * `/users/:id` and `/users/:userId` match the same ones. Its pattern does.
+ */
+export const matchKey = (route: { method: string; path: string }): string =>
+  `${route.method} ${route.path.replace(/:[\w-]+/g, ':')}`
+
+/**
+ * With the version in a header, several routes share one path, and one without a version answers what
+ * is left: it goes right behind the last one with a version that may take the same request.
+ */
+export function versionsFirst(routes: readonly RouteInfo[]): RouteInfo[] {
+  const last = new Map<string, number>()
+  for (const [index, route] of routes.entries()) {
+    if (route.version === undefined) continue
+    last.set(matchKey(route), index)
+    last.set(matchKey({ method: 'any', path: route.path }), index)
+  }
+  const place = (route: RouteInfo, index: number): number => {
+    if (route.version !== undefined) return index
+    const keys = route.method === 'ALL' ? ['any'] : [route.method, 'ALL']
+    const behind = keys.map((method) => (last.get(matchKey({ method, path: route.path })) ?? -1) + 0.5)
+    return Math.max(index, ...behind)
+  }
+  return routes
+    .map((route, index) => ({ route, at: place(route, index) }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ route }) => route)
+}
+
+/**
+ * How much a segment leaves open: a text nothing, then a pattern, then a parameter, `*` and `{.+}`. In
+ * front of the rest of a place, `*` and `{.+}` match one segment too.
+ */
+function openness(segment: string): number {
+  if (segment.includes('{') && !/\{\.[*+]\}/.test(segment)) return 1
+  return segment.startsWith(':') || segment.startsWith('*') ? 2 : 0
+}
+
+/** The segments of a path. A slash inside of a pattern, as in `:file{[a-z]+/[a-z]+}`, is none between two. */
+const segmentsOf = (path: string): string[] => path.match(/(?:\{(?:[^{}]|\{[^{}]*\})*\}|[^/])+/g) ?? []
+
+/**
+ * Orders the places that may match one request, the most specific first. The deeper place comes
+ * first, as it says more of the path: `/:tenant/admin` before `/acme`, and both before `/`. Of two of
+ * one depth it is the one that leaves less open, from the left: `/users/admin` before `/users/:id`.
+ */
+export function bySpecificity(a: string, b: string): number {
+  const [left, right] = [segmentsOf(a), segmentsOf(b)]
+  if (left.length !== right.length) return right.length - left.length
+  for (const [i, segment] of left.entries()) {
+    const more = openness(segment) - openness(right[i]!)
+    if (more !== 0) return more
+  }
+  return b.length - a.length
+}
+
 export function assertUniqueRoutes(routes: readonly RouteInfo[]): void {
   const seen = new Map<string, RouteInfo>()
   for (const route of routes) {
-    // The name of a parameter does not tell two routes apart: `/users/:id` and `/users/:userId`
-    // match the same requests, and the second would never answer. Its pattern does.
-    const key = `${route.method} ${route.path.replace(/:[\w-]+/g, ':')} ${route.version ?? ''}`
+    // Of two that match the same requests, the second would never answer.
+    const key = `${matchKey(route)} ${route.version ?? ''}`
     const first = seen.get(key)
     if (first) throw new Error(`hino: duplicate route ${describe(first)} and ${describe(route)}.`)
+    // The route in front answers with its own guards, which may be fewer.
+    const all = seen.get(`${matchKey({ ...route, method: 'ALL' })} ${route.version ?? ''}`)
+    if (all) {
+      throw new Error(
+        `hino: ${describe(route)} would never answer: ${describe(all)} comes before it and takes every ` +
+          'method. Declare the @All() after it.',
+      )
+    }
     seen.set(key, route)
   }
 }
@@ -884,7 +948,7 @@ function compileJson(route: RouteInfo, deps: RouterDeps): Respond {
   }
 
   const finish = (c: Context, value: unknown): Response | Promise<Response> => {
-    if (value instanceof Response) return value
+    if (value instanceof Response) return withHeaders(value, headers)
     for (const [name, headerValue] of headers) c.header(name, headerValue)
     if (redirect) return c.redirect(redirect.url, redirect.status as 302)
     if (value instanceof Reply) {

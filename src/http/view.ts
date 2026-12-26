@@ -3,7 +3,12 @@ import { createToken } from '../di/tokens.js'
 import { forLog } from '../error-for-log.js'
 import type { Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
-import { InternalServerErrorException, type ProblemDetails, problemResponse } from './exceptions.js'
+import {
+  InternalServerErrorException,
+  type ProblemDetails,
+  type ProblemRenderer,
+  sendProblem,
+} from './exceptions.js'
 
 /**
  * Turns a view's name and its data into HTML. `@Render()` and error pages use the one the app
@@ -70,6 +75,24 @@ export async function checkViews(
   }
 }
 
+/**
+ * A `Response` that a handler returned, with the headers of `@Header()` that it does not have itself.
+ * They may be why nobody caches it, so they are not left out without a word.
+ */
+export function withHeaders(
+  response: Response,
+  headers: ReadonlyArray<readonly [name: string, value: string]>,
+): Response {
+  // A `Response` cannot be made with 101, and nobody reads the headers of a socket.
+  if (headers.length === 0 || response.status === 101) return response
+  const missing = headers.filter(([name]) => !response.headers.has(name))
+  if (missing.length === 0) return response
+  // A copy: the headers of a response of `fetch()` cannot be changed, and one may be sent twice.
+  const own = new Response(response.body, response)
+  for (const [name, value] of missing) own.headers.set(name, value)
+  return own
+}
+
 /** The last step of a `@Render()` route: the handler's result is the view's data. */
 export function compileView(
   route: ViewRoute,
@@ -79,7 +102,7 @@ export function compileView(
   const { status, headers, redirect } = route
   const view = route.view!
   return (c, value) => {
-    if (value instanceof Response) return value
+    if (value instanceof Response) return withHeaders(value, headers)
     for (const [name, headerValue] of headers) c.header(name, headerValue)
     if (redirect) return c.redirect(redirect.url, redirect.status as 302)
     if (value !== undefined && value !== null && (typeof value !== 'object' || Array.isArray(value))) {
@@ -97,8 +120,9 @@ export function compileView(
 }
 
 /**
- * The page for an error, when the renderer has a view for its status. The problem document
- * otherwise, and also when that view fails: an error page must not fail the response.
+ * The page for an error, when the renderer has a view for its status. What the app answers otherwise,
+ * `renderProblem` or the problem document, also when that view fails: an error page must not fail
+ * the response.
  */
 export async function renderErrorView(
   renderer: ViewRenderer,
@@ -106,6 +130,8 @@ export async function renderErrorView(
   headers: Record<string, string> | undefined,
   c: Context,
   logger: Logger,
+  renderProblem?: ProblemRenderer,
+  thrown?: unknown,
 ): Promise<Response> {
   const view = renderer.errorView?.(problem.status)
   if (view !== undefined) {
@@ -120,5 +146,5 @@ export async function renderErrorView(
         .error('The error view could not be rendered', { view, status: problem.status, error: forLog(error) })
     }
   }
-  return problemResponse(problem, headers)
+  return sendProblem(problem, headers, c, logger, renderProblem, thrown)
 }

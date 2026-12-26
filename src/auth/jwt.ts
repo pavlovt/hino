@@ -35,7 +35,10 @@ export interface JwksOptions {
   keys?: Jwk[]
   /** The algorithms a token may be signed with: `['RS256']`. A token of another one is refused. */
   algorithms: readonly AsymmetricAlgorithm[]
-  /** Milliseconds the fetched keys are used before they are fetched again. Default 10 minutes. */
+  /**
+   * Milliseconds the fetched keys are used before they are fetched again. Default 10 minutes. When
+   * that fails they are still used, and it is tried again after `cooldown`.
+   */
   cacheFor?: number
   /**
    * Milliseconds between two fetches for a `kid` that the set does not have. A new key is
@@ -163,6 +166,9 @@ function hasBegun(payload: object, checks: Checks | undefined): boolean {
 /** Milliseconds without another fetch after one that failed, while there are no keys at all. */
 const PAUSE = 1_000
 
+/** Milliseconds for which a provider that was away is taken to be away still, if `cacheFor` is shorter. */
+const STILL_AWAY = 60_000
+
 /** Not a 401: the token may be right. In the log already. */
 const away = () =>
   alreadyLogged(
@@ -180,6 +186,7 @@ function keySet(options: JwksOptions, logger: Logger) {
   let fetched: Jwk[] | undefined
   let fetchedAt = Number.NEGATIVE_INFINITY
   let loading: Promise<void> | undefined
+  /** When the last fetch failed; nothing when it did not. */
   let failedAt: number | undefined
 
   const load = (): Promise<void> => {
@@ -191,12 +198,13 @@ function keySet(options: JwksOptions, logger: Logger) {
         const body = (await response.json()) as { keys?: unknown }
         if (!Array.isArray(body?.keys)) throw new Error('the answer has no list of `keys`')
         fetched = body.keys.filter((key): key is Jwk => typeof key === 'object' && key !== null)
+        fetchedAt = Date.now()
         failedAt = undefined
       } catch (error) {
+        failedAt = Date.now()
         // Keys that were good a while ago are better than no sign-in at all.
         if (!fetched) {
           // Once for each fetch: the requests in the pause are answered without a line of their own.
-          failedAt = Date.now()
           logger.error('The JWKS could not be fetched, and there are no keys yet: nobody can sign in', {
             url,
             error: forLog(error),
@@ -208,7 +216,6 @@ function keySet(options: JwksOptions, logger: Logger) {
           error: forLog(error),
         })
       } finally {
-        fetchedAt = Date.now()
         loading = undefined
       }
     })()
@@ -223,11 +230,17 @@ function keySet(options: JwksOptions, logger: Logger) {
     if (given.length > 0) return given
     if (url !== undefined) {
       const now = Date.now()
-      const age = now - fetchedAt
       // A provider that is away is not asked again for each request.
       if (!fetched && failedAt !== undefined && now - failedAt < Math.min(cooldown, PAUSE)) throw away()
-      if (!fetched || age > cacheFor || (!fetched.some((key) => key.kid === kid) && age > cooldown))
-        await load()
+      const known = fitting(fetched).length > 0
+      const pause = now - fetchedAt > cacheFor ? Math.min(cooldown, cacheFor) : known ? undefined : cooldown
+      if (!fetched || (pause !== undefined && now - (failedAt ?? fetchedAt) > pause)) {
+        const again = known && failedAt !== undefined && now - failedAt <= Math.max(cacheFor, STILL_AWAY)
+        const loaded = load()
+        // With a provider that was away just now, a request that has its key does not wait. After a
+        // longer time it does: the provider may be back, and have taken the key away.
+        if (!again) await loaded
+      }
     }
     return fitting(fetched)
   }
@@ -236,11 +249,51 @@ function keySet(options: JwksOptions, logger: Logger) {
 /** Hono's errors about the `alg` option and not about a token. */
 const CONFIGURATION = new Set(['JwtAlgorithmNotImplemented', 'JwtAlgorithmRequired'])
 
+const SYMMETRIC = ['HS256', 'HS384', 'HS512']
+
+/** The longest time of a timer: a longer one ends at once. */
+const LONGEST = 2_147_483_647
+
+/** An empty key, as from a missing variable, is an error of the crypto API with each token. */
+function checkSecret(secret: unknown): void {
+  if (secret !== undefined && secret !== null && secret !== '') return
+  throw new Error(
+    'hino: jwtAuth() has a `secret` without a value, so no token could be checked. Is the variable set ' +
+      'that it comes from?',
+  )
+}
+
+/** A time that is no number makes every comparison false: the keys would never be fetched again. */
+function checkTimes({ cacheFor, cooldown, timeout }: JwksOptions): void {
+  for (const [name, value] of Object.entries({ cacheFor, cooldown })) {
+    if (value === undefined || (typeof value === 'number' && value >= 0)) continue
+    throw new Error(
+      `hino: jwtAuth({ jwks }) has \`${name}\`: ${String(value)}. It is a number of milliseconds, 0 or more.`,
+    )
+  }
+  if (timeout !== undefined && !(Number.isInteger(timeout) && timeout >= 1 && timeout <= LONGEST)) {
+    throw new Error(
+      `hino: jwtAuth({ jwks }) has \`timeout\`: ${String(timeout)}. It is a whole number of milliseconds, ` +
+        `from 1 to ${LONGEST}.`,
+    )
+  }
+}
+
 /** What is wrong with the options, said when they are given and not with the first token. */
 function checkOptions({ secret, alg, jwks, verify: checks }: JwtOptions): void {
   if (jwks ? secret !== undefined || alg !== undefined : secret === undefined || alg === undefined) {
     throw new Error('hino: jwtAuth() takes `secret` and `alg`, or `jwks`: one way to find the key.')
   }
+  if (!jwks) {
+    if (typeof secret !== 'function') checkSecret(secret)
+    const names = [...SYMMETRIC, ...Object.keys(KINDS)]
+    if (!names.includes(alg as string)) {
+      throw new Error(
+        `hino: jwtAuth() has \`alg\`: ${JSON.stringify(alg)}, and it is one of ${names.join(', ')}.`,
+      )
+    }
+  }
+  if (jwks) checkTimes(jwks)
   if (jwks && jwks.url === undefined && !jwks.keys?.length) {
     throw new Error('hino: jwtAuth({ jwks }) needs a `url`, or `keys`.')
   }
@@ -257,6 +310,19 @@ function checkOptions({ secret, alg, jwks, verify: checks }: JwtOptions): void {
       )
     }
   }
+  const { iss, aud } = checks ?? {}
+  // Hono passes over an `iss` of another type.
+  if (iss !== undefined && typeof iss !== 'string' && !(iss instanceof RegExp)) {
+    throw new Error(
+      'hino: jwtAuth({ verify }) has an `iss` that is no string and no regular expression, so it would not ' +
+        'be checked. For several issuers write a regular expression.',
+    )
+  }
+  if (Array.isArray(aud) && !aud.some((name) => typeof name === 'string' && name !== '')) {
+    throw new Error(
+      'hino: jwtAuth({ verify }) has an `aud` list without a name in it, so every token would be refused.',
+    )
+  }
 }
 
 /**
@@ -268,6 +334,7 @@ export function jwtAuthenticator<T = JWTPayload>(options: JwtOptions): Selective
   checkOptions(options)
   const { secret, alg, cookie, jwks } = options
   const key = typeof secret === 'function' ? secret() : secret
+  if (!jwks) checkSecret(key)
   const logger = jwks ? inject(Logger) : undefined
   const keysFor = jwks && logger ? keySet(jwks, logger) : undefined
   const unchecked = (['iss', 'aud'] as const).filter((name) => !options.verify?.[name])
@@ -281,7 +348,7 @@ export function jwtAuthenticator<T = JWTPayload>(options: JwtOptions): Selective
   const checks: Checks = { ...options.verify, iat: false, nbf: false }
   const begun = (payload: object) => (hasBegun(payload, options.verify) ? (payload as T) : null)
   const cookieOf = (c: Context) => (cookie ? getCookie(c, cookie) || undefined : undefined)
-  const bearerOf = (c: Context) => c.req.header('authorization')?.match(/^Bearer +(\S+)$/i)?.[1]
+  const bearerOf = (c: Context) => c.req.header('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
   return {
     challenge: 'Bearer',
     // The token of a cookie is one that a browser sends by itself.
@@ -307,7 +374,7 @@ export function jwtAuthenticator<T = JWTPayload>(options: JwtOptions): Selective
         // another algorithm, is refused before the provider is asked for anything.
         const { kid, alg: named } = (header ?? {}) as { kid?: unknown; alg?: unknown }
         const algorithm = jwks.algorithms.find((name) => name === named)
-        if (typeof kid !== 'string' || !algorithm) return null
+        if (typeof kid !== 'string' || kid === '' || !algorithm) return null
         return begun(
           await verifyWithJwks(token, {
             keys: await keysFor(kid, algorithm),

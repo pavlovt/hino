@@ -2,6 +2,7 @@ import { type Context, Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { describe, expect, test } from 'vitest'
 import {
+  All,
   ConflictException,
   Controller,
   createApp,
@@ -341,6 +342,32 @@ describe('routing', () => {
     }
     await expect(createApp({ controllers: [One, Two], logger: false })).rejects.toThrow(
       /duplicate route GET \/a\/x \(One\.x\) and GET \/a\/x \(Two\.y\)/,
+    )
+  })
+
+  test('an @All() may answer what is left, but not hide a route that comes after it', async () => {
+    @Controller('a')
+    class Rest {
+      @Get(':id')
+      one() {
+        return 'one'
+      }
+      @All(':name')
+      rest() {
+        return 'rest'
+      }
+    }
+    const app = await createApp({ controllers: [Rest], logger: false })
+    const answers = [await app.request('/a/1'), await app.request('/a/1', { method: 'DELETE' })]
+    expect(await Promise.all(answers.map((answer) => answer.text()))).toEqual(['one', 'rest'])
+
+    @Controller('a')
+    class Before {
+      @All(':name')
+      rest() {}
+    }
+    await expect(createApp({ controllers: [Before, Rest], logger: false })).rejects.toThrow(
+      /GET \/a\/:id \(Rest\.one\) would never answer: ALL \/a\/:name \(Before\.rest\)/,
     )
   })
 })

@@ -3,7 +3,16 @@ import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import { createClient } from '../../src/client/index.js'
 import { createClientManifest } from '../../src/client/manifest.js'
-import { Controller, createApp, Get, Injectable, type Middleware, Use, Version } from '../../src/index.js'
+import {
+  All,
+  Controller,
+  createApp,
+  Get,
+  Injectable,
+  type Middleware,
+  Use,
+  Version,
+} from '../../src/index.js'
 import { createOpenApiDocument, openapi } from '../../src/openapi/index.js'
 
 @Controller({ path: 'users', version: '1' })
@@ -156,6 +165,41 @@ describe('header versioning', () => {
     expect(await read(app.request('/items', version('2')))).toEqual({ items: 2 })
     expect(await read(app.request('/items', version('1')))).toEqual({ items: 'no version' })
     expect(await read(app.request('/items'))).toEqual({ items: 'no version' })
+  })
+
+  test('an @All() without a version answers what is left, and stays in front of a wider one', async () => {
+    @Controller('a')
+    class Rest {
+      @All()
+      rest() {
+        return 'rest'
+      }
+    }
+    @Controller({ path: 'a', version: '1' })
+    class One {
+      @Get()
+      one() {
+        return 'one'
+      }
+    }
+    @Controller()
+    class Wide {
+      @All('*')
+      wide() {
+        return 'wide'
+      }
+    }
+    const app = await createApp({
+      controllers: [Rest, One, Wide],
+      versioning: { type: 'header', header: 'x-api-version' },
+      logger: false,
+    })
+    const text = async (init?: RequestInit) => (await app.request('/a', init)).text()
+    expect(await text(version('1'))).toBe('one')
+    expect(await text({ ...version('1'), method: 'DELETE' })).toBe('rest')
+    expect(await text(version('2'))).toBe('rest')
+    expect(await text()).toBe('rest')
+    expect(await (await app.request('/b')).text()).toBe('wide')
   })
 
   test('two routes for one path and one version stop the boot', async () => {

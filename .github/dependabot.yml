@@ -10,6 +10,17 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
 
+  # What a new project installs. `hinojs` is written into it when it is made.
+  - package-ecosystem: npm
+    directory: /packages/create-hinojs/template
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: hinojs
+    groups:
+      template-minor-and-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

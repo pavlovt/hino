@@ -45,11 +45,31 @@ function withoutQuoted(message: string): string {
   return message.slice(0, message.length - end.length).replace(/['"][\s\S]*['"]/, "'…'") + end
 }
 
+/**
+ * What PostgreSQL quotes of a value it cannot take. The name of a type may be quoted too. It is bounded:
+ * the value may have the same words again and again, and each would be a place to begin.
+ */
+const PG_VALUE =
+  /((?:invalid input (?:syntax for |value for enum )[^:\n]{1,140}|malformed \w{1,20} literal|date\/time field value out of range): )"[\s\S]*"/
+
+/** Without what stands between the first `start` and the last `end`. No expression: that takes n² for a long text. */
+function without(text: string, start: string, end: string): string {
+  const from = text.indexOf(start)
+  const to = text.lastIndexOf(end)
+  return from < 0 || to < from + start.length
+    ? text
+    : `${text.slice(0, from + start.length)}…${text.slice(to)}`
+}
+
 /** What MySQL says of a duplicate is like nothing else, so it is found in a message around it too. */
 const withoutValue = (message: string, isMysql: boolean): string =>
   isMysql
     ? withoutQuoted(message)
-    : message.replace(/Duplicate entry '[\s\S]*' for key/, "Duplicate entry '…' for key")
+    : without(
+        without(message, "Duplicate entry '", "' for key").replace(PG_VALUE, '$1"…"'),
+        'value "',
+        '" is out of range for type',
+      )
 
 /**
  * A field of the object itself. A getter is called only when it is enumerable, as a logger would
@@ -90,19 +110,32 @@ function textOf(error: Error): { message: string; stack: string } {
  * An error for the log: its name, message, code and stack, and the same of its causes. For the
  * outbox, where any other field may be a message's payload, whichever library made the error.
  */
-export function bare(error: unknown, depth = 0): ForLog {
+export function bare(error: unknown): ForLog {
+  try {
+    return bareOf(error, 0, new Map())
+  } catch {
+    // An error whose own getters throw. A log line must not become an error itself.
+    return 'An error that cannot be read' as unknown as ForLog
+  }
+}
+
+/** `copies` has each error once: errors that name each other would be copied without end. */
+function bareOf(error: unknown, depth: number, copies: Map<Error, ForLog>): ForLog {
   if (!(error instanceof Error)) {
     return (typeof error === 'object' ? 'An object that is no Error' : error) as ForLog
   }
+  const known = copies.get(error)
+  if (known) return known
   const { message, stack } = textOf(error)
   const copy = new Error(message) as Error & { code?: unknown; errors?: unknown[] }
   copy.name = error.name
   copy.stack = stack
+  copies.set(error, copy as unknown as ForLog)
   const { code, errors } = error as { code?: unknown; errors?: unknown }
   if (typeof code === 'string' || typeof code === 'number') copy.code = code
   if (depth < 5) {
-    if (error.cause !== undefined) copy.cause = bare(error.cause, depth + 1)
-    if (Array.isArray(errors)) copy.errors = errors.map((one) => bare(one, depth + 1))
+    if (error.cause !== undefined) copy.cause = bareOf(error.cause, depth + 1, copies)
+    if (Array.isArray(errors)) copy.errors = errors.map((one) => bareOf(one, depth + 1, copies))
   }
   return copy as unknown as ForLog
 }

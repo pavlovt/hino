@@ -299,8 +299,12 @@ export function betterAuthPlugin<A extends BetterAuthInstance, T = SessionOf<A>>
         const answer = { message: 'The request body is too large', code: 'PAYLOAD_TOO_LARGE' }
         handlers.push(bodyLimited(maxBody, (c) => c.json(answer, 413)))
       }
-      app.hono.on(['GET', 'POST'], path, ...(handlers as [MiddlewareHandler]), (c: Context) =>
-        instance.handler(c.req.raw),
+      // Plugins of Better Auth have endpoints of the other methods too, as SCIM does.
+      app.hono.on(
+        ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+        path,
+        ...(handlers as [MiddlewareHandler]),
+        (c: Context) => instance.handler(c.req.raw),
       )
       app.logger.info('better-auth routes', { path })
     },

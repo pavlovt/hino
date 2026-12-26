@@ -238,10 +238,12 @@ function filesOf(schema: JsonSchema, components: Record<string, JsonSchema>): Ma
   const branches = (field: JsonSchema) =>
     [field.anyOf, field.oneOf].flatMap((list) => list ?? []) as unknown[]
   /** The types of a field that is a file, or `undefined` for any other field. */
-  const typesOf = (value: unknown): string[] | undefined => {
+  const typesOf = (value: unknown, above = new Set<JsonSchema>()): string[] | undefined => {
     const field = resolve(value)
-    if (!field) return undefined
-    if (field.type === 'array') return typesOf(field.items)
+    // A schema that holds itself, as a list of lists does, says nothing more the second time.
+    if (!field || above.has(field)) return undefined
+    const within = new Set(above).add(field)
+    if (field.type === 'array') return typesOf(field.items, within)
     if (field.format === 'binary' || field.contentEncoding === 'binary') {
       return [field, ...branches(field)].flatMap(
         (part) => ((part as JsonSchema).contentMediaType as string | undefined) ?? [],
@@ -249,7 +251,7 @@ function filesOf(schema: JsonSchema, components: Record<string, JsonSchema>): Ma
     }
     // `z.file().nullable()`, `z.file().or(z.array(z.file()))`.
     const files = branches(field).flatMap((branch) => {
-      const types = typesOf(branch)
+      const types = typesOf(branch, within)
       return types ? [types] : []
     })
     return files.length > 0 ? files.flat() : undefined
@@ -309,7 +311,7 @@ class Builder {
     // Shared definitions move to components.schemas, because `#/$defs/x` would point at the document root.
     const names = new Map<string, string>()
     const defs = { ...definitions, ...$defs }
-    for (const name of Object.keys(defs)) names.set(name, this.#reserve(name, defs[name]!))
+    for (const name of Object.keys(defs)) names.set(name, this.#reserve(name, defs))
     const rewrite = (value: unknown): unknown => {
       if (Array.isArray(value)) return value.map(rewrite)
       if (typeof value !== 'object' || value === null) return value
@@ -327,8 +329,17 @@ class Builder {
   }
 
   /** A free name in components.schemas: the same name with the same content is shared, otherwise numbered. */
-  #reserve(name: string, definition: JsonSchema): string {
-    const text = JSON.stringify(definition)
+  #reserve(name: string, defs: Record<string, JsonSchema>): string {
+    // With all that it points at: the same text means another thing beside another `$defs`.
+    let text = JSON.stringify(defs[name])
+    const added = new Set([name])
+    for (const found of text.matchAll(/"\$ref":"#\/(?:\$defs|definitions)\/([^"]+)"/g)) added.add(found[1]!)
+    for (const one of added) {
+      if (one === name || !Object.hasOwn(defs, one)) continue
+      const more = JSON.stringify(defs[one])
+      text += `\n${one}:${more}`
+      for (const found of more.matchAll(/"\$ref":"#\/(?:\$defs|definitions)\/([^"]+)"/g)) added.add(found[1]!)
+    }
     for (let n = 1; ; n++) {
       const candidate = n === 1 ? name : `${name}${n}`
       const existing = this.#reserved.get(candidate)

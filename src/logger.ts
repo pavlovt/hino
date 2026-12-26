@@ -73,15 +73,17 @@ const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 
 
 /** Most names have none of these, and need no closer look. */
 const MAYBE =
-  /passw|pass(?:phrase|code)|pwd|secret|authorization|cookie|credential|key|token|jwt|sess|sid|pin|otp|recovery/i
+  /pass|pwd|secret|authorization|bearer|csrf|cookie|credential|key|token|jwt|sess|sid|pin|otp|recovery/i
 /** At the end of a word, as in `clientsecret`, or a word and the next one together, as in `api` `key`. */
 const SECRET_WORD =
-  /(?:password|passwd|passphrase|passcode|secret|authorization|cookie|credential|token|jwt|sessionid|recoverycode|(?:api|access|private|signing|encryption|master|hmac)key)s?$|^password/
+  /(?:password|passwd|passphrase|passcode|secret|authorization|cookie|credential|token|jwt|sessionid|recoverycode|(?:api|access|private|signing|encryption|master|hmac|ssh)key|^(?:smtp|ssh|db|mail|redis)pass)s?$|^password/
 /** Only as a whole word: `shipping` has no `pin`. */
 const SHORT_WORD = /^(?:sessions?|sid|pwd|pins?|t?otp)$/
+/** Only as the last word: `csrf`, and not `csrfHeader`. `pass` and `auth` alone say too little. */
+const LAST_WORD = /^(?:bearer|csrf)$/
 /** A name that ends with one of these is about the secret, and does not hold it. */
 const ABOUT = new Set(
-  'id ids at by count counts length size type name expires expiry expiration ttl age limit'.split(' '),
+  'id ids at by count counts length size type name expires expiry expiration ttl age limit rate'.split(' '),
 )
 /** With a number these say how many there are: `inputTokens: 512`. */
 const COUNTED = /(?:token|cookie|session|key|secret|credential)s$/
@@ -106,6 +108,7 @@ function namesSecret(name: string, isNumber: boolean): boolean {
   const last = words.at(-1) ?? ''
   if (ABOUT.has(last) && !(/^ids?$/.test(last) && words.at(-2) === 'session')) return false
   // `api` and `key` are a secret together.
+  if (LAST_WORD.test(last)) return true
   return words.some(
     (word, index) =>
       SHORT_WORD.test(word) || SECRET_WORD.test(word) || SECRET_WORD.test(word + (words[index + 1] ?? '')),
@@ -119,10 +122,20 @@ const MOST = 5_000
 const LONGEST = 10_000
 const MOST_TEXT = 200_000
 
+/**
+ * The password of a URL: `redis://app:secret@cache`. It goes to the last `@`, as one that was not
+ * encoded may have an `@`, a `/` or a `#`. A number in front of the path is a port. It ends at the next
+ * `://`, so that no text is read more than once.
+ */
+const PASSWORD = `(://)[^\\s/?#'"@:[]*:(?!\\d{1,5}(?:[/?#,\\s'"]|$))(?:(?!://)[^\\s'"])*`
+const IN_URL = new RegExp(`${PASSWORD}@`, 'g')
+/** Where a text is cut, the `@` may be behind the cut. */
+const AT_CUT = new RegExp(`${PASSWORD}$`)
+
 type IsSecret = (name: string, isNumber: boolean) => boolean
 
 /** A copy of a line's fields as JSON can write it: bounded, without secrets, and with no circle. */
-function plain(root: LogFields, isSecret: IsSecret): unknown {
+function plain(root: LogFields, isSecret: IsSecret, urls: boolean): unknown {
   let left = MOST
   let text = MOST_TEXT
   const above = new Set<object>()
@@ -131,9 +144,10 @@ function plain(root: LogFields, isSecret: IsSecret): unknown {
   const cut = (value: string): string => {
     const length = Math.min(value.length, LONGEST)
     text -= length
-    return length === value.length
-      ? value
-      : `${value.slice(0, length)}… [${value.length - length} more characters]`
+    let kept = value.slice(0, length)
+    if (urls && length < value.length) kept = kept.replace(AT_CUT, '$1[redacted]')
+    if (urls) kept = kept.replace(IN_URL, '$1[redacted]@')
+    return length === value.length ? kept : `${kept}… [${value.length - length} more characters]`
   }
 
   const fields = (value: object, depth: number, target: Record<string, unknown> = Object.create(null)) => {
@@ -207,6 +221,12 @@ function plain(root: LogFields, isSecret: IsSecret): unknown {
     if (value instanceof String) return cut(value.valueOf())
     if (value instanceof Number || value instanceof Boolean) return value.valueOf()
     if (above.has(value as object)) return '[Circular]'
+    // Node's `rawHeaders` is one flat list of names and values.
+    if (key === 'rawHeaders' && Array.isArray(value)) {
+      return value
+        .slice(0, MOST)
+        .map((item, index) => write(item, index % 2 ? String(value[index - 1]) : '', depth))
+    }
     if (depth >= DEEPEST) return '[Too deep]'
     above.add(value as object)
     try {
@@ -227,7 +247,8 @@ export interface ConsoleLoggerOptions {
   level?: LogLevel
   /**
    * Which fields are written as `[redacted]`: those whose name matches, in place of Hino's own
-   * list, or none with `false`. A boolean is always written.
+   * list, or none with `false`. A boolean is always written. The password of a URL is redacted in any
+   * text, but not with `false`.
    */
   redact?: RegExp | false
 }
@@ -239,11 +260,13 @@ export interface ConsoleLoggerOptions {
 export class ConsoleLogger extends Logger {
   readonly #threshold: number
   readonly #isSecret: IsSecret
+  readonly #urls: boolean
 
   constructor(options: ConsoleLoggerOptions = {}) {
     super()
     this.#threshold = ORDER[options.level ?? 'info']
     const { redact } = options
+    this.#urls = redact !== false
     this.#isSecret =
       redact === undefined
         ? namesSecret
@@ -271,11 +294,16 @@ export class ConsoleLogger extends Logger {
 
   #write(level: LogLevel, message: string, fields?: LogFields): void {
     if (ORDER[level] < this.#threshold) return
-    const entry: Record<string, unknown> = { level, time: new Date().toISOString(), message }
+    // No prototype: a field named `__proto__` is a field.
+    const entry: Record<string, unknown> = Object.assign(Object.create(null), {
+      level,
+      time: new Date().toISOString(),
+      message,
+    })
     for (const key of Object.keys(fields ?? {})) entry[OWN.has(key) ? `_${key}` : key] = fields![key]
     let line: string
     try {
-      line = JSON.stringify(plain(entry, this.#isSecret))
+      line = JSON.stringify(plain(entry, this.#isSecret, this.#urls))
     } catch (error) {
       // A getter or a `toJSON` that throws. The line is written without its fields: a logger that
       // throws would turn a log line into an error.

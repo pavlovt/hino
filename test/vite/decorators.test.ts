@@ -28,7 +28,9 @@ test("what Vite adds after `?` is not part of the file's name", async () => {
 test('a .tsx file is read as TSX', async () => {
   const result = await decorators().transform(`${source}\nexport const view = <p>hello</p>`, '/app/view.tsx')
   expect(result!.code).not.toContain('@mark')
-  expect(result!.code).not.toContain('<p>')
+  // JSX stays for Vite, which compiles it with the runtime of the project, `hono/jsx` too.
+  expect(result!.code).toContain('<p>')
+  expect(result!.code).not.toContain('React.createElement')
 })
 
 test('a file with nothing to lower is left to Vite', async () => {

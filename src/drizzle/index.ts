@@ -764,7 +764,9 @@ export function defineDatabase<R extends AnyRelations>(
           `hino: Repository('${name}'): ${tableName} has no column ${version} to be the version.`,
         )
       }
-      if (!column.dataType.startsWith('number') || !column.notNull || keys.includes(version)) {
+      // `real` counts to 2^24 and stays there: every later write would look like the first.
+      const whole = /^number(?! u?(?:float|double))/.test(column.dataType)
+      if (!whole || !column.notNull || keys.includes(version)) {
         throw new Error(
           `hino: Repository('${name}'): the version column ${tableName}.${version} must hold a whole number, ` +
             'be NOT NULL and not be part of the primary key. Declare it as integer().notNull().default(0).',

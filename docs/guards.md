@@ -210,6 +210,14 @@ else under the app's `prefix`, the app's `guards`. A caller who passes them gets
 The guards of a single route are not asked, since no route was chosen, and a `@Public()`
 controller adds none. In such a guard `context.route.handlerName` is `'(no route)'`.
 
+Where the prefixes of several controllers match, one of them is asked: the one with the most
+segments, and of those the one with fixed text where another has a parameter, compared from the left.
+So `:tenant/admin` is asked before `acme`, and `users/admin` before `users/:id`. A pattern is one
+segment, also with a slash in it.
+
+**Only that one is asked.** With the controllers `admin` and `:tenant/x`, `/admin/x/nope` asks the guards
+of `:tenant/x` and not those of `admin`. A guard that must hold everywhere belongs into the app's `guards`.
+
 It also covers what is added to `app.hono` after `createApp` under those paths: a plain
 route there is behind the same guards.
 

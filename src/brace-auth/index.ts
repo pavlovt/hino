@@ -145,33 +145,35 @@ export interface BraceAuthOptions<A extends BraceAuthInstance, T = UserOf<A>> {
 const CROSS_SITE = { detail: 'This request was started by another site', code: 'cross_site' }
 
 /** What a refusal of brace-auth says, for the `detail` of the problem document. */
-const details: Record<string, string> = {
-  already_enabled: 'Two-factor login is already on',
-  banned: 'This account is shut out',
-  cross_site: CROSS_SITE.detail,
-  email_taken: 'There is an account with this email already',
-  invalid: 'The email or the password is not valid',
-  invalid_code: 'The code is not right',
-  impersonating: 'Only the user themself may do this',
-  invalid_credentials: 'The email or the password is not right',
-  last_sign_in: 'This is the only way left to sign in to the account',
-  login_expired: 'The login took too long: start again',
-  no_account: 'There is no account for this sign-in',
-  no_setup: 'Two-factor login has not been set up',
-  not_enabled: 'Two-factor login is not on',
-  not_found: 'Not found, or the link is used or expired',
-  oauth_failed: 'Signing in with the provider did not work',
-  oauth_unavailable: 'The provider cannot be reached: try again later',
-  password_login_off: 'Logging in with a password is turned off',
-  passkey_failed: 'The passkey was not accepted',
-  refused: 'This account may not be made',
-  setup_done: 'The first account exists already',
-  setup_required: 'The first account has to be made first',
-  sign_in_again: 'Sign in again first',
-  too_large: 'The request body is too large',
-  too_many_attempts: 'Too many attempts: wait and try again',
-  unauthorized: 'Sign in first',
-}
+const details = new Map(
+  Object.entries({
+    already_enabled: 'Two-factor login is already on',
+    banned: 'This account is shut out',
+    cross_site: CROSS_SITE.detail,
+    email_taken: 'There is an account with this email already',
+    invalid: 'The email or the password is not valid',
+    invalid_code: 'The code is not right',
+    impersonating: 'Only the user themself may do this',
+    invalid_credentials: 'The email or the password is not right',
+    last_sign_in: 'This is the only way left to sign in to the account',
+    login_expired: 'The login took too long: start again',
+    no_account: 'There is no account for this sign-in',
+    no_setup: 'Two-factor login has not been set up',
+    not_enabled: 'Two-factor login is not on',
+    not_found: 'Not found, or the link is used or expired',
+    oauth_failed: 'Signing in with the provider did not work',
+    oauth_unavailable: 'The provider cannot be reached: try again later',
+    password_login_off: 'Logging in with a password is turned off',
+    passkey_failed: 'The passkey was not accepted',
+    refused: 'This account may not be made',
+    setup_done: 'The first account exists already',
+    setup_required: 'The first account has to be made first',
+    sign_in_again: 'Sign in again first',
+    too_large: 'The request body is too large',
+    too_many_attempts: 'Too many attempts: wait and try again',
+    unauthorized: 'Sign in first',
+  }),
+)
 
 /** A refusal of brace-auth's router, thrown as an error of the application. */
 const asProblems: MiddlewareHandler = async (c, next) => {
@@ -185,7 +187,7 @@ const asProblems: MiddlewareHandler = async (c, next) => {
   const { error: code, ...rest } = body as { error: string }
   const retry = c.res.headers.get('retry-after')
   throw new HttpException(
-    { detail: details[code] ?? code.replaceAll('_', ' '), ...rest, code },
+    { detail: details.get(code) ?? code.replaceAll('_', ' '), ...rest, code },
     c.res.status,
     retry ? { headers: { 'retry-after': retry } } : {},
   )

@@ -2,6 +2,54 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.44.0
+
+The third part of the audit: tokens, the guards of unknown paths, error answers, the logger and the
+small findings. More mistakes stop the boot, each with a message that says what to write.
+
+Changed, and may need a change in an application:
+
+- `jwtAuth()` and `jwtAuthenticator()` stop the boot for an empty `secret`, an `alg` that does not
+  exist, a time that is none, an `aud` list without a name, and an `iss` that is neither a text nor a
+  regular expression: a list was not checked at all. For several issuers write a regular expression.
+- `createApp()` stops the boot for a `health.timeout` or a `streamGrace` that is no time, `Infinity`
+  included, and for an `@All()` in front of another route of the same path: it answered for that one,
+  with its own guards. Declare it after the other.
+- `Repository('…', { version })` refuses a `real` or `doublePrecision` column. Use `integer()`.
+- `guardUnknownPaths` asks the controller with the most segments, and then the one with fixed text
+  before a parameter: `users/admin` before `users/:id`. It was the longest text. Check controllers whose
+  prefixes overlap.
+- `@Header()` also applies to a `Response` that the handler returns, redirects included. A header that
+  the `Response` has itself wins.
+- An error drops the headers that were about the lost answer (its length, `etag`,
+  `content-disposition`), and keeps of its `cache-control` only what forbids.
+- In an app whose view renderer has an `errorView`, an error without a view goes through `renderProblem`.
+- A content type that only begins like JSON or a form, such as `application/json-evil`, is a `415`.
+- `app.close()` does not reject when a stream or socket fails to end: it logs that and goes on.
+- The logger also redacts `smtpPass`, `bearer`, `csrf`, `sshKey`, `rawHeaders` and the password of a URL
+  in any text. `redact: false` still redacts nothing.
+- `decorators()` of `hinojs/vite` leaves JSX to Vite, with the runtime of the project. It was always
+  `React.createElement`: a project that needs that sets `"jsx": "react"` in its `tsconfig.json`.
+- `betterAuthPlugin()` also passes `PUT`, `PATCH` and `DELETE`, which some plugins of better-auth need.
+- `lazy()` of an alias to a request-scoped provider, in a singleton, throws at once and not at first use.
+
+Fixed:
+
+- JWKS: a failed refresh is tried again after `cooldown`, not after `cacheFor`. A token with an empty
+  `kid` causes no fetch, and a key of another kind under the same `kid` does not hide the new one.
+- A tab after `Bearer` no longer makes the cookie win over the header.
+- An error thrown after an answer was made is no longer cut to the length of that answer.
+- A route without a version no longer hides a versioned one whose parameter has another name, and an
+  `@All()` without a version none of the same path.
+- Health requests that come together share one run of the checks.
+- Errors for the log: PostgreSQL's messages no longer quote the value, a long text cannot stall the
+  process, and errors that name each other are copied once.
+- The container: circles of `useExisting` are named, an alias has the scope of what it stands for, and a
+  provider that was refused leaves nothing behind.
+- OpenAPI: a form with a list of itself, and two definitions with the same text that point at others.
+- A webhook whose signature headers a proxy joined with a comma. A mail job that is no object is not
+  tried again. An `include` with the flag `g` in `decorators()`. `PORT=""` in the starter.
+
 ## 0.43.0
 
 The second part of the audit: streams, sockets, databases, queues, caches, locks and uploads. And

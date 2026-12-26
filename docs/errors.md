@@ -83,7 +83,8 @@ application's.
 An API that already answers errors in its own shape, say `{ "error": "not_found" }`, keeps
 it with `renderProblem`. It is called for every error Hino would answer as a problem
 document: a thrown exception, a request that fails its schemas, a guard that refuses, a
-body over the limit, and a path with no route.
+body over the limit, and a path with no route, also in an app with [pages](views.md) where no view
+shows the error.
 
 ```ts
 import { createApp, ValidationException } from 'hinojs'
@@ -114,12 +115,17 @@ error arrives as a `500` problem without its message, as before.
 
 | Thrown | Response |
 |---|---|
-| Hono's `HTTPException` | its own response if it has one, else a problem document with its status |
+| Hono's `HTTPException` | its own response if it has one, else a problem document with its status and its message, also for a `500`, as with Hino's exceptions. Give an internal error as `cause`, which is only logged |
 | any other error | what `mapError` returns for it, else `500` with no detail, and the error is logged with the method and path |
 | no route matched | `404` problem document |
 
 An unknown error never sends its message to the client, so a stack trace or a connection
 string cannot leak.
+
+An error keeps the headers that middleware or the handler had set, such as cookies, but not those
+that were about the lost answer: its length, its `etag`, its `content-disposition`. Of its
+`cache-control` only what forbids stays (`no-store`, `no-cache`, `private`, `must-revalidate` and an age
+of 0), so that no cache keeps the error.
 
 ## Example
 

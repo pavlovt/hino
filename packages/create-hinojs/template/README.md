@@ -28,6 +28,7 @@ Try it: `GET http://localhost:3000/hello/Ada` answers `{"message":"Hello, Ada"}`
 | `src/app.ts`              | the app's options: its list of controllers. A test builds the app from the same options       |
 | `src/hello.controller.ts` | a controller: a class whose methods are routes                                                |
 | `src/greeting.service.ts` | a service: a class that the controller gets with `inject()`                                   |
+| `src/task.ts`             | the commands of `pnpm task`: they use the app, and start no server                            |
 | `src/app.test.ts`         | tests that call the routes without a server                                                   |
 | `tsconfig.json`           | TypeScript, set up for the standard decorators Hino uses                                      |
 | `tsconfig.build.json`     | the same, for `build`                                                                         |

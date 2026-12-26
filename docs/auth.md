@@ -72,9 +72,9 @@ const app = await createApp({
 
 | Option | |
 |---|---|
-| `secret` | the key the tokens are verified with. A function runs once at boot and can `inject()`, so the key comes from the checked configuration |
+| `secret` | the key the tokens are verified with. A function runs once at boot and can `inject()`, so the key comes from the checked configuration. An empty one stops the boot |
 | `alg` | the algorithm, required as in Hono. A token signed with another one is refused |
-| `cookie` | also read the token from this cookie, when there is no `Authorization` header. A browser sends a cookie with requests that another site starts, so add `csrf()` of `hono/csrf` to the app's `middleware` with it |
+| `cookie` | also read the token from this cookie, when the `Authorization` header has no bearer token. A browser sends a cookie with requests that another site starts, so add `csrf()` of `hono/csrf` to the app's `middleware` with it |
 | `verify` | the other checks of Hono's `verify()`: `iss`, `aud`, `typ` and the rest. An `iss` or `aud` without a value, as from a missing variable, stops the boot: Hono would leave the check out. `iat` and `nbf` may be 30 seconds ahead of this machine's clock; `exp` is exact |
 | `roles` | which roles a caller has, for `RolesGuard` |
 | `permissions` | what a caller may do, for [`@Permission()`](permissions.md) |
@@ -115,13 +115,15 @@ a key that the provider rotated in is found at once. Only a token that names one
 | `allowHttp` | `true` takes an `http://` url from another machine, for a provider inside your own network without a certificate. The boot logs a warning with its host |
 | `keys` | keys you have already, beside those of `url` or in their place |
 | `algorithms` | the algorithms a token may be signed with. Required. Only asymmetric ones: a token signed with `HS256`, or with `none`, is refused. The key has to be one for that algorithm too: not one for encryption (`use: 'enc'`) or of another kind |
-| `cacheFor` | milliseconds the fetched keys are used. Default 10 minutes |
-| `cooldown` | milliseconds between two fetches for an unknown `kid`, so that made-up tokens do not become requests to the provider. Default 30 seconds |
+| `cacheFor` | milliseconds the fetched keys are used before they are fetched again. Default 10 minutes |
+| `cooldown` | milliseconds between two fetches for an unknown `kid`, so that made-up tokens do not become requests to the provider, and after one that failed. Default 30 seconds |
 | `timeout` | milliseconds a fetch may take. Default 5000 |
 | `fetch` | the `fetch` to use, for a proxy or a test |
 
-- A provider that does not answer: the keys it gave before are still used, and a warning
-  is logged. With no keys yet, the request is a `503`, since nobody can be told from
+- A provider that does not answer: the keys it gave before are still used, however old, so that
+  its outage does not sign everybody out. It is asked again after `cooldown`, and each try that
+  fails is a warning in the log. Watch for it: a key that the provider has taken back meanwhile is
+  taken until it answers. With no keys yet, the request is a `503`, since nobody can be told from
   anybody. The provider is asked again after a second, and each try that fails is one line in the log.
 - Set `verify.iss` and `verify.aud`. Without them a token that the same provider signed
   for another application is a caller here. The boot logs a warning for each that is missing;

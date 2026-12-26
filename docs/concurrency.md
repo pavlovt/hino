@@ -106,8 +106,8 @@ class AccountService extends Repository('accounts', { version: 'version' }) {
 - Without `{ version }`, `update()` changes the row whatever its version is.
 - The client gets the version with the row and sends it back with its change. Put it in
   the contract: `body: z.object({ owner: z.string(), version: z.number().int() })`.
-- The column must hold a whole number, be `NOT NULL` and have a default. A wrong name
-  fails when the class is defined.
+- The column must hold a whole number, be `NOT NULL` and have a default; `real` and
+  `doublePrecision` do not. A wrong one fails when the class is defined.
 
 The [repository example](../examples/repository/app.ts) has a note with a version and a `PATCH` route that uses it.
 

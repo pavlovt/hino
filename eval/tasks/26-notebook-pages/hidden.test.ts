@@ -50,7 +50,8 @@ export default hidden({
       const strange = await app.get('/notes/1', as('bo'))
       const missing = await app.get('/notes/99', as('bo'))
       assert.deepEqual([strange.status, strange.body.title], [404, missing.body.title])
-      assert.equal(strange.body.detail, missing.body.detail)
+      // The id that was asked for may be in the text.
+      assert.equal(strange.body.detail?.replace('1', '99'), missing.body.detail)
       assert.equal((await app.send('DELETE', '/notes/1', undefined, as('bo'))).status, 404)
       assert.deepEqual((await app.get('/notes/1', as('ana'))).body, {
         id: 1,

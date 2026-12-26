@@ -27,6 +27,14 @@ function commands() {
   return { install: `${manager} install`, run: manager === 'npm' ? 'npm run' : manager }
 }
 
+/** A path that a shell takes as one word: `&` or `(` in a name would be read as its own. */
+function quoted(path) {
+  // In a POSIX shell nothing is read inside of single quotes. cmd knows none, but PowerShell reads `$` and
+  // a backtick inside of double ones.
+  if (process.platform !== 'win32') return `'${path.replaceAll("'", "'\\''")}'`
+  return /[$`]/.test(path) ? `'${path.replaceAll("'", "''")}'` : `"${path}"`
+}
+
 async function main() {
   const [target, ...rest] = process.argv.slice(2)
   if (target === '--help' || target === '-h') {
@@ -74,7 +82,7 @@ async function main() {
   const shown = relative(process.cwd(), folder) || '.'
   console.log(`A Hino project is in ${folder}
 
-  cd ${shown.includes(' ') ? `"${shown}"` : shown}
+  cd ${/^[\w./\\:-]+$/.test(shown) ? shown : quoted(shown)}
   ${install}
   ${run} dev      start it on http://localhost:3000, and restart on a change
   ${run} test     run the tests
