@@ -98,6 +98,19 @@ export interface Input<S extends RouteSchemas = {}> {
   readonly '~schemas'?: S
 }
 
+/**
+ * The input of a request as a plugin sees it, which knows no schemas: the values that the
+ * handler gets, validated where the route has a schema. See `RouteSteps.afterValidation`.
+ */
+export interface ValidatedInput {
+  readonly params: unknown
+  readonly query: unknown
+  readonly headers: unknown
+  readonly cookies: unknown
+  /** `undefined` when the route has no `body` schema: the body is then not read. */
+  readonly body: unknown
+}
+
 /** What a handler's first parameter is checked against. Parts without a schema may be typed freely. */
 export interface HandlerInput<S extends RouteSchemas> {
   readonly params: Part<S, 'params', any>

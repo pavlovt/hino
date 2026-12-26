@@ -8,9 +8,9 @@ import { describe, expect, test } from 'vitest'
 import {
   databaseErrors,
   defineDatabase,
+  memoryDatabase,
   queryLogger,
   StaleRowError,
-  testDatabase,
 } from '../../src/drizzle/index.js'
 import { pageNumberQuery, pagesOf } from '../../src/drizzle/zod.js'
 import {
@@ -46,7 +46,7 @@ async function build(options: AppOptions = {}) {
   const app = await createApp({
     logger: false,
     ...options,
-    providers: [...(options.providers ?? []), await testDatabase(Database)],
+    providers: [...(options.providers ?? []), await memoryDatabase(Database)],
   })
   await (app.get(Database).root as unknown as { $client: Client }).$client.exec(createTables)
   return app

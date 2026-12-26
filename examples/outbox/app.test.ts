@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import type { App } from 'hinojs'
-import { testDatabase } from 'hinojs/drizzle'
+import { memoryDatabase } from 'hinojs/drizzle'
 import { Outbox, testOutbox } from 'hinojs/outbox'
 import { memoryQueue, Queues } from 'hinojs/queue'
 import { createTestApp } from 'hinojs/testing'
@@ -14,7 +14,7 @@ async function testApp() {
   const queue = memoryQueue()
   const app = await createTestApp({
     ...options(queue),
-    overrides: [await testDatabase(Database, { migrations }), testOutbox()],
+    overrides: [await memoryDatabase(Database, { migrations }), testOutbox()],
   })
   return { app, queue }
 }

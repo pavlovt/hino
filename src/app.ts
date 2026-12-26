@@ -502,7 +502,8 @@ export class App {
   }
 
   /**
-   * Ends open streams and sockets, waits up to five seconds for `@Idempotent()` requests and
+   * Ends open streams and sockets, waits up to five seconds for `@Idempotent()` requests, webhooks
+   * with `once` and
    * handlers of socket messages that still run and for messages of the outbox that are on their
    * way, stops plugins, then calls `onApplicationShutdown`
    * in reverse creation order. Safe to call twice.
@@ -852,6 +853,13 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       if (mount.public === true) {
         assertNotTakenOff(mount.guards ?? [], '`public: true`', `the router mounted at ${mount.path}`)
       }
+      if (mount.guards?.some((guard) => SENDER_GUARDS.get(guard)?.around)) {
+        throw new Error(
+          `hino: the router mounted at ${mount.path} has a webhookSignature() with \`once\`, which is for the ` +
+            'route of a controller. Receive the webhook in a controller, or leave `once` out and look for ' +
+            'repeats in the router.',
+        )
+      }
       return {
         router: mount.router,
         path: joinPath(settings.prefix, mount.path),
@@ -1058,6 +1066,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       streams,
       renderError: render,
       views,
+      beforeStop: (drain: () => Promise<void>) => app._beforeStop(drain),
     }
     // Each runs only for its own version.
     const ordered = readVersion ? versionsFirst(routes) : routes

@@ -245,6 +245,7 @@ export function audit(): Plugin {
           app.logger.info('audited', { action, status: c.res.status })
         },
         afterGuards: (c) => {}, // throw to refuse the request
+        afterValidation: (c, { params, body }) => {}, // the same, with the validated input
         problems: { 429: 'Too many requests' }, // for the OpenAPI document
       }
     },
@@ -255,11 +256,54 @@ export function audit(): Plugin {
 - **`before`** is Hono middleware in front of the route's own: `@Use()`, the body limit and
   the guards. It sees the requests that a guard refuses.
 - **`afterGuards`** runs once the guards have let the request pass, before validation.
+- **`afterValidation`** runs right before the handler, with the input that the handler gets; see
+  [The validated input](#the-validated-input).
 - The plugin is asked for each mounted router too, and with `guardUnknownPaths` for each
   place where guards answer for paths without a route. Such a row has the method `ALL` and
   the `handlerName` `(mounted router)` or `(no route)`.
 
 It is not a guard: `requireGuards` and `route.guards` do not see it.
+
+### The validated input
+
+`afterValidation(c, input)` has the `params`, `query`, `headers`, `cookies` and `body` of the
+request, after the route's schemas. This plugin notes who changed what, once the handler has
+succeeded:
+
+```ts
+import { createDecorator, type Plugin, type ValidatedInput } from 'hinojs'
+import type { Context } from 'hono'
+
+export const Logged = createDecorator<string>()
+
+export function changes(write: (action: string, params: unknown, body: unknown) => void): Plugin {
+  return {
+    name: 'changes',
+    route(route) {
+      const action = route.metadata.get(Logged.KEY)
+      if (typeof action !== 'string') return undefined
+      const inputs = new WeakMap<Context, ValidatedInput>()
+      return {
+        before: async (c, next) => {
+          await next()
+          const input = inputs.get(c)
+          if (input && c.res.ok) write(action, input.params, input.body)
+        },
+        afterValidation: (c, input) => void inputs.set(c, input),
+      }
+    },
+  }
+}
+```
+
+- The parts are `unknown`: a plugin does not know the schemas of the routes. Narrow them, or
+  check them with a schema of the plugin.
+- It is the object that the handler gets, not a copy, and the body is not read a second time. **Do
+  not change it.** Copy what you keep for longer than the request, and leave out what is secret.
+- `body` is `undefined` on a route without a `body` schema: Hino does not read that body, and the
+  handler may still want to. The other parts are there without a schema, as the request has them.
+- It does not run for a request that the validation refuses, nor for a mounted router, which has
+  no validation. What it throws refuses the request, and the handler does not run.
 
 ## Around the work of the app
 

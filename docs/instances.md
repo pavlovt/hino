@@ -12,6 +12,7 @@ lists what each instance has for itself, and what to do when that is not what yo
 | an entry of the [cache](cache.md), which is what to use instead of a field as a cache | the default store is per instance: each has its own entries, and a `delete` reaches one of them | [`redisStore(redis)`, or `events({ transport })`](cache.md#more-than-one-instance) |
 | `@Cron()` | runs on both | [`{ lock: true }`](#a-cron-job-that-one-instance-runs) and a lock they share |
 | `@Interval()`, `@Timeout()` | run on both | right for work on the process itself; for the rest, a cron expression with a lock |
+| a job that takes longer than its period | the other instance starts the next run beside it | [`{ lock: 'exclusive' }`](#a-job-that-never-runs-beside-itself) |
 | `emit` | reaches the listeners of the instance that emitted | [`broadcast`](#an-event-for-every-instance) and a transport |
 | the count of a rate limit | each counts for itself, so two allow twice the limit | [`redisStore(redis)`](rate-limiting.md#more-than-one-instance) |
 | a lock around work: `inject(Locks).run()` | each has its own, so it holds for one instance | [`redisStore(redis)`](locks.md) of `hinojs/lock` |
@@ -127,9 +128,8 @@ matter how long the job takes or how far apart the clocks of the instances are, 
   tell a late instance that the tick was run.
 - **The lock is for one tick, not for the run.** `overlap: false`, the default, looks at the runs of its
   own instance. When a run takes longer than the schedule's period, another instance starts the next
-  one beside it. Give such a job a longer period, make it safe to run twice at a time, or take a
-  [lock](locks.md) in it for as long as it works.
-- **Only `@Cron()`** takes `lock`. The instances start at different moments, so their
+  one beside it. For such a job there is [`lock: 'exclusive'`](#a-job-that-never-runs-beside-itself).
+- **Only `@Cron()`** takes `lock: true`. The instances start at different moments, so their
   `@Interval()` timers do not fire together and there is no tick to share. Write
   `@Cron('*/30 * * * * *', { lock: true })` for "every 30 seconds, on one instance".
 - **`Scheduler.jobs()`** counts the ticks this instance left to another in `elsewhere`.
@@ -146,6 +146,69 @@ export const databaseLock: LockAdapter = {
   acquire: (name, ttl) => insertUnlessThere('locks', { name, until: Date.now() + ttl }),
 }
 ```
+
+## A job that never runs beside itself
+
+`lock: true` says who runs a tick. It does not say that the run before it is over: a job that is due
+every five minutes and takes seven runs on two instances for two of them. `lock: 'exclusive'` also
+holds one lock for the job, for as long as it runs, and a tick that comes meanwhile is skipped on every
+instance:
+
+```ts
+import { createApp, Injectable } from 'hinojs'
+import { type HeldLock, locks, redisStore } from 'hinojs/lock'
+import { Cron, redisLock, schedule } from 'hinojs/schedule'
+
+@Injectable()
+export class StockImport {
+  @Cron('*/5 * * * *', { lock: 'exclusive' })
+  async run({ signal }: HeldLock) {
+    for (const page of await stockPages(signal)) {
+      signal.throwIfAborted() // the lock was lost: another instance may have begun
+      await importPage(page, signal)
+    }
+  }
+}
+
+const app = await createApp({
+  plugins: [
+    { name: 'redis', stop: async () => void (await redis.quit()) },
+    schedule({ lock: redisLock(redis) }), // who runs a tick
+    locks({ store: redisStore(redis) }), // whether the job still runs
+  ],
+  providers: [StockImport],
+})
+```
+
+The lock is one of [`Locks`](locks.md), named `schedule:` and the job's name. An app without the
+`locks()` plugin does not start.
+
+- **It keeps what `lock: true` gives.** A cron tick is run once, also by instances whose clocks differ,
+  up to ten minutes: the lock of the tick is asked first, by the same rules as above.
+- **It is extended while the job runs**, every ten seconds, so the job may take hours.
+- **When the instance dies** in the middle, nobody extends the lock, and it is free within 30 seconds. The
+  ticks until then are skipped. The run that died is not made up for: the next tick runs the job anew.
+- **When the lock is lost**, because Redis did not answer for 30 seconds or lost its data, another
+  instance may begin. The `signal` that the method is given aborts, and the log has an error. Pass it on,
+  and call `signal.throwIfAborted()` between two steps. The method also gets `fence`, a
+  [number](locks.md#the-fencing-token) with which the data can refuse a run that was overtaken.
+- **When Redis is down** at a tick, the job does not run, and the error is logged.
+- **A skipped tick** counts in `skipped` of `Scheduler.jobs()`, with a warning in the log. For an
+  `@Interval()` the line is at the level `debug`, because it says nothing about the job.
+- **`app.close()`** waits for the run and keeps the lock until the run is over. It does not abort `signal`.
+- **`Scheduler.run(name)`** takes the job's lock too, and rejects with a `LockHeldError` when a run has it.
+- **`@Interval()` takes it as well.** Two instances then never run the job at the same time, but each
+  runs it at its own times, so it runs more often than once in each interval. For once in each, use a cron
+  expression.
+- `overlap: true` contradicts it, and is refused.
+- **A run that hangs stops the job everywhere.** Its lock is extended for as long as it hangs, so every
+  tick on every instance is skipped, and `app.close()` waits for it. Give the work a time limit of its own:
+  `AbortSignal.any([signal, AbortSignal.timeout(600_000)])` for each `fetch` and query that takes a signal.
+- **Two apps on one Redis** with a job of the same name hold up each other's. Give each a prefix of its own
+  for both: `redisLock(redis, { prefix: 'shop:lock:' })` and `redisStore(redis, { prefix: 'shop:locks:' })`.
+
+It is a lock, with [what a lock does not promise](locks.md#what-a-lock-does-not-promise): an instance that
+stands still for longer than 30 seconds goes on where it was, for a moment beside another.
 
 ## An event for every instance
 
@@ -234,6 +297,7 @@ and it is tried again when it fails.
 | one instance to do it, once, also after a restart | a queue with `bullmq()` |
 | the same, for data that is written in a transaction | [`outbox.add()`](outbox.md), and a queue with `bullmq()` |
 | one instance to do it on a schedule | `@Cron(..., { lock: true })` |
+| the same, and never two runs at once | `@Cron(..., { lock: 'exclusive' })` |
 | one caller at a time to do it, and the others to wait or give up | [`inject(Locks).run(name, work)`](locks.md) |
 | a request that is sent twice to be done once | [`@Idempotent()`](idempotency.md) |
 

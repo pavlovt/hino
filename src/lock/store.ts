@@ -5,11 +5,12 @@ import type { RedisScripts } from '../store-call.js'
  * be one step, and `acquire` must succeed again for the `token` that has the lock already: a
  * client may send a command twice when its connection breaks.
  *
- * Calls for one token must take effect in the order in which they were made. Hino waits a second
- * for `acquire`, then gives up and calls `release`, while the first may still be on its way. A
- * release that overtakes it finds nothing to give back, and the lock is then held by nobody until
- * its `lifetime` is over. One connection that sends commands in turn, as that of ioredis, keeps
- * the order. A pool of connections does not by itself.
+ * Hino gives up on an `acquire` that takes longer than a second, or whose caller's signal aborts,
+ * and calls `release` while the `acquire` may still be on its way. Over a pool of connections the
+ * release may overtake it and find nothing to give back. So when the `acquire` settles later, with
+ * a fencing token or an error, and that release gave nothing back, `release` is called again. An
+ * `acquire` must therefore settle once it has taken effect: one that never does may leave a lock
+ * that nobody works under, until its `lifetime` is over. `release` may be called twice for a token.
  */
 export interface LockStore {
   /**

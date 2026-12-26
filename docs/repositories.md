@@ -407,22 +407,36 @@ const app = await createApp({
 
 ## Testing
 
-`testDatabase()` puts PostgreSQL in memory ([PGlite](https://pglite.dev)) in the place of
+`memoryDatabase()` puts PostgreSQL in memory ([PGlite](https://pglite.dev)) in the place of
 the real connection and applies the committed migrations. It is your own `Database` class
 with another connection, so transactions and repositories behave as in production.
 
 ```ts
 import { fileURLToPath } from 'node:url'
-import { testDatabase } from 'hinojs/drizzle'
+import { memoryDatabase } from 'hinojs/drizzle'
 import { createTestApp } from 'hinojs/testing'
 
 const migrations = fileURLToPath(new URL('./migrations', import.meta.url))
 
 const app = await createTestApp({
   controllers: [UserController],
-  overrides: [await testDatabase(Database, { migrations })],
+  overrides: [await memoryDatabase(Database, { migrations })],
 })
 ```
+
+It is useful outside a test too, for a demo or to run the application without a server. List it in
+`providers` then, and install PGlite as a dependency and not as a development one:
+
+```ts
+const app = await createApp({
+  controllers: [UserController],
+  // The last provider of a class wins: without a DATABASE_URL, PostgreSQL in this process.
+  providers: process.env.DATABASE_URL ? [] : [await memoryDatabase(Database, { migrations })],
+})
+```
+
+Its data is gone when the process ends. `testDatabase()` is its old name, which still works and is
+deprecated.
 
 Every app built with it starts with an empty database, and `connect` is never called, so
 a test needs no `DATABASE_URL` and no server. Without `migrations` the database is empty
@@ -483,7 +497,7 @@ export const { Database, Repository } = defineDatabase(relations, () =>
   queries, let PostgreSQL log them: `log_min_duration_statement = 200` writes every
   statement that took more than 200 ms to the server's log.
 - The request's id is not on the line. Hino keeps no current request in a global.
-- `testDatabase()` makes its own connection, so tests log no queries.
+- `memoryDatabase()` makes its own connection, so tests log no queries.
 
 ## One database for several tenants
 

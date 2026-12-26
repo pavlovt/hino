@@ -154,10 +154,67 @@ class OrderFeed {
   A burst of more than `size` events within one heartbeat can do this to a client that was
   to get none of them.
 - **Guards run on every connection.** The log knows nothing of callers. The ids say how many
-  events the log has had, so a shared log tells a caller how busy the others are: keep a log
-  for each user or room where that matters. `size` is shared as well: a busy tenant pushes the
-  events of the others out, and they get the `410`.
+  events the log has had, so a shared log tells a caller how busy the others are. `size` is shared
+  as well: a busy tenant pushes the events of the others out, and they get the `410`. Where that
+  matters, keep [a log for each](#a-log-for-each-tenant-or-user).
 - `event.data` is kept as it was given. Do not change it after `add()`.
+
+### A log for each tenant or user
+
+`EventLogs` is an `EventLog` for each key. Its methods are those of a log, with the key first:
+
+```ts
+import { Controller, EventLogs, Get, type Input, Sse } from 'hinojs'
+import type { Context } from 'hono'
+import { z } from 'zod'
+
+const orders = new EventLogs<{ orderId: number }>({ size: 500 })
+// Where an order changes: orders.add(order.tenantId, { orderId: order.id })
+
+const resume = { headers: z.object({ 'last-event-id': z.string().optional() }) }
+
+@Controller('orders')
+class OrderFeed {
+  private list = inject(OrderList)
+
+  @Get('')
+  async state(_input: Input, c: Context) {
+    const { tenantId } = CurrentUser.get(c)
+    const lastId = orders.lastId(tenantId) // before the state is read
+    return { lastId, list: await this.list.of(tenantId) }
+  }
+
+  @Get('events', resume)
+  @Sse()
+  async *events({ headers, signal }: Input<typeof resume>, c: Context) {
+    yield* orders.read(CurrentUser.get(c).tenantId, headers['last-event-id'], signal)
+  }
+}
+```
+
+| Option | Default | |
+|---|---|---|
+| `size` | 1000 | how many events each log keeps |
+| `maxLogs` | 1000 | how many logs without an open stream are kept. For one more, the one of them that was not used for the longest time goes |
+| `maxEvents` | 100000 | how many events all of them keep together. For one more, the longest log loses its oldest |
+
+- **The key must come from who is signed in**, as `CurrentUser.get(c)` does here, and never from the
+  client: a key from the URL, the query, a header or `last-event-id` lets a caller read the events of
+  others, and make logs until those of others are dropped. An empty key is an error, so that a missing
+  tenant is not a feed that all of them share.
+- **The ids of one key say nothing about another**, and an id of one is refused by the others.
+- **A log is made when its key is first used**, by `add`, `read` or `lastId`. A client whose log was
+  dropped gets the `410` of an id that is too old, and does the same: it loads the state again.
+- **A log with an open stream is never dropped**, and does not count for `maxLogs`.
+- **Over `maxEvents` the longest log pays, whoever adds.** So a busy key cannot push out the events of one
+  that keeps few. A quiet key that has gathered the most events is the longest too, and loses its oldest
+  to the others until it is as short as they are. Each log keeps its newest event, so a client that keeps
+  up loses nothing. With `maxEvents` at `size` times the number of keys, no log pays for another.
+- **`maxEvents` counts events, not bytes.** What an event weighs in memory is not known without writing
+  it out for each `add`. Put an id and what changed in an event, and not a document: 100000 events of 200
+  bytes take about 40 MB.
+
+### Clients
 
 In a browser with `EventSource`, which reconnects by itself and gives up after a refusal
 such as the `410`:

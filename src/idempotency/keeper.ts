@@ -15,6 +15,7 @@ import { ownAnswer } from '../http/own-answer.js'
 import { setRequestSignal } from '../http/request-scope.js'
 import { handlerRan, type InnerSteps, type RouteInfo } from '../http/router.js'
 import type { LogFields, Logger } from '../logger.js'
+import { Running } from '../running.js'
 import { answerOf, StoreGate, StoreRestsError } from '../store-call.js'
 import { type IdempotencyRecord, type IdempotencyStore, NoRoomError } from './store.js'
 
@@ -32,11 +33,6 @@ const MOST_KEPT = 1024 * 1024
 const VERSION = 1
 /** After this time without an answer it is more likely that the first request's process has ended. */
 const OVERDUE = 60_000
-/**
- * How long a closing app waits for requests that nobody waits for any more. It leaves the other
- * half of `closeTimeout`, by default, to the queue consumers and the shutdown hooks.
- */
-const DRAIN = 5_000
 /** How often one key is warned about, and for how many keys in that time. */
 const WARN_EVERY = 10 * 60_000
 const MOST_WARNED = 100
@@ -253,10 +249,7 @@ export class Keeper {
   readonly #claim: number
   readonly #logger: Logger
   readonly #gate = new StoreGate()
-  /** The keys of the requests that are between the claim and the end of their work, by owner. */
-  readonly #running = new Map<string, string>()
-  /** Called when none is left. Set once the app closes. */
-  #drained: (() => void) | undefined
+  readonly #running = new Running()
   /** When a key was last warned about, the oldest first. */
   readonly #warned = new Map<string, number>()
 
@@ -282,16 +275,15 @@ export class Keeper {
         const fingerprint = await fingerprintOf(c, route)
         const request = JSON.stringify({ version: VERSION, fingerprint, start: Date.now() } satisfies Taken)
         const owner = crypto.randomUUID()
-        if (this.#drained) {
+        if (!this.#running.begin(owner, key)) {
           throw new ServiceUnavailableException('The server is shutting down, and nothing was done')
         }
-        this.#running.set(owner, key)
         try {
           const first = await this.#take(key, owner, request)
           if (first) return this.#repeat(c, first, key, fingerprint)
           await this.#run(c, next, key, owner, request)
         } finally {
-          this.#ended(owner)
+          this.#running.end(owner)
         }
       },
       problems: {
@@ -310,28 +302,17 @@ export class Keeper {
     }
   }
 
-  #ended(owner: string): void {
-    this.#running.delete(owner)
-    if (this.#running.size === 0) this.#drained?.()
-  }
-
   /**
    * Takes no new key from now on, and waits for the requests that have one and for their answers to
    * be kept. A server waits for connections, and a client that has left has none.
    */
   async drain(): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await new Promise<void>((resolve) => {
-      this.#drained = resolve
-      if (this.#running.size === 0) return resolve()
-      timer = setTimeout(resolve, DRAIN)
-    })
-    clearTimeout(timer)
-    if (this.#running.size === 0) return
+    const keys = await this.#running.drain()
+    if (keys.length === 0) return
     this.#logger.error(
       `The app closes while requests with an ${HEADER} still run. Those that do not come to an end ` +
         'leave their key taken, and repeats are refused',
-      { keys: [...this.#running.values()] },
+      { keys },
     )
   }
 

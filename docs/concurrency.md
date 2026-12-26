@@ -187,7 +187,7 @@ export const { Database, Repository } = defineDatabase(relations, () =>
 
 ## Testing
 
-PGlite, which `testDatabase()` uses, has one connection. Two transactions never run at
+PGlite, which `memoryDatabase()` uses, has one connection. Two transactions never run at
 the same time in it, so it cannot show a lock that waits or a serialization failure, and
 it has no statement timeout. A version column and `retry` can be tested on it: throw an
 error with the code yourself.

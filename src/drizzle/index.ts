@@ -351,7 +351,7 @@ function checkSavepoints(scope: TransactionScope<any>): void {
   }
 }
 
-/** What `testDatabase` needs to know about a class that `defineDatabase` made. */
+/** What `memoryDatabase` needs to know about a class that `defineDatabase` made. */
 const defined = new WeakMap<object, { relations: AnyRelations }>()
 /** A connection for a subclass, in the place of the application's `connect`. */
 const connections = new WeakMap<object, () => unknown>()
@@ -638,7 +638,7 @@ export function defineDatabase<R extends AnyRelations>(
     readonly #logger = inject(Logger)
 
     constructor() {
-      // A subclass made by `testDatabase` brings its own connection.
+      // A subclass made by `memoryDatabase` brings its own connection.
       this.root = (connections.get(new.target)?.() ?? connect()) as Db<R>
       enlisting.set(this, enlist)
     }
@@ -1233,34 +1233,35 @@ export function queryLogger(options: QueryLoggerOptions = {}): {
   }
 }
 
-export interface TestDatabaseOptions {
+export interface MemoryDatabaseOptions {
   /** The folder of the committed migrations, as given to Drizzle Kit's `out`. Applied at boot. */
   migrations?: string
 }
 
 /**
  * The provider that puts PostgreSQL in memory (PGlite) in the place of the application's
- * database: `createTestApp({ overrides: [await testDatabase(Database, { migrations })] })`.
- * Every app that is built with it gets a new, empty database. It is the application's own
- * class with another connection, so transactions and repositories work as in production.
- * Needs `@electric-sql/pglite`.
+ * database, in a test or to run the application without a server:
+ * `createTestApp({ overrides: [await memoryDatabase(Database, { migrations })] })`.
+ * Every app that is built with it gets a new, empty database, which is gone when the process
+ * ends. It is the application's own class with another connection, so transactions and
+ * repositories work as in production. Needs `@electric-sql/pglite`.
  */
-export async function testDatabase<R extends AnyRelations>(
+export async function memoryDatabase<R extends AnyRelations>(
   Database: Class<DatabaseService<R>>,
-  options: TestDatabaseOptions = {},
+  options: MemoryDatabaseOptions = {},
 ): Promise<ClassProvider<DatabaseService<R>>> {
   const info = defined.get(Database)
   if (!info)
-    throw new Error('hino: testDatabase() takes the `Database` class that defineDatabase() returned.')
+    throw new Error('hino: memoryDatabase() takes the `Database` class that defineDatabase() returned.')
   const { drizzle } = await import('drizzle-orm/pglite').catch((cause: unknown) => {
-    throw new Error('hino: testDatabase() needs PGlite. Install it: pnpm add -D @electric-sql/pglite', {
+    throw new Error('hino: memoryDatabase() needs PGlite. Install it: pnpm add @electric-sql/pglite', {
       cause,
     })
   })
   const { migrations } = options
   const migrate = migrations ? (await import('drizzle-orm/pglite/migrator')).migrate : undefined
 
-  class TestDatabase
+  class MemoryDatabase
     extends (Database as Class<DatabaseService<AnyRelations>>)
     implements OnApplicationBootstrap
   {
@@ -1268,6 +1269,12 @@ export async function testDatabase<R extends AnyRelations>(
       if (migrate && migrations) await migrate(this.root as never, { migrationsFolder: migrations })
     }
   }
-  connections.set(TestDatabase, () => drizzle({ relations: info.relations }))
-  return { provide: Database, useClass: TestDatabase as never }
+  connections.set(MemoryDatabase, () => drizzle({ relations: info.relations }))
+  return { provide: Database, useClass: MemoryDatabase as never }
 }
+
+/** @deprecated Its name is `memoryDatabase` now, because it is not for tests alone. */
+export const testDatabase = memoryDatabase
+
+/** @deprecated Its name is `MemoryDatabaseOptions` now. */
+export type TestDatabaseOptions = MemoryDatabaseOptions

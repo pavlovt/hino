@@ -1,9 +1,9 @@
-import type { Context } from 'hono'
+import type { Context, MiddlewareHandler } from 'hono'
 import type { Container } from '../di/container.js'
 import type { InjectionToken } from '../di/tokens.js'
 import type { Class } from '../metadata.js'
 import type { MetadataKey } from './decorators.js'
-import type { RouteInfo } from './router.js'
+import type { InnerRoute, RouteInfo } from './router.js'
 
 /** Decides whether a request may reach the handler. Return `false` for a 403, or throw an exception. */
 export interface CanActivate {
@@ -36,6 +36,16 @@ export interface SenderGuard {
   >
   /** The guard of one app, for what has to be asked of its providers at boot. */
   readonly boot?: (container: Container) => GuardFunction
+  /**
+   * Hono middleware between all guards of a controller's route and its validation, for what has to
+   * know how the handler ended. A route has one such guard at most; a mounted router, a stream
+   * and a socket cannot have it. All of these stop the boot. `beforeStop` is that of the app.
+   */
+  readonly around?: (
+    container: Container,
+    route: InnerRoute,
+    beforeStop: (drain: () => Promise<void>) => void,
+  ) => MiddlewareHandler
 }
 
 /**

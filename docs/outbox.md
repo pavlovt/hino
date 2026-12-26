@@ -275,7 +275,7 @@ The listeners of an event are in that trace too.
 `flush()` sends it:
 
 ```ts
-import { testDatabase } from 'hinojs/drizzle'
+import { memoryDatabase } from 'hinojs/drizzle'
 import { Outbox, testOutbox } from 'hinojs/outbox'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
@@ -283,7 +283,7 @@ import { expect, test } from 'vitest'
 test('a new user gets a welcome', async () => {
   const app = await createTestApp({
     ...options,
-    overrides: [await testDatabase(Database, { migrations }), testOutbox()],
+    overrides: [await memoryDatabase(Database, { migrations }), testOutbox()],
   })
   await app.get(UserService).register(ada)
 

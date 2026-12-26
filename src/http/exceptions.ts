@@ -234,7 +234,7 @@ export function resolveError(
     if (mapped instanceof Response) return mapped
     if (mapped instanceof HttpException) {
       // The mapped exception says what to send; the log keeps what was thrown.
-      if (mapped.status >= 500) {
+      if (mapped.status >= 500 && !isLogged(mapped)) {
         logger
           .forRequest(c)
           .error(mapped.message, { error: forLog(error), method: c.req.method, path: c.req.path })

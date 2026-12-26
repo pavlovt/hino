@@ -72,6 +72,7 @@ npx tsx examples/controllers/main.ts
 | start the server myself, with graceful shutdown                      | [own-server](own-server/main.ts)     |
 | stream a response (server-sent events)                               | [streaming](streaming/app.ts)        |
 | let a client that reconnects get what it missed                      | [streaming](streaming/app.ts)        |
+| keep a feed of events for each user or tenant                        | [streaming](streaming/app.ts)        |
 | keep a connection open that both sides send on (WebSocket)           | [websockets](websockets/app.ts)      |
 | send to everyone in a room, from a route or a service                | [websockets](websockets/app.ts)      |
 | test a WebSocket without a server                                    | [websockets](websockets/app.test.ts) |
@@ -153,9 +154,11 @@ npx tsx examples/controllers/main.ts
 | run a seed, a script or a console with the app's services           | [tasks](tasks/app.ts)                 |
 | run work once and end (a one-off script)                            | [tasks](tasks/task.ts)                |
 | run a cron job on one instance when the app runs as several         | [instances](instances/app.ts)         |
+| keep two instances from running a slow job at the same time         | [instances](instances/app.ts)         |
 | tell every instance of the app that something changed               | [instances](instances/app.ts)         |
 | let one caller at a time do a piece of work, over all instances     | [locks](locks/app.ts)                 |
 | tell a held, lost and unavailable lock apart                        | [locks](locks/app.ts)                 |
+| stop waiting for a lock when the client has gone                    | [locks](locks/app.ts)                 |
 | trace a request through a queue to its consumer (OpenTelemetry)     | [opentelemetry](opentelemetry/app.ts) |
 | answer in the caller's language (translations, validation messages) | [i18n](i18n/app.ts)                   |
 

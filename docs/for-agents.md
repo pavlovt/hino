@@ -535,13 +535,13 @@ See [WebSockets](websockets.md) and `examples/websockets`.
 | Nest | Hino |
 |---|---|
 | `ConfigModule`, `ConfigService.get('PORT')` | `createConfig(schema)`, then `inject(Env).PORT` ([Configuration](configuration.md)) |
-| `Test.createTestingModule().overrideProvider()` | `createTestApp({ controllers, overrides })` from `hinojs/testing`, or `createService(UserService, { overrides })` for one service without an app ([Testing](testing.md)) |
+| `Test.createTestingModule().overrideProvider()` | `createTestApp({ controllers, overrides })` from `hinojs/testing`, or `createService(UserService, { overrides })` for one service without an app, `await startService(UserService, { overrides })` when it has async factories or lifecycle hooks ([Testing](testing.md)) |
 | `@nestjs/schedule`, `ScheduleModule.forRoot()` | `@Cron()`, `@Interval()`, `@Timeout()` and the `schedule()` plugin from `hinojs/schedule` ([Scheduled jobs](jobs.md)) |
 | `@nestjs/event-emitter` | `createEvent()`, `@OnEvent()` and the `events()` plugin from `hinojs/events` ([Events](events.md)) |
 | `@nestjs/bullmq`, `@Processor()` | `createQueue()`, `@Consume()` and the `queues()` plugin from `hinojs/queue` ([Queues](queues.md)) |
 | `createApplicationContext()`, `nest-commander`, `@Command()`, the Nest REPL | `runTask()`, `runCommands()`, `command()` and `consoleCommand` from `hinojs/tasks`; do not call `createApp` and `process.exit` in a script of your own ([Tasks](tasks.md)) |
 | `queue.add()` after `dataSource.transaction()`, an outbox entity with a cron job | `outbox.add(queue, payload)`, `outbox.emit(event, payload)` inside `this.transaction()`, with `private outbox = inject(Outbox)` and the plugin `outbox({ database: Database, table })` from `hinojs/outbox`. Outside a transaction it rejects. A message may come twice, with the same `job.id` ([Outbox](outbox.md)) |
-| a Redis lock around a `@Cron()` method, `@nestjs/microservices` with the Redis transport for events | `@Cron(expression, { lock: true })` with `redisLock(redis)`, and `EventBus.broadcast()` with `redisTransport(redis)` ([More than one instance](instances.md)) |
+| a Redis lock around a `@Cron()` method, `@nestjs/microservices` with the Redis transport for events | `@Cron(expression, { lock: true })` with `redisLock(redis)`, or `lock: 'exclusive'` with the `locks()` plugin too when a run may take longer than the period, and `EventBus.broadcast()` with `redisTransport(redis)` ([More than one instance](instances.md)) |
 | `@nestjs/typeorm`, `@nestjs/mongoose`, a Prisma module | one provider that holds the connection ([Database](database.md)) |
 | `@nestjs/swagger` | the `openapi()` plugin from `hinojs/openapi` ([OpenAPI](openapi.md)) |
 | `@nestjs/terminus` | a `checkHealth()` method on a provider, and `health: { live, ready }` ([Lifecycle](lifecycle.md)) |
@@ -549,7 +549,7 @@ See [WebSockets](websockets.md) and `examples/websockets`.
 | `nestjs-otel`, `@Span()`, `@opentelemetry/instrumentation-nestjs-core` | the `otel()` plugin from `hinojs/otel`, and `tracer.startActiveSpan()` of `@opentelemetry/api` for a span of your own ([OpenTelemetry](opentelemetry.md)) |
 | `@Render('index')` with `app.setViewEngine('hbs')` and `app.setBaseViewsDir()` | `@Render('index')` and the `braceml({ views })` plugin from `hinojs/braceml`; the views are BraceML files ([Views](views.md)) |
 | an MCP server module, or a second set of handlers for an agent | `@Tool()`, `@Resource()` or `@Prompt()` on the route and the `mcp()` plugin from `hinojs/mcp` ([MCP](mcp.md)) |
-| a list of recent events in the service, to send again after a reconnect | `EventLog`: `yield*` of `log.read(headers['last-event-id'], signal)` in an `@Sse()` route ([Streaming](streaming.md#resuming-after-a-lost-connection)) |
+| a list of recent events in the service, to send again after a reconnect | `EventLog`: `yield*` of `log.read(headers['last-event-id'], signal)` in an `@Sse()` route, and `EventLogs` for one of each user or tenant ([Streaming](streaming.md#resuming-after-a-lost-connection)) |
 | `typeorm-extension` factories, or `insert` helpers written for each test | `factory()`, `assertRow()` and `assertNoRow()` from `hinojs/drizzle/factory` ([Testing](testing.md#rows-for-a-test)) |
 | `@Sse()` that returns an Observable | `@Sse()` on an async generator ([Streaming](streaming.md)) |
 | a first event sent only so that the client connects, or to keep a stream open | `yield ssePing`: no client gets an event for it ([Streaming](streaming.md#a-stream-that-begins-quietly)) |
@@ -560,7 +560,7 @@ See [WebSockets](websockets.md) and `examples/websockets`.
 | `CacheModule.register()`, `@Inject(CACHE_MANAGER)`, `CacheInterceptor`, `@CacheKey()`, `@CacheTTL()` | the `cache()` plugin of `hinojs/cache`, then `inject(Cache)` in the service: `cache.getOrSet(key, load, { ttl: 60_000, tags })`, `ttl` in milliseconds. No route's response is cached ([Cache](cache.md)) |
 | `MailerModule`, `MailerService.sendMail()` | `plugins: [queues(), mail({ transport: smtp({ url }), from })]` of `hinojs/mail` and `hinojs/mail/smtp`, then `inject(Mailer).send({ to, subject, text })`, which queues; `sendNow()` sends at once ([Mail](mail.md)) |
 | `nestjs-i18n`, `I18nService`, `@I18nLang()` | `defineMessages('en', en, { de })` and `plugins: [i18n(messages)]` of `hinojs/i18n`, then `messages.current().t(key, params)` in a request, `messages.translator(language)` elsewhere ([Translations](i18n.md)) |
-| `redlock`, `nestjs-redlock`, `@Redlock()` around a method | the `locks({ store: redisStore(redis) })` plugin and `inject(Locks).run(name, work)` from `hinojs/lock` ([Locks](locks.md)) |
+| `redlock`, `nestjs-redlock`, `@Redlock()` around a method | the `locks({ store: redisStore(redis) })` plugin and `inject(Locks).run(name, work, { wait, signal })` from `hinojs/lock` ([Locks](locks.md)) |
 | an interceptor that keeps responses by `Idempotency-Key` | `@Idempotent()` on the route and the `idempotency({ caller, store })` plugin from `hinojs/idempotency` ([Idempotency keys](idempotency.md)) |
 | `app.set('trust proxy', 1)`, `req.ip` | `createApp({ trustProxy: 1 })`, `clientAddress(c)` ([Rate limiting](rate-limiting.md#the-clients-address)) |
 | a dynamic module (`forRoot()`), `DiscoveryService`, `OnModuleInit` in a library | a plugin: an object with `providers`, `controllers`, `setup`, `start`, `stop` ([Writing a plugin](plugins.md)) |
@@ -574,7 +574,7 @@ See [WebSockets](websockets.md) and `examples/websockets`.
 | `FileInterceptor('avatar')`, `FilesInterceptor()`, `@UploadedFile()`, `ParseFilePipe`, `MaxFileSizeValidator` | `body: z.object({ avatar: z.file().max(bytes).mime([...]) })` and `@BodyLimit()` ([Uploads](uploads.md)) |
 | multer with `diskStorage` or a storage engine | `for await (const part of uploadParts(c, { maxFileSize }))` from `hinojs/upload`, on a route without a `body` schema ([Uploads](uploads.md#large-files)) |
 | `StreamableFile`, an S3 client wrapped in a module (`S3Module`, `@InjectS3()`) | `plugins: [storage({ adapter: s3Storage(…) })]` and `inject(Storage)` of `hinojs/storage`: `put(key, stream)`, `get(key)` (or `undefined`), `signDownload`, `signUpload`. Make the key in the application, not from a file name ([File storage](storage.md)) |
-| `NestFactory.create(AppModule, { rawBody: true })` and a guard that checks `req.rawBody` | `@UseGuards(webhookSignature({ secret: () => inject(Env).SECRET, scheme: 'stripe' }))` of `hinojs/webhooks`, with `@Public()` on a route without a login; the route keeps its `body` schema. `rawBody(c)` gives the bytes, with `@Use(keepRawBody)` on a route that has a `body` schema and no such guard ([Webhooks received](webhooks.md)) |
+| `NestFactory.create(AppModule, { rawBody: true })` and a guard that checks `req.rawBody` | `@UseGuards(webhookSignature({ secret: () => inject(Env).SECRET, scheme: 'stripe', once: () => redisStore(inject(REDIS)) }))` of `hinojs/webhooks` (`once` runs each delivery once), with `@Public()` on a route without a login; the route keeps its `body` schema. `rawBody(c)` gives the bytes, with `@Use(keepRawBody)` on a route that has a `body` schema and no such guard ([Webhooks received](webhooks.md)) |
 
 ## Not there
 

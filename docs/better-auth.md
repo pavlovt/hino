@@ -343,7 +343,7 @@ const cookie = signUp.headers.getSetCookie().map((value) => value.split(';')[0])
 expect((await app.request('/me', { headers: { cookie } })).status).toBe(200)
 ```
 
-The database for such a test is PGlite through `testDatabase()` of
+The database for such a test is PGlite through `memoryDatabase()` of
 [`hinojs/drizzle`](repositories.md), as in `examples/better-auth`, or better-auth's
 `memoryAdapter` when the application has no tables of its own.
 

@@ -1,6 +1,7 @@
 import type { App, Plugin } from '../app.js'
 import { forLog } from '../error-for-log.js'
 import type { MethodDecorator } from '../http/decorators.js'
+import { type HeldLock, LockAbortedError, LockHeldError, Locks } from '../lock/index.js'
 import type { Logger } from '../logger.js'
 import {
   type Class,
@@ -16,7 +17,7 @@ export interface JobOptions {
   name?: string
   /**
    * Let a run start while the previous one is still going. Default `false`: the new run is skipped.
-   * Each instance of the app looks at its own runs alone, also with `lock`.
+   * Each instance of the app looks at its own runs alone, unless `lock` is `'exclusive'`.
    */
   overlap?: boolean
 }
@@ -28,13 +29,27 @@ export interface CronOptions extends JobOptions {
    * For an app that runs as more than one instance: each tick of the schedule is run by one
    * of them, the one that takes the tick's lock first. Give `schedule({ lock })` a lock that
    * the instances share, such as `redisLock(redis)`. Default `false`: every instance runs it.
+   *
+   * `'exclusive'` does the same, and holds a lock of the job for as long as it runs: a tick that
+   * comes while any instance still runs the job is skipped. It needs the `locks()` plugin of
+   * `hinojs/lock` too, with a store that the instances share. The method gets a {@link HeldLock},
+   * whose `signal` aborts when the lock is lost.
    */
-  lock?: boolean
+  lock?: boolean | 'exclusive'
+}
+
+export interface IntervalOptions extends JobOptions {
+  /**
+   * `'exclusive'` holds a lock of the job for as long as it runs, as for `@Cron()`: no two instances
+   * run it at the same time. Each still runs it at its own times, because their intervals begin
+   * when they start. For one run in each period, over all instances, use `@Cron()`.
+   */
+  lock?: 'exclusive'
 }
 
 type JobDefinition =
   | { kind: 'cron'; expression: string; options: CronOptions }
-  | { kind: 'interval'; ms: number; options: JobOptions }
+  | { kind: 'interval'; ms: number; options: IntervalOptions }
   | { kind: 'timeout'; ms: number; options: JobOptions }
 
 const JOBS = createMetaKey<JobDefinition[]>('schedule.jobs')
@@ -44,8 +59,21 @@ function job(definition: JobDefinition): MethodDecorator {
     updateMemberMeta(context as MemberContext, JOBS, (current = []) => [definition, ...current])
 }
 
+const isExclusive = (definition: JobDefinition) =>
+  definition.kind !== 'timeout' && definition.options.lock === 'exclusive'
+
+function checkOverlap(decorator: string, options: CronOptions | IntervalOptions): void {
+  if (options.overlap && options.lock === 'exclusive') {
+    throw new Error(
+      `hino: @${decorator}(): \`overlap: true\` lets two runs go on at once, and \`lock: 'exclusive'\` ` +
+        'does not. Leave one of them out.',
+    )
+  }
+}
+
 /** Runs the method on a cron schedule. Five fields, or six with seconds first: `0 3 * * *`. */
 export function Cron(expression: string, options: CronOptions = {}): MethodDecorator {
+  checkOverlap('Cron', options)
   return job({ kind: 'cron', expression, options })
 }
 
@@ -60,8 +88,16 @@ const checkDelay = (decorator: string, ms: number): void => {
 }
 
 /** Runs the method every `ms` milliseconds, starting one interval after boot. */
-export function Interval(ms: number, options: JobOptions = {}): MethodDecorator {
+export function Interval(ms: number, options: IntervalOptions = {}): MethodDecorator {
   checkDelay('Interval', ms)
+  checkOverlap('Interval', options)
+  // The types say it too. Ignored without a word, it would run on every instance.
+  if ((options.lock as unknown) === true) {
+    throw new Error(
+      'hino: @Interval(): `lock: true` is for @Cron(), whose ticks the instances share. Write ' +
+        "`lock: 'exclusive'`, or a cron expression such as '*/30 * * * * *'.",
+    )
+  }
   return job({ kind: 'interval', ms, options })
 }
 
@@ -185,7 +221,7 @@ export interface JobInfo {
   readonly schedule: string | number
   /** Completed runs, failed ones included. */
   readonly runs: number
-  /** Runs skipped because the previous one was still going. */
+  /** Runs skipped because the previous one was still going, with `lock: 'exclusive'` on any instance. */
   readonly skipped: number
   /** Ticks of a job with `lock` that another instance ran. */
   readonly elsewhere: number
@@ -196,7 +232,7 @@ export interface JobInfo {
 interface JobState {
   definition: JobDefinition
   name: string
-  invoke: () => unknown
+  invoke: (lock: HeldLock | undefined) => unknown
   runs: number
   skipped: number
   elsewhere: number
@@ -210,6 +246,7 @@ export class Scheduler {
   #stops: Array<() => void> = []
   #logger: Logger | undefined
   #lock: LockAdapter | undefined
+  #locks: Locks | undefined
   #around: AroundWork | undefined
 
   /** Every job with its counters. */
@@ -228,7 +265,8 @@ export class Scheduler {
 
   /**
    * Runs a job now and waits for it. Errors are logged, as for a scheduled run. A job with
-   * `lock` runs here without asking for the lock.
+   * `lock: true` runs here without asking for the lock. One with `lock: 'exclusive'` takes the
+   * job's lock, and this rejects with a `LockHeldError` when a run has it, on any instance.
    */
   run(name: string): Promise<void> {
     const state = this.#jobs.get(name)
@@ -254,11 +292,19 @@ export class Scheduler {
           const name = definition.options.name ?? `${cls.name}.${String(member)}`
           if (this.#jobs.has(name))
             throw new Error(`hino: two scheduled jobs are named ${name}. Give one a \`name\`.`)
-          const method = (instance as Record<string | symbol, () => unknown>)[member]!
+          if (isExclusive(definition)) {
+            if (!app.container.has(Locks))
+              throw new Error(
+                `hino: the scheduled job ${name} has \`lock: 'exclusive'\`, which needs the plugin of ` +
+                  'hinojs/lock. Add locks({ store: redisStore(redis) }) to `plugins`.',
+              )
+            this.#locks = app.get(Locks)
+          }
+          const method = (instance as Record<string | symbol, (lock?: HeldLock) => unknown>)[member]!
           this.#jobs.set(name, {
             definition,
             name,
-            invoke: () => method.call(instance),
+            invoke: (lock) => (lock ? method.call(instance, lock) : method.call(instance)),
             runs: 0,
             skipped: 0,
             elsewhere: 0,
@@ -304,7 +350,8 @@ export class Scheduler {
   async _stop(): Promise<void> {
     for (const stop of this.#stops) stop()
     this.#stops = []
-    await Promise.all([...this.#jobs.values()].flatMap((state) => [...state.active]))
+    // A run that was asked for by hand may reject. That is for its caller.
+    await Promise.allSettled([...this.#jobs.values()].flatMap((state) => [...state.active]))
   }
 
   /** Whether this instance runs the tick: `true` when it took the tick's lock. */
@@ -357,42 +404,88 @@ export class Scheduler {
     }
     const run = (async () => {
       if (!manual && wantsLock(state.definition) && !(await this.#takes(state, scheduledFor))) return
-      const invoke = async () => {
-        try {
-          await state.invoke()
-          state.lastError = undefined
-        } catch (error) {
-          state.lastError = error
-          this.#logger?.error('Scheduled job failed', { job: state.name, error: forLog(error) })
-          throw error
-        }
-      }
-      const { kind } = state.definition
-      try {
-        await (this.#around
-          ? this.#around(
-              { kind: 'schedule.run', name: state.name, detached: !manual, details: { type: kind } },
-              invoke,
-            )
-          : invoke())
-      } catch {
-        // Logged above. The error is thrown on for what runs around the job.
-      } finally {
-        state.runs++
-      }
+      if (isExclusive(state.definition)) await this.#alone(state, manual)
+      else await this.#perform(state, manual, undefined)
     })()
     state.active.add(run)
     return run.finally(() => state.active.delete(run))
   }
+
+  /** Runs the job under its own lock, which the tick's lock is not: that one says who runs the tick. */
+  async #alone(state: JobState, manual: boolean): Promise<void> {
+    let began = false
+    try {
+      await this.#locks!.run(`schedule:${state.name}`, (lock) => {
+        began = true
+        return this.#perform(state, manual, lock)
+      })
+    } catch (error) {
+      if (began) {
+        // The job threw the signal's reason, or waited with the signal for another lock, and that
+        // is in the log.
+        const { lastError } = state
+        state.lastError = error
+        if (lastError === error || (lastError instanceof LockAbortedError && lastError.cause === error))
+          return
+        this.#logger?.error('Scheduled job lost its lock: another run may have gone on beside it', {
+          job: state.name,
+          error: forLog(error),
+        })
+        return
+      }
+      if (manual) throw error
+      if (error instanceof LockHeldError) {
+        state.skipped++
+        // The timers of an interval are not in step, so there it is no sign of a job that is slow.
+        this.#logger?.[state.definition.kind === 'cron' ? 'warn' : 'debug'](
+          'Scheduled job skipped: a run on another instance still holds its lock',
+          { job: state.name },
+        )
+        return
+      }
+      state.lastError = error
+      this.#logger?.error('Scheduled job not run: the lock could not be taken', {
+        job: state.name,
+        error: forLog(error),
+      })
+    }
+  }
+
+  /** One run. What the job throws is logged, and does not reject. */
+  async #perform(state: JobState, manual: boolean, lock: HeldLock | undefined): Promise<void> {
+    const invoke = async () => {
+      try {
+        await state.invoke(lock)
+        state.lastError = undefined
+      } catch (error) {
+        state.lastError = error
+        this.#logger?.error('Scheduled job failed', { job: state.name, error: forLog(error) })
+        throw error
+      }
+    }
+    const { kind } = state.definition
+    try {
+      await (this.#around
+        ? this.#around(
+            { kind: 'schedule.run', name: state.name, detached: !manual, details: { type: kind } },
+            invoke,
+          )
+        : invoke())
+    } catch {
+      // Logged above. The error is thrown on for what runs around the job.
+    } finally {
+      state.runs++
+    }
+  }
 }
 
 const wantsLock = (definition: JobDefinition) =>
-  definition.kind === 'cron' && definition.options.lock === true
+  definition.kind === 'cron' && (definition.options.lock === true || definition.options.lock === 'exclusive')
 
 export interface ScheduleOptions {
   adapter?: ScheduleAdapter
   /**
-   * The lock for `@Cron(..., { lock: true })` jobs. Default: `memoryLock()`, which one process
+   * The lock of a tick, for `@Cron()` jobs with `lock`. Default: `memoryLock()`, which one process
    * sees. With more than one instance, pass a lock they share: `redisLock(redis)`.
    */
   lock?: LockAdapter

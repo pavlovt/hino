@@ -1,14 +1,15 @@
-import { expect, test } from 'vitest'
+import { describe, expect, expectTypeOf, test } from 'vitest'
 import {
   createToken,
   Injectable,
   inject,
   Logger,
   type OnApplicationBootstrap,
+  type OnApplicationShutdown,
   Scope,
   SilentLogger,
 } from '../src/index.js'
-import { createService } from '../src/testing/index.js'
+import { createService, startService } from '../src/testing/index.js'
 
 const NOW = createToken<() => Date>('NOW', { factory: () => () => new Date() })
 const REGION = createToken<string>('REGION')
@@ -132,4 +133,114 @@ test('what it cannot make is an error that says why', () => {
   expect(() =>
     createService(Later, { overrides: [{ provide: Later, useFactory: async () => 'late' }] }),
   ).toThrow(/async/)
+})
+
+test('an error of createService says where the provider goes, and what waits for an async one', () => {
+  @Injectable()
+  class NeedsRegion {
+    region = inject(REGION)
+  }
+  expect(() => createService(NeedsRegion)).toThrow(
+    /no provider for Token\(REGION\) \(needed by NeedsRegion\).* for it to `overrides`/,
+  )
+  const overrides = [{ provide: REGION, useFactory: async () => 'eu' }]
+  expect(() => createService(NeedsRegion, { overrides })).toThrow(/`await startService\(\)`/)
+})
+
+describe('startService', () => {
+  const log: string[] = []
+
+  @Injectable()
+  class Pool implements OnApplicationBootstrap, OnApplicationShutdown {
+    region = inject(REGION)
+    onApplicationBootstrap() {
+      log.push(`pool up in ${this.region}`)
+    }
+    async onApplicationShutdown() {
+      await Promise.resolve()
+      log.push('pool down')
+    }
+  }
+
+  @Injectable()
+  class Prices implements OnApplicationBootstrap, OnApplicationShutdown {
+    private pool = inject(Pool)
+    region = ''
+    async onApplicationBootstrap() {
+      await Promise.resolve()
+      this.region = this.pool.region
+      log.push('prices up')
+    }
+    onApplicationShutdown() {
+      log.push('prices down')
+    }
+  }
+  const overrides = [{ provide: REGION, useFactory: async () => 'eu' }]
+
+  test('waits for async factories, calls the hooks in the order of an app, and closes once', async () => {
+    log.length = 0
+    const started = await startService(Prices, { overrides })
+    expectTypeOf(started.service).toEqualTypeOf<Prices>()
+    expect(started.service.region).toBe('eu')
+    expect(log).toEqual(['pool up in eu', 'prices up'])
+    await Promise.all([started.close(), started.close()])
+    expect(log.slice(2)).toEqual(['prices down', 'pool down'])
+  })
+
+  test('makes what an async factory of the service itself makes', async () => {
+    const LATER = createToken<{ rows: number }>('LATER')
+    const later = [{ provide: LATER, useFactory: async () => ({ rows: 2 }) }]
+    expect((await startService(LATER, { overrides: later })).service).toEqual({ rows: 2 })
+  })
+
+  test('names what is missing, and who needs it', async () => {
+    await expect(startService(Prices)).rejects.toThrow(
+      /no provider for Token\(REGION\) \(needed by Prices -> Pool\).* for it to `overrides`/,
+    )
+  })
+
+  test('says that an async factory comes too late in the list', async () => {
+    const late = [{ provide: Pool, useClass: Pool }, ...overrides]
+    await expect(startService(Prices, { overrides: late })).rejects.toThrow(
+      /REGION\) has an async factory .*List it in `overrides` before/,
+    )
+  })
+
+  test('closes what was made when a hook fails, and reports that failure', async () => {
+    log.length = 0
+    @Injectable()
+    class Broken implements OnApplicationBootstrap {
+      private pool = inject(Pool)
+      onApplicationBootstrap() {
+        throw new Error(`no prices in ${this.pool.region}`)
+      }
+    }
+    await expect(startService(Broken, { overrides })).rejects.toThrow('no prices in eu')
+    expect(log).toEqual(['pool up in eu', 'pool down'])
+  })
+
+  test('calls every shutdown hook, and a failure of one fails the test', async () => {
+    log.length = 0
+    @Injectable()
+    class Stuck implements OnApplicationShutdown {
+      pool = inject(Pool)
+      onApplicationShutdown() {
+        throw new Error('stuck')
+      }
+    }
+    const { close } = await startService(Stuck, { overrides })
+    await expect(close()).rejects.toThrow('stuck')
+    expect(log).toEqual(['pool up in eu', 'pool down'])
+  })
+
+  test('a transient service with hooks is an error, and one without is made', async () => {
+    @Injectable({ scope: Scope.TRANSIENT })
+    class Each implements OnApplicationBootstrap {
+      onApplicationBootstrap() {}
+    }
+    await expect(startService(Each)).rejects.toThrow(/Each is transient, and has onApplicationBootstrap\(\)/)
+    @Injectable({ scope: Scope.TRANSIENT })
+    class Plain {}
+    expect((await startService(Plain)).service).toBeInstanceOf(Plain)
+  })
 })

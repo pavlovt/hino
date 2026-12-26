@@ -3,9 +3,10 @@ import { type AddressInfo, connect, createServer, type Socket } from 'node:net'
 import { Redis } from 'ioredis'
 import { afterAll, describe, expect, test, vi } from 'vitest'
 import { Idempotent, idempotency, redisStore as keyStore } from '../../src/idempotency/index.js'
-import { Controller, createApp, type Input, Post } from '../../src/index.js'
+import { Controller, createApp, Injectable, type Input, Post } from '../../src/index.js'
 import { LockHeldError, LockLostError, Locks, redisStore as lockStore, locks } from '../../src/lock/index.js'
 import { listen } from '../../src/node/index.js'
+import { Cron, redisLock, type ScheduleAdapter, Scheduler, schedule } from '../../src/schedule/index.js'
 
 // Needs a Redis server: REDIS_URL=redis://127.0.0.1:6379 pnpm test
 const url = process.env.REDIS_URL
@@ -166,6 +167,84 @@ describe.skipIf(!url)('locks and idempotency keys, over Redis', () => {
         { lifetime: 1500 },
       )
       await expect(lost).rejects.toThrow(LockLostError)
+    })
+
+    test('leaves nothing in Redis for a caller whose signal aborts, at whatever moment', async () => {
+      const one = await instance('abort', 0)
+      let ran = 0
+      const abort = async (wait: number, after: number) => {
+        const controller = new AbortController()
+        const run = one.run('a', () => void ran++, { wait, signal: controller.signal })
+        const settled = run.then(
+          () => 'ran',
+          (error) => error.cause,
+        )
+        if (after > 0) await sleep(after)
+        controller.abort('gone')
+        return settled
+      }
+      // While Redis is asked: the lock is taken there, and given back.
+      for (let i = 0; i < 20; i++) expect(await abort(0, 0)).toBe('gone')
+      expect(ran).toBe(0)
+      // While another has it: out of the line, and the other keeps it.
+      await one.run('a', async () => {
+        expect(await Promise.all([1, 5, 20, 60, 120].map((ms) => abort(10_000, ms)))).toEqual(
+          Array(5).fill('gone'),
+        )
+        expect(await redis().keys(`${unique}:abort:held:*`)).toHaveLength(1)
+      })
+      expect(ran).toBe(0)
+      await redis().ping()
+      expect(await redis().keys(`${unique}:abort:held:*`)).toEqual([])
+    })
+
+    test('of a job is held by the one instance that runs it', async () => {
+      const ticks: Array<(scheduledFor: Date) => void> = []
+      const adapter: ScheduleAdapter = {
+        cron: (_expression, _options, tick) => {
+          ticks.push(tick)
+          return () => {}
+        },
+        interval: () => () => {},
+        timeout: () => () => {},
+      }
+      let running = 0
+      let most = 0
+      let runs = 0
+      @Injectable()
+      class Jobs {
+        @Cron('* * * * * *', { name: 'sync', lock: 'exclusive' })
+        async sync() {
+          runs++
+          most = Math.max(most, ++running)
+          await sleep(300)
+          running--
+        }
+      }
+      const apps = await Promise.all(
+        [0, 1].map((i) =>
+          createApp({
+            plugins: [
+              schedule({ adapter, lock: redisLock(redis(i), { prefix: `${unique}:tick:` }) }),
+              locks({ store: lockStore(redis(i), { prefix: `${unique}:job:` }) }),
+            ],
+            providers: [Jobs],
+            logger: false,
+          }),
+        ),
+      )
+      const start = Math.floor(Date.now() / 1000) * 1000
+      for (let second = 0; second < 8; second++) {
+        for (const tick of ticks) tick(new Date(start + second * 1000))
+        await sleep(100)
+      }
+      await Promise.all(apps.map((app) => app.close()))
+      expect(most).toBe(1)
+      expect(runs).toBeGreaterThan(1)
+      expect(runs).toBeLessThan(5)
+      const jobs = apps.map((app) => app.get(Scheduler).jobs()[0]!)
+      expect(jobs[0]!.runs + jobs[1]!.runs).toBe(runs)
+      expect(await redis().keys(`${unique}:job:held:*`)).toEqual([])
     })
 
     test('is had when the answer that said so was lost', async () => {

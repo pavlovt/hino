@@ -2,7 +2,7 @@
 // the way of a client. Each call is a new shop with an empty database.
 import { randomUUID } from 'node:crypto'
 import { type App, parseConfig } from 'hinojs'
-import { testDatabase } from 'hinojs/drizzle'
+import { memoryDatabase } from 'hinojs/drizzle'
 import { factory } from 'hinojs/drizzle/factory'
 import { memoryMail } from 'hinojs/mail'
 import { memoryQueue } from 'hinojs/queue'
@@ -53,7 +53,7 @@ export async function testShop() {
     // What somebody has to look at is an error in the log, so a test can ask for it.
     logger: { debug() {}, info() {}, warn() {}, error: (message: string) => void errors.push(message) },
     overrides: [
-      await testDatabase(Database, { migrations }),
+      await memoryDatabase(Database, { migrations }),
       { provide: PaymentProvider, useValue: payments },
     ],
   })

@@ -24,6 +24,8 @@ export class EventLog<T> {
   /** Tells the ids of this log from those of any other. */
   readonly #epoch = crypto.randomUUID().slice(0, 8)
   #last = 0
+  /** The number of the oldest event that is kept, or of the next one when none is. */
+  #first = 1
 
   /** `size` is how many events are kept, 1000 by default. */
   constructor({ size = 1000 }: { size?: number } = {}) {
@@ -45,7 +47,7 @@ export class EventLog<T> {
   add(data: T, event?: string): string {
     const id = `${this.#epoch}-${++this.#last}`
     this.#events.set(this.#last, sse({ data, id, ...(event === undefined ? {} : { event }) }))
-    this.#events.delete(this.#last - this.#size)
+    if (this.#events.size > this.#size) this._forgetOldest()
     for (const wake of this.#waiting) wake()
     this.#waiting.clear()
     return id
@@ -76,6 +78,22 @@ export class EventLog<T> {
     return this.#read(position, signal, filter, heartbeat)
   }
 
+  /** @internal How many events are kept. */
+  get _kept(): number {
+    return this.#events.size
+  }
+
+  /** @internal Drops the oldest event. A reader that was to get it next is told that it missed some. */
+  _forgetOldest(): void {
+    this.#events.delete(this.#first++)
+  }
+
+  /** @internal Nobody adds to this log any more: a reader that begins now must not wait for it. */
+  _close(): void {
+    this.#events.clear()
+    this.#first = Number.POSITIVE_INFINITY
+  }
+
   #positionOf(id: string): number {
     const [, epoch, number] = /^([0-9a-f]{8})-(0|[1-9]\d{0,15})$/.exec(id) ?? []
     const position = Number(number)
@@ -90,9 +108,8 @@ export class EventLog<T> {
     heartbeat: number,
   ): AsyncGenerator<SseMessage<T> | SseId> {
     let next = position + 1
-    // The oldest one that is kept is `#last - #size + 1`.
     const check = () => {
-      if (position < 0 || next <= this.#last - this.#size) {
+      if (position < 0 || next < this.#first) {
         throw new GoneException('Events were missed: load the current state, then connect again')
       }
     }
@@ -144,5 +161,167 @@ export class EventLog<T> {
       signal.removeEventListener('abort', stop)
       if (wake) this.#waiting.delete(wake)
     }
+  }
+}
+
+export interface EventLogsOptions {
+  /** How many events each log keeps at most. 1000 by default. */
+  size?: number
+  /**
+   * How many logs without an open stream are kept, 1000 by default. For one more, the one of them
+   * that was not used for the longest time goes. A log with an open stream never does, and does not
+   * count.
+   */
+  maxLogs?: number
+  /**
+   * How many events all the logs keep together, 100000 by default. For one more, the longest log
+   * loses its oldest event, whoever adds. The newest event of a log stays.
+   */
+  maxEvents?: number
+}
+
+interface KeyedLog<T> {
+  readonly log: EventLog<T>
+  streams: number
+  /** How many events it keeps, as `#byLength` has it. */
+  kept: number
+}
+
+/**
+ * An {@link EventLog} for each key, such as a tenant, a user or a room. The ids of one say nothing
+ * about another, and an id of one is refused by the others. A log is made when its key is first
+ * used. One that was dropped answers its old ids with `410 Gone`, as for an id that is too old.
+ *
+ * Take the key from the caller that a guard let in, never from what a client sends as it is: the
+ * key decides whose events are read.
+ */
+export class EventLogs<T> {
+  readonly #size: number
+  readonly #maxLogs: number
+  readonly #maxEvents: number
+  /** The logs without an open stream, the one that was not used for the longest time first. */
+  readonly #idle = new Map<string, KeyedLog<T>>()
+  /** Goes on from where it was: from the start it would pass all that was taken out before. */
+  #oldest = this.#idle.entries()
+  /** How many times a log was used since `#oldest` last moved. */
+  #still = 0
+  readonly #open = new Map<string, KeyedLog<T>>()
+  /** The logs by how many events they keep, so that the longest is found without looking at each. */
+  readonly #byLength = new Map<number, Set<KeyedLog<T>>>()
+  /** No log keeps more than this. */
+  #longest = 0
+  #events = 0
+
+  constructor({ size = 1000, maxLogs = 1000, maxEvents = 100_000 }: EventLogsOptions = {}) {
+    for (const [name, value] of Object.entries({ size, maxLogs, maxEvents })) {
+      if (!Number.isSafeInteger(value) || value < 1) {
+        throw new Error(`hino: new EventLogs(): ${name} must be a whole number above 0, not ${value}.`)
+      }
+    }
+    this.#size = size
+    this.#maxLogs = maxLogs
+    this.#maxEvents = maxEvents
+  }
+
+  /** The id of the newest event of `key`, to send with the state that a client loads first. */
+  lastId(key: string): string {
+    return this.#use(key).log.lastId
+  }
+
+  /** Keeps the event for `key`, wakes the readers of that key, and returns the event's id. */
+  add(key: string, data: T, event?: string): string {
+    const entry = this.#use(key)
+    const id = entry.log.add(data, event)
+    this.#measure(entry)
+    while (this.#events > this.#maxEvents && this.#shorten());
+    return id
+  }
+
+  /** The events of `key`, as {@link EventLog.read} gives them. */
+  read(
+    key: string,
+    lastEventId: string | undefined,
+    signal: AbortSignal,
+    options?: EventLogReadOptions<T>,
+  ): AsyncGenerator<SseMessage<T> | SseId> {
+    const entry = this.#use(key)
+    return this.#follow(key, entry, entry.log.read(lastEventId, signal, options))
+  }
+
+  async *#follow(key: string, entry: KeyedLog<T>, events: AsyncGenerator<SseMessage<T> | SseId>) {
+    // Counted once somebody reads: what is never read is never ended either. A log that was
+    // dropped before that is in neither map, and refuses the reader.
+    if (this.#idle.get(key) === entry) {
+      this.#idle.delete(key)
+      this.#open.set(key, entry)
+    }
+    entry.streams++
+    try {
+      yield* events
+    } finally {
+      // Its client may be back in a second, so it counts as used now.
+      if (--entry.streams === 0 && this.#open.get(key) === entry) {
+        this.#open.delete(key)
+        this.#keepIdle(key, entry)
+      }
+    }
+  }
+
+  /** The log of `key`, made when there is none, as the one that was used last. */
+  #use(key: string): KeyedLog<T> {
+    if (typeof key !== 'string' || key === '') {
+      throw new Error('hino: EventLogs: the key is empty. It names whose events these are, such as a tenant.')
+    }
+    const open = this.#open.get(key)
+    if (open) return open
+    const entry = this.#idle.get(key) ?? { log: new EventLog<T>({ size: this.#size }), streams: 0, kept: 0 }
+    this.#keepIdle(key, entry)
+    return entry
+  }
+
+  #keepIdle(key: string, entry: KeyedLog<T>): void {
+    this.#idle.delete(key)
+    this.#idle.set(key, entry)
+    if (this.#idle.size <= this.#maxLogs) {
+      // An iterator that stands still keeps all that the map has thrown away since. A new one
+      // passes what was taken out once, so not each time.
+      if (++this.#still > this.#idle.size) {
+        this.#oldest = this.#idle.entries()
+        this.#still = 0
+      }
+      return
+    }
+    this.#still = 0
+    const [oldest, dropped] = this.#oldest.next().value!
+    this.#idle.delete(oldest)
+    dropped.log._close()
+    this.#measure(dropped)
+  }
+
+  /** Counts the events that the log keeps now. */
+  #measure(entry: KeyedLog<T>): void {
+    const { kept: before, log } = entry
+    const now = log._kept
+    if (now === before) return
+    entry.kept = now
+    this.#events += now - before
+    const from = this.#byLength.get(before)
+    from?.delete(entry)
+    if (from?.size === 0) this.#byLength.delete(before)
+    if (now === 0) return
+    const to = this.#byLength.get(now)
+    if (to) to.add(entry)
+    else this.#byLength.set(now, new Set([entry]))
+    if (now > this.#longest) this.#longest = now
+  }
+
+  /** Takes the oldest event of the longest log. `false` when no log has more than one. */
+  #shorten(): boolean {
+    while (this.#longest > 1 && !this.#byLength.has(this.#longest)) this.#longest--
+    if (this.#longest <= 1) return false
+    const [longest] = this.#byLength.get(this.#longest)!
+    longest!.log._forgetOldest()
+    this.#measure(longest!)
+    return true
   }
 }

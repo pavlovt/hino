@@ -1,7 +1,8 @@
 import type { Plugin } from '../app.js'
 import { inject } from '../di/inject.js'
 import { forLog } from '../error-for-log.js'
-import { ConflictException, ServiceUnavailableException } from '../http/exceptions.js'
+import { ConflictException, HttpException, ServiceUnavailableException } from '../http/exceptions.js'
+import { alreadyLogged } from '../http/logged.js'
 import { Logger } from '../logger.js'
 import { answerOf, STORE_WAIT, StoreGate, StoreRestsError } from '../store-call.js'
 import { type LockStore, memoryStore } from './store.js'
@@ -38,6 +39,17 @@ export class LockLostError extends Error {
   }
 }
 
+/** The caller's `signal` aborted before the lock was had. Its reason is the `cause`. The work did not run. */
+export class LockAbortedError extends Error {
+  override name = 'LockAbortedError'
+  constructor(
+    readonly lock: string,
+    options?: ErrorOptions,
+  ) {
+    super(`The wait for the lock "${lock}" was aborted`, options)
+  }
+}
+
 /** What the work under a lock is given. */
 export interface HeldLock {
   /** Aborts when the lock is lost, with a {@link LockLostError} as its reason. Stop the work then. */
@@ -57,6 +69,13 @@ export interface LockOptions {
    * longer: the lock is extended while it runs.
    */
   lifetime?: number
+  /**
+   * Gives up the wait: when it aborts before the work began, `run` rejects at once with a
+   * {@link LockAbortedError} and the work never runs. Pass a request's signal, so that a client that has gone does not
+   * stay in line. It says nothing to work that runs: that has {@link HeldLock.signal} for a lost lock,
+   * and gets this one, if it should, from the caller.
+   */
+  signal?: AbortSignal
 }
 
 /**
@@ -99,7 +118,30 @@ function stopwatch(): () => number {
   return () => Math.max(performance.now() - steady, Date.now() - wall)
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+/** What `answer` settles to, or the reason of `signal` as soon as it aborts. Leaves no listener behind. */
+async function orAborted<T>(answer: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return answer
+  let abort!: () => void
+  const aborted = new Promise<never>((_resolve, reject) => {
+    abort = () => reject(signal.reason)
+  })
+  if (signal.aborted) abort()
+  else signal.addEventListener('abort', abort, { once: true })
+  try {
+    return await Promise.race([answer, aborted])
+  } finally {
+    signal.removeEventListener('abort', abort)
+  }
+}
+
+async function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await orAborted(new Promise<void>((resolve) => (timer = setTimeout(resolve, ms))), signal)
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /**
  * Runs work that one caller at a time may do, over all instances that share the store. Comes from
@@ -124,19 +166,27 @@ export class Locks {
    * with a {@link LockUnavailableError} when the store fails. When the lock is lost, `signal`
    * aborts, and once the work has ended this rejects with a {@link LockLostError}, also when the
    * work itself went well.
+   *
+   * `options.signal` ends the wait for the lock, and rejects with a {@link LockAbortedError}.
    */
   async run<T>(
     name: string,
     work: (lock: HeldLock) => T | Promise<T>,
     options: LockOptions = {},
   ): Promise<T> {
-    const { wait = 0, lifetime = 30_000 } = options
+    const { wait = 0, lifetime = 30_000, signal } = options
     if (!name) throw new Error('hino: Locks.run(): the name of the lock is empty.')
     check('wait', wait, 0)
     check('lifetime', lifetime, 100)
+    if (signal?.aborted) throw new LockAbortedError(name, { cause: signal.reason })
 
     const token = crypto.randomUUID()
-    const { fence, since } = await this.#acquire(name, token, lifetime, wait)
+    const { fence, since } = await this.#acquire(name, token, lifetime, wait, signal)
+    // Between the store's answer and here. From the next line on, the work has begun.
+    if (signal?.aborted) {
+      void this.#giveUp(name, token, fence)
+      throw new LockAbortedError(name, { cause: signal.reason })
+    }
     const hold = this.#hold(name, token, lifetime, since)
     let result: T
     try {
@@ -150,26 +200,67 @@ export class Locks {
     return result
   }
 
-  async #acquire(name: string, token: string, lifetime: number, wait: number) {
+  async #acquire(
+    name: string,
+    token: string,
+    lifetime: number,
+    wait: number,
+    signal: AbortSignal | undefined,
+  ) {
     const waited = stopwatch()
     for (let pause: number = RETRY[0]; ; pause = Math.min(pause * 2, RETRY[1])) {
       // From before the question: the store's time starts later, so ours is over first.
       const since = stopwatch()
       let fence: number | undefined
+      let asked: ReturnType<LockStore['acquire']>
       try {
-        fence = fenceOf(await this.#gate.ask(() => this.#store.acquire(name, token, lifetime)))
+        const answer = this.#gate.ask(() => (asked = this.#store.acquire(name, token, lifetime)))
+        fence = fenceOf(await orAborted(answer, signal))
         if (fence !== undefined && since() >= lifetime) throw new Error('The store answered too late')
       } catch (cause) {
         // The lock may have been taken all the same, or be taken once the store is back.
-        if (!(cause instanceof StoreRestsError)) void this.#release(name, token).catch(() => {})
+        if (!(cause instanceof StoreRestsError)) void this.#giveUp(name, token, asked)
+        if (signal?.aborted) throw new LockAbortedError(name, { cause: signal.reason })
         throw new LockUnavailableError(name, { cause })
       }
       if (fence !== undefined) return { fence, since }
       const left = wait - waited()
       if (left <= 0) throw new LockHeldError(name)
       // Not all at the same moment.
-      await sleep(Math.min(left, pause * (0.5 + Math.random() / 2)))
+      const nap = Math.min(left, pause * (0.5 + Math.random() / 2))
+      await sleep(nap, signal).catch((cause: unknown) => {
+        throw new LockAbortedError(name, { cause })
+      })
     }
+  }
+
+  /**
+   * Gives back a lock that nobody works under, and that may still be on its way: at once, and again
+   * when the store has answered `asked`, unless the first time gave it back. Never rejects.
+   */
+  async #giveUp(name: string, token: string, asked: ReturnType<LockStore['acquire']>): Promise<void> {
+    const first = this.#release(name, token).catch(() => false)
+    let taken: boolean | undefined
+    try {
+      taken = (await asked) !== undefined
+    } catch {
+      // Nobody knows.
+    }
+    if (taken === false || (await first)) return
+    try {
+      await this.#release(name, token)
+    } catch (error) {
+      // When the store failed before that, there is most likely no lock, and an outage would say
+      // this for each request.
+      if (taken) this.#notGivenBack(name, error)
+    }
+  }
+
+  #notGivenBack(name: string, error: unknown): void {
+    this.#logger.warn('A lock could not be given back. It ends with its lifetime', {
+      lock: name,
+      error: forLog(error),
+    })
   }
 
   /** Asynchronous, so that a store that throws at once is a rejection too. */
@@ -237,10 +328,7 @@ export class Locks {
           if (signal.aborted) return signal.reason
           return released ? undefined : new LockLostError(name)
         } catch (error) {
-          this.#logger.warn('A lock could not be given back. It ends with its lifetime', {
-            lock: name,
-            error: forLog(error),
-          })
+          this.#notGivenBack(name, error)
           if (signal.aborted) return signal.reason
           return since() < lifetime ? undefined : new LockLostError(name, { cause: error })
         }
@@ -263,6 +351,7 @@ export interface LocksOptions {
  * that fails a `503`.
  */
 export function locks(options: LocksOptions = {}): Plugin {
+  let closing = () => false
   return {
     name: 'locks',
     providers: [
@@ -272,13 +361,22 @@ export function locks(options: LocksOptions = {}): Plugin {
       },
     ],
     // The name of the lock is not told: it may say what another caller is doing.
-    mapError(error) {
+    mapError(error, c) {
       if (error instanceof LockHeldError)
         return new ConflictException('This is being worked on. Try again later')
       if (error instanceof LockUnavailableError) return new ServiceUnavailableException()
+      if (error instanceof LockAbortedError) {
+        // The client has gone: nobody reads the answer, and it is no fault to log. While it is
+        // there, the app is closing or a time limit of the caller is over.
+        if (c.req.raw.signal.aborted) return new HttpException('The client has gone', 499)
+        const unavailable = new ServiceUnavailableException()
+        // Each deploy would log errors that are none.
+        return closing() ? alreadyLogged(unavailable) : unavailable
+      }
       return undefined
     },
     start(app) {
+      closing = () => app.closing
       if (options.store) return
       app.logger.warn(
         'Locks are in memory, which this process alone sees. With more than one instance, ' +

@@ -1,8 +1,8 @@
 import { signedInAs } from 'hinojs/auth'
-import { memoryStore } from 'hinojs/lock'
+import { LockAbortedError, Locks, memoryStore } from 'hinojs/lock'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
-import { options, ReportService } from './app.js'
+import { options, PaymentService, ReportService } from './app.js'
 
 // The tests are signed in as one user, unless they say otherwise.
 const ada = signedInAs('ada')
@@ -41,6 +41,19 @@ test('payments of one order wait for each other, and the data lets one of them p
   const pay = () => a.request('/orders/7/payment', { method: 'POST' })
   const responses = await Promise.all([pay(), pay(), pay()])
   expect(responses.map((response) => response.status).sort()).toEqual([201, 409, 409])
+})
+
+test('a client that has gone does not stay in line', async () => {
+  const [a] = await twoInstances()
+  const client = new AbortController()
+  const reason = await a.get(Locks).run('order:7', async () => {
+    const waiting = a.get(PaymentService).pay('7', 'ada', client.signal)
+    client.abort('gone')
+    return waiting.catch((error) => error)
+  })
+  expect(reason).toBeInstanceOf(LockAbortedError)
+  // It did not pay when its turn came.
+  expect((await a.request('/orders/7/payment', { method: 'POST' })).status).toBe(201)
 })
 
 test('the nightly run skips what another is building', async () => {

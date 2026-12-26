@@ -25,6 +25,10 @@ export interface IdempotencyStore {
   /**
    * Takes `key` for `lifetime` milliseconds and returns nothing, or returns what is there when
    * another owner has taken it. Of two calls at the same time one gets the key.
+   *
+   * When the same owner takes it again, and there is no response, `lifetime` starts anew from now.
+   * `once` of `webhookSignature()` holds a delivery so for as long as its handler runs: with a store
+   * that kept the first end, a slow handler would run twice.
    */
   claim(
     key: string,

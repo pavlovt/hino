@@ -2,6 +2,36 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.45.0
+
+The last part of the audit: the features that it missed. Nothing has to be changed in an application.
+
+Added:
+
+- `webhookSignature({ once: redisStore(redis) })` runs the handler once for each delivery, whatever
+  path or version of the handler it comes to. A repeat gets a 2xx, a failed delivery runs again, two at
+  once are a `409`, and a store that is down is a `503`. `keep` says for how long, and `scheme.id` names
+  the id in the body for a sender of your own. `app.close()` waits for deliveries that are being handled.
+- `lock: 'exclusive'` for `@Cron()` and `@Interval()`: no two instances run the job at the same time,
+  and a tick that comes meanwhile is skipped. It needs the `locks()` plugin.
+- `signal` in `Locks.run()`: a request whose client has gone stops waiting, and `run` rejects with a
+  `LockAbortedError`.
+- `EventLogs`, an `EventLog` for each tenant or user, with a limit on logs without a stream and on events.
+- `startService()` of `hinojs/testing` makes one service without an app, awaits async factories, calls
+  the lifecycle hooks and closes.
+- `afterValidation` in a plugin's route steps gets the validated input of a request.
+- `memoryDatabase()` in `hinojs/drizzle`. `testDatabase()` is its old name, and deprecated.
+
+Changed:
+
+- `/health` calls the database in memory `MemoryDatabase`, no longer `TestDatabase`.
+- The contract of `IdempotencyStore.claim` says that a repeated claim by the same owner starts its
+  lifetime anew. `memoryStore()` and `redisStore()` already did.
+
+Fixed:
+
+- A lock whose `acquire` was given up on after a second is given back also when the store answers later.
+
 ## 0.44.0
 
 The third part of the audit: tokens, the guards of unknown paths, error answers, the logger and the

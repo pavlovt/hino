@@ -90,8 +90,55 @@ What the service injects and no override replaces is the real provider, made the
 There is no app: no routes, no plugins, and `onApplicationBootstrap()` is not called. The
 logger is silent. Every call makes a new service, so tests share nothing.
 
-It does not wait for anything, so a provider with an async factory needs an app, and so
-does a service that the lifecycle hooks or a plugin are part of:
+What nothing provides is an error that names it and who needs it: `no provider for Token(REGION)
+(needed by Prices -> Pool)`.
+
+### With what waits
+
+`createService()` waits for nothing. `startService()` makes the service the same way, and also
+awaits async factories and calls the [lifecycle hooks](lifecycle.md):
+
+```ts
+import { createToken, Injectable, inject, type OnApplicationBootstrap } from 'hinojs'
+import { startService } from 'hinojs/testing'
+import { expect, test } from 'vitest'
+
+const RATES = createToken<Map<string, number>>('RATES')
+
+@Injectable()
+class Prices implements OnApplicationBootstrap {
+  private rates = inject(RATES)
+  currencies: string[] = []
+
+  onApplicationBootstrap() {
+    this.currencies = [...this.rates.keys()]
+  }
+}
+
+test('knows its currencies once it has started', async () => {
+  const { service, close } = await startService(Prices, {
+    overrides: [{ provide: RATES, useFactory: async () => new Map([['EUR', 1]]) }],
+  })
+  expect(service.currencies).toEqual(['EUR'])
+  await close()
+})
+```
+
+- The factories in `overrides` run in the order of the list, so an async one stands before the
+  providers that inject it.
+- `onApplicationBootstrap()` is called on everything that was made, in the order it was made.
+  `close()` calls `onApplicationShutdown()` in the reverse order. All of them run, and one that
+  fails makes `close()` reject, so that the test sees it.
+- Fakes in `overrides` that have these methods get them too, as in an app.
+- Only singletons get these calls, as in an app. A transient service that has the hooks is an error;
+  one that is only injected is made without them.
+- When something fails on the way, what was made is closed, and the error is thrown.
+
+Use `createService()` for a service without either: a test that wants to call a hook itself does
+so there.
+
+There is no app in either, so what a plugin runs, such as `@Cron()` or `@OnEvent()`, does not run
+by itself, and a request-scoped provider cannot be made. That needs an app:
 
 ```ts
 const app = await createTestApp({

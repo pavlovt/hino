@@ -51,7 +51,14 @@ import {
 } from './guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './middleware.js'
 import { endRequest, fail, scopeFor, settle } from './request-scope.js'
-import { checkResponse, compileInput, Reply, RouteInput, type RouteSchemas } from './schema.js'
+import {
+  checkResponse,
+  compileInput,
+  Reply,
+  RouteInput,
+  type RouteSchemas,
+  type ValidatedInput,
+} from './schema.js'
 import { compileSse, type Streams } from './sse.js'
 import { compileView, type ViewRenderer, withHeaders } from './view.js'
 
@@ -143,6 +150,12 @@ export interface RouteSteps {
    * to refuse the request.
    */
   afterGuards?: (c: Context) => void | Promise<void>
+  /**
+   * Runs when the validation has let the request pass, right before the handler, with the input
+   * that the handler gets. It is the same object and the body is not read again, so do not change
+   * it. Throw to refuse the request. Only for a controller's routes, not for a mounted router.
+   */
+  afterValidation?: (c: Context, input: ValidatedInput) => void | Promise<void>
   /** The errors that these may answer with, by status: `{ 429: 'Too many requests' }`. */
   problems?: Readonly<Record<number, string>>
 }
@@ -176,6 +189,11 @@ export type Handlers = Record<string | symbol, (input?: unknown, second?: unknow
 
 /** @internal A route with the headers that {@link InnerSteps} read from its requests, by name. */
 export interface InnerRoute extends RouteInfo {
+  /**
+   * The first row of the handler, for a route whose guard has an `around`: a handler with several
+   * paths or versions has a row for each, and which of them a request takes is not signed.
+   */
+  readonly place?: string
   readonly requestHeaders?: Readonly<Record<string, RequestHeader>>
 }
 
@@ -547,6 +565,20 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
             problems: Object.assign({}, ...senders.map((sender) => sender.problems)),
             requestHeaders: Object.assign({}, ...senders.map((sender) => sender.requestHeaders)),
           }
+    const once = new Set(guards.filter((guard) => SENDER_GUARDS.get(guard)?.around)).size
+    if (once > 1) {
+      throw new Error(
+        `hino: ${controller.name}.${String(name)} has several webhookSignature() with \`once\`, and each would take ` +
+          'the delivery from the other. Leave `once` out of all but one.',
+      )
+    }
+    if (once > 0 && (kind === 'sse' || kind === 'socket')) {
+      throw new Error(
+        `hino: ${controller.name}.${String(name)} has ${kind === 'sse' ? '@Sse()' : '@Socket()'} and a webhookSignature() ` +
+          'with `once`, which would take the delivery for done before the work is. Answer without a stream.',
+      )
+    }
+    let place: string | undefined
     const routeLimit = getMemberMeta(controller, name, BODY_LIMIT) ?? classLimit
     checkBodyLimit(routeLimit, `@BodyLimit() on ${controller.name}.${String(name)}`)
 
@@ -578,9 +610,11 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
       for (const version of versions) {
         const inPath =
           version !== undefined && versioning?.type === 'path' ? `${versioning.prefix ?? 'v'}${version}` : ''
+        const path = joinPath(settings.prefix, inPath, meta.prefix, definition.path)
+        if (once > 0) place ??= JSON.stringify([definition.method, path, version ?? null])
         routes.push({
           method: definition.method,
-          path: joinPath(settings.prefix, inPath, meta.prefix, definition.path),
+          path,
           controller,
           handlerName: name,
           handler,
@@ -603,7 +637,8 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
           redirect: getMemberMeta(controller, name, REDIRECT),
           metadata,
           ...described,
-        })
+          ...(place === undefined ? {} : { place }),
+        } satisfies InnerRoute)
       }
     }
   }
@@ -873,6 +908,8 @@ export interface RouterDeps {
   renderError: (error: unknown, c: Context) => Response
   /** The app's view renderer, when it has one. */
   views: ViewRenderer | undefined
+  /** Has the app wait for something before it stops. */
+  beforeStop: (drain: () => Promise<void>) => void
 }
 
 function compileGuard(guard: GuardLike, container: Container): GuardFunction {
@@ -1052,7 +1089,13 @@ export function buildHandlers(
   // calls it, so that `routeOf(c)` can tell which route it runs for.
   const before = steps.flatMap((step) => step.before ?? [])
   // Something runs between the guards and the handler, so the guards are middleware of their own.
-  const around = steps.flatMap((step) => step.aroundHandler ?? [])
+  const around = [
+    ...steps.flatMap((step) => step.aroundHandler ?? []),
+    // One guard may be on the class and on the method.
+    ...[...new Set(route.guards)].flatMap(
+      (guard) => SENDER_GUARDS.get(guard)?.around?.(container, route, deps.beforeStop) ?? [],
+    ),
+  ]
   const apart = around.length > 0
   const inner = apart ? [guardsAsMiddleware(route, container, steps), ...around] : []
   const middleware = [...before, ...route.middleware, ...inner].map((entry) => {
@@ -1066,6 +1109,7 @@ export function buildHandlers(
 
   const guards = apart ? [] : route.guards.map((guard) => compileGuard(guard, container))
   const afterGuards = apart ? [] : afterGuardsOf(steps)
+  const afterValidation = steps.flatMap((step) => step.afterValidation ?? [])
   const readInput = compileInput(route.schemas)
   const respond = compileResponder(route, deps, endsHere)
   const resolve = (token: InjectionToken, c: Context) => container.resolve(token, undefined, scopeFor(c))
@@ -1082,7 +1126,8 @@ export function buildHandlers(
   const instead = steps.find((step) => step.call)?.call
   let final: Handler
 
-  if (singleton && guards.length === 0 && afterGuards.length === 0 && !readInput && !instead) {
+  const direct = guards.length === 0 && afterGuards.length === 0 && afterValidation.length === 0
+  if (singleton && direct && !readInput && !instead) {
     // Fast path: one closure, no promise unless the handler returns one.
     const instance = container.resolve(route.controller) as Handlers
     // The input is always passed. The number of parameters a handler declares does not say
@@ -1119,6 +1164,7 @@ export function buildHandlers(
         }
         for (const step of afterGuards) await step(c)
         const input = readInput ? await readInput(c) : new RouteInput(c)
+        for (const step of afterValidation) await step(c, input)
         const instance = fixed ?? (resolve(route.controller, c) as Handlers)
         prepare?.(c)
         result = instead ? await instead(c, input, instance) : instance[name]!(input, c)

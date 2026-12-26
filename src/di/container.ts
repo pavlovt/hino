@@ -115,7 +115,17 @@ export class Container {
   /** Set once the app has booted: told of what is created or provided only afterwards. */
   #late: ((cls: Class, scope: Scope) => void) | undefined
 
-  constructor() {
+  /** What the errors say: see the constructor. */
+  readonly #list: string
+  readonly #notWaited: string
+
+  /**
+   * `list` is what the option with the providers is called where this container is used, and
+   * `notWaited` what to do about an async factory that has not finished: both for the errors.
+   */
+  constructor(hints: { list?: string; notWaited?: string } = {}) {
+    this.#list = hints.list ?? 'providers'
+    this.#notWaited = hints.notWaited ?? `List it in \`${this.#list}\` before the providers that inject it.`
     this.#records.set(CONTEXT, { token: CONTEXT, scope: Scope.REQUEST })
   }
 
@@ -249,9 +259,9 @@ export class Container {
     return new Error(
       `hino: no provider for ${tokenName(token)}${this.#trail()}. ` +
         (isClass(token)
-          ? `Add @Injectable() to the class ${tokenName(token)}, or give a replacement in \`providers\`. ` +
+          ? `Add @Injectable() to the class ${tokenName(token)}, or give a replacement in \`${this.#list}\`. ` +
             'There are no modules: a decorated class provides itself.'
-          : 'Add `{ provide, useValue }` or `{ provide, useFactory }` for it to `providers`, or give ' +
+          : `Add \`{ provide, useValue }\` or \`{ provide, useFactory }\` for it to \`${this.#list}\`, or give ` +
             'the token a `factory`.'),
     )
   }
@@ -305,7 +315,7 @@ export class Container {
         value.then(undefined, () => {})
         throw new Error(
           `hino: ${tokenName(token)} has an async factory and was injected before it finished${this.#trail()}. ` +
-            'List it in `providers` before the providers that inject it.',
+            this.#notWaited,
         )
       }
       this.#remember(token, value)

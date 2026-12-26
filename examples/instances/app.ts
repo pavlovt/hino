@@ -1,16 +1,19 @@
 /**
- * More than one instance of the app: a cron job that only one of them runs, and a change that
- * all of them hear of over a shared transport such as Redis.
+ * More than one instance of the app: a cron job that only one of them runs, a slow one that no
+ * two of them run at the same time, and a change that all of them hear of over a shared
+ * transport such as Redis.
  *
  * Guide: docs/instances.md
  *
  * Not like Nest: no Redis module and no `@nestjs/schedule` add-on for locks. A cron job
  * asks for one with `{ lock: true }`, and `broadcast` is `emit` for every instance. What
- * the instances share is given to the two plugins: `memoryLock()` and `memoryTransport()`
- * here and in tests, `redisLock(redis)` and `redisTransport(redis)` in production.
+ * the instances share is given to the plugins: `memoryLock()`, `memoryStore()` and
+ * `memoryTransport()` in tests, `redisLock(redis)`, `redisStore(redis)` and
+ * `redisTransport(redis)` in production.
  */
 import { type AppOptions, Controller, createApp, Delete, Get, Injectable, type Input, inject } from 'hinojs'
 import { createEvent, EventBus, type EventTransport, events, OnEvent } from 'hinojs/events'
+import { type HeldLock, type LockStore, locks } from 'hinojs/lock'
 import { Cron, type LockAdapter, schedule } from 'hinojs/schedule'
 import { z } from 'zod'
 
@@ -50,6 +53,25 @@ export class Reports {
   }
 }
 
+@Injectable()
+export class StockImport {
+  pages = 0
+
+  // It may take longer than the five minutes to the next one. `'exclusive'` holds a lock while it
+  // runs, so that the next tick is skipped on every instance and not on this one alone.
+  @Cron('*/5 * * * *', { lock: 'exclusive', name: 'stock-import' })
+  async run({ signal }: HeldLock) {
+    for (let page = 0; page < 3; page++) {
+      signal.throwIfAborted() // the lock was lost: another instance may have begun
+      await this.importPage(page)
+    }
+  }
+
+  protected async importPage(_page: number) {
+    this.pages += 1 // stands for a slow request
+  }
+}
+
 const bySku = { params: z.object({ sku: z.string() }) }
 
 @Controller('prices')
@@ -69,17 +91,22 @@ export class PriceController {
   }
 }
 
-/** What the instances share. Leave both out for an app that runs as one process. */
+/** What the instances share. Leave all of it out for an app that runs as one process. */
 export interface Shared {
   lock?: LockAdapter
+  store?: LockStore
   transport?: EventTransport
 }
 
 export const options = (shared: Shared = {}) =>
   ({
     controllers: [PriceController],
-    plugins: [schedule(shared.lock ? { lock: shared.lock } : {}), events(shared)],
-    providers: [Reports],
+    plugins: [
+      schedule(shared.lock ? { lock: shared.lock } : {}),
+      locks(shared.store ? { store: shared.store } : {}),
+      events({ ...(shared.transport && { transport: shared.transport }) }),
+    ],
+    providers: [Reports, StockImport],
   }) satisfies AppOptions
 
 export const buildApp = (shared?: Shared) => createApp(options(shared))

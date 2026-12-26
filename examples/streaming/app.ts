@@ -1,7 +1,7 @@
 /**
  * Streaming: a route that sends server-sent events, for text that arrives piece by piece
  * or the progress of long work. `EventLog` gives a feed ids, so that a client that
- * reconnects gets what it missed.
+ * reconnects gets what it missed, and `EventLogs` gives each user a feed of their own.
  *
  * Guide: docs/streaming.md
  *
@@ -15,6 +15,7 @@ import {
   Controller,
   createApp,
   EventLog,
+  EventLogs,
   Get,
   Injectable,
   type Input,
@@ -50,8 +51,12 @@ const signIn = () =>
 export class Writer {
   private drafts = new Map([[1, { owner: 'ada', text: 'Hino is an application layer for Hono' }]])
   stoppedEarly = 0
-  // The last 100 changes. In memory: one instance, and lost at a restart.
-  readonly changes = new EventLog<{ draftId: number; owner: string }>({ size: 100 })
+  // The last 100 changes of each owner. In memory: one instance, and lost at a restart. With one
+  // log for all, the ids would say how much the others write, and who writes much would push out
+  // the changes of who does not.
+  readonly changes = new EventLogs<{ draftId: number }>({ size: 100, maxEvents: 10_000 })
+  // One feed for everybody, so one log.
+  readonly releases = new EventLog<{ version: string }>({ size: 100 })
 
   // A draft of somebody else is not found.
   own(id: number, owner: string) {
@@ -62,7 +67,7 @@ export class Writer {
 
   write(id: number, owner: string, text: string) {
     this.own(id, owner).text = text
-    this.changes.add({ draftId: id, owner })
+    this.changes.add(owner, { draftId: id })
   }
 
   // Stands for a language model that writes a summary word by word.
@@ -117,19 +122,24 @@ export class DraftController {
 
   // Where a client goes on from after it loaded the state: take it before reading the drafts.
   @Get('changes')
-  changes() {
-    return { lastId: this.writer.changes.lastId }
+  changes(_input: Input, c: Context) {
+    return { lastId: this.writer.changes.lastId(Caller.get(c)) }
   }
 
   // Sends what came after the id, then each new change. An id that the log no longer has is a
-  // 410: the client loads the state again. `filter` keeps a caller to their own drafts.
+  // 410: the client loads the state again. The key is the caller, and never what a client sends.
   @Sse()
   @Get('changes/events', resume)
   async *events({ headers, query, signal }: Input<typeof resume>, c: Context) {
-    const caller = Caller.get(c)
-    yield* this.writer.changes.read(headers['last-event-id'] || query.lastEventId, signal, {
-      filter: (change) => change.owner === caller,
-    })
+    yield* this.writer.changes.read(Caller.get(c), headers['last-event-id'] || query.lastEventId, signal)
+  }
+
+  // The same for a feed that all share. `filter` could leave out what this caller does not want.
+  @Sse()
+  @Public()
+  @Get('releases/events', resume)
+  async *releases({ headers, query, signal }: Input<typeof resume>) {
+    yield* this.writer.releases.read(headers['last-event-id'] || query.lastEventId, signal)
   }
 
   // sse() gives an event a name and an id.

@@ -1,8 +1,9 @@
 import { memoryTransport } from 'hinojs/events'
+import { memoryStore } from 'hinojs/lock'
 import { memoryLock, Scheduler } from 'hinojs/schedule'
 import { createTestApp } from 'hinojs/testing'
 import { afterEach, expect, test, vi } from 'vitest'
-import { options, PriceCache, Reports } from './app.js'
+import { options, PriceCache, Reports, StockImport } from './app.js'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -44,4 +45,37 @@ test('a cron job with a lock runs on one instance', async () => {
 
   await a.close()
   await b.close()
+})
+
+test('a slow job is skipped while another instance still runs it', async () => {
+  vi.useFakeTimers({ now: new Date(2026, 0, 1, 12, 4, 59, 500) })
+  let finish!: () => void
+  class SlowImport extends StockImport {
+    protected override importPage(page: number) {
+      if (page > 0) return super.importPage(page)
+      return new Promise<void>((resolve) => (finish = resolve))
+    }
+  }
+  const shared = { lock: memoryLock(), store: memoryStore() }
+  const overrides = [{ provide: StockImport, useClass: SlowImport }]
+  const a = await createTestApp({ ...options(shared), overrides })
+  const b = await createTestApp({ ...options(shared), overrides })
+  const jobs = () =>
+    [a, b].map(
+      (app) =>
+        app
+          .get(Scheduler)
+          .jobs()
+          .find((job) => job.name === 'stock-import')!,
+    )
+
+  // At 12:05 one instance begins, and at 12:10 it still runs.
+  await vi.advanceTimersByTimeAsync(5 * 60_000 + 1000)
+  expect(jobs().filter((job) => job.running)).toHaveLength(1)
+  expect(jobs()[0]!.runs + jobs()[1]!.runs).toBe(0)
+
+  finish()
+  await a.close()
+  await b.close()
+  expect(jobs()[0]!.runs + jobs()[1]!.runs).toBe(1)
 })

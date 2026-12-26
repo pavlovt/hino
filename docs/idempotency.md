@@ -311,9 +311,13 @@ An instance that finds a record of another version of Hino, whose form it does n
 | `required` | `false` lets a request without a key through. Default `true` |
 
 Another store is three functions, `IdempotencyStore`. Each must be one step, and each must do the
-same when it is called twice with one owner. A `release` that is sent after a `claim` must take
-effect after it, also when nobody waits for the claim any more: Hino gives up after a second and
-releases. Otherwise the late claim keeps the key for a day, for a request that never ran.
+same when it is called twice with one owner. A `claim` by the owner that has the key starts its
+lifetime anew while there is no response: [`once` of a webhook](webhooks.md#repeats) holds a delivery
+so while its handler runs. Once there is one, `claim` returns it and changes nothing.
+
+A `release` that is sent after a `claim` must take effect after it, also when nobody waits for the
+claim any more: Hino gives up after a second and releases. Otherwise the late claim keeps the key for
+a day, for a request that never ran.
 
 ## Testing
 

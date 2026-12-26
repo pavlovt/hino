@@ -27,12 +27,15 @@ import {
   NotFoundException,
   type OnRequestEnd,
   type Plugin,
+  Post,
   Public,
+  type RouteSteps,
   Scope,
   Sse,
   setMemberMeta,
   Use,
   UseGuards,
+  type ValidatedInput,
   type Work,
 } from '../src/index.js'
 import { createOpenApiDocument } from '../src/openapi/index.js'
@@ -977,5 +980,83 @@ describe('a plugin around the handler', () => {
 
   test('leaves a stream its signal', async () => {
     expect((await get('/things/stream')).text).toContain('data: false')
+  })
+})
+
+describe('a plugin that needs the validated input', () => {
+  const order = {
+    params: z.object({ id: z.coerce.number() }),
+    query: z.object({ dry: z.stringbool().default(false) }),
+    body: z.object({ total: z.number(), note: z.string().trim() }),
+  }
+
+  function app(afterValidation: NonNullable<RouteSteps['afterValidation']>, log: unknown[] = []) {
+    @Controller('orders')
+    class OrderController {
+      @Post(':id', order)
+      add({ body }: Input<typeof order>) {
+        log.push(body)
+        return { total: body.total }
+      }
+      @Get(':id')
+      one({ params }: Input) {
+        return params
+      }
+    }
+    const plugin: Plugin = {
+      name: 'input',
+      route: () => ({ afterValidation, problems: { 409: 'Refused by the plugin' } }),
+    }
+    return createApp({ controllers: [OrderController], plugins: [plugin], logger: false })
+  }
+  const post = (body: unknown) => ({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+
+  test('gets what the handler gets, the same object, before the handler', async () => {
+    const seen: ValidatedInput[] = []
+    const log: unknown[] = []
+    const { hono } = await app(async (_c, input) => {
+      await Promise.resolve()
+      expect(log).toEqual([])
+      seen.push(input)
+    }, log)
+    const request = new Request(
+      'http://localhost/orders/7?dry=yes',
+      post({ total: 5, note: ' hi ', more: 1 }),
+    )
+    expect((await hono.fetch(request)).status).toBe(201)
+    const [input] = seen
+    expect([input!.params, input!.query, input!.body]).toEqual([
+      { id: 7 },
+      { dry: true },
+      { total: 5, note: 'hi' },
+    ])
+    expect(input!.body).toBe(log[0])
+  })
+
+  test('does not run for a request that the validation refuses', async () => {
+    const step = vi.fn()
+    const built = await app(step)
+    expect((await built.request('/orders/7', post({ total: 'x' }))).status).toBe(400)
+    expect(step).not.toHaveBeenCalled()
+  })
+
+  test('refuses the request by throwing, and the handler does not run', async () => {
+    const log: unknown[] = []
+    const built = await app(() => {
+      throw new ConflictException('Not twice')
+    }, log)
+    expect((await built.request('/orders/7', post({ total: 5, note: '' }))).status).toBe(409)
+    expect(log).toEqual([])
+  })
+
+  test('has what the request says on a route without schemas, whose body is not read', async () => {
+    const seen: unknown[] = []
+    const built = await app((_c, { params, query, body }) => void seen.push(params, query, body))
+    expect(await (await built.request('/orders/7?a=1')).json()).toEqual({ id: '7' })
+    expect(seen).toEqual([{ id: '7' }, { a: '1' }, undefined])
   })
 })

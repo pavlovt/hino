@@ -35,7 +35,8 @@ const app = await createApp({
 `run(name, work)` takes the lock, runs the work, gives the lock back and returns what the work
 returned. There is no `lock()` and `unlock()` to call, so none can be forgotten.
 
-For a cron job that one instance runs, `@Cron(..., { lock: true })` is enough: see
+For a cron job that one instance runs, `@Cron(..., { lock: true })` is enough, and `lock: 'exclusive'`
+uses this plugin to keep a run from going on beside the next one: see
 [More than one instance](instances.md#a-cron-job-that-one-instance-runs). Its `redisLock` of
 `hinojs/schedule` is something else than `redisStore` here: it locks one tick of a job and is never
 given back, so it cannot guard work of your own. The two do not share keys: `hino:lock:` there,
@@ -64,6 +65,7 @@ export class ReportService {
 | `LockHeldError` | another has the lock, and still had it when `wait` was over | no | `409` |
 | `LockUnavailableError` | the store failed, or did not answer in a second, or not to the last three calls | no | `503` |
 | `LockLostError` | the lock was lost while the work ran | yes, perhaps beside another | `500` |
+| `LockAbortedError` | [your `signal`](#when-the-client-has-gone) aborted before the work began | no | `499`, which nobody gets and no log has; `503` while the client is there |
 | the work's own error | the work threw it | yes | as [always](errors.md) |
 
 The answers do not name the lock. `mapError` of the app is asked first, for an answer of your
@@ -78,6 +80,36 @@ key, so a client that tries again later gets them again. Use `wait`, or call
 - **Do not take a lock inside itself.** `run('a')` within the work of `run('a')` is another
   caller, and finds the lock held.
 - **The name is a key in the store**, so use an id and not a secret.
+
+## When the client has gone
+
+A request that waits for a lock goes on waiting when its client has left, and then does the work for
+nobody. Pass the request's signal, and `run` gives up at once:
+
+```ts
+@Controller('exports')
+export class ExportController {
+  private locks = inject(Locks)
+
+  @Post('')
+  create({ signal }: Input) {
+    return this.locks.run('export', (lock) => writeExport(lock.signal), { wait: 30_000, signal })
+  }
+}
+```
+
+- **Before the work begins**, an abort ends the wait at once, `run` rejects with a `LockAbortedError`
+  whose `cause` is the signal's `reason`, and the work never runs. A lock that the store was just asked
+  for is given back.
+- **Once the work runs, `run` does not look at your `signal` any more.** Whether half-done work
+  should stop for a client that has gone, only the work knows. The lock is kept until it ends.
+- **The two signals are not the same.** `lock.signal`, which the work is given, says that the lock was
+  lost, and nothing else. For work that should stop for either, use
+  `AbortSignal.any([signal, lock.signal])`.
+- **What the work itself throws is an error as always**, also when it stopped because the client has
+  gone, as a `fetch` with `signal` does: it is logged.
+- In an `@Sse()` route `signal` also aborts when the app closes. A client that still waits then gets a `503`.
+- For a limit on the wait use `wait`, whose `LockHeldError` is a `409`, and not `AbortSignal.timeout()`.
 
 ## Long work, and a process that dies
 
@@ -170,9 +202,10 @@ same time.
 
 Another store is three functions, `LockStore`. Each must be one step, and `acquire` must succeed
 again for the token that has the lock, because a client sends a command again when its connection
-breaks. A `release` that is sent after an `acquire` must take effect after it, also when nobody waits
-for the acquire any more: Hino gives up after a second and releases. Otherwise the late acquire holds
-the lock for a whole lifetime, and nobody works under it.
+breaks. Hino gives up on an `acquire` after a second, or when the caller's signal aborts, and releases while
+it may still be on its way. When it settles later with a lock that this release did not find, as can
+happen over a pool of connections, Hino releases again. So an `acquire` must settle once it has taken effect,
+or nobody works under the lock and it is held for a whole lifetime.
 
 ## Testing
 

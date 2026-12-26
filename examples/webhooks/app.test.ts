@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test, vi } from 'vitest'
-import { Env, options, Worker } from './app.js'
+import { Deployments, Env, options, Worker } from './app.js'
 
 // Made up for this run.
 const secrets = {
@@ -54,17 +54,36 @@ test('a signature of another secret is refused', async () => {
   await app.close()
 })
 
-test('a push of GitHub is keyed by what it signed', async () => {
-  const app = await build()
-  const body = JSON.stringify({ ref: 'refs/heads/main' })
+function pushTo(ref: string, delivery: string) {
+  const body = JSON.stringify({ ref })
   const signature = createHmac('sha256', secrets.github).update(body).digest('hex')
-  const request = {
+  return {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-hub-signature-256': `sha256=${signature}` },
+    headers: {
+      'content-type': 'application/json',
+      'x-hub-signature-256': `sha256=${signature}`,
+      'x-github-delivery': delivery,
+    },
     body,
   }
-  expect((await app.request('/webhooks/github', request)).status).toBe(204)
-  await vi.waitFor(() => expect([...app.get(Worker).done.values()]).toEqual(['refs/heads/main']))
+}
+
+test('a push of GitHub is deployed once, also when it is sent again under another id', async () => {
+  const app = await build()
+  for (const delivery of ['1', '2']) {
+    const response = await app.request('/webhooks/github', pushTo('refs/heads/main', delivery))
+    expect(response.status).toBe(204)
+  }
+  expect(app.get(Deployments).refs).toEqual(['refs/heads/main'])
+  await app.close()
+})
+
+test('a push that failed runs again when it is sent again', async () => {
+  const app = await build()
+  const deploy = vi.spyOn(app.get(Deployments), 'deploy')
+  const send = () => app.request('/webhooks/github', pushTo('refs/heads/broken', '3'))
+  expect([(await send()).status, (await send()).status]).toEqual([500, 500])
+  expect(deploy).toHaveBeenCalledTimes(2)
   await app.close()
 })
 

@@ -1,7 +1,7 @@
 // The helpdesk for a test: PostgreSQL in memory, no server and no network. Real sessions, so the
 // tests go the way of a browser or an agent. Each call is a new one with an empty database.
 import { parseConfig } from 'hinojs'
-import { testDatabase } from 'hinojs/drizzle'
+import { memoryDatabase } from 'hinojs/drizzle'
 import { factory } from 'hinojs/drizzle/factory'
 import { memoryStorage } from 'hinojs/storage'
 import { createTestApp } from 'hinojs/testing'
@@ -24,7 +24,7 @@ export type Person = Awaited<ReturnType<Awaited<ReturnType<typeof testHelpdesk>>
 export async function testHelpdesk() {
   const app = await createTestApp({
     ...options({ env, files: memoryStorage(), providers: [] }),
-    overrides: [await testDatabase(Database, { migrations })],
+    overrides: [await memoryDatabase(Database, { migrations })],
   })
   const { db } = app.get(Database)
   return {

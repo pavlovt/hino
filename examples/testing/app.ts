@@ -17,6 +17,8 @@ import {
   Injectable,
   type Input,
   inject,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
   Post,
 } from 'hinojs'
 import { z } from 'zod'
@@ -48,6 +50,23 @@ export class InviteService {
       `Your invitation is valid until ${expires.toISOString()}`,
     )
     return { email, expires: expires.toISOString() }
+  }
+}
+
+export const RATES = createToken<Map<string, number>>('RATES')
+
+/** A service that is ready only after its hook has run, and that has something to close. */
+@Injectable()
+export class PriceService implements OnApplicationBootstrap, OnApplicationShutdown {
+  private rates = inject(RATES)
+  currencies: string[] = []
+
+  onApplicationBootstrap() {
+    this.currencies = [...this.rates.keys()].sort()
+  }
+
+  onApplicationShutdown() {
+    this.currencies = []
   }
 }
 

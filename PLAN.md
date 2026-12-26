@@ -8,13 +8,13 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-26, at 0.44.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 to M36 are done:
+Status on 2026-12-26, at 0.45.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 to M37 are done:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
-0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18, M37 (the audit of 0.41.0),
-M38 (performance), M39 (running in the cloud), M40 (Cloudflare) and M41 (against other frameworks):
+0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
+audit of 0.41.0 found (`AUDIT-0.41.0.md`). Open besides M18, M38 (performance), M39 (running in the cloud), M40 (Cloudflare) and M41 (against other frameworks):
 publishing to npm (nothing is published, and it waits for a go-ahead). The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -77,6 +77,7 @@ The version follows the milestones:
 | 0.42.0 | Step 1 of M37, the serious findings of the audit, and the examples |
 | 0.43.0 | Step 2 of M37, and what the first evaluation found |
 | 0.44.0 | Step 3 of M37 |
+| 0.45.0 | Step 4 of M37, which ends it |
 
 M21 has no version of its own.
 
@@ -2282,6 +2283,12 @@ Decided on 2026-12-26: `hinojs` stays one package, also at 1.0, with the adapter
 BullMQ, Drizzle and the others in it (section 5, 7 proposed to split them). It is simpler to install
 and to keep in step. The price: when such a library breaks its interface, `hinojs` may need a major
 version for it.
+
+Step 4 done, 0.45.0, and M37 with it. A helper to test one service was there already (`createService()`),
+so `startService()` adds the async half. Decided: the key of a webhook has nothing that is not signed, so
+two endpoints that differ in a path parameter count as one; `EventLogs` is bounded in events and not in
+bytes, as those would have to be written out for each `add`; an aborted wait for a lock has an error of its
+own, as only that can be told from an error of the application.
 
 Step 3 done, 0.44.0. Not taken over: a limit for how long old keys count while the provider is down
 (it would sign everybody out in an outage; the guide says so), checking `null` against the response

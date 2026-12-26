@@ -12,7 +12,7 @@ is [docs/repositories.md](../../docs/repositories.md). The same app without the 
 | `migrations/`       | written by `drizzle-kit generate`, committed, never edited by hand                                                 |
 | `database.ts`       | `defineDatabase()`: the `Database` provider and the `Repository` base class                                        |
 | `app.ts`            | two services that extend `Repository`, sign-in, notes of their owner only, an event after commit, a versioned edit |
-| `app.test.ts`       | the same app on PGlite through `testDatabase()`, with the migrations                                               |
+| `app.test.ts`       | the same app on PGlite through `memoryDatabase()`, with the migrations                                             |
 | `main.ts`           | starts the app                                                                                                     |
 
 The tests need no database:

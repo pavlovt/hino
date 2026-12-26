@@ -100,8 +100,11 @@ export class PaymentService {
   private locks = inject(Locks)
   private orders = inject(Orders)
 
-  /** Waits for its turn. The lock saves work; that an order is paid once, the data says. */
-  pay(orderId: string, user: string) {
+  /**
+   * Waits for its turn, as long as the client waits: `signal` ends the wait and not the payment.
+   * The lock saves work; that an order is paid once, the data says.
+   */
+  pay(orderId: string, user: string, signal?: AbortSignal) {
     if (!this.orders.ownedBy(orderId, user)) throw new NotFoundException('No such order')
     return this.locks.run(
       `order:${orderId}`,
@@ -109,7 +112,7 @@ export class PaymentService {
         if (!this.orders.markPaid(orderId)) throw new ConflictException('The order is paid')
         return { orderId, paid: true }
       },
-      { wait: 2_000 },
+      { wait: 2_000, ...(signal && { signal }) },
     )
   }
 }
@@ -131,8 +134,8 @@ export class OrderController {
   private payments = inject(PaymentService)
 
   @Post(':id/payment')
-  pay({ params }: Input, c: Context) {
-    return this.payments.pay(params.id!, Caller.get(c))
+  pay({ params, signal }: Input, c: Context) {
+    return this.payments.pay(params.id!, Caller.get(c), signal)
   }
 }
 

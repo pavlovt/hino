@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { eq } from 'drizzle-orm'
 import type { App } from 'hinojs'
 import { signedInAs } from 'hinojs/auth'
-import { testDatabase } from 'hinojs/drizzle'
+import { memoryDatabase } from 'hinojs/drizzle'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test, vi } from 'vitest'
 import { options } from './app.js'
@@ -22,7 +22,7 @@ const migrations = fileURLToPath(new URL('./migrations', import.meta.url))
 const testApp = async () =>
   createTestApp({
     ...options,
-    overrides: [await testDatabase(Database, { migrations }), { provide: Env, useValue: env }],
+    overrides: [await memoryDatabase(Database, { migrations }), { provide: Env, useValue: env }],
   })
 
 // better-auth refuses a POST from another origin, so a request names the application's own.
@@ -203,7 +203,7 @@ test('signedInAs() is a session without a sign-up', async () => {
   const app = await createTestApp({
     ...options,
     overrides: [
-      await testDatabase(Database, { migrations }),
+      await memoryDatabase(Database, { migrations }),
       { provide: Env, useValue: env },
       signedInAs(eve),
     ],

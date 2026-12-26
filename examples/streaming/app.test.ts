@@ -62,7 +62,7 @@ test('a client that reconnects gets what it missed', async () => {
   const reader = feed.body!.getReader()
   let text = ''
   while (!text.includes('draftId')) text += new TextDecoder().decode((await reader.read()).value)
-  expect(text).toContain('data: {"draftId":1,"owner":"ada"}')
+  expect(text).toContain('data: {"draftId":1}')
   await reader.cancel()
 
   const gone = await app.request('/drafts/changes/events', { headers: { 'last-event-id': 'unknown' } })
@@ -76,4 +76,30 @@ test('the draft of somebody else is not found', async () => {
     headers: { authorization: 'Bearer token-of-bob' },
   })
   expect(response.status).toBe(404)
+})
+
+test('what one user writes does not show in the ids of another', async () => {
+  const app = await createTestApp(options)
+  const lastId = async (token: string) => {
+    const response = await app.request('/drafts/changes', { headers: { authorization: `Bearer ${token}` } })
+    return ((await response.json()) as { lastId: string }).lastId
+  }
+  const before = await lastId('token-of-bob')
+  const adas = await lastId('token-of-ada')
+  app.get(Writer).write(1, 'ada', 'A new text')
+  expect(await lastId('token-of-bob')).toBe(before)
+  expect(await lastId('token-of-ada')).not.toBe(adas)
+})
+
+test('a feed that all share', async () => {
+  const app = await createTestApp(options)
+  const { releases } = app.get(Writer)
+  const { lastId } = releases
+  releases.add({ version: '2.0' })
+  const feed = await app.request('/drafts/releases/events', { headers: { 'last-event-id': lastId } })
+  const reader = feed.body!.getReader()
+  let text = ''
+  while (!text.includes('data:')) text += new TextDecoder().decode((await reader.read()).value)
+  expect(text).toContain('data: {"version":"2.0"}')
+  await reader.cancel()
 })

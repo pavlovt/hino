@@ -1,10 +1,18 @@
 // hinojs/drizzle on PostgreSQL in memory: the Database provider, repositories, transactions,
-// paging, the error mapper and the test database.
+// paging, the error mapper and the database in memory.
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, expectTypeOf, test } from 'vitest'
 import { z } from 'zod'
-import { databaseErrors, defineDatabase, InvalidCursorError, testDatabase } from '../../src/drizzle/index.js'
+import {
+  databaseErrors,
+  defineDatabase,
+  InvalidCursorError,
+  type MemoryDatabaseOptions,
+  memoryDatabase,
+  type TestDatabaseOptions,
+  testDatabase,
+} from '../../src/drizzle/index.js'
 import { pageOf, pageQuery } from '../../src/drizzle/zod.js'
 import { createEvent, EventBus, events, OnEvent } from '../../src/events/index.js'
 import {
@@ -75,7 +83,7 @@ async function build(options: AppOptions = {}) {
   const app = await createApp({
     logger: false,
     ...options,
-    providers: [...(options.providers ?? []), await testDatabase(Database)],
+    providers: [...(options.providers ?? []), await memoryDatabase(Database)],
   })
   await clientOf(app).exec(createTables)
   return app
@@ -108,7 +116,7 @@ describe('Database', () => {
     const app = await build()
     const client = clientOf(app)
 
-    expect(await app.health()).toEqual({ status: 'ok', checks: { TestDatabase: { status: 'up' } } })
+    expect(await app.health()).toEqual({ status: 'ok', checks: { MemoryDatabase: { status: 'up' } } })
     await app.close()
     expect(client.closed).toBe(true)
   })
@@ -127,9 +135,17 @@ describe('Database', () => {
     await clientOf2(app, own.Database).close()
   })
 
-  test('testDatabase() refuses a class that defineDatabase() did not make', async () => {
+  test('memoryDatabase() refuses a class that defineDatabase() did not make', async () => {
     class Other {}
-    await expect(testDatabase(Other as never)).rejects.toThrow(/defineDatabase\(\) returned/)
+    await expect(memoryDatabase(Other as never)).rejects.toThrow(
+      /memoryDatabase\(\) takes .* defineDatabase\(\) returned/,
+    )
+  })
+
+  test('testDatabase(), its old name, is the same function', () => {
+    expect(testDatabase).toBe(memoryDatabase)
+    const options: TestDatabaseOptions = { migrations: 'x' }
+    expectTypeOf(options).toEqualTypeOf<MemoryDatabaseOptions>()
   })
 })
 

@@ -7,10 +7,10 @@ import { drizzle as pgliteDrizzle } from 'drizzle-orm/pglite'
 import {
   type Db,
   defineDatabase,
+  memoryDatabase,
   type NumberedPage,
   type Page,
   queryLogger,
-  testDatabase,
 } from '../../src/drizzle/index.js'
 import { pageNumberQuery, pageOf, pageQuery, pagesOf } from '../../src/drizzle/zod.js'
 import { Injectable, type Provider } from '../../src/index.js'
@@ -48,7 +48,10 @@ export async function oneDbType() {
 }
 
 const { Database, Repository } = onPg
-export const providers: Array<Promise<Provider>> = [testDatabase(Database), testDatabase(onPglite.Database)]
+export const providers: Array<Promise<Provider>> = [
+  memoryDatabase(Database),
+  memoryDatabase(onPglite.Database),
+]
 
 @Injectable()
 export class UserService extends Repository('users') {

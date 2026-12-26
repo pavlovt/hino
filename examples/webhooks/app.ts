@@ -1,6 +1,6 @@
 /**
  * Webhooks received: a signature is checked over the bytes that were sent, the body is still
- * validated, and the work goes to a queue under the id of the delivery.
+ * validated, and each delivery is worked on once: through a queue, or with `once`.
  *
  * Guide: docs/webhooks.md
  *
@@ -14,6 +14,7 @@ import {
   Controller,
   createApp,
   createConfig,
+  createToken,
   type ExecutionContext,
   HttpCode,
   Injectable,
@@ -27,6 +28,7 @@ import {
   Use,
   UseGuards,
 } from 'hinojs'
+import { type IdempotencyStore, memoryStore } from 'hinojs/idempotency'
 import { Consume, createQueue, Queues, queues } from 'hinojs/queue'
 import { webhookSignature } from 'hinojs/webhooks'
 import type { Context } from 'hono'
@@ -60,12 +62,30 @@ export class Worker {
   }
 }
 
+/**
+ * The deliveries that were handled. For more than one process:
+ * `factory: () => redisStore(new Redis(url))`.
+ */
+export const HANDLED = createToken<IdempotencyStore>('HANDLED', { factory: () => memoryStore() })
+
+/** Stands for work that is quick enough to be done before the answer. */
+@Injectable()
+export class Deployments {
+  readonly refs: string[] = []
+
+  async deploy(ref: string) {
+    if (ref === 'refs/heads/broken') throw new Error('This cannot be deployed')
+    this.refs.push(ref)
+  }
+}
+
 const orderPaid = { body: z.object({ type: z.literal('order.paid'), orderId: z.string() }) }
 const push = { body: z.object({ ref: z.string() }) }
 
 @Controller('webhooks')
 export class WebhookController {
   private queues = inject(Queues)
+  private deployments = inject(Deployments)
 
   // A sender that follows Standard Webhooks. `@Public()` takes off the login, not the signature.
   @Public()
@@ -87,15 +107,20 @@ export class WebhookController {
 
   @Public()
   @Post('github', push)
-  @UseGuards(webhookSignature({ secret: () => inject(Env).GITHUB_WEBHOOK_SECRET, scheme: 'github' }))
+  @UseGuards(
+    webhookSignature({
+      secret: () => inject(Env).GITHUB_WEBHOOK_SECRET,
+      scheme: 'github',
+      // A repeat is answered with the 204 and does not come here. GitHub signs neither an id nor a
+      // time, so what counts is the body, and a recorded request passes again after `keep`.
+      once: () => inject(HANDLED),
+      keep: 90 * 24 * 60 * 60 * 1000,
+    }),
+  )
   @HttpCode(204)
-  async github({ body }: Input<typeof push>, c: Context) {
-    // GitHub does not sign the id of a delivery, nor a time: whoever has seen one request can
-    // send it again with another id. What is signed is the body, so it is the key.
-    const delivery = createHash('sha256')
-      .update(await rawBody(c))
-      .digest('hex')
-    await this.queues.add(Deliveries, { delivery, what: body.ref }, { id: delivery })
+  async github({ body }: Input<typeof push>) {
+    // When this throws, the delivery has not been handled, and the next try comes here again.
+    await this.deployments.deploy(body.ref)
   }
 }
 
@@ -118,7 +143,7 @@ export class ImportController {
 export const options = () =>
   ({
     controllers: [WebhookController, ImportController],
-    providers: [Worker],
+    providers: [Worker, Deployments],
     plugins: [queues()],
     guards: [TokenGuard],
   }) satisfies AppOptions

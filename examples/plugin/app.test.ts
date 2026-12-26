@@ -15,7 +15,7 @@ test('the plugin records the decorated method, tells the application, and brings
   // The plugin's controller is part of the app.
   expect(await (await app.request('/audit')).json()).toEqual({
     entries: ['account.closed', 'account.closed'],
-    watched: ['AccountController.close'],
+    watched: ['AccountController.close', 'AccountController.addNote'],
   })
   expect(app.routes().map((route) => route.path)).toContain('/audit/:index')
   // The application heard the plugin's event.
@@ -30,6 +30,22 @@ test('the plugin records the decorated method, tells the application, and brings
   await app.close()
   await app.request('/accounts/9/close')
   expect(app.get(AuditLog).entries).toHaveLength(2)
+})
+
+test('the plugin sees the validated input of its routes, and of no request that is refused', async () => {
+  const app = await createTestApp(options)
+  const note = (text: unknown) =>
+    app.request('/accounts/7/notes', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    })
+  expect((await note(' called ')).status).toBe(201)
+  expect((await note(5)).status).toBe(400)
+  expect(app.get(AuditLog).inputs).toEqual([
+    { action: 'account.noted', params: { id: '7' }, body: { text: 'called' } },
+  ])
+  await app.close()
 })
 
 test('the plugin works without events(): nothing is emitted, everything else is the same', async () => {

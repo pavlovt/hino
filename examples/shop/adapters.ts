@@ -1,7 +1,7 @@
 // What the app talks to. Without a variable it is in this process, so `npx tsx main.ts` needs no
 // server; with DATABASE_URL, REDIS_URL, SMTP_URL and FILES_DIR it is the real thing.
 import { type Provider, parseConfig } from 'hinojs'
-import { testDatabase } from 'hinojs/drizzle'
+import { memoryDatabase } from 'hinojs/drizzle'
 import type { MailTransport } from 'hinojs/mail'
 import { smtp } from 'hinojs/mail/smtp'
 import type { QueueAdapter } from 'hinojs/queue'
@@ -51,7 +51,7 @@ export async function fromEnvironment(): Promise<Adapters> {
     providers: [
       { provide: PaymentProvider, useClass: FakePayments },
       // PostgreSQL inside this process (PGlite), with the same migrations, and empty at each start.
-      ...(env.DATABASE_URL ? [] : [await testDatabase(Database, { migrations })]),
+      ...(env.DATABASE_URL ? [] : [await memoryDatabase(Database, { migrations })]),
     ],
   }
 }

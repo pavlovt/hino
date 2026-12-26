@@ -53,8 +53,8 @@ If a run is still going when the next one is due, the next one is skipped and a 
 logged. This is what you want for a job that occasionally takes longer than its interval.
 Allow parallel runs with `{ overlap: true }`.
 
-Each instance of the app counts its own runs alone, also with `{ lock: true }`: see
-[More than one instance](instances.md#a-cron-job-that-one-instance-runs).
+Each instance of the app counts its own runs alone, also with `{ lock: true }`. With
+[`lock: 'exclusive'`](instances.md#a-job-that-never-runs-beside-itself) a run on any instance counts.
 
 ## More than one instance
 
@@ -80,7 +80,8 @@ const app = await createApp({
 Each tick is run by the instance that takes the tick's lock first.
 [More than one instance](instances.md#a-cron-job-that-one-instance-runs) has the rules:
 what happens without a shared lock, when Redis is down, and how to write a lock for another
-store.
+store. A job that may take longer than its period has `lock: 'exclusive'`:
+[A job that never runs beside itself](instances.md#a-job-that-never-runs-beside-itself).
 
 ## Errors
 
@@ -91,7 +92,8 @@ process.
 
 On `app.close()`, and so on `SIGTERM` with `listen`, timers stop and runs that are still
 going are awaited before shutdown hooks run. A job can therefore rely on its database
-connection until it finishes.
+connection until it finishes. A job with `lock: 'exclusive'` keeps its lock until then, and gives it
+back before the hooks.
 
 ## The scheduler
 
@@ -105,7 +107,9 @@ scheduler.jobs() // [{ name: 'Maintenance.purgeExpiredSessions', kind: 'cron', s
 await scheduler.run('Maintenance.purgeExpiredSessions')
 ```
 
-A job's name is `ClassName.method` unless you pass `{ name }`.
+A job's name is `ClassName.method` unless you pass `{ name }`. `run` does not ask for the lock of a job
+with `lock: true`. With `lock: 'exclusive'` it does, and rejects with a `LockHeldError` when the job runs
+already.
 
 ## Testing
 

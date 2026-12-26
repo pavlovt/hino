@@ -195,10 +195,9 @@ describe('broadcasts that lead to one another', () => {
     const apps = [await start(counted, errors), await start(counted, errors)]
     for (const app of apps) bus(app).on(Changed, (change) => rebroadcast(bus(app), change))
     await bus(apps[0]!).broadcast(Changed, { n: 1 })
-    await pause(300)
-    const first = published
-    await pause(50)
-    expect(published).toBe(first) // it has come to an end
+    // Both instances hear each and send another: 1 + 2 + 4 + ... + 2 ** 9.
+    await vi.waitFor(() => expect(published).toBeGreaterThanOrEqual(1023), 20_000)
+    await pause(100) // whether it has come to an end
     for (const app of apps) await app.close()
     return { published, errors }
   }
@@ -212,7 +211,6 @@ describe('broadcasts that lead to one another', () => {
     ],
   ])('one that never ends is stopped after ten, with one line in the log: %s', async (_how, again) => {
     const { published, errors } = await between(again)
-    // Both instances hear each and send another: 1 + 2 + 4 + ... + 2 ** 9.
     expect(published).toBe(1023)
     expect(errors).toHaveLength(2)
     expect(said(errors).map(({ event }) => event)).toEqual(['changed', 'changed'])

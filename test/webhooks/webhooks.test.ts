@@ -101,7 +101,7 @@ async function receiver(options: WebhookSignatureOptions, more: Partial<AppOptio
   return { app, send }
 }
 
-// The recipe of docs/webhooks.md.
+// By hand, with the store alone. `once` does it for a handler: see once.test.ts.
 test('a delivery that is sent again does its work once, and again only after a failure', async () => {
   const seen = memoryStore()
   let failures = 1
@@ -443,7 +443,14 @@ describe('hostile signatures', () => {
       expect((await send(body, without)).status).toBe(401)
     }
     expect((await send(body, { ...headers, 'webhook-id': 'msg_2' })).status).toBe(401)
-    expect((await send(body, { ...headers, 'webhook-timestamp': String(now() - 1) })).status).toBe(401)
+    expect(
+      (
+        await send(body, {
+          ...headers,
+          'webhook-timestamp': String(Number(headers['webhook-timestamp']) - 1),
+        })
+      ).status,
+    ).toBe(401)
     expect((await send(`${body} `, headers)).status).toBe(401)
     expect((await send(body, headers)).status).toBe(201)
   })
