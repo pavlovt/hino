@@ -2,7 +2,7 @@ import { betterAuth } from 'better-auth'
 import { memoryAdapter } from 'better-auth/adapters/memory'
 import { type Context, Hono } from 'hono'
 import { cors } from 'hono/cors'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 import { betterAuthPlugin } from '../../src/better-auth/index.js'
 import * as hino from '../../src/index.js'
@@ -990,12 +990,179 @@ describe('what the guards refuse, with a key function', () => {
     }
   })
 
-  test('a guard that never settles holds up nobody else', async () => {
-    const stuck = ({ c }: ExecutionContext) =>
-      c.req.header('authorization') === 'stuck' ? new Promise<boolean>(() => {}) : true
-    const app = await guarded({ limit: 1, key: () => 'n', refusals: { limit: 1 } }, { guards: [stuck] })
-    for (let i = 0; i < 5; i++) void app.request('/data', as('stuck'), ADA)
-    expect(await statuses(app, '/data', 1, ADA, as('ada'))).toEqual([200])
+  describe('and guards that are slow', () => {
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+    const slow = (ms: number) => async (context: ExecutionContext) => {
+      await pause(ms)
+      return guard(context)
+    }
+    /** `stuck` never hears from the guard. */
+    const stuck = ({ c }: ExecutionContext) => {
+      asked++
+      return c.req.header('authorization') === 'stuck' ? new Promise<boolean>(() => {}) : true
+    }
+    const burst = (app: App, user: string, times: number, address = ADA) =>
+      Array.from({ length: times }, async () => (await app.request('/data', as(user), address)).status)
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      asked = 0
+    })
+
+    // Twice the limit less one, and the limit again for each ten seconds that a guard takes.
+    test.each([
+      [300, 5],
+      [1200, 5],
+      [9000, 5],
+      [15_000, 8],
+      [25_000, 11],
+    ])('of %i ms, a burst of guesses is bounded', async (ms, most) => {
+      const app = await guarded({}, { guards: [slow(ms)] })
+      const wrong = burst(app, 'guess', 100)
+      const right = burst(app, 'ada', 1)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(await Promise.all(right)).toEqual([429])
+      const all = await Promise.all(wrong)
+      expect(all.filter((status) => status === 401).length).toBeGreaterThanOrEqual(3)
+      expect(asked).toBeLessThanOrEqual(most)
+      expect(all.filter((status) => status === 429)).toHaveLength(100 - asked)
+    })
+
+    test('ten callers behind one address all get in', async () => {
+      const app = await guarded({ limit: 50, refusals: { limit: 5 } }, { guards: [slow(1200)] })
+      const all = burst(app, 'ada', 10)
+      await vi.advanceTimersByTimeAsync(2400)
+      expect(await Promise.all(all)).toEqual(Array(10).fill(200))
+    })
+
+    test('for good hold their address for ten seconds at most', async () => {
+      const app = await guarded({ limit: 50, key: () => 'n', refusals: { limit: 2 } }, { guards: [stuck] })
+      void burst(app, 'stuck', 2)
+      // Another address does not wait.
+      expect(await statuses(app, '/data', 1, BOB, as('ada'))).toEqual([200])
+      await vi.advanceTimersByTimeAsync(4000)
+      const waiting = burst(app, 'ada', 5)
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(await Promise.all(waiting)).toEqual(Array(5).fill(200))
+      // No timer runs here: a request that waited would hang.
+      expect(await statuses(app, '/data', 5, ADA, as('ada'))).toEqual(Array(5).fill(200))
+      // And when nobody was there to wait.
+      void burst(app, 'stuck', 2)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await statuses(app, '/data', 5, ADA, as('ada'))).toEqual(Array(5).fill(200))
+    })
+
+    test('who waits longer than that, or behind too many, is told to come again soon', async () => {
+      const app = await guarded({ limit: 5000, key: () => 'n', refusals: { limit: 1 } }, { guards: [stuck] })
+      void burst(app, 'stuck', 2)
+      const late = app.request('/data', as('ada'), ADA)
+      await vi.advanceTimersByTimeAsync(10_000)
+      const refused = await late
+      expect([refused.status, refused.headers.get('retry-after')]).toEqual([429, '1'])
+      expect(refused.headers.has('ratelimit')).toBe(false)
+      // The second one has the turn now.
+      await vi.advanceTimersByTimeAsync(1000)
+      const all = burst(app, 'ada', 1001)
+      expect(await all.at(-1)).toBe(429)
+      expect(asked).toBe(2)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect((await Promise.all(all)).filter((status) => status === 200)).toHaveLength(1000)
+    })
+
+    test('a client that leaves gives up its place', async () => {
+      const app = await guarded({ limit: 50, refusals: { limit: 1 } }, { guards: [slow(1000)] })
+      const first = burst(app, 'ada', 1)
+      const leaves = new AbortController()
+      const gone = Array.from({ length: 5 }, () =>
+        app.request('/data', { ...as('ada'), signal: leaves.signal }, ADA),
+      )
+      const last = burst(app, 'ada', 1)
+      await vi.advanceTimersByTimeAsync(500)
+      leaves.abort()
+      await Promise.all(gone)
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(await Promise.all([...first, ...last])).toEqual([200, 200])
+      expect(asked).toBe(2)
+    })
+
+    test('a guard that asks the app itself is answered, however many do, and its guesses count', async () => {
+      let app: App
+      const asks = async ({ c }: ExecutionContext) => {
+        const user = c.req.header('authorization') ?? ''
+        if (c.req.header('x-inner')) {
+          asked++
+          if (user !== 'ada') throw new UnauthorizedException()
+          return true
+        }
+        const headers = { authorization: user, 'x-inner': '1' }
+        const { status } = await app.request('/data', { headers }, ADA)
+        if (status !== 200) throw new UnauthorizedException()
+        return true
+      }
+      app = await guarded({ limit: 500, key: () => 'n', refusals: { limit: 2 } }, { guards: [asks] })
+      // No timer runs here: one that waited for the request it was made for would hang.
+      expect(await Promise.all(burst(app, 'ada', 20))).toEqual(Array(20).fill(200))
+      asked = 0
+      await Promise.all(burst(app, 'guess', 20))
+      expect(asked).toBeLessThanOrEqual(3)
+    })
+
+    test('a handler that asks the app itself gets no more guesses through than anyone', async () => {
+      let app: App
+      @Controller('batch')
+      class Batch {
+        @Get()
+        async get() {
+          return Promise.all(burst(app, 'guess', 50))
+        }
+      }
+      app = await guarded(
+        { limit: 500, refusals: { limit: 3 } },
+        { controllers: [Data, Batch], guards: [slow(100)] },
+      )
+      const batch = app.request('/batch', as('ada'), ADA)
+      await vi.advanceTimersByTimeAsync(5000)
+      const all = (await (await batch).json()) as number[]
+      expect(all.filter((status) => status === 401).length).toBeLessThanOrEqual(5)
+    })
+  })
+
+  test('many guesses at once are no more than twice the limit, and a right one among them is refused too', async () => {
+    const store = memoryStore()
+    const slow = async (context: ExecutionContext) => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      return guard(context)
+    }
+    const one = await guarded({ store }, { guards: [slow] })
+    const two = await guarded({ store }, { guards: [slow] })
+    asked = 0
+    const burst = (app: App, user: string, times: number) =>
+      Array.from({ length: times }, async () => (await app.request('/data', as(user), ADA)).status)
+    const all = await Promise.all([
+      ...burst(one, 'guess', 100),
+      ...burst(one, 'ada', 1),
+      ...burst(one, 'guess', 50),
+    ])
+    expect(all[100]).toBe(429)
+    expect(asked).toBeGreaterThanOrEqual(3)
+    expect(asked).toBeLessThanOrEqual(5)
+    // An instance that has not heard of it lets no more than the limit reach its guards.
+    asked = 0
+    await Promise.all(burst(two, 'guess', 100))
+    expect(asked).toBeLessThanOrEqual(3)
+  })
+
+  test('a request that meets one limit twice, at a mounted router and a controller, does not wait for itself', async () => {
+    const mount = [{ path: '/data', router: new Hono() }]
+    const app = await guarded({ limit: 9, refusals: { limit: 1 } }, { mount })
+    vi.useFakeTimers({ toFake: ['setTimeout'] }) // one that waited would hang
+    expect(await statuses(app, '/data', 2, ADA, as('ada'))).toEqual([200, 200])
+  })
+
+  test('many right requests at once all get through', async () => {
+    const app = await guarded({ limit: 200, refusals: { limit: 2 } })
+    const all = Array.from({ length: 100 }, async () => (await app.request('/data', as('ada'), ADA)).status)
+    expect(await Promise.all(all)).toEqual(Array(100).fill(200))
   })
 
   test('a guard that asks a guarded route of the same limit is answered', async () => {
@@ -1131,6 +1298,18 @@ describe('the memory store when it is full', () => {
     // The nine newest, of which `once` has taken the place of one.
     expect(hit('new99')).toBe(2)
     expect(hit('new50')).toBe(1)
+  })
+
+  test('what is over goes before a count that still runs', () => {
+    vi.useFakeTimers({ now: 1_000_000 })
+    const store = memoryStore({ max: 3 })
+    const hit = (key: string, window: number) => (store.hit(key, window, 5) as RateLimitCount).count
+    hit('long', 3_600_000)
+    hit('a', 1000)
+    hit('b', 1000)
+    vi.advanceTimersByTime(1500)
+    hit('c', 1000)
+    expect(hit('long', 3_600_000)).toBe(2)
   })
 
   test('when all are over, the oldest goes; and max is a number of keys', () => {

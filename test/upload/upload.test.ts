@@ -454,6 +454,74 @@ test('guards and rate limits come first, and nothing of the body is read for the
   expect([(await send('/limited')).status, asked]).toEqual([429, 0])
 })
 
+describe('a file that is read in part', () => {
+  const body = file('doc', 'a', 'x'.repeat(300 * KiB)) + field('after', '1') + END
+
+  test.each(['releaseLock', 'cancel', 'break'] as const)('is skipped after %s', async (how) => {
+    const { send } = await build(async (parts) => {
+      const names: string[] = []
+      for await (const part of parts) {
+        names.push(part.name)
+        if (part.kind === 'field') continue
+        if (how === 'break') {
+          for await (const _ of part.stream) break
+          continue
+        }
+        const reader = part.stream.getReader()
+        await reader.read()
+        if (how === 'cancel') await reader.cancel()
+        else reader.releaseLock()
+      }
+      return names
+    })
+    expect(await (await send(pieces(body, 16 * KiB))).json()).toEqual(['doc', 'after'])
+  })
+
+  // Why a file whose stream is locked is waited for: nothing tells a slow reader from none.
+  test('a file that is read beside the loop, slowly, is waited for', async () => {
+    const { send } = await build(async (parts) => {
+      const saved: Promise<number>[] = []
+      for await (const part of parts) {
+        if (part.kind === 'field') continue
+        const save = async () => {
+          let length = 0
+          for await (const chunk of part.stream) {
+            await new Promise((resolve) => setTimeout(resolve, 5))
+            length += chunk.length
+          }
+          return length
+        }
+        saved.push(save())
+      }
+      return Promise.all(saved)
+    })
+    expect(await (await send(pieces(body, 16 * KiB))).json()).toEqual([300 * KiB])
+  })
+})
+
+test.each<[string, Partial<UploadLimits>]>([
+  ['maxFiles', { maxFiles: -1 }],
+  ['maxFiles', { maxFiles: 1.5 }],
+  ['maxFiles', { maxFiles: Number.NaN }],
+  ['maxFields', { maxFields: -1 }],
+  ['maxFields', { maxFields: 0.5 }],
+  ['maxFieldSize', { maxFieldSize: -1 }],
+  ['maxFileSize', { maxFileSize: -1 }],
+  ['maxFileSize', { maxFileSize: '5' as never }],
+  ['maxHeaderSize', { maxHeaderSize: -1 }],
+])('a %s that would limit nothing is refused: %j', async (name, limits) => {
+  const { send, state } = await build(collect, limits)
+  const body = file('a', 'a', '1') + file('b', 'b', '2') + field('c', '') + field('d', '') + END
+  expect((await send(body)).status).toBe(500)
+  expect(String(state.error)).toContain(`hino: uploadParts(): \`${name}\` is `)
+})
+
+test('no files, no fields, a part of a byte and `Infinity` are limits', async () => {
+  const { send } = await build(collect, { maxFiles: 0, maxFields: Infinity, maxFileSize: 1.5 })
+  expect(await (await send(field('a', 'b') + END)).json()).toEqual([['a', 'b']])
+  expect((await send(file('a', 'a', '') + END)).status).toBe(413)
+})
+
 describe('over HTTP', () => {
   let close: (() => Promise<void>) | undefined
   afterEach(() => close?.())
@@ -585,6 +653,64 @@ describe('over HTTP', () => {
       socket.write(request)
       await vi.waitFor(() => expect(statuses()).toEqual([status, status]), 5000)
     } finally {
+      socket.destroy()
+    }
+  })
+
+  /** A connection that sends by hand, and what came back. */
+  function raw(port: number) {
+    const socket = connect(port, '127.0.0.1')
+    const state = { answers: '', closed: false }
+    socket.on('data', (data) => {
+      state.answers += data
+    })
+    socket.on('error', () => {})
+    socket.on('close', () => {
+      state.closed = true
+    })
+    const statuses = () => [...state.answers.matchAll(/HTTP\/1\.1 (\d+)/g)].map((match) => Number(match[1]))
+    return { socket, state, statuses }
+  }
+  const HEAD = `POST /upload HTTP/1.1\r\nhost: x\r\ncontent-type: ${FORM['content-type']}\r\ntransfer-encoding: chunked\r\n\r\n`
+  const chunk = (text: string) => `${text.length.toString(16)}\r\n${text}\r\n`
+
+  test('a form whose last bytes come late is answered after them, and the connection goes on', async () => {
+    const { port } = await start(collect, {})
+    const { socket, state, statuses } = raw(port)
+    try {
+      socket.write(HEAD + chunk(field('a', 'b') + END))
+      await new Promise((done) => setTimeout(done, 700))
+      expect([statuses(), state.closed]).toEqual([[], false])
+      const last = '0\r\n\r\n'
+      socket.write(last + HEAD + chunk(END) + last)
+      await vi.waitFor(() => expect(statuses()).toEqual([201, 201]), 5000)
+    } finally {
+      socket.destroy()
+    }
+  })
+
+  test.each<[string, Handle, number]>([
+    ['after the end of the form', collect, 413],
+    [
+      'after an early answer',
+      (parts) =>
+        parts
+          .next()
+          .then(() => parts.return())
+          .then(() => undefined),
+      204,
+    ],
+  ])('a client that goes on sending without end, %s, is cut off', async (_name, handle, status) => {
+    const { port } = await start(handle, {}, 20 * KiB)
+    const { socket, state, statuses } = raw(port)
+    let timer: ReturnType<typeof setInterval> | undefined
+    try {
+      socket.write(HEAD + chunk(field('a', 'b') + (status === 413 ? END : field('c', 'd'))))
+      timer = setInterval(() => socket.write(chunk('x'.repeat(1000))), 20)
+      await vi.waitFor(() => expect(state.closed).toBe(true), 5000)
+      expect(statuses()).toEqual([status])
+    } finally {
+      clearInterval(timer)
       socket.destroy()
     }
   })

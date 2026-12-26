@@ -15,8 +15,8 @@ import { ownAnswer } from '../http/own-answer.js'
 import { setRequestSignal } from '../http/request-scope.js'
 import { handlerRan, type InnerSteps, type RouteInfo } from '../http/router.js'
 import type { LogFields, Logger } from '../logger.js'
-import { answerOf } from '../store-call.js'
-import type { IdempotencyRecord, IdempotencyStore } from './store.js'
+import { answerOf, StoreGate, StoreRestsError } from '../store-call.js'
+import { type IdempotencyRecord, type IdempotencyStore, NoRoomError } from './store.js'
 
 /** The requests whose handler said that a repeat may run. */
 export const RELEASED = new WeakSet<Context>()
@@ -252,6 +252,7 @@ export class Keeper {
   readonly #keep: number
   readonly #claim: number
   readonly #logger: Logger
+  readonly #gate = new StoreGate()
   /** The keys of the requests that are between the claim and the end of their work, by owner. */
   readonly #running = new Map<string, string>()
   /** Called when none is left. Set once the app closes. */
@@ -357,10 +358,10 @@ export class Keeper {
   /** Takes the key. Returns what is there when it is taken. */
   async #take(key: string, owner: string, request: string): Promise<IdempotencyRecord | undefined> {
     try {
-      return (await answerOf(this.#store.claim(key, owner, request, this.#claim))) ?? undefined
+      return (await this.#gate.ask(() => this.#store.claim(key, owner, request, this.#claim))) ?? undefined
     } catch (cause) {
       // It may be taken all the same, or once the store is back, and nobody would work on it.
-      void this.#release(key, owner).catch(() => {})
+      if (!(cause instanceof StoreRestsError)) void this.#release(key, owner).catch(() => {})
       throw new ServiceUnavailableException(`The ${HEADER} could not be checked, and nothing was done`, {
         cause,
       })
@@ -449,20 +450,34 @@ export class Keeper {
   }
 
   async #save(key: string, owner: string, request: string, kept: Kept): Promise<void> {
+    const put = (what: Kept) =>
+      answerOf(this.#store.keep(key, owner, { request, response: JSON.stringify(what) }, this.#keep))
     try {
-      const record = { request, response: JSON.stringify(kept) }
-      if (await answerOf(this.#store.keep(key, owner, record, this.#keep))) return
+      let done: boolean
+      try {
+        done = await put(kept)
+      } catch (error) {
+        if (!(error instanceof NoRoomError)) throw error
+        // Without its body: a repeat hears that the request has ended, and does not run.
+        done = await put({ status: kept.status, headers: {}, body: null })
+        if (done) this.#notKept(key, error)
+      }
+      if (done) return
       this.#logger.error(
         `Two requests with one ${HEADER} may have run: the store had lost the key of the first`,
         { key },
       )
     } catch (error) {
       // The key stays taken, so a repeat is a 409 and does not run.
-      this.#logger.error(`A response could not be kept, so repeats with its ${HEADER} are refused`, {
-        key,
-        error: forLog(error),
-      })
+      this.#notKept(key, error)
     }
+  }
+
+  #notKept(key: string, error: unknown): void {
+    this.#logger.error(`A response could not be kept, so repeats with its ${HEADER} are refused`, {
+      key,
+      error: forLog(error),
+    })
   }
 
   async #free(key: string, owner: string): Promise<void> {

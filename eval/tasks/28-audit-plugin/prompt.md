@@ -4,7 +4,7 @@ A feature that several apps of a company will use: an audit log, written as a pl
 
 A route is audited when its method has a decorator of the plugin with the name of an action, such as `@Audited('user.create')`. For each request to such a route the plugin makes one entry:
 
-`{ action, user, status, body }`: the action, the name of the caller or `null` when there is none, the status of the answer, and the JSON body that was sent, `null` when there was none or the status is 400 or above. In the body the value of every field named `password` or `token`, however deep and also in lists, is replaced by `[hidden]`.
+`{ action, user, status, body }`: the action, the name of the caller or `null` when there is none, the status of the answer, and the JSON body of the request, not of the answer: `null` when the request had none or the status is 400 or above. In the body the value of every field named `password` or `token`, however deep and also in lists, is replaced by `[hidden]`.
 
 - Refused requests make an entry too: those without a user, those that are not valid, and those whose handler fails.
 - Entries are stored in the order in which the requests ended, in batches: `store` is called when 10 entries are waiting, and 200 milliseconds after the first one that waits, whichever comes first. When the app is closed, what still waits is stored before `close` ends.

@@ -250,8 +250,8 @@ test('an answer that is lost on its way is charged in full and not sent again', 
   expect(results[0]).toMatchObject({ measured: false, attempts: [{ outcome: 'api_error' }] })
   expect(requests).toHaveLength(1)
   const bytes = Buffer.byteLength(JSON.stringify(requests[0]!.body))
-  expect(spent).toBeGreaterThan((16_000 * 10) / 1e6)
-  expect(spent).toBeLessThanOrEqual(worstCase(priceOf(MODEL), bytes, 0, 16_000))
+  expect(spent).toBeGreaterThan((32_000 * 10) / 1e6)
+  expect(spent).toBeLessThanOrEqual(worstCase(priceOf(MODEL), bytes, 0, 32_000))
   expect(summary({ results, spent }, { ...DEFAULTS, models: [MODEL] }, [task('t1')])).toMatch(/api|API/)
 })
 
@@ -276,7 +276,7 @@ test('the limit holds with several calls in flight', async () => {
   })
   replies = [{ ...program(), wait }, program(), program()]
   const tasks = ['t1', 't2', 't3'].map(task)
-  const running = start({ tasks, parallel: 3, maxUsd: 0.2 })
+  const running = start({ tasks, parallel: 3, maxUsd: 0.36 })
   await vi.waitFor(() => expect(requests).toHaveLength(1))
   await new Promise((resolve) => setTimeout(resolve, 100))
   expect(requests).toHaveLength(1)
@@ -287,9 +287,9 @@ test('the limit holds with several calls in flight', async () => {
 
   replies = Array.from({ length: 9 }, () => program())
   requests = []
-  const cut = await start({ tasks, parallel: 3, maxUsd: 0.175, out: join(out, 'two') })
-  expect(cut.stopped).toMatch(/limit of \$0.175/)
-  expect(cut.spent).toBeLessThanOrEqual(0.175)
+  const cut = await start({ tasks, parallel: 3, maxUsd: 0.335, out: join(out, 'two') })
+  expect(cut.stopped).toMatch(/limit of \$0.335/)
+  expect(cut.spent).toBeLessThanOrEqual(0.335)
   expect(cut.results.length).toBeLessThan(3)
 })
 

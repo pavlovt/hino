@@ -6,11 +6,13 @@ import {
   Controller,
   createApp,
   createContextKey,
+  createDecorator,
   type ExecutionContext,
   Get,
   type Input,
   type Middleware,
   NotFoundException,
+  ROLES_KEY,
   Sse,
   sse,
   Use,
@@ -131,5 +133,21 @@ export async function readStream() {
   }
   for await (const value of await client.stream.promised()) {
     type _Value = Expect<Equal<typeof value, number>>
+  }
+}
+
+// The value of a decorator of one's own keeps its type; any other key gives `unknown`, or what one says.
+const Plan = createDecorator<'free' | 'pro'>()
+export class PlanGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    const plan = context.getMetadata(Plan.KEY)
+    const other = context.getMetadata('audit')
+    const roles = context.getMetadata<string[]>(ROLES_KEY)
+    const checks: [
+      Expect<Equal<typeof plan, 'free' | 'pro' | undefined>>,
+      Expect<Equal<typeof other, unknown>>,
+      Expect<Equal<typeof roles, string[] | undefined>>,
+    ] = [true, true, true]
+    return checks.length === 3
   }
 }

@@ -87,8 +87,12 @@ export function redisStore(redis: RedisStoreClient, options: { prefix?: string }
   const key = (name: string) => `${prefix}held:${name}`
   return {
     async acquire(name, token, lifetime) {
-      const fence = await redis.eval(ACQUIRE, 2, key(name), `${prefix}fence`, token, lifetime)
-      return fence === null ? undefined : Number(fence)
+      const answer = await redis.eval(ACQUIRE, 2, key(name), `${prefix}fence`, token, lifetime)
+      if (answer === null) return undefined
+      const fence = typeof answer === 'number' || typeof answer === 'string' ? Number(answer) : Number.NaN
+      // `Number(false)` is 0: a lock that another has would be taken for one's own.
+      if (!(fence > 0)) throw new Error('Redis answered without a fencing token')
+      return fence
     },
     extend: async (name, token, lifetime) =>
       Number(await redis.eval(EXTEND, 1, key(name), token, lifetime)) === 1,

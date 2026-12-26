@@ -91,6 +91,8 @@ export class Cache {
   #bus: EventBus | undefined
   /** Until when a store that did not answer is not read from. */
   #restsUntil = 0
+  /** Whether a caller is trying a store that has rested. The others do not wait for it. */
+  #probing = false
   #loggedAt = 0
   #failures = 0
 
@@ -220,12 +222,20 @@ export class Cache {
 
   /** Asks the store for what a caller can do without: `undefined` when it fails. */
   async #read<T>(ask: () => T | PromiseLike<T>): Promise<T | undefined> {
-    if (Date.now() < this.#restsUntil) return undefined
+    const until = this.#restsUntil
+    if (until > 0 && (this.#probing || Date.now() < until)) return undefined
+    if (until > 0) this.#probing = true
     try {
       return await this.#bounded(ask)
     } catch (error) {
       this.#report(error)
       return undefined
+    } finally {
+      if (until > 0) {
+        this.#probing = false
+        // It has answered, if only with an error: unless it was left to rest again.
+        if (this.#restsUntil === until) this.#restsUntil = 0
+      }
     }
   }
 

@@ -53,6 +53,9 @@ If a run is still going when the next one is due, the next one is skipped and a 
 logged. This is what you want for a job that occasionally takes longer than its interval.
 Allow parallel runs with `{ overlap: true }`.
 
+Each instance of the app counts its own runs alone, also with `{ lock: true }`: see
+[More than one instance](instances.md#a-cron-job-that-one-instance-runs).
+
 ## More than one instance
 
 Every instance of the app has the timers, so a job runs once in each. For a cron job that

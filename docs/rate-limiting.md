@@ -185,11 +185,29 @@ class InternalController {}
   `statuses: [401, 403]` or `[401, 404]`.
 - **Only the guards' answers count**, and those of `@Use()` middleware in front of them. A `401`
   from the handler does not.
-- **Requests already on their way are not stopped.** Many guesses sent at the same moment all
-  reach the guards, and the address is refused once the first of them have been counted.
+- **Many guesses sent at the same moment** do not all reach the guards. Of one address, no more
+  requests than the `limit` of the refusals are at the guards at a time; the others wait until those
+  are decided, and get the `429` when the refusals are used up. So in one window at most
+  `2 × limit − 1` guesses are tried.
+- **A request has its turn at the guards for ten seconds**, and then the next one gets it, so guards
+  that hang do not block their address for good. For guards that take longer, up to `limit` more
+  guesses are tried for each further ten seconds that they take.
+- **Honest requests wait too**, when more than `limit` of one address are at the guards: with a limit
+  of 5 and guards of a second, ten at once take two seconds. After ten seconds, or behind a thousand
+  others, a request gets a `429` with `Retry-After: 1`. With many users behind one address and slow
+  guards, raise the `limit` of the refusals.
+- **Somebody who keeps sending requests that make your guards hang** can keep others of the same
+  address waiting, or refused, for as long as they go on: such a request is never decided, so it is
+  not counted. Give what a guard waits for a timeout, also a body that it reads.
+- **A guard that calls the app itself** through `app.request()` does not wait for its own request. One
+  that does it over the network, and arrives from the same address, may wait up to ten seconds for a
+  turn when `limit` such requests are at the guards: give that route `refusals: false`. `@Use()`
+  middleware in front of the guards does not wait either: do not let a caller choose how many
+  requests it makes.
 - **With several instances** the count is in the shared store. Each instance learns that an
-  address has used it up from the next refusal of its own, so each may let one more guess
-  through.
+  address has used it up from the next refusal of its own: it lets one more guess through, or, when
+  they come at the same moment, as many as the limit. Asking the store before the guards would cost
+  every request a round trip.
 
 **When there is nothing to count by**, the limit still holds. A function that returns
 nothing, as on a `@Public()` route without a caller, is counted by the address. Requests
@@ -240,7 +258,7 @@ const app = await createApp({
 routes under the default limit and one route with its own is two keys. With a function as the
 `key` that is one for each caller, and one more for an address with refused requests. A key
 takes about 160 bytes and is dropped within ten seconds of the end of its window, when
-requests come in.
+requests come in, or within one when the store is full.
 
 It holds 100000 keys at most, about 16 MB; `memoryStore({ max: 20_000 })` sets another number.
 When it is full, a new key takes the place of the oldest one that is not over its limit. So a

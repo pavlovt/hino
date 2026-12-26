@@ -4,18 +4,65 @@
  */
 export const STORE_WAIT = 1_000
 
+/** So many calls in a row without an answer mean that the store hangs, and not one call. */
+const MOST_LATE = 3
+/** How long a store that hangs is left alone. */
+const REST = 1_000
+
+class LateError extends Error {}
+
+/** @internal The store was not asked, so there is nothing to take back. */
+export class StoreRestsError extends Error {}
+
 /** @internal What a store answers, or an error when it takes longer than `ms`. */
 export async function answerOf<T>(answer: T | PromiseLike<T>, ms = STORE_WAIT): Promise<T> {
+  // The stores in memory answer at once.
+  if (typeof (answer as PromiseLike<T> | undefined)?.then !== 'function') return answer
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
       answer,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error(`The store did not answer in ${ms} ms`)), ms)
+        timer = setTimeout(
+          () => reject(new LateError(`The store did not answer in ${Math.round(ms)} ms`)),
+          ms,
+        )
       }),
     ])
   } finally {
     clearTimeout(timer)
+  }
+}
+
+/**
+ * @internal Asks a store for what nobody may go on without: when it hangs, callers are refused at
+ * once, and not each after a second, and their commands do not pile up in its client. It never
+ * answers in the store's place. Not for what must be tried in any case, such as giving a lock back.
+ */
+export class StoreGate {
+  #late = 0
+  #restsUntil: number | undefined
+  #probing = false
+
+  async ask<T>(call: () => T | PromiseLike<T>): Promise<T> {
+    const rests = this.#restsUntil !== undefined
+    // By a clock that nobody sets back: it would refuse for as long.
+    if (rests && (this.#probing || performance.now() < this.#restsUntil!)) {
+      throw new StoreRestsError('The store has not answered lately, and was not asked')
+    }
+    if (rests) this.#probing = true
+    let late = false
+    try {
+      return await answerOf(call())
+    } catch (error) {
+      late = error instanceof LateError
+      throw error
+    } finally {
+      if (rests) this.#probing = false
+      // An error is an answer too, and holds nobody.
+      this.#late = late ? this.#late + 1 : 0
+      this.#restsUntil = this.#late >= MOST_LATE ? performance.now() + REST : undefined
+    }
   }
 }
 

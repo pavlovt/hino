@@ -25,6 +25,7 @@ import {
   Put,
   Sse,
   sse,
+  ssePing,
 } from 'hinojs'
 import { auth, callerKey, SignedIn } from 'hinojs/auth'
 import type { Context } from 'hono'
@@ -53,7 +54,7 @@ export class Writer {
   readonly changes = new EventLog<{ draftId: number; owner: string }>({ size: 100 })
 
   // A draft of somebody else is not found.
-  private own(id: number, owner: string) {
+  own(id: number, owner: string) {
     const draft = this.drafts.get(id)
     if (draft?.owner !== owner) throw new NotFoundException(`No draft with id ${id}`)
     return draft
@@ -65,10 +66,9 @@ export class Writer {
   }
 
   // Stands for a language model that writes a summary word by word.
-  async *summarise(id: number, owner: string, signal: AbortSignal) {
-    const draft = this.own(id, owner).text
+  async *summarise(text: string, signal: AbortSignal) {
     try {
-      for (const word of draft.split(' ')) {
+      for (const word of text.split(' ')) {
         if (signal.aborted) return
         yield word
         await new Promise((resolve) => setTimeout(resolve, 1))
@@ -104,9 +104,10 @@ export class DraftController {
   @Post(':id/summary', summary)
   async *summary({ params, signal }: Input<typeof summary>, c: Context) {
     // An error before the first yield is an ordinary HTTP error: here a 404.
-    for await (const word of this.writer.summarise(params.id, Caller.get(c), signal)) {
-      yield { word }
-    }
+    const draft = this.writer.own(params.id, Caller.get(c))
+    // A model may take long to begin. This sends the status and the headers now, and is no event.
+    yield ssePing
+    for await (const word of this.writer.summarise(draft.text, signal)) yield { word }
   }
 
   @Put(':id', edit)

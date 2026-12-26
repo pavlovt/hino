@@ -234,6 +234,26 @@ describe('a store that fails', () => {
     expect(store.delete).toHaveBeenCalledTimes(1)
   })
 
+  test('after its rest one caller at a time tries it, and the others do not wait', async () => {
+    vi.useFakeTimers()
+    const store = storeThat(hangs)
+    const { values } = await failing(store)
+    const first = values.get('k')
+    await vi.advanceTimersByTimeAsync(1000)
+    await first
+    await vi.advanceTimersByTimeAsync(2000)
+    const probe = values.get('k')
+    // No timer runs here: a caller that waited for the store would hang.
+    for (let i = 0; i < 5; i++) expect(await values.getOrSet(`k${i}`, () => i, long)).toBe(i)
+    expect(store.get).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1000)
+    await probe
+    vi.mocked(store.get).mockImplementation(async () => '1')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(await Promise.all([values.get('a')])).toEqual([1])
+    expect(await Promise.all([values.get('a'), values.get('b')])).toEqual([1, 1])
+  })
+
   test('when a delete itself fails, the value that was loading is still not stored', async () => {
     for (const change of [(values: Cache) => values.delete('k'), (values: Cache) => values.deleteTags('t')]) {
       const { values } = await failing({ ...memoryStore(), delete: down, deleteTags: down })

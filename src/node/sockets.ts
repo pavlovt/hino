@@ -20,9 +20,10 @@ export const isOpenSocket = (connection: object): boolean => OPEN.has(connection
  * With sockets, Node gives every request that has an `Upgrade` header to the adapter, which refuses
  * all but WebSockets: also a plain request whose client, such as Java's, offers `h2c`. This makes
  * it an ordinary request again. Node has it since 22.21 and 24.9; an older one does not ask.
+ * A handshake is a GET, and the adapter would make one of a request with any other method.
  */
 export const isWebSocket = (request: IncomingMessage): boolean =>
-  request.headers.upgrade?.toLowerCase() === 'websocket'
+  request.method === 'GET' && request.headers.upgrade?.toLowerCase() === 'websocket'
 
 /**
  * For a server you make yourself:
@@ -103,7 +104,8 @@ export async function websocket(app: App): Promise<WebSocketOption | undefined> 
 
 function wireOf(socket: WebSocket): Wire {
   return {
-    send: (text) => socket.send(text),
+    // As bytes: Node counts a text that waits by its characters, and `buffered` is in bytes.
+    send: (text) => socket.send(Buffer.from(text), { binary: false }),
     get buffered() {
       return socket.bufferedAmount
     },

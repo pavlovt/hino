@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Context } from 'hono'
 import type { App } from '../app.js'
 import { forLog } from '../error-for-log.js'
@@ -8,6 +9,7 @@ import type { RouteInfo, RouteSteps } from '../http/router.js'
 import { type Class, createMetaKey, getClassMeta, getMemberMeta } from '../metadata.js'
 import type { Limit, RateLimitKey, RateLimitOptions, RefusalLimit, RouteLimit } from './index.js'
 import { memoryStore, type RateLimitCount, type RateLimitStore, Windows } from './store.js'
+import { type Turn, Turns } from './turns.js'
 
 export const LIMIT = createMetaKey<RouteLimit | false>('rateLimit')
 
@@ -68,8 +70,12 @@ export class Limiter {
   readonly #counted = new WeakMap<Context, Set<Policy>>()
   /** The headers for a request's response. */
   readonly #headers = new WeakMap<Context, Record<string, string>>()
-  /** The requests that guards have not let pass yet, each with the limit that waits to hear. */
-  readonly #undecided = new WeakMap<Context, object>()
+  /** The requests that guards have not let pass yet, each with what ends its turn at the limit that waits to hear. */
+  readonly #undecided = new WeakMap<Context, () => void>()
+  /** By address and limit. */
+  readonly #turns = new Turns()
+  /** The turn of the request whose guards ask: for a request that they make to the app itself. */
+  readonly #guarding = new AsyncLocalStorage<Turn>()
   /** The addresses whose refusals are used up. Only those are here, so a flood is no way to the front. */
   readonly #refused = new Windows<{ end: number }>()
   #limited = false
@@ -203,6 +209,7 @@ export class Limiter {
         ? {}
         : {
             afterGuards: (c) => {
+              this.#undecided.get(c)?.()
               this.#undecided.delete(c)
               return this.#count(c, policy)
             },
@@ -246,7 +253,8 @@ export class Limiter {
   /**
    * For a limit that is counted after the guards: what they refuse is counted here, by address,
    * or tokens could be guessed without end. Once that is used up the address is refused in
-   * front of the guards, so that a right guess is not told from a wrong one.
+   * front of the guards, so that a right guess is not told from a wrong one. No more than the
+   * limit are at the guards at a time, or any number sent at once would all be tried.
    */
   async #watchGuards(
     c: Context,
@@ -261,20 +269,47 @@ export class Limiter {
     const known = this.#refused.get(key)
     if (known) throw this.#tooMany(quota, known.end - Date.now())
 
-    const turn = {}
-    this.#undecided.set(c, turn)
-    await next()
-    // The guards let it pass: whatever the answer is, it is not theirs.
-    if (this.#undecided.get(c) !== turn) return
-    const thrown = (c.error as { status?: unknown } | undefined)?.status
-    if (!statuses.includes(c.res.status) && !statuses.includes(thrown as number)) return
-    // The refusal that reaches the limit uses it up, so for the store one less is the limit.
-    const hit = await this.#hit({ ...quota, limit: limit - 1 }, address)
-    if (!hit || hit.count < limit) return
-    this.#refused.sweep()
-    // One that has to go costs a guess: the store has its count, and says so at the next refusal.
-    if (this.#refused.size >= MOST_REFUSED) this.#refused.dropOldest()
-    this.#refused.set(key, { end: Date.now() + hit.resetIn })
+    // A guard that asks the app itself would wait for its own request. That one has the turn of both.
+    const outer = this.#guarding.getStore()
+    const own = outer === undefined || outer.decided
+    let turn: Turn | undefined = outer
+    if (own) {
+      const given = this.#turns.enter(key, limit, () => c.req.raw.signal)
+      turn = given instanceof Promise ? await given : given
+      const since = this.#refused.get(key)
+      if (since) {
+        if (turn) this.#turns.leave(turn)
+        throw this.#tooMany(quota, since.end - Date.now())
+      }
+      if (!turn) {
+        throw new TooManyRequestsException(
+          'Many requests from this address are waiting to be checked. Try again in 1 second',
+          { headers: { 'retry-after': '1' } },
+        )
+      }
+    }
+    const end = () => {
+      if (!own) return
+      turn!.decided = true
+      this.#turns.leave(turn!)
+    }
+    this.#undecided.set(c, end)
+    try {
+      await (own ? this.#guarding.run(turn!, next) : next())
+      // The guards let it pass: whatever the answer is, it is not theirs.
+      if (this.#undecided.get(c) !== end) return
+      const thrown = (c.error as { status?: unknown } | undefined)?.status
+      if (!statuses.includes(c.res.status) && !statuses.includes(thrown as number)) return
+      // The refusal that reaches the limit uses it up, so for the store one less is the limit.
+      const hit = await this.#hit({ ...quota, limit: limit - 1 }, address)
+      if (!hit || hit.count < limit) return
+      this.#refused.sweep()
+      // One that has to go costs a guess: the store has its count, and says so at the next refusal.
+      if (this.#refused.size >= MOST_REFUSED) this.#refused.dropOldest()
+      this.#refused.set(key, { end: Date.now() + hit.resetIn })
+    } finally {
+      end()
+    }
   }
 
   /**

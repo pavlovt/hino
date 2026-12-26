@@ -80,6 +80,8 @@ export interface MailOptions {
 
 // Eight tries over about an hour, so that a short outage of the mail server loses nothing.
 const TRIES = 8
+// The waits between the attempts to queue again those who were refused for now.
+const WAITS = [250, 1000, 4000]
 const Mails = createQueue<OutgoingMail>('hinojs.mail', undefined, { attempts: TRIES, backoff: 30_000 })
 
 // An attachment from storage is held in memory while it is sent.
@@ -215,17 +217,34 @@ export class Mailer {
     // Counted over all the jobs of the mail: this one may be such a job itself.
     const left = attempts - attempt
     const wait = 30_000 * 2 ** (TRIES - left - 1)
-    await this.queues.add(
-      Mails,
-      { ...mail, envelope: later.map(({ address }) => address) },
-      {
-        attempts: left,
-        delay: wait,
-        backoff: wait * 2,
-        // The same job run twice asks once. Never the id of this job, which a queue would skip.
-        id: `${mail.messageId.slice(1, 37)}-${left}`,
-      },
-    )
+    const job = { ...mail, envelope: later.map(({ address }) => address) }
+    const options = {
+      attempts: left,
+      delay: wait,
+      backoff: wait * 2,
+      // The same job run twice asks once. Never the id of this job, which a queue would skip.
+      id: `${mail.messageId.slice(1, 37)}-${left}`,
+    }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.queues.add(Mails, job, options)
+        return
+      } catch (cause) {
+        // Final, and not tried again as a whole: the others have the mail, and would get it twice.
+        // They do when the queue cannot record this failure either, and runs the job once more.
+        if (attempt === WAITS.length) {
+          this.logger.error('A mail was not queued again for the recipients refused for now', {
+            messageId: mail.messageId,
+            rejected: later.length,
+          })
+          const why = 'the recipients refused for now could not be queued again'
+          const error = new MailError('EQUEUE', later[0]!.responseCode, true, why)
+          error.cause = fromBug(cause)
+          throw new UnrecoverableJobError(error.message, { cause: error })
+        }
+        await new Promise((done) => setTimeout(done, WAITS[attempt]))
+      }
+    }
   }
 
   #warn(mail: OutgoingMail, rejected: number): void {
@@ -259,13 +278,19 @@ export class Mailer {
 
   /** The sizes are added up before anything is read. */
   async #load(files: MailAttachment[], storage: Storage | undefined) {
-    const found = await Promise.all(
+    const asked = await Promise.allSettled(
       files.map(async (file) => ({
         file,
         stored: file.key === undefined ? null : await storage!.get(file.key),
       })),
     )
+    const found = asked.flatMap((one) => (one.status === 'fulfilled' ? [one.value] : []))
     const drop = () => Promise.allSettled(found.map(({ stored }) => stored?.stream.cancel()))
+    const failed = asked.find((one) => one.status === 'rejected')
+    if (failed) {
+      await drop()
+      throw failed.reason
+    }
     if (found.some(({ stored }) => stored === undefined)) {
       await drop()
       throw new MailError('EATTACHMENT', undefined, false, 'a key has no file')

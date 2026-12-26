@@ -68,6 +68,26 @@ export type UploadPart = UploadField | UploadFile
 
 const noop = () => {}
 
+/** Stops a limit that would limit nothing: the parser compares a count with `===`. */
+function checkLimits(limits: UploadLimits): void {
+  for (const name of ['maxFileSize', 'maxFieldSize', 'maxHeaderSize', 'maxFiles', 'maxFields'] as const) {
+    const value = limits[name]
+    if (value === undefined && name !== 'maxFileSize') continue
+    const count = name === 'maxFiles' || name === 'maxFields'
+    if (
+      typeof value === 'number' &&
+      value >= 0 &&
+      (!count || value === Infinity || Number.isInteger(value))
+    ) {
+      continue
+    }
+    throw new TypeError(
+      `hino: uploadParts(): \`${name}\` is ${value}. It is a ${count ? 'whole number' : 'number of bytes'}, ` +
+        'at least 0, or `Infinity`.',
+    )
+  }
+}
+
 /**
  * The parts of a `multipart/form-data` request, in the order they arrive:
  *
@@ -82,6 +102,7 @@ export async function* uploadParts(
   c: Context,
   limits: UploadLimits,
 ): AsyncGenerator<UploadPart, void, undefined> {
+  checkLimits(limits)
   const { maxFileSize, maxFiles = 10, maxFields = 100, maxFieldSize = 64 * 1024 } = limits
   const type = c.req.header('content-type') ?? ''
   if (!/^multipart\/form-data\s*(?:;|$)/i.test(type)) {
@@ -110,8 +131,6 @@ export async function* uploadParts(
       },
     })
   } catch (cause) {
-    // A limit that is not a number is the application's mistake; no boundary is the client's.
-    if (cause instanceof TypeError) throw cause
     throw notAForm(cause)
   }
   if (!raw.body) throw notAForm()

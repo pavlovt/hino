@@ -10,7 +10,7 @@ import { z } from 'zod'
 
 const createNote = {
   params: z.object({ id: z.coerce.number().int() }),
-  query: z.object({ notify: z.coerce.boolean().default(false) }),
+  query: z.object({ notify: z.stringbool().default(false) }),
   body: z.object({ text: z.string().min(1) }),
   response: z.object({ id: z.number(), text: z.string() }),
 }
@@ -24,6 +24,10 @@ class NoteController {
   }
 }
 ```
+
+Everything in a path and a query is text. For a number write `z.coerce.number()`, and
+`z.string().regex(/^\d+$/).transform(Number)` where an empty value must not be a 0. For a boolean
+write `z.stringbool()`: `z.coerce.boolean()` takes the text `false` for `true`.
 
 | Key | Validated value |
 |---|---|

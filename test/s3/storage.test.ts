@@ -251,6 +251,17 @@ describe.skipIf(!endpoint)('storage over S3', () => {
       expect([200, 400, 403, 501]).toContain(copied.status)
     })
 
+    // They are not in the signature, and S3 refuses every `x-amz-` header that is not.
+    test.each([
+      ['x-amz-acl', 'public-read'],
+      ['x-amz-meta-x', 'y'],
+      ['x-amz-website-redirect-location', 'https://evil.example/'],
+    ])('refuses the header %s, which the client added', async (name, value) => {
+      const signed = await sign('up/header')
+      expect((await send(signed, picture, { [name]: value })).status).toBe(403)
+      expect(await files().get('up/header')).toBeUndefined()
+    })
+
     // Not enforced, and said so in the guide. `get` refuses what `fetch` would unpack.
     test('a file with a Content-Encoding that the client added is not read', async () => {
       const signed = await sign('up/encoded')

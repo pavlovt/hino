@@ -1,7 +1,7 @@
 // The transactional outbox: a job or an event is written to a table in the transaction that
 // writes the data, and sent once that has committed. For hinojs/drizzle, so for PostgreSQL.
 import { randomUUID } from 'node:crypto'
-import { asc } from 'drizzle-orm'
+import { and, asc, getColumns, inArray, type SQL } from 'drizzle-orm'
 import type { App, Plugin } from '../app.js'
 import type { ClassProvider } from '../di/container.js'
 import { type Enlist, enlisting } from '../drizzle/enlist.js'
@@ -12,7 +12,7 @@ import type { Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
 import { type AddOptions, type QueueDefinition, Queues, type StoreOptions } from '../queue/index.js'
 import type { AroundWork } from '../work.js'
-import { type OutboxKind, type OutboxRow, Relay } from './relay.js'
+import { type GivenUp, isGivenUp, type OutboxKind, type OutboxRow, Relay, sendAgain } from './relay.js'
 import type { OutboxTable } from './table.js'
 
 export type { OutboxKind } from './relay.js'
@@ -23,6 +23,12 @@ export interface OutboxOptions {
   database: Class<DatabaseService<any>>
   /** The table of the application's schema: `outboxTable()`. */
   table: OutboxTable
+  /**
+   * After how many failed attempts a message is given up: it stays in the table, and is not sent
+   * until {@link Outbox.retry}. Default: never. While a queue is down every message fails about once a
+   * minute, so a number that outlasts an outage of a day is 2000.
+   */
+  maxAttempts?: number
 }
 
 /** A message that is written and not sent yet. */
@@ -36,6 +42,8 @@ export interface OutboxMessage {
   payload: unknown
   /** How many times it was taken to be sent. */
   attempts: number
+  /** Only for one that was given up after `maxAttempts`: when, and the last error. */
+  failed?: { at: Date; error: string }
 }
 
 interface Link extends OutboxOptions {
@@ -131,17 +139,49 @@ export class Outbox {
   /**
    * The messages that are not sent yet, in the order they were written, at most 1000. For tests,
    * and to look at an outbox that is stuck. Those of a transaction are there once it has committed.
+   * One that was given up is there too, with `failed`: it was not sent either. `{ failed: true }` gives
+   * those alone, `{ failed: false }` the ones that wait.
    */
-  async messages(): Promise<OutboxMessage[]> {
+  async messages(only: { failed?: boolean } = {}): Promise<OutboxMessage[]> {
     const { service, table } = this.#linked()
-    const rows: OutboxRow[] = await service.db.select().from(table).orderBy(asc(table.id)).limit(1000)
-    return rows.map((row) => ({
-      id: row.messageId,
-      kind: row.kind as OutboxKind,
-      name: row.name,
-      payload: decode(row.payload),
-      attempts: row.attempts,
-    }))
+    const rows: (OutboxRow & { givenUp: boolean })[] = await service.db
+      .select({ ...getColumns(table), givenUp: isGivenUp(table) })
+      .from(table)
+      .where(only.failed === undefined ? undefined : isGivenUp(table, only.failed))
+      .orderBy(asc(table.id))
+      .limit(1000)
+    return rows.map((row) => {
+      const failed = row.givenUp ? (JSON.parse(row.options) as GivenUp).failed : undefined
+      return {
+        id: row.messageId,
+        kind: row.kind as OutboxKind,
+        name: row.name,
+        payload: decode(row.payload),
+        attempts: row.attempts,
+        ...(failed && { failed: { at: new Date(failed.at), error: failed.error } }),
+      }
+    })
+  }
+
+  /**
+   * Sends messages that were given up again, with all their attempts: those with these ids, or every
+   * one. Resolves with how many there are, not when they are sent. Inside `transaction()` it is a part of it.
+   */
+  async retry(ids?: string | readonly string[]): Promise<number> {
+    const { service, table, relay, serving } = this.#linked()
+    const which: SQL | undefined =
+      ids === undefined ? undefined : inArray(table.messageId, typeof ids === 'string' ? [ids] : [...ids])
+    const rows: { kind: string }[] = await service.db
+      .update(table)
+      .set(sendAgain)
+      .where(and(isGivenUp(table), which))
+      .returning({ kind: table.kind })
+    if (!this.held && serving) {
+      service.afterCommit(() => {
+        for (const kind of new Set(rows.map((row) => row.kind))) relay.wake(kind as OutboxKind)
+      })
+    }
+    return rows.length
   }
 
   /**
@@ -198,14 +238,6 @@ export class Outbox {
       return Promise.reject(error)
     }
     const { service, relay, enlist, write } = link
-    if (!service.inTransaction) {
-      return Promise.reject(
-        new Error(
-          'hino: the outbox is for a transaction: call it inside transaction(), with the data the message is ' +
-            'about. Without one, use Queues or EventBus.',
-        ),
-      )
-    }
     // The promise itself, and no other one made from it, which nobody would catch.
     return enlist(async () => {
       const { result, row } = await prepare(link)
@@ -221,7 +253,7 @@ export class Outbox {
   }
 
   /** @internal */
-  _link(app: App, { database, table }: OutboxOptions): void {
+  _link(app: App, { database, table, maxAttempts }: OutboxOptions): void {
     const service = app.get(database)
     const enlist = enlisting.get(service)
     if (!enlist) {
@@ -229,21 +261,21 @@ export class Outbox {
     }
     const queues = app.container.has(Queues) ? app.get(Queues) : undefined
     const bus = app.container.has(EventBus) ? app.get(EventBus) : undefined
-    const relay = new Relay(service.root, table, app.logger, {
+    const deliver = {
       ...(queues && {
-        job: async ({ name, payload, options, messageId }) => {
-          const job = JSON.parse(options) as StoreOptions
+        job: async ({ name, payload, options, messageId }: OutboxRow) => {
+          const { failed: _, ...job } = JSON.parse(options) as StoreOptions & GivenUp
           await queues._store(name, decode(payload), { ...job, id: messageId })
         },
       }),
       ...(bus && {
-        emit: async ({ name, payload, options, messageId }) => {
+        emit: async ({ name, payload, options, messageId }: OutboxRow) => {
           // During a deployment the instance that has the listener may be another one.
           if (!bus._hears(name)) throw new Error('No listener in this process hears the event')
           const { headers } = JSON.parse(options) as { headers?: Record<string, string> }
           await bus._deliver(name, decode(payload), { id: messageId }, headers)
         },
-        broadcast: async ({ name, payload, options, messageId }) => {
+        broadcast: async ({ name, payload, options, messageId }: OutboxRow) => {
           const { headers } = JSON.parse(options) as { headers?: Record<string, string> }
           const event = decode(payload)
           // First what may fail, so that a retry does not run the listeners here again.
@@ -252,7 +284,8 @@ export class Outbox {
           void bus._deliver(name, event, { id: messageId }, headers)
         },
       }),
-    })
+    }
+    const relay = new Relay(service.root, table, app.logger, deliver, maxAttempts)
     const write = async (tx: Db<any>, rows: NewMessage[]) => {
       try {
         for (let at = 0; at < rows.length; at += BATCH) {
@@ -286,6 +319,10 @@ export class Outbox {
  * within seconds. Needs `queues()` for jobs and `events()` for events.
  */
 export function outbox(options: OutboxOptions): Plugin {
+  const { maxAttempts } = options
+  if (maxAttempts !== undefined && (!Number.isInteger(maxAttempts) || maxAttempts < 1)) {
+    throw new Error('hino: outbox(): `maxAttempts` is a whole number from 1.')
+  }
   const outboxes = new WeakMap<App, Outbox>()
   return {
     name: 'outbox',

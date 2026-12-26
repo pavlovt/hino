@@ -185,7 +185,8 @@ the instance; `get` takes the class). Two classes of one name, and a class named
 left out, and the console says which.
 A request-scoped provider has no request here, and asking for one is an error that says so.
 History is kept in `~/.hino_console_history`, never in the project. It keeps what you typed,
-passwords and tokens too: delete the file if you typed one. No port is opened. It is for
+passwords and tokens too: delete the file if you typed one. Only you can read it, and with
+`NODE_REPL_HISTORY=""` in the environment none is kept. No port is opened. It is for
 a person: piped input does not wait for an `await`, so write a command for a script.
 
 ## Testing a command

@@ -279,7 +279,8 @@ describe('a request that is no handshake for the server', () => {
     const without = HANDSHAKE('/echo').replace('Connection: Upgrade', 'Connection: keep-alive')
     for (let i = 0; i < 3; i++) expect(await answer(port, without)).toContain(' 426 ')
     expect(await answer(port, HANDSHAKE('/echo', undefined, 'HEAD'))).toContain(' 426 ')
-    expect(await answer(port, HANDSHAKE('/echo', undefined, 'POST'))).toContain(' 426 ')
+    // An ordinary POST, to a path that has none: not made a GET.
+    expect(await answer(port, HANDSHAKE('/echo', undefined, 'POST'))).toContain(' 404 ')
     expect(calls).toBe(0)
     await client(`${url}/echo`).opened
     expect(calls).toBe(1)

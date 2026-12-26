@@ -56,6 +56,63 @@ describe.skipIf(!url)('cache over Redis', () => {
     expect(await keys(prefix)).toEqual([])
   })
 
+  test('a load that fails or finds nothing does not keep out what another instance loads', async () => {
+    const prefix = fresh()
+    const [a, b] = [await cacheWith(prefix), await cacheWith(prefix)]
+    for (const [i, end] of [
+      (slow: ReturnType<typeof held<number>>) => slow.fail(new Error('no')),
+      (slow: ReturnType<typeof held<number>>) => slow.finish(undefined as never),
+    ].entries()) {
+      const [failing, good] = [held<number>(), held<number>()]
+      const one = a.getOrSet(`k${i}`, failing.load, { ttl: 60_000 }).catch(() => undefined)
+      await failing.running
+      const two = b.getOrSet(`k${i}`, good.load, { ttl: 60_000 })
+      await good.running
+      end(failing)
+      await one
+      good.finish(1)
+      expect(await two).toBe(1)
+      expect(await a.get(`k${i}`)).toBe(1)
+    }
+    expect(await keys(prefix)).toEqual(['e:k0', 'e:k1'])
+  })
+
+  test('a load that fails after a delete leaves the claim of the load that followed', async () => {
+    const prefix = fresh()
+    const [a, b] = [await cacheWith(prefix), await cacheWith(prefix)]
+    const [old, next] = [held<number>(), held<number>()]
+    const one = a.getOrSet('k', old.load, { ttl: 60_000 }).catch(() => undefined)
+    await old.running
+    await b.delete('k')
+    const two = b.getOrSet('k', next.load, { ttl: 60_000 })
+    await next.running
+    old.fail(new Error('no'))
+    await one
+    next.finish(2)
+    await two
+    expect(await a.get('k')).toBe(2)
+  })
+
+  test('a delete still keeps out what two instances were loading', async () => {
+    const prefix = fresh()
+    const [a, b, c] = [await cacheWith(prefix), await cacheWith(prefix), await cacheWith(prefix)]
+    const [one, two] = [held<string>(), held<string>()]
+    const loading = [a.getOrSet('k', one.load, { ttl: 60_000 }), b.getOrSet('k', two.load, { ttl: 60_000 })]
+    await Promise.all([one.running, two.running])
+    await c.delete('k')
+    one.finish('old')
+    two.finish('old')
+    await Promise.all(loading)
+    expect(await c.get('k')).toBeUndefined()
+  })
+
+  test('twenty thousand tags are dropped at once', async () => {
+    const values = await cacheWith(fresh())
+    await values.set('k', 1, { ttl: 60_000, tags: ['t19999'] })
+    await values.deleteTags(...Array.from({ length: 20_000 }, (_, i) => `t${i}`))
+    expect(await values.get('k')).toBeUndefined()
+  })
+
   test('a tag keeps the longest lifetime, and nothing of a short entry stays', async () => {
     const prefix = fresh()
     const values = await cacheWith(prefix)

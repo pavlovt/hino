@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { createServer, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { gzipSync } from 'node:zlib'
@@ -7,11 +7,12 @@ import type { Context, MiddlewareHandler } from 'hono'
 import { Hono } from 'hono'
 import { afterEach, describe, expect, expectTypeOf, test, vi } from 'vitest'
 import { z } from 'zod'
-import { Idempotent, idempotency } from '../../src/idempotency/index.js'
+import { Idempotent, idempotency, memoryStore } from '../../src/idempotency/index.js'
 import {
   type AppOptions,
   BodyLimit,
   type CanActivate,
+  ConflictException,
   Controller,
   createApp,
   createConfig,
@@ -99,6 +100,48 @@ async function receiver(options: WebhookSignatureOptions, more: Partial<AppOptio
     app.hono.request('/hook', { method: 'POST', body, headers })
   return { app, send }
 }
+
+// The recipe of docs/webhooks.md.
+test('a delivery that is sent again does its work once, and again only after a failure', async () => {
+  const seen = memoryStore()
+  let failures = 1
+  const done: string[] = []
+  let goOn = () => {}
+  @Controller('hook')
+  class HookController {
+    @Post()
+    @UseGuards(webhookSignature({ secret: STANDARD }))
+    async receive(_input: unknown, c: Context) {
+      const delivery = c.req.header('webhook-id')!
+      const owner = randomUUID()
+      const before = await seen.claim(delivery, owner, 'delivery', 60_000)
+      if (before?.response !== undefined) return
+      if (before) throw new ConflictException('This delivery is being handled')
+      try {
+        if (failures-- > 0) throw new Error('down')
+        await new Promise<void>((resolve) => {
+          goOn = resolve
+        })
+        done.push(delivery)
+      } catch (error) {
+        await seen.release(delivery, owner)
+        throw error
+      }
+      await seen.keep(delivery, owner, { request: 'delivery', response: 'done' }, 60_000)
+    }
+  }
+  const app = await createApp({ controllers: [HookController], logger })
+  const body = '{}'
+  const headers = standard(body)
+  const send = async () => (await app.hono.request('/hook', { method: 'POST', body, headers })).status
+  expect(await send()).toBe(500)
+  const first = send()
+  await vi.waitFor(async () => expect(await send()).toBe(409))
+  goOn()
+  expect(await first).toBe(204)
+  expect(await send()).toBe(204)
+  expect(done).toEqual(['msg_1'])
+})
 
 describe('the examples of the senders, and of Standard Webhooks', () => {
   test('GitHub: validating webhook deliveries', async () => {

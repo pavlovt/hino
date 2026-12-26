@@ -1599,12 +1599,64 @@ describe('the store in memory', () => {
     vi.useFakeTimers()
     const store = memoryStore({ maxSize: 1000 })
     store.claim('a', 'o', 'f', 1000)
-    store.keep('a', 'o', record('x'.repeat(700)), 1000)
+    store.keep('a', 'o', record('x'.repeat(500)), 1000)
     expect(() => store.claim('b', 'o', 'f', 1000)).toThrow('is full')
     expect(store.claim('a', 'p', 'f', 1000)).toMatchObject({ request: 'f' })
     vi.advanceTimersByTime(10_000)
     expect(store.claim('b', 'o', 'f', 1000)).toBeUndefined()
     expect(() => memoryStore({ maxSize: Number.NaN })).toThrow('maxSize')
+  })
+})
+
+describe('the store in memory when it is full', () => {
+  test('refuses an answer that does not fit, and leaves the claim and the others alone', () => {
+    const store = memoryStore({ maxSize: 5000 })
+    store.claim('other', 'o', 'f', 1000)
+    store.keep('other', 'o', { request: 'f', response: 'kept' }, 1000)
+    store.claim('a', 'p', 'f', 1000)
+    expect(() => store.keep('a', 'p', { request: 'f', response: 'x'.repeat(5000) }, 1000)).toThrow('no room')
+    expect(store.claim('a', 'q', 'f', 1000)).not.toHaveProperty('response')
+    expect(store.claim('other', 'q', 'f', 1000)).toMatchObject({ response: 'kept' })
+    // A short one fits in the place that the claim took.
+    expect(store.keep('a', 'p', { request: 'f', response: 'short' }, 1000)).toBe(true)
+  })
+
+  test('makes room of what is over, without waiting for the next sweep', () => {
+    vi.useFakeTimers()
+    const store = memoryStore({ maxSize: 1000 })
+    store.claim('first', 'o', 'f', 60_000)
+    store.release('first', 'o')
+    store.claim('a', 'o', 'f', 1000)
+    store.keep('a', 'o', { request: 'f', response: 'x'.repeat(500) }, 1000)
+    vi.advanceTimersByTime(1001)
+    expect(store.claim('b', 'o', 'f', 1000)).toBeUndefined()
+  })
+
+  test('many large answers at once stay under it: each is sent, none runs twice, and the log says it', async () => {
+    const { lines, logger } = recorder()
+    const store = memoryStore({ maxSize: 300_000 })
+    @Controller('large')
+    class Large {
+      @Post()
+      @Idempotent()
+      run() {
+        runs.push('large')
+        return 'x'.repeat(100_000)
+      }
+    }
+    const app = await make({ controllers: [Large], logger }, { store })
+    const keys = Array.from({ length: 10 }, (_, i) => `k${i}`)
+    const firsts = await Promise.all(keys.map((key) => app.request('/large', send(key))))
+    expect(firsts.map(({ status }) => status)).toEqual(Array(10).fill(201))
+    const repeats = await Promise.all(keys.map((key) => app.request('/large', send(key))))
+    expect(runs).toHaveLength(10)
+    const kept = repeats.filter(({ status }) => status === 201)
+    expect(kept).toHaveLength(2)
+    expect(await kept[0]!.text()).toHaveLength(100_000)
+    const lost = repeats.filter(({ status }) => status === 409)
+    expect(lost).toHaveLength(8)
+    expect(await detail(lost[0]!)).toContain('was answered with 201, and the response was not kept')
+    expect(lines.filter(({ level }) => level === 'error')).toHaveLength(8)
   })
 })
 

@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import type { Container } from '../di/container.js'
 import type { InjectionToken } from '../di/tokens.js'
 import type { Class } from '../metadata.js'
+import type { MetadataKey } from './decorators.js'
 import type { RouteInfo } from './router.js'
 
 /** Decides whether a request may reach the handler. Return `false` for a 403, or throw an exception. */
@@ -76,8 +77,10 @@ export class ExecutionContext {
   }
 
   /** Reads metadata set with `@SetMetadata` or `createDecorator`. A route value wins over a controller value. */
-  getMetadata<T = unknown>(key: unknown): T | undefined {
-    return this.route.metadata.get(key) as T | undefined
+  getMetadata<T>(key: MetadataKey<T>): T | undefined
+  getMetadata<T = unknown>(key: unknown): T | undefined
+  getMetadata(key: unknown): unknown {
+    return this.route.metadata.get(key)
   }
 
   /** Resolves a provider, including request-scoped ones. */

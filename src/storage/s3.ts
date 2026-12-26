@@ -2,7 +2,7 @@
 // few calls that are needed: put, get, delete, and the four of a multipart upload.
 import { createHash } from 'node:crypto'
 import { AwsClient, AwsV4Signer } from 'aws4fetch'
-import { chunksOf, type StorageAdapter } from './storage.js'
+import { checkKey, chunksOf, DIRECTION, type StorageAdapter } from './storage.js'
 
 /**
  * A stream longer than this is sent in parts of this size, one at a time, from one buffer that is
@@ -13,6 +13,15 @@ const MAX_PARTS = 10_000
 /** How often a request is sent again. */
 const RETRIES = 3
 const RETRIED = new Set([429, 500, 502, 503, 504])
+/** How long the store may be silent, unless the application says otherwise. */
+const TIMEOUT = 30_000
+/** The longest time of a timer. Node runs a longer one after 1 ms. */
+const LONGEST = 2_147_483_647
+/**
+ * Bytes per millisecond that a body is given on top: `fetch` does not say how far it has come. It is
+ * so slow that a part of an upload that moves is not cut before `fetch` itself would, after 5 minutes.
+ */
+const SLOWEST = 32
 
 export interface S3StorageOptions {
   /**
@@ -26,6 +35,13 @@ export interface S3StorageOptions {
   secretAccessKey: string
   /** With temporary credentials. They are not renewed. */
   sessionToken?: string
+  /**
+   * How long the store may be silent, in milliseconds: before it answers, and between two pieces
+   * of a file that is read. Default 30 000. What is sent is given a second more for each 32 KB, and
+   * the end of a multipart upload the five minutes that `fetch` allows. A request that is given
+   * up is sent again, as one whose connection broke.
+   */
+  timeout?: number
 }
 
 interface Sent {
@@ -36,6 +52,8 @@ interface Sent {
   body?: Uint8Array | string
   /** The body of a good answer is left to the caller. */
   stream?: boolean
+  /** The store may think for longer than `timeout`. */
+  slow?: boolean
 }
 
 interface Answer {
@@ -44,6 +62,8 @@ interface Answer {
   text: string
   /** An attempt before this one may have been carried out: its answer was lost, or was a 5xx. */
   unsure: boolean
+  /** Breaks off the request, for a body that is left to the caller. */
+  abort: AbortController
 }
 
 const noop = () => {}
@@ -54,7 +74,8 @@ const md5 = (bytes: Uint8Array) => createHash('md5').update(bytes).digest('hex')
 
 /**
  * `Content-Disposition` for a download (RFC 6266): a plain name for old clients and the whole one
- * after `filename*` (RFC 5987). Control characters and separators of folders become "_".
+ * after `filename*` (RFC 5987). Control characters, separators of folders and what turns the
+ * direction of the text become "_".
  */
 function attachment(filename: string | undefined): string {
   const name = Array.from(filename ?? '')
@@ -62,6 +83,7 @@ function attachment(filename: string | undefined): string {
     .join('')
     // Controls, halves of a surrogate pair and separators of folders.
     .replace(/[\p{Cc}\p{Cs}\\/]/gu, '_')
+    .replace(DIRECTION, '_')
   if (!name) return 'attachment'
   const plain = name.replace(/[^ -~]|["%]/g, '_')
   const whole = encodeURIComponent(name).replace(
@@ -73,10 +95,15 @@ function attachment(filename: string | undefined): string {
 
 /** Keeps files in a bucket of an S3-compatible store. Needs `aws4fetch`. */
 export function s3Storage(options: S3StorageOptions): StorageAdapter {
-  const { region, accessKeyId, secretAccessKey, sessionToken } = options
+  const { region, accessKeyId, secretAccessKey, sessionToken, timeout = TIMEOUT } = options
   for (const name of ['url', 'region', 'accessKeyId', 'secretAccessKey'] as const) {
     // The value is not shown: it may be a secret in the wrong place.
     if (!options[name]) throw new Error(`hino: s3Storage(): \`${name}\` is missing`)
+  }
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > LONGEST) {
+    throw new Error(
+      `hino: s3Storage(): \`timeout\` is ${timeout}. It is a whole number of milliseconds, from 1 to ${LONGEST}.`,
+    )
   }
   const base = URL.canParse(options.url) ? new URL(options.url) : undefined
   if (
@@ -92,6 +119,12 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
     )
   }
   const bucket = base.href.replace(/\/+$/, '')
+  // Checked here too, for a caller that goes past `Storage`: `../` would lead to another bucket,
+  // and a `?` to another thing than the file.
+  const urlOf = (key: string) => {
+    checkKey(key)
+    return `${bucket}/${key}`
+  }
   const credentials = {
     accessKeyId,
     secretAccessKey,
@@ -102,32 +135,47 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
   // Only its signature is used: its `fetch` does not repeat a request whose connection broke.
   const client = new AwsClient(credentials)
 
+  /** Gives a request up after a silence of `time`. The function that is returned ends the wait. */
+  function giveUpAfter(time: number, abort: AbortController): () => void {
+    const silent = () => new Error(`hino: s3Storage(): the store was silent for ${time} ms`)
+    const timer = setTimeout(() => abort.abort(silent()), Math.min(time, LONGEST))
+    return () => clearTimeout(timer)
+  }
+
   /**
-   * Sends a request, and again after a broken connection, a 429 or a 5xx. Everything that is sent
+   * Sends a request, and again after a broken connection, a silence, a 429 or a 5xx. Everything that is sent
    * here may be repeated: what it carries is bytes, and it does the same the second time. The end
    * of a multipart upload does not, which `complete` sees to.
    */
   async function send(method: string, key: string, sent: Sent = {}): Promise<Answer> {
-    const { query = '', headers = {}, body, stream } = sent
+    const { query = '', headers = {}, body, stream, slow } = sent
+    const time = timeout + Math.ceil((body?.length ?? 0) / SLOWEST)
     let unsure = false
     for (let attempt = 0; ; attempt++) {
-      const request = await client.sign(`${bucket}/${key}${query}`, {
+      const abort = new AbortController()
+      const request = await client.sign(`${urlOf(key)}${query}`, {
         method,
         headers,
         body: (body ?? null) as RequestInit['body'],
         // A redirect is not followed: it would take the signed request elsewhere.
         redirect: 'manual',
+        signal: abort.signal,
       })
       // After the signature, which a proxy that changes this header would otherwise break.
       request.headers.set('accept-encoding', 'identity')
+      const answered = slow ? noop : giveUpAfter(time, abort)
       try {
         const response = await fetch(request)
         const text = stream && response.ok ? '' : await response.text()
-        if (attempt === RETRIES || !RETRIED.has(response.status)) return { response, text, unsure }
+        // The end of a multipart upload can fail after it answered 200, which is then a 5xx.
+        const again = RETRIED.has(response.status) || (response.ok && /<Error>/.test(text))
+        if (attempt === RETRIES || !again) return { response, text, unsure, abort }
         unsure ||= response.status !== 429
       } catch (error) {
         if (attempt === RETRIES) throw error
         unsure = true
+      } finally {
+        answered()
       }
       await new Promise((done) => setTimeout(done, Math.random() * 100 * 2 ** attempt))
     }
@@ -138,7 +186,6 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
     new Error(`hino: s3Storage(): could not ${what} "${key}": ${status} ${tag(body, 'Code') ?? ''}`.trim())
 
   function done(what: string, key: string, { response, text }: Answer): string {
-    // The end of a multipart upload can fail after it answered 200.
     if (!response.ok || /<Error>/.test(text)) throw failed(what, key, response.status, text)
     return text
   }
@@ -173,7 +220,7 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
     const body = `<CompleteMultipartUpload>${list}</CompleteMultipartUpload>`
     let cause: unknown
     try {
-      const answer = await send('POST', key, { query: `?${id}`, body })
+      const answer = await send('POST', key, { query: `?${id}`, body, slow: true })
       const { response, text, unsure } = answer
       if (response.ok && !/<Error>/.test(text)) return
       cause = failed('store', key, response.status, text)
@@ -238,7 +285,7 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
     query: Record<string, string>,
     headers: Record<string, string> = {},
   ): Promise<string> {
-    const url = new URL(`${bucket}/${key}`)
+    const url = new URL(urlOf(key))
     url.searchParams.set('X-Amz-Expires', String(expiresIn / 1000))
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value)
     const signer = new AwsV4Signer({
@@ -262,11 +309,13 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
    */
   function contentOf(key: string, etag: string | null, size: number) {
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    let abort: AbortController | undefined
     let cancelled = false
     const begin = async () => {
       const headers: Record<string, string> = etag ? { 'if-match': etag } : {}
       const answer = await send('GET', key, { headers, stream: true })
       const { response } = answer
+      abort = answer.abort
       const same =
         response.headers.get('content-length') === String(size) && response.headers.get('etag') === etag
       if (response.ok && same) {
@@ -283,7 +332,9 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
         async pull(controller) {
           reader ??= await begin()
           if (cancelled) return await reader.cancel()
-          const next = await reader.read()
+          // Only while it is waited for: whoever reads the file may take any time.
+          const arrived = giveUpAfter(timeout, abort!)
+          const next = await reader.read().finally(arrived)
           if (cancelled) return
           if (next.done) controller.close()
           else controller.enqueue(next.value)
@@ -297,7 +348,7 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
     )
   }
 
-  const adapter: StorageAdapter = {
+  return {
     async put(key, body, { contentType }) {
       if (body instanceof Uint8Array) return await putOnce(key, body, contentType)
       const parts = partsOf(body)
@@ -312,18 +363,19 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
     },
 
     async get(key) {
-      const head = await send('HEAD', key)
-      if (!head.response.ok) {
+      let { response } = await send('HEAD', key)
+      if (!response.ok) {
         // The answer to a `HEAD` says not why. A `GET` does: not every 404 is a missing file, and a
         // bucket that does not exist is a mistake to hear about.
-        const { response, text } = await send('GET', key, { stream: true })
-        if (response.status === 404 && tag(text, 'Code') === 'NoSuchKey') return undefined
-        if (!response.ok) throw failed('read', key, response.status, text)
-        // Stored between the two.
-        await response.body?.cancel()
-        return await adapter.get(key)
+        const answer = await send('GET', key, { stream: true })
+        response = answer.response
+        if (response.status === 404 && tag(answer.text, 'Code') === 'NoSuchKey') return undefined
+        if (!response.ok) throw failed('read', key, response.status, answer.text)
+        // Stored between the two, or a store that takes no `HEAD`. Its headers say the same. The
+        // content is asked for again when it is read, so that nobody has to read it.
+        await response.body?.cancel().catch(noop)
       }
-      const { headers } = head.response
+      const { headers } = response
       const length = headers.get('content-length')
       // `fetch` would unpack it, and then neither the size nor the content is what is stored.
       const encoding = headers.get('content-encoding')
@@ -357,7 +409,6 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
       return { url, method: 'PUT', headers: { 'content-type': contentType } }
     },
   }
-  return adapter
 }
 
 /**

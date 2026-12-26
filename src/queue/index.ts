@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { App, Plugin } from '../app.js'
 import { forLog } from '../error-for-log.js'
@@ -23,12 +24,15 @@ export interface QueueDefaults {
 export interface AddOptions extends QueueDefaults {
   /** Wait this long before the job can run, in milliseconds. */
   delay?: number
-  /** A job id of your own. Adding a job whose id is still waiting or running does nothing. */
+  /**
+   * A job id of your own. Adding a job whose id is still waiting or running does nothing. Not a
+   * number (`'42'`) and without a colon, which BullMQ refuses: `'order-42'`.
+   */
   id?: string
 }
 
 export interface ConsumeOptions {
-  /** How many jobs of this queue run at once in this process. Default 1. */
+  /** How many jobs of this queue run at once in this process: a whole number from 1. Default 1. */
   concurrency?: number
 }
 
@@ -113,7 +117,7 @@ export interface QueueAdapter {
   add(queue: string, payload: unknown, options: StoreOptions): Promise<{ id: string }>
   /**
    * Throws for a queue name or a job id that `add` would always refuse. The outbox asks before the
-   * commit, for after it nobody can choose another id.
+   * commit, for after it nobody can choose another id. `Queues` refuses an empty one itself.
    */
   check?(queue: string, id: string | undefined): void
   /**
@@ -144,6 +148,12 @@ const CONSUMERS = createMetaKey<Consumer[]>('queue.consumers')
 
 /** Makes the method the consumer of a queue. It receives the payload and a `JobContext`. */
 export function Consume<In, Out>(queue: QueueDefinition<In, Out>, options: ConsumeOptions = {}) {
+  const { concurrency = 1 } = options
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    throw new Error(
+      `hino: @Consume(${queue.name}): \`concurrency\` is a whole number from 1, not ${concurrency}.`,
+    )
+  }
   return <This, V extends (this: This, payload: Out, job: JobContext) => unknown>(
     _value: V,
     context: ClassMethodDecoratorContext<This, V>,
@@ -201,6 +211,7 @@ export class Queues {
     payload: In,
     options: AddOptions = {},
   ): Promise<{ id: string }> {
+    this._check(queue.name, options.id)
     return this._produce(queue, payload, options, (job) => this._store(queue.name, payload, job))
   }
 
@@ -229,6 +240,10 @@ export class Queues {
   /** @internal Throws for what the adapter would refuse. */
   _check(queue: string, id: string | undefined): void {
     this.#adapter.check?.(queue, id)
+    // An adapter without a check may take an empty id for none, and then the job is added twice.
+    if (queue === '' || id === '') {
+      throw new Error(`hino: the ${queue === '' ? 'queue name' : `job id for queue ${queue}`} is empty.`)
+    }
   }
 
   /** @internal Gives the adapter a job that `_produce` has made. */
@@ -369,13 +384,18 @@ interface MemoryJob extends AdapterJob {
   backoff: number
 }
 
-/** A job's id in the set of ids that are taken: no queue name has a line break in it. */
-const keyOf = (queue: string, id: string) => `${queue}\n${id}`
+/** A job's id in the set of ids that are taken: no queue name has a colon in it. */
+const keyOf = (queue: string, id: string) => `${queue}:${id}`
+
+/** The longest time of a timer. Node runs a longer one after 1 ms. */
+const LONGEST = 2_147_483_647
 
 interface MemoryQueue {
   waiting: MemoryJob[]
   running: Set<Promise<void>>
-  consumer: { concurrency: number; handler: (job: AdapterJob) => Promise<void> } | undefined
+  consumer:
+    | { concurrency: number; handler: (job: AdapterJob) => Promise<void>; scope: AsyncResource }
+    | undefined
 }
 
 /**
@@ -395,6 +415,8 @@ export class MemoryQueueAdapter implements QueueAdapter {
   #next = 1
 
   async add(queue: string, payload: unknown, options: StoreOptions) {
+    // First what may fail, so that it takes no id.
+    const copy: unknown = structuredClone(payload)
     // An id belongs to its queue, as it does in BullMQ. A job with an id that is waiting or
     // running is not added again; a number given here never takes the id of another job.
     let id = options.id
@@ -405,7 +427,7 @@ export class MemoryQueueAdapter implements QueueAdapter {
     this.#ids.add(keyOf(queue, id))
     const job: MemoryJob = {
       id,
-      payload: structuredClone(payload),
+      payload: copy,
       attempt: 0,
       attempts: options.attempts,
       backoff: options.backoff,
@@ -421,7 +443,8 @@ export class MemoryQueueAdapter implements QueueAdapter {
     handler: (job: AdapterJob) => Promise<void>,
   ) {
     const state = this.#queue(queue)
-    state.consumer = { concurrency: options.concurrency, handler }
+    // A job is not a part of the code that adds it, as with a queue in Redis: not of its transaction either.
+    state.consumer = { concurrency: options.concurrency, handler, scope: new AsyncResource('hino.queue') }
     this.#pump(queue)
     return async () => {
       state.consumer = undefined
@@ -474,10 +497,11 @@ export class MemoryQueueAdapter implements QueueAdapter {
       this.#pump(queue)
       return
     }
+    const wait = Math.min(delay, LONGEST)
     const timer = setTimeout(() => {
       this.#timers.delete(timer)
-      this.#enqueue(queue, job, 0)
-    }, delay)
+      this.#enqueue(queue, job, delay - wait)
+    }, wait)
     this.#timers.set(timer, keyOf(queue, job.id))
   }
 
@@ -485,10 +509,11 @@ export class MemoryQueueAdapter implements QueueAdapter {
     const state = this.#queue(queue)
     while (state.consumer && state.running.size < state.consumer.concurrency && state.waiting.length > 0) {
       const job = state.waiting.shift()!
-      const { handler } = state.consumer
+      const { handler, scope } = state.consumer
       job.attempt++
       const { id, payload, attempt, attempts, headers } = job
-      const run = handler({ id, payload, attempt, attempts, ...(headers ? { headers } : {}) })
+      const run = scope
+        .runInAsyncScope(() => handler({ id, payload, attempt, attempts, ...(headers ? { headers } : {}) }))
         .then(
           () => void this.#ids.delete(keyOf(queue, job.id)),
           (error: unknown) => {

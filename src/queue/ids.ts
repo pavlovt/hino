@@ -1,4 +1,15 @@
 /**
+ * BullMQ keeps a job under the queue's own prefix, and these names beside it. A job with such an id
+ * takes the place of the list or the stream, and the queue stops.
+ */
+const OWN_KEYS = new Set(
+  (
+    'active wait waiting-children paused id delayed prioritized stalled-check completed failed stalled ' +
+    'repeat limiter meta events pc marker de'
+  ).split(' '),
+)
+
+/**
  * Throws for a queue name or a job id that BullMQ refuses. The queue in memory has the same check
  * for the outbox, so that a test finds what would fail in production, after the commit.
  */
@@ -16,6 +27,11 @@ export function checkJobId(queue: string, id: string | undefined): void {
     throw new Error(
       `hino: the job id '${id}' for queue ${queue} is empty, a number or has a colon, which BullMQ refuses. ` +
         `Write it like 'order-42'.`,
+    )
+  }
+  if (OWN_KEYS.has(id)) {
+    throw new Error(
+      `hino: the job id '${id}' for queue ${queue} is the name of a key of BullMQ. Write it like 'job-${id}'.`,
     )
   }
 }

@@ -139,7 +139,7 @@ export function operationOf(app: App, route: RouteInfo, where: string, options: 
   // The input: path parameters, query and body as one object. Each name belongs to one of them.
   const properties: Record<string, JsonSchema> = {}
   const required = new Set<string>()
-  const defs: Record<string, JsonSchema> = {}
+  const defs: Record<string, JsonSchema> = Object.create(null)
   const source = new Map<string, 'params' | 'query' | 'body'>()
   const add = (part: 'params' | 'query' | 'body', json: JsonSchema) => {
     if (json.type !== 'object' && !json.properties) {
@@ -169,6 +169,11 @@ export function operationOf(app: App, route: RouteInfo, where: string, options: 
   }
 
   const { params, query, body, response } = route.schemas
+  if (body && route.method === 'GET') {
+    throw new Error(
+      `hino: ${where}: the route has a \`body\` schema, and a GET request has no body. Use \`query\`, or @Post().`,
+    )
+  }
   const inPath = pathParameters(route.path)
   if (params) add('params', jsonSchemaOf(params, 'input', options, `${where} (params)`))
   for (const parameter of inPath) {
@@ -217,8 +222,10 @@ export function operationOf(app: App, route: RouteInfo, where: string, options: 
     inPath,
     async send(input = {}, call = {}) {
       const search = new URLSearchParams()
-      const payload: Record<string, unknown> = {}
-      const inParams: Record<string, unknown> = {}
+      // Without a prototype: a parameter named `constructor` that is not given is not there, and an
+      // argument named `__proto__` is one like any other.
+      const payload: Record<string, unknown> = Object.create(null)
+      const inParams: Record<string, unknown> = Object.create(null)
       for (const [key, value] of Object.entries(input)) {
         // A name the schemas do not know goes where a strict schema would refuse it.
         const part = source.get(key) ?? (hasBody ? 'body' : 'query')
@@ -245,6 +252,9 @@ export function operationOf(app: App, route: RouteInfo, where: string, options: 
       const absent = (value: unknown) => value === undefined || value === null || String(value) === ''
       const dots = Object.entries(inParams).find(([, value]) => ['.', '..'].includes(String(value)))
       if (dots) return refused(`The argument "${dots[0]}" cannot be "." or "..": it is a part of the path`)
+      const broken = Object.entries(inParams).find(([, value]) => /\p{Surrogate}/u.test(String(value)))
+      if (broken)
+        return refused(`The argument "${broken[0]}" has half of a surrogate pair, which no URL can hold`)
       // Without its segment the path is the path of another route, and so is a path with an
       // empty one. Only a parameter that the route marks with `?` may be left out.
       const missing = inPath.find((parameter) => !parameter.optional && absent(inParams[parameter.name]))

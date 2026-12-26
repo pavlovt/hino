@@ -14,7 +14,10 @@ import type { AroundWork } from '../work.js'
 export interface JobOptions {
   /** Name in logs and in `Scheduler`. Default `ClassName.method`. */
   name?: string
-  /** Let a run start while the previous one is still going. Default `false`: the new run is skipped. */
+  /**
+   * Let a run start while the previous one is still going. Default `false`: the new run is skipped.
+   * Each instance of the app looks at its own runs alone, also with `lock`.
+   */
   overlap?: boolean
 }
 
@@ -114,7 +117,8 @@ export async function nodeScheduleAdapter(): Promise<ScheduleAdapter> {
 export interface LockAdapter {
   /**
    * Takes the lock `name` for `ttl` milliseconds. Resolves to `true` for the one caller that
-   * got it, and to `false` for every other caller until the time is over. It is not given back.
+   * got it, and to `false` for every other caller until the time is over. It is not given back. The
+   * time is up to a week: a store that does not forget by itself has to delete what is over.
    */
   acquire(name: string, ttl: number): boolean | Promise<boolean>
 }
@@ -155,10 +159,18 @@ export function redisLock(redis: RedisLockClient, options: { prefix?: string } =
 }
 
 /**
- * How long a tick's lock lasts. The lock is per tick, so it never stands in the way of the next
- * one: it only has to outlast the difference between the clocks of the instances.
+ * How long a tick's lock lasts. The lock is per tick, so it never stands in the way of the next one, and
+ * it is there for the instance that asks late: a laptop that slept, a container that was frozen. A week
+ * of a job that runs each minute is 10080 small keys; one that runs more often keeps a day.
  */
-const LOCK_TTL = 60_000
+const DAY = 86_400_000
+function lockTtl(expression: string): number {
+  const fields = expression.trim().split(/\s+/)
+  return fields.length > 5 && !/^\d+$/.test(fields[0]!) ? DAY : 7 * DAY
+}
+
+/** Of that time, what is left for clocks that differ: later than this nobody knows whether another ran it. */
+const SPARE = 600_000
 
 /**
  * How long a lock may take to answer. A client that waits for a store that is down would
@@ -299,10 +311,21 @@ export class Scheduler {
   async #takes(state: JobState, scheduledFor: Date | undefined): Promise<boolean> {
     // The instances' timers fire for the same moment of the schedule, so the moment names the tick.
     const tick = scheduledFor ?? new Date(Math.round(Date.now() / 1000) * 1000)
+    const late = Date.now() - tick.getTime()
+    const { definition } = state
+    const ttl = lockTtl(definition.kind === 'cron' ? definition.expression : '')
+    if (late > ttl - SPARE) {
+      this.#logger?.error('Scheduled job not run: this instance is too late to know whether another ran it', {
+        job: state.name,
+        scheduledFor: tick.toISOString(),
+        lateSeconds: Math.round(late / 1000),
+      })
+      return false
+    }
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       const taken = await Promise.race([
-        this.#lock!.acquire(`${state.name}@${tick.toISOString()}`, LOCK_TTL),
+        this.#lock!.acquire(`${state.name}@${tick.toISOString()}`, ttl),
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(
             () => reject(new Error(`The lock did not answer in ${LOCK_WAIT / 1000} seconds`)),

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { checkKey, DIRECTION } from '../storage/storage.js'
 
 /** An address, or an address with the name to show: never `"Name <a@b>"` in one string. */
 export type MailAddress = string | { name?: string; address: string }
@@ -93,17 +94,30 @@ function mailbox(value: unknown, field: string): Mailbox {
   return name === undefined ? { address } : { name: line(name, `the name in ${field}`, 200), address }
 }
 
+/** Throws for a key that no storage takes, which would fail each time that the mail is tried. */
+function storageKey(value: unknown): string {
+  const key = text(value, 'key')
+  try {
+    checkKey(key)
+  } catch {
+    // Its own error repeats the key.
+    throw invalid('the key of an attachment', 'is not a storage key')
+  }
+  return key
+}
+
 function attachment(value: MailAttachment): MailAttachment {
   if (typeof value !== 'object' || value === null) throw invalid('an attachment', 'is not an object')
   const { filename, contentType, content, key } = value
   const file: { filename: string; contentType?: string } = {
-    filename: line(filename, 'the filename of an attachment', 255),
+    // Often the name of an upload, so it is changed and not refused: the mail is still sent.
+    filename: line(filename, 'the filename of an attachment', 255).replace(DIRECTION, '_'),
   }
   if (contentType !== undefined) {
     if (!CONTENT_TYPE.test(text(contentType, 'contentType'))) throw invalid('contentType', 'is not a type')
     file.contentType = contentType
   }
-  if (key !== undefined && content === undefined) return { ...file, key: line(key, 'key', 1024) }
+  if (key !== undefined && content === undefined) return { ...file, key: storageKey(key) }
   // Nothing else is taken: a mail library would read a path or fetch a URL that it is given.
   if (key === undefined && (typeof content === 'string' || content instanceof Uint8Array)) {
     return { ...file, content }

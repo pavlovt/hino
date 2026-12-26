@@ -144,6 +144,10 @@ class VideoController {
 - **Read a file inside the loop, with `await`.** The next part is behind it. Leaving the loop, with
   `return`, `break` or an error, closes the request, so write `return await save(part.stream)`
   and not `return save(part.stream)`. A file that you do not read is skipped.
+- **To read only the start of a file**, leave a `for await` over its stream with `break`, or call
+  `releaseLock()` or `cancel()` on its reader: the rest is skipped. A reader that you keep and do
+  not read holds up the parts behind it until the request runs out of time, since it looks the
+  same as one that is slow.
 - **Fields come in the order of the form.** A field that decides what happens to a file has to
   be in front of it. Check fields with a schema of your own: `Fields.parse({ title })`.
 
@@ -164,6 +168,9 @@ let it go on: the client gets a `413` or a `400`, if it is still there.
 | `maxFields` | 100 | fields that are not files |
 | `maxFieldSize` | 64 KiB | bytes of one such field, which is held in memory |
 | `maxHeaderSize` | 8 KiB | bytes of the headers of one part. What is over is not read, and the request goes on |
+
+The two counts are whole numbers. A limit that is negative or no number is an error, and the
+request a `500`: check one that comes from the environment when the app starts.
 
 Passing one of the first four is a `413 Payload Too Large` that says which one and names the
 field. What is not `multipart/form-data` is a `415`, and a form that cannot be read is a `400`.
@@ -252,6 +259,9 @@ A file that a user sent is dangerous when a browser opens it as a page of your s
 scripts then run with your user's session.
 
 ```ts
+// Characters that turn the direction of a text: with them "exe" can be shown as if it were not the end.
+const shown = (name: string) => name.replace(/[\p{Cs}\u202A-\u202E\u2066-\u2069]/gu, '_')
+
 @Controller('files')
 class FileController {
   readonly #files = inject(FileStore)
@@ -262,7 +272,7 @@ class FileController {
     return c.body(file.stream(), 200, {
       'content-type': file.type, // what you found, not what the client said
       'x-content-type-options': 'nosniff',
-      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(shown(file.name))}`,
     })
   }
 }

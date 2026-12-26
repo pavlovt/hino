@@ -1,6 +1,8 @@
 // What `s3Storage` asks of a store and makes of its answers, with `fetch` replaced: also the
 // answers that a real server does not give on demand. test/s3 runs it against a real one.
 import { createHash, randomBytes } from 'node:crypto'
+import { createServer, type RequestListener } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import type { Context } from 'hono'
@@ -8,7 +10,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { Controller, createApp, Get, type Input, inject } from '../../src/index.js'
 import { Storage, storage } from '../../src/storage/index.js'
 import { s3Storage } from '../../src/storage/s3.js'
-import { chunked, read, storageContract, streamOf } from './contract.js'
+import { chunked, HOSTILE_KEYS, read, storageContract, streamOf } from './contract.js'
 
 const bucket = 'http://store.test/bucket'
 const options = { url: bucket, region: 'r', accessKeyId: 'AKID', secretAccessKey: 'SECRET' }
@@ -109,7 +111,7 @@ describe('s3Storage', () => {
       'an error inside a 200 at the end',
       'POST',
       () => new Response('<Error><Code>InternalError</Code></Error>'),
-      '200 InternalError',
+      'it is not known whether "k" was stored',
     ],
     ['a part without an ETag', 'PUT', () => new Response(''), 'no ETag'],
     ['a part that is refused', 'PUT', () => xml('AccessDenied', 403), '403 AccessDenied'],
@@ -229,6 +231,19 @@ describe('s3Storage', () => {
       return request.method === 'POST' && url.searchParams.has('uploadId') ? dropped() : undefined
     })
     await expect(files().put('k', large())).rejects.toThrow('it is not known whether "k" was stored')
+  })
+
+  test('an error inside a 200 at the end is a 5xx: the end is asked for again', async () => {
+    let ends = 0
+    const { asked, objects } = fakeStore((request, url) =>
+      request.method === 'POST' && url.searchParams.has('uploadId') && ++ends < 3
+        ? new Response('<?xml version="1.0"?>\n<Error><Code>InternalError</Code></Error>')
+        : undefined,
+    )
+    await files().put('k', large())
+    expect(ends).toBe(3)
+    expect(objects.get('/bucket/k')!.bytes).toHaveLength(17 * 1024 * 1024)
+    expect(asked).not.toContain('DELETE k?id')
   })
 
   test('NoSuchUpload at the first attempt to end is a failure, not a lost answer', async () => {
@@ -362,5 +377,148 @@ describe('s3Storage', () => {
     })
     objects.set('/bucket/k', { bytes: new Uint8Array([7]), type: 'a/b', etag: '"e"' })
     expect(await read((await files().get('k'))!.stream)).toEqual(new Uint8Array([7]))
+  })
+
+  test.each([403, 405])('a store that refuses HEAD with %i and allows GET gives the file', async (status) => {
+    let heads = 0
+    const { asked, objects } = fakeStore((request) => {
+      if (request.method !== 'HEAD') return undefined
+      // So that a loop without end fails the test and not the process.
+      if (++heads > 5) throw new Error('asked without end')
+      return new Response(null, { status })
+    })
+    objects.set('/bucket/k', { bytes: new Uint8Array([7, 8]), type: 'a/b', etag: '"e"' })
+    const file = (await files().get('k'))!
+    expect(file).toMatchObject({ size: 2, contentType: 'a/b' })
+    expect(await read(file.stream)).toEqual(new Uint8Array([7, 8]))
+    expect(asked).toEqual(['HEAD k', 'GET k', 'GET k'])
+    expect(await files().get('none')).toBeUndefined()
+  })
+
+  // The adapter itself checks too, for a caller that goes past `Storage`.
+  test.each([...HOSTILE_KEYS, 'k?acl', 'k#x', '../other-bucket/k'])(
+    '%j asks the store nothing',
+    async (key) => {
+      const { asked } = fakeStore()
+      const adapter = s3Storage(options)
+      const calls = [
+        () => adapter.put(key, new Uint8Array([1]), { contentType: 'a/b' }),
+        () => adapter.get(key),
+        () => adapter.delete(key),
+        () => adapter.signDownload!(key, { expiresIn: 60_000 }),
+        () => adapter.signUpload!(key, { expiresIn: 60_000, contentType: 'a/b', size: 1 }),
+      ]
+      for (const call of calls) await expect(call()).rejects.toThrow('is not a storage key')
+      expect(asked).toEqual([])
+    },
+  )
+
+  test('what turns the direction of a name is taken out, and names in Hebrew, Arabic and Persian stay', async () => {
+    const named = async (filename: string) => {
+      const url = new URL(await files().signDownload('k', { expiresIn: 60_000, filename }))
+      const whole = url.searchParams.get('response-content-disposition')!.split("UTF-8''")[1]!
+      return decodeURIComponent(whole)
+    }
+    expect(await named('invoice\u202Efdp.exe')).toBe('invoice_fdp.exe')
+    expect(await named('\u202Aa\u202Bb\u202Cc\u202Dd\u2066e\u2067f\u2068g\u2069')).toBe('_a_b_c_d_e_f_g_')
+    for (const name of [
+      'חשבונית\u200F (1).pdf',
+      'فاتورة\u200E-2\u061C.pdf',
+      'می\u200Cخواهم.txt',
+      '👩\u200D💻.png',
+    ]) {
+      expect(await named(name)).toBe(name)
+    }
+  })
+})
+
+describe('a store that is silent', () => {
+  const closing: Array<() => void> = []
+  afterEach(() => {
+    for (const close of closing.splice(0)) close()
+  })
+  /** A server on this machine that answers as it is told, or not at all. */
+  async function silent(listener: RequestListener, timeout = 150) {
+    const asked: string[] = []
+    const server = createServer((request, response) => {
+      asked.push(`${request.method} ${request.url!.replace(/uploadId=[^&]*/, 'id')}`)
+      listener(request, response)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    closing.push(() => {
+      server.closeAllConnections()
+      server.close()
+    })
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/b`
+    return { asked, files: new Storage(s3Storage({ ...options, url, timeout })) }
+  }
+
+  test('is given up after `timeout`, and asked three times more', { timeout: 10_000 }, async () => {
+    const { asked, files } = await silent(() => {})
+    await expect(files.delete('k')).rejects.toThrow('the store was silent for 150 ms')
+    expect(asked).toHaveLength(4)
+  })
+
+  test('once: the next attempt is taken', async () => {
+    let failures = 1
+    const { asked, files } = await silent((_request, response) => {
+      if (failures-- <= 0) response.end()
+    })
+    await files.put('k', 'x')
+    expect(asked).toHaveLength(2)
+  })
+
+  test('in the middle of a file fails the stream', { timeout: 10_000 }, async () => {
+    const { files } = await silent((request, response) => {
+      response.writeHead(200, { 'content-length': '10', etag: '"e"' })
+      if (request.method === 'HEAD') response.end()
+      else response.write('12345')
+    })
+    const file = (await files.get('k'))!
+    await expect(read(file.stream)).rejects.toThrow('the store was silent for 150 ms')
+  })
+
+  test('is not one that sends slowly, nor one whose file is read slowly', { timeout: 10_000 }, async () => {
+    const { files } = await silent((request, response) => {
+      response.writeHead(200, { 'content-length': '8', etag: '"e"' })
+      if (request.method === 'HEAD') return void response.end()
+      let left = 8
+      const timer = setInterval(() => {
+        response.write('x')
+        if (--left > 0) return
+        clearInterval(timer)
+        response.end()
+      }, 60)
+    })
+    // 480 ms altogether, and never 150 without a byte.
+    expect(await read((await files.get('k'))!.stream)).toHaveLength(8)
+    const reader = (await files.get('k'))!.stream.getReader()
+    let length = (await reader.read()).value!.length
+    await new Promise((done) => setTimeout(done, 400))
+    for (let next = await reader.read(); !next.done; next = await reader.read()) length += next.value.length
+    expect(length).toBe(8)
+  })
+
+  test('is not one that takes a large body slowly, or puts a file together', {
+    timeout: 20_000,
+  }, async () => {
+    const { asked, files } = await silent((request, response) => {
+      const url = new URL(request.url!, 'http://x')
+      const answer = () => {
+        if (url.searchParams.has('uploads')) response.end('<R><UploadId>u</UploadId></R>')
+        else response.writeHead(200, { etag: '"e"' }).end()
+      }
+      const slow = url.searchParams.has('partNumber') || request.method === 'POST'
+      request.resume()
+      request.on('end', () => setTimeout(answer, slow && !url.searchParams.has('uploads') ? 400 : 0))
+    })
+    await files.put('k', streamOf(chunked(new Uint8Array(9 * 1024 * 1024))).stream)
+    // Each once. The last part is small, and so is given 150 ms and 32 more.
+    expect(asked.filter((one) => one.includes('partNumber=1'))).toHaveLength(1)
+    expect(asked.filter((one) => one === 'POST /b/k?id')).toHaveLength(1)
+  })
+
+  test.each([0, -1, 1.5, Number.NaN, 2 ** 31])('a `timeout` of %s is refused', (timeout) => {
+    expect(() => s3Storage({ ...options, timeout })).toThrow('`timeout` is')
   })
 })

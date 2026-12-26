@@ -229,6 +229,15 @@ export function clientAddress(c: Context): string | undefined {
 }
 
 /**
+ * @internal Whether the other end of the connection is a proxy that `trustProxy` names, so that
+ * what it says of the request in a header counts.
+ */
+export function isFromProxy(c: Context): boolean {
+  const { peer, trust } = ARRIVALS.get(c) ?? {}
+  return trust?.(0, peer === undefined ? undefined : parseAddress(peer)) === true
+}
+
+/**
  * @internal What to count an address by. One client has a whole /64 of IPv6 addresses, and may
  * use another for each request, so those count as one.
  */

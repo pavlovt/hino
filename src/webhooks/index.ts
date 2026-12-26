@@ -208,6 +208,10 @@ function keysOf(secret: unknown, base64: boolean): Buffer[] {
  * `@UseGuards(webhookSignature({ secret: env.WEBHOOK_SECRET }))`. Only the body is signed, with
  * the id and the time where the scheme has them: not the query or other headers.
  *
+ * **It does not notice a repeat.** Whoever has seen a signed request can send it again: within
+ * `tolerance`, and with a scheme without a time, such as that of GitHub, for ever. A sender repeats
+ * its own requests too. So do the work once for each id of a delivery: the guide has a recipe.
+ *
  * It runs on a `@Public()` route too, which takes off the guards that ask who is logged in. The
  * handler may have a `body` schema, and `rawBody(c)` gives it the bytes that were checked.
  * A request that does not pass is a `401`, and the log says why.

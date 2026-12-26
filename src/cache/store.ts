@@ -132,10 +132,23 @@ const TOKEN = `local function token(key, fresh, ttl)
 end
 `
 
-/** KEYS: the claim, the tags. ARGV: a new token, how long a claim holds. */
-const CLAIM = `${TOKEN}local tokens = {}
+/**
+ * KEYS: the claim, the tags. ARGV: a new token, how long a claim holds. Loads of one key in two
+ * instances have one claim: the second puts a `+` behind its token, so that the first does not
+ * remove it when it has nothing to store.
+ */
+const CLAIM = `${TOKEN}local shared = redis.call('EXISTS', KEYS[1]) == 1
+local tokens = {}
 for i = 1, #KEYS do tokens[i] = token(KEYS[i], ARGV[1], ARGV[2]) end
+if shared then
+  if string.sub(tokens[1], -1) == '+' then tokens[1] = string.sub(tokens[1], 1, -2)
+  else redis.call('APPEND', KEYS[1], '+') end
+end
 return tokens`
+
+/** KEYS: the claim. ARGV: its token. One that is shared ends by itself. */
+const GIVE_BACK = `if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('DEL', KEYS[1]) end
+return 1`
 
 /**
  * KEYS: the entry, the claim, the tags. ARGV: the value, the lifetime, a new token, the tags'
@@ -144,7 +157,8 @@ return tokens`
 const WRITE = `${TOKEN}local tags = #KEYS - 2
 if #ARGV > 3 + tags then
   for i = 2, #KEYS do
-    if redis.call('GET', KEYS[i]) ~= ARGV[tags + 2 + i] then return 0 end
+    local now, known = redis.call('GET', KEYS[i]), ARGV[tags + 2 + i]
+    if now ~= known and not (i == 2 and now == known .. '+') then return 0 end
   end
 end
 redis.call('DEL', KEYS[1], KEYS[2])
@@ -155,7 +169,9 @@ end
 redis.call('PEXPIRE', KEYS[1], ARGV[2])
 return 1`
 
-const REMOVE = `return redis.call('DEL', unpack(KEYS))`
+// One by one: `unpack` fails for some thousands of keys.
+const REMOVE = `for i = 1, #KEYS do redis.call('DEL', KEYS[i]) end
+return 1`
 
 /** How long a load may take and still be stored. */
 const CLAIM_HOLDS = 600_000
@@ -201,7 +217,7 @@ export function redisStore(redis: RedisStoreClient, options: { prefix?: string }
       const keys = [claimKey(key), ...tagKeys(tags)]
       const tokens = (await redis.eval(CLAIM, keys.length, ...keys, randomUUID(), CLAIM_HOLDS)) as string[]
       return async (value) => {
-        if (value === undefined) await redis.eval(REMOVE, 1, claimKey(key))
+        if (value === undefined) await redis.eval(GIVE_BACK, 1, claimKey(key), tokens[0]!)
         else await write(key, value, ttl, tags, tokens)
       }
     },

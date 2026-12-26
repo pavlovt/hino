@@ -59,7 +59,7 @@ export interface Messages<S extends MessageSource, L extends string> {
   readonly languages: readonly L[]
   /**
    * The translator of a language that is named: for a queue job, a mail or a stored preference.
-   * `de-AT` is answered with `de`, and a language there is not with the source.
+   * `de-AT`, or `de_AT`, is answered with `de`, and a language there is not with the source.
    */
   translator(language: string): Translator<S, L>
   /** The translator of the current request's caller. Throws outside a request. */
@@ -159,11 +159,12 @@ export function defineMessages<const S extends MessageSource, const L extends st
     new Intl.Locale(language)
     check(language, own, messages)
     translators.set(language, translatorOf(language, own))
+    if (byTag.has(language.toLowerCase())) throw new Error(`hino: messages: '${language}' is given twice.`)
     byTag.set(language.toLowerCase(), language)
   }
 
   const match = (tag: string): Language => {
-    const parts = String(tag).toLowerCase().split('-', 4)
+    const parts = String(tag).toLowerCase().split(/[-_]/, 4)
     while (parts.length > 0) {
       const found = byTag.get(parts.join('-'))
       if (found !== undefined) return found
@@ -347,7 +348,11 @@ export function i18n<S extends MessageSource, L extends string>(
             return zod.safeParseAsync(value, options).then(standard)
           }
         },
-        message: (message) => messages._text(messages._of(request), message) ?? message,
+        message: (message) =>
+          // What no language has is the same for everyone, and reads no language.
+          messages._text(messages.source, message) === undefined
+            ? message
+            : (messages._text(messages._of(request), message) ?? message),
         mark(headers) {
           if (request.used) mark(headers, request.language!)
         },

@@ -62,7 +62,7 @@ export class ReportService {
 | `run` rejects with | When | Did the work run | In a request |
 |---|---|---|---|
 | `LockHeldError` | another has the lock, and still had it when `wait` was over | no | `409` |
-| `LockUnavailableError` | the store failed, or did not answer in a second | no | `503` |
+| `LockUnavailableError` | the store failed, or did not answer in a second, or not to the last three calls | no | `503` |
 | `LockLostError` | the lock was lost while the work ran | yes, perhaps beside another | `500` |
 | the work's own error | the work threw it | yes | as [always](errors.md) |
 
@@ -83,7 +83,11 @@ key, so a client that tries again later gets them again. Use `wait`, or call
 
 The lock has a lifetime, 30 seconds by default. While the work runs, the lock is extended every
 third of it, so the work may take hours. When the process dies nobody extends it, and it is free
-after what is left of the lifetime.
+after what is left of the lifetime. An extension that fails is tried again after a tenth of the
+lifetime, a second at most, until the lifetime is over.
+
+After three calls in a row that took longer than a second, the store is left alone for one second:
+`run` then rejects at once with `LockUnavailableError`, and the work does not run.
 
 ```ts
 @Injectable()

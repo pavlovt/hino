@@ -166,8 +166,17 @@ class UserService extends Repository('users') {
   its own writes are undone.
 - Requests do not share one: the transaction is kept in an `AsyncLocalStorage`, and two
   that run at once stay apart.
-- **Await everything you start inside.** Work that is still running when `fn` returns
-  runs after the commit, on the connection and outside the transaction.
+- **Await everything you start inside.** In work that is still running when `fn` has ended,
+  `this.db`, `transaction()` and `afterCommit()` throw `the transaction is over`: its connection may
+  already serve another request. That is so for a listener too, after `void this.bus.emit(...)` inside a
+  transaction. What should run after the commit goes into [`afterCommit()`](#events-after-a-commit). A `tx` that
+  you keep in a variable is Drizzle's own, and nothing checks it.
+- **After an inner `transaction()`**, what it left running goes on in the outer one while that is open. When
+  the inner one was rolled back it throws instead.
+- **Run inner transactions one after the other.** They share one connection. When two run at once and
+  one is rolled back, PostgreSQL may undo the work of the other, so the outer one fails. The same goes for
+  a query of the outer one that is sent while an inner one is open. The outer one also fails when it ends
+  while an inner one still runs.
 - `inject(Database).transaction(fn)` is the same thing, for a service that is not a
   repository. Its `fn` also receives the transaction as an argument.
 - A second argument takes Drizzle's options, such as `{ isolationLevel: 'serializable' }`,

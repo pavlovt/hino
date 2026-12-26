@@ -96,11 +96,18 @@ export function checkKey(key: string): void {
   }
 }
 
+/**
+ * The characters that turn the direction of a text or set a part of it apart, with which
+ * `invoice\u202Efdp.exe` is shown as `invoiceexe.pdf`. Not the marks U+200E, U+200F and U+061C, nor
+ * the joiners: names in Hebrew, Arabic and Persian have them, and they turn no letters.
+ */
+export const DIRECTION = /[\u202A-\u202E\u2066-\u2069]/g
+
 /** Printable ASCII without a space at either end: a header value as it is. */
 export const isContentType = (type: string) =>
   typeof type === 'string' && /^[!-~](?:[ -~]{0,253}[!-~])?$/.test(type)
 
-function checkContentType(type: string): void {
+export function checkContentType(type: string): void {
   if (!isContentType(type)) {
     throw new Error('hino: a content type is 1 to 255 printable ASCII characters')
   }

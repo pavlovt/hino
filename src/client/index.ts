@@ -1,6 +1,6 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { TypedResponse } from 'hono'
-import type { SseId, SseMessage } from '../http/sse.js'
+import type { SseId, SseMessage, SsePing } from '../http/sse.js'
 import type { SocketSchemas } from '../ws/index.js'
 import { type ClientSocket, openSocket, type WebSocketClass } from './socket.js'
 
@@ -111,7 +111,7 @@ export type ClientResult<R> =
       [A] extends [undefined | void]
       ? undefined
       : A extends AsyncIterable<infer E>
-        ? AsyncIterable<Jsonify<E extends SseId ? never : E extends SseMessage<infer D> ? D : E>>
+        ? AsyncIterable<Jsonify<E extends SseId | SsePing ? never : E extends SseMessage<infer D> ? D : E>>
         : A extends Response
           ? A extends TypedResponse<infer T>
             ? T
@@ -196,11 +196,21 @@ export class ClientError extends Error {
   }
 }
 
+/** The problem document: an object, and nothing else that JSON can be. */
+const problemOf = (body: unknown): ClientError['problem'] =>
+  typeof body === 'object' && body !== null && !Array.isArray(body)
+    ? (body as ClientError['problem'])
+    : undefined
+
+/** What was given under a name, and not what every object has, such as `constructor`. */
+const given = <T>(from: Record<string, T> | undefined, name: string): T | undefined =>
+  from === undefined || (name in Object.prototype && !Object.hasOwn(from, name)) ? undefined : from[name]
+
 function buildPath(path: string, params: Record<string, unknown> = {}): string {
-  return path.replace(
+  const built = path.replace(
     /(\/)?:([\w-]+)(\{(?:[^{}]|\{[^{}]*\})*\})?(\?)?|\*/g,
     (match, slash: string | undefined, name: string | undefined, _pattern, optional: string | undefined) => {
-      const value = params[name ?? 'path']
+      const value = given(params, name ?? 'path')
       if (value === undefined || value === null) {
         if (optional) return ''
         throw new Error(`hino client: missing path parameter ${name ?? 'path'} for ${path}`)
@@ -224,6 +234,19 @@ function buildPath(path: string, params: Record<string, unknown> = {}): string {
       return `${slash ?? ''}${encodeURIComponent(segments[0]!)}`
     },
   )
+  // `/:id?` without its parameter. An empty URL is the page that is open, not the root.
+  return built || '/'
+}
+
+/** The cookies of a call, and those of a `cookie` header that it does not name itself. */
+function buildCookie(cookies: Record<string, unknown>, header: string | undefined): string | undefined {
+  const own = Object.entries(cookies).filter(([, value]) => value !== undefined && value !== null)
+  if (own.length === 0) return header
+  const others = (header ?? '').split(';').flatMap((pair) => {
+    const text = pair.trim()
+    return text === '' || own.some(([name]) => name === text.split('=')[0]!.trim()) ? [] : [text]
+  })
+  return [...others, ...own.map(([name, value]) => `${name}=${encodeURIComponent(String(value))}`)].join('; ')
 }
 
 const isBlob = (value: unknown): value is Blob => typeof Blob !== 'undefined' && value instanceof Blob
@@ -272,45 +295,50 @@ function buildQuery(query: Record<string, unknown> = {}): string {
 async function* readEvents(response: Response, onEventId: CallOptions['onEventId']): AsyncGenerator<unknown> {
   if (!response.body) return
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-  let buffer = ''
+  // The line that has not ended yet, in the pieces it came in: joined once, however many they are.
+  let pieces: string[] = []
+  // A line ends with a carriage return at once. A line feed right behind it belongs to it.
+  let returned = false
+  let event = ''
+  let id: string | undefined
+  let data: string[] = []
   try {
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
-      buffer += value
-      // A carriage return at the very end may be half of a line break; wait for the rest.
-      const held = buffer.endsWith('\r') ? '\r' : ''
-      buffer = buffer.slice(0, buffer.length - held.length).replace(/\r\n?/g, '\n')
-      let end = buffer.indexOf('\n\n')
-      while (end >= 0) {
-        const block = buffer.slice(0, end)
-        buffer = buffer.slice(end + 2)
-        end = buffer.indexOf('\n\n')
-        let event = ''
-        let id: string | undefined
-        const data: string[] = []
-        for (const line of block.split('\n')) {
-          if (line.startsWith('data:')) data.push(line.slice(line.charAt(5) === ' ' ? 6 : 5))
-          else if (line.startsWith('event:')) event = line.slice(6).trim()
-          else if (line.startsWith('id:')) id = line.slice(line.charAt(3) === ' ' ? 4 : 3)
-        }
+      if (value === '') continue
+      const text = returned && value.startsWith('\n') ? value.slice(1) : value
+      returned = value.endsWith('\r')
+      const [head, ...rest] = text.split(/\r\n?|\n/)
+      pieces.push(head!)
+      for (const next of rest) {
+        const line = pieces.join('')
+        pieces = [next]
+        if (line.startsWith('data:')) data.push(line.slice(line.charAt(5) === ' ' ? 6 : 5))
+        else if (line.startsWith('event:')) event = line.slice(6).trim()
+        else if (line.startsWith('id:')) id = line.slice(line.charAt(3) === ' ' ? 4 : 3)
+        if (line !== '') continue
+        // An empty line ends the event.
+        const ended = { event, id, data }
+        event = ''
+        id = undefined
+        data = []
         // An id without data is no event, and still the position to resume from.
-        if (data.length === 0) {
-          if (id !== undefined) onEventId?.(id)
+        if (ended.data.length === 0) {
+          if (ended.id !== undefined) onEventId?.(ended.id)
           continue
         }
-        let parsed: unknown = data.join('\n')
+        let parsed: unknown = ended.data.join('\n')
         try {
           parsed = JSON.parse(parsed as string)
         } catch {}
-        if (event === 'error') {
-          const problem = (typeof parsed === 'object' ? parsed : undefined) as ClientError['problem']
+        if (ended.event === 'error') {
+          const problem = problemOf(parsed)
           throw new ClientError(problem?.status ?? 500, problem, response)
         }
-        if (id !== undefined) onEventId?.(id)
+        if (ended.id !== undefined) onEventId?.(ended.id)
         yield parsed
       }
-      buffer += held
     }
   } finally {
     // Leaving the loop early, with `break` or an error, closes the connection.
@@ -331,7 +359,7 @@ export function createClient<Api extends Record<string, ControllerClass>>(
   const base = (options.baseUrl ?? '').replace(/\/+$/, '')
 
   const routeOf = (group: string, name: string) => {
-    const route = manifest[group]?.[name]
+    const route = given(given(manifest, group), name)
     if (route) return route
     throw new Error(`hino client: ${group}.${name} is not a route in the manifest. Regenerate the manifest?`)
   }
@@ -386,12 +414,8 @@ export function createClient<Api extends Record<string, ControllerClass>>(
       }
     }
     // A browser sends its own cookies and ignores this header; elsewhere this is how they travel.
-    const cookies = Object.entries(input.cookies ?? {})
-    if (cookies.length > 0) {
-      headers.cookie = cookies
-        .map(([name, value]) => `${name}=${encodeURIComponent(String(value))}`)
-        .join('; ')
-    }
+    const cookie = buildCookie(input.cookies ?? {}, headers.cookie)
+    if (cookie !== undefined) headers.cookie = cookie
     const init: RequestInit = { method: route.method, headers, signal: callOptions.signal }
     if (input.body !== undefined) {
       const form = formOf(input.body)
@@ -420,7 +444,7 @@ export function createClient<Api extends Record<string, ControllerClass>>(
             .json()
             .catch(() => undefined)
         : undefined
-      throw new ClientError(response.status, body as ClientError['problem'], response)
+      throw new ClientError(response.status, problemOf(body), response)
     }
     if (type.startsWith('text/event-stream')) return readEvents(response, callOptions.onEventId)
     const empty = response.status === 204 || response.status === 205 || (route.withStatus && !type)
@@ -442,7 +466,7 @@ export function createClient<Api extends Record<string, ControllerClass>>(
             get: (_methods, name) =>
               typeof name === 'string' && name !== 'then'
                 ? (input?: Partial<LooseInput>, callOptions?: CallOptions) => {
-                    const route = manifest[group]?.[name]
+                    const route = given(given(manifest, group), name)
                     return route?.socket
                       ? open(route, input, callOptions)
                       : call(group, name, input, callOptions)

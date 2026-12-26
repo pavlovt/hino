@@ -81,6 +81,8 @@ yours loads for itself.
   ones everywhere.
 - `load` runs in the first caller's request, and its value is for all of them: it must not
   depend on anything that is not in the key.
+- **Do not give `input.signal` to `load`.** It aborts when the first caller goes away, and the
+  others would get that error.
 - A `load` that never ends holds every caller of its key. Give a call that can hang a timeout.
 - A `load` must not ask for its own key: it would wait for itself.
 
@@ -117,7 +119,7 @@ something was dropped:
 | `set`, `delete`, `deleteTags` | rejects: the old value may still be there |
 
 A store that does not answer in a second has failed, and is then not read from for two
-seconds, so that not every caller waits. Failed reads are logged, at most once a minute; what
+seconds, so that not every caller waits. Then one caller at a time tries it. Failed reads are logged, at most once a minute; what
 rejects is yours to handle. A change that timed out may still happen when the connection is
 back. An entry whose `delete` failed stays until its lifetime ends.
 

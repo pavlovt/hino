@@ -171,7 +171,8 @@ class ReportController {
 
 class PlanGuard implements CanActivate {
   canActivate(context: ExecutionContext) {
-    const plan = context.getMetadata(Plan.KEY) // 'pro' on the route above, undefined without @Plan()
+    // 'free' | 'pro' | undefined: 'pro' on the route above, undefined without @Plan()
+    const plan = context.getMetadata(Plan.KEY)
     return plan !== 'pro' || CurrentUser.get(context.c).plan === 'pro'
   }
 }

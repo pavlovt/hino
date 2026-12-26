@@ -42,7 +42,9 @@ const app = await createApp({
 
 An address is `'ann@example.com'`, or `{ name: 'Ann', address: 'ann@example.com' }`. A name and
 an address in one string are refused, so a name that a user chose cannot add a recipient. Line
-breaks and control characters are refused in addresses, names, subjects and filenames. Only
+breaks and control characters are refused in addresses, names, subjects and filenames. In a
+filename, the characters that turn the direction of a text, which can make `.exe` look like
+`.pdf`, become `_`. Only
 these fields are taken: `headers`, `raw` or `path` in an object you spread into a message go
 nowhere. There is no `cc` or `bcc`.
 
@@ -60,12 +62,17 @@ A queued mail is tried 8 times over about an hour. A refusal of the message, or 
 recipient, with an SMTP 5xx is final at once; a refused sender or a wrong password is tried
 again. A recipient refused for now (4xx, such as greylisting) while others were taken gets a job
 of its own with the tries that are left: the same `Message-ID` and headers, delivered to that
-address alone, so the others get nothing twice. One refused for good is logged by number.
+address alone, so the others get nothing twice. One refused for good is logged by number. When the
+queue does not take that job, after four attempts in about 5 seconds, the mail fails for good with
+the code `EQUEUE`: those refused for now do not get it. The log has the `messageId` and how many
+they are. Do not start such a job again as it is: it is the whole mail, and the others have it.
 
 Every try has the same `Message-ID`, fixed when the mail is made, so a server that compares
 them can drop a second copy. A second copy does happen when the server took the mail and the
 answer after `DATA` was lost: the connection broke, the server took more than 10 minutes, or
-the process died before the job was marked done.
+the process died before the job was marked done. It happens too when Redis refuses writes for
+longer than those 5 seconds, right after a server took only some of the recipients: then the
+failure cannot be recorded either, and the queue runs the whole job again.
 
 With the queue in memory, mails that wait are lost on a restart, and a task or script that does
 not serve sends none of them: use `bullmq()`, or `sendNow()`.
@@ -118,6 +125,7 @@ class Checkout {
 
 - `smtps://user:password@host` is TLS from the start, port 465.
 - `smtp://user:password@host` is STARTTLS, port 587. A server that does not offer it gets no mail.
+- Encode the user and the password, as `encodeURIComponent()` does: `%` is `%25`, `@` is `%40`.
 - `plaintext: true` also sends without TLS, for Mailpit on your machine. It is refused together
   with a password.
 

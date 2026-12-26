@@ -1,3 +1,4 @@
+import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import type { App, Plugin } from '../app.js'
 import { forLog } from '../error-for-log.js'
@@ -101,6 +102,26 @@ export interface RedisPubSubClient {
     on(event: 'message', listener: (channel: string, message: string) => void): unknown
     on(event: 'error', listener: (error: unknown) => void): unknown
     quit(): Promise<unknown>
+    /** Closes the connection without asking Redis. ioredis has it. */
+    disconnect?(): void
+  }
+}
+
+/** How long `quit()` may take before the connection is cut. It waits for a Redis that is down. */
+const QUIT = 2_000
+
+/** Rejects with `error()` when `work` takes longer. */
+async function atMost<T>(ms: number, work: Promise<T>, error: () => Error): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(error()), ms)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -109,9 +130,13 @@ export interface RedisPubSubClient {
  * `events({ transport: redisTransport(redis) })`, with the ioredis instance the app already
  * has. It opens one more connection, to subscribe, and closes that one when the app closes.
  * `channel` is the Redis channel; default `hino:events`. Two apps on one Redis need two channels.
+ * When Redis cannot be reached in `readyTimeout` milliseconds, default 10000, the boot fails.
  */
-export function redisTransport(redis: RedisPubSubClient, options: { channel?: string } = {}): EventTransport {
-  const channel = options.channel ?? 'hino:events'
+export function redisTransport(
+  redis: RedisPubSubClient,
+  options: { channel?: string; readyTimeout?: number } = {},
+): EventTransport {
+  const { channel = 'hino:events', readyTimeout = 10_000 } = options
   return {
     publish: async (message) => void (await redis.publish(channel, message)),
     async subscribe(receive, onError) {
@@ -119,32 +144,69 @@ export function redisTransport(redis: RedisPubSubClient, options: { channel?: st
       // ioredis reconnects and subscribes again by itself; without a listener an 'error' event
       // would crash the process. While the connection is down this instance hears no
       // broadcast, so the error is passed on to be logged.
-      subscriber.on('error', (error) => onError?.(error))
+      let last: unknown
+      subscriber.on('error', (error) => {
+        last = error
+        onError?.(error)
+      })
       subscriber.on('message', (from, message) => {
         if (from === channel) receive(message)
       })
+      const close = async () => {
+        try {
+          await atMost(QUIT, subscriber.quit(), () => new Error('No answer'))
+        } catch {
+          // Closed already, or Redis is down.
+          subscriber.disconnect?.()
+        }
+      }
       try {
-        await subscriber.subscribe(channel)
+        // A client with `maxRetriesPerRequest: null`, as BullMQ wants it, would wait for ever.
+        await atMost(
+          readyTimeout,
+          subscriber.subscribe(channel),
+          () =>
+            new Error(
+              `hino: redisTransport() did not reach Redis in ${readyTimeout} ms` +
+                (last instanceof Error ? `: ${last.message}` : ''),
+              { cause: last },
+            ),
+        )
       } catch (error) {
         // The connection is this function's own: nobody else would close it.
-        await subscriber.quit().catch(() => {})
+        await close()
         throw error
       }
-      return () => subscriber.quit()
+      return close
     },
   }
 }
 
+/**
+ * How many broadcasts may lead to one another. A listener that broadcasts what calls it again would go
+ * round for ever, and with several instances each round has more messages than the one before.
+ */
+const MOST_HOPS = 10
+/** A chain that was stopped is logged once in this time for each event. */
+const QUIET = 10_000
+/** How long closing waits for what listeners emit while it waits for them. */
+const DRAIN = 5_000
+
 /** Events between providers. Inject it and call `emit`, or `broadcast` for every instance. */
 export class EventBus {
   readonly #listeners = new Map<string, Set<Listener>>()
-  readonly #active = new Set<Promise<unknown>>()
+  /** The listeners that run, with the name of their event. */
+  readonly #active = new Map<Promise<unknown>, string>()
   /** Names this instance in what it publishes, so that it does not hear its own broadcast twice. */
   readonly #id = randomUUID()
   #logger: Logger | undefined
   #around: AroundWork | undefined
   #transport: EventTransport | undefined
   #unsubscribe: (() => unknown) | undefined
+  /** How many broadcasts have led to the code that runs, also by way of a timer. */
+  readonly #hops = new AsyncLocalStorage<number>()
+  #maxHops = MOST_HOPS
+  #stopped = { since: Number.NEGATIVE_INFINITY, events: new Map<string, number>() }
 
   /** Adds a listener and returns a function that removes it. It is called as with {@link OnEvent}. */
   on<T>(event: EventType<T>, listener: (payload: T, message?: EventMessage) => unknown): () => void
@@ -158,7 +220,10 @@ export class EventBus {
       this.#listeners.set(name, listeners)
     }
     listeners.add(listener)
-    return () => listeners.delete(listener)
+    return () => {
+      listeners.delete(listener)
+      if (listeners.size === 0 && this.#listeners.get(name) === listeners) this.#listeners.delete(name)
+    }
   }
 
   /**
@@ -222,7 +287,7 @@ export class EventBus {
         return run.catch(() => {})
       }),
     ).then(() => undefined)
-    this.#active.add(run)
+    this.#active.set(run, name)
     return run.finally(() => this.#active.delete(run))
   }
 
@@ -232,30 +297,59 @@ export class EventBus {
    * entry, write to its own open streams. Every instance runs every listener, so work that
    * must happen once belongs in a queue. The payload travels as JSON. Resolves when this
    * instance's listeners have finished and the event is published; rejects when it could
-   * not be published. Without a transport it is `emit`.
+   * not be published. Without a transport it is `emit`. When more than `maxHops` broadcasts, ten, have
+   * led to one another, the next is not sent and an error is logged: listeners would call each other for ever.
    */
   broadcast<T>(event: EventType<T>, ...payload: T extends void ? [] : [payload: T]): Promise<void>
   broadcast(event: string, payload?: unknown): Promise<void>
   async broadcast(event: string | EventType<any>, payload?: unknown): Promise<void> {
     const name = nameOf(event)
-    const local = this.emit(name, payload)
-    if (!this.#transport) return local
-    const published = this._publish(name, payload)
-    // The local listeners are waited for also when publishing fails.
-    await Promise.all([local, published.catch(() => undefined)])
-    await published
+    const hops = (this.#hops.getStore() ?? 0) + 1
+    if (hops > this.#maxHops) {
+      this.#stop(name)
+      return
+    }
+    await this.#hops.run(hops, async () => {
+      const local = this.emit(name, payload)
+      if (!this.#transport) return local
+      const published = this._publish(name, payload)
+      // The local listeners are waited for also when publishing fails.
+      await Promise.all([local, published.catch(() => undefined)])
+      await published
+    })
+  }
+
+  /** Not an error for the caller: what is not awaited would then end the process. */
+  #stop(event: string): void {
+    const now = performance.now()
+    const before = this.#stopped
+    if (now - before.since >= QUIET) this.#stopped = { since: now, events: new Map() }
+    const { events } = this.#stopped
+    const times = events.get(event)
+    events.set(event, (times ?? 0) + 1)
+    if (times !== undefined) return
+    const notLogged = before.events === events ? 0 : (before.events.get(event) ?? 1) - 1
+    this.#logger?.error(
+      `An event was not broadcast: ${this.#maxHops} broadcasts have led to it, so listeners seem to call ` +
+        'each other for ever. An honest chain that is longer needs events({ maxHops })',
+      { event, ...(notLogged > 0 ? { notLogged } : {}) },
+    )
   }
 
   /** @internal Sends the event to the other instances, and not to the listeners here. */
   async _publish(name: string, payload: unknown, message?: EventMessage): Promise<void> {
-    await this.#transport?.publish(JSON.stringify({ from: this.#id, event: name, payload, id: message?.id }))
+    const hops = this.#hops.getStore()
+    await this.#transport?.publish(
+      JSON.stringify({ from: this.#id, event: name, payload, id: message?.id, hops }),
+    )
   }
 
   /** @internal Starts to listen for what the other instances broadcast. */
   async _connect(): Promise<void> {
     const onError = (error: unknown) => this.#logger?.warn('Event transport error', { error: forLog(error) })
-    this.#unsubscribe = await this.#transport?.subscribe((message) => {
-      let parsed: { from?: unknown; event?: unknown; payload?: unknown; id?: unknown }
+    // Not a part of the code that publishes, which a transport in memory calls it from.
+    const receive = AsyncResource.bind((message: string) => {
+      let parsed: { from?: unknown; event?: unknown; payload?: unknown; id?: unknown; hops?: unknown }
       try {
         parsed = JSON.parse(message)
       } catch {
@@ -268,12 +362,20 @@ export class EventBus {
       // Its own broadcast: the listeners here ran when it was made.
       if (parsed.from === this.#id) return
       const about = typeof parsed.id === 'string' ? { id: parsed.id } : undefined
-      void this.#emit(parsed.event, parsed.payload, true, about)
-    }, onError)
+      // None from an instance with an older version, or from the outbox: it is one broadcast all the same.
+      const hops = typeof parsed.hops === 'number' && parsed.hops >= 1 ? Math.floor(parsed.hops) : 1
+      const { event, payload } = parsed as { event: string; payload: unknown }
+      void this.#hops.run(hops, () => this.#emit(event, payload, true, about))
+    })
+    this.#unsubscribe = await this.#transport?.subscribe(receive, onError)
   }
 
   /** @internal */
-  _collect(app: App, transport?: EventTransport): void {
+  _collect(app: App, { transport, maxHops = MOST_HOPS }: EventsOptions): void {
+    if (!Number.isInteger(maxHops) || maxHops < 1) {
+      throw new Error('hino: events({ maxHops }) has to be a whole number from 1.')
+    }
+    this.#maxHops = maxHops
     this.#logger = app.logger
     this.#around = app._aroundWork
     // From here on a broadcast is published, also one made in a bootstrap hook.
@@ -301,7 +403,21 @@ export class EventBus {
     try {
       await unsubscribe?.()
     } finally {
-      await Promise.all([...this.#active])
+      await Promise.all([...this.#active.keys()])
+      // What they have emitted without waiting for it. One that emits itself again never comes to an end.
+      const end = performance.now() + DRAIN
+      while (this.#active.size > 0 && performance.now() < end) {
+        const all = Promise.all([...this.#active.keys()])
+        await atMost(end - performance.now(), all, () => new Error('Too long')).catch(() => {})
+        // Listeners that wait for nothing but each other would keep the timers from running.
+        await new Promise((resolve) => setImmediate(resolve))
+      }
+      if (this.#active.size > 0) {
+        this.#logger?.warn('Events: listeners that others started while the app closes still run', {
+          running: this.#active.size,
+          events: [...new Set(this.#active.values())].slice(0, 20),
+        })
+      }
     }
   }
 }
@@ -312,6 +428,11 @@ export interface EventsOptions {
    * Without it, `broadcast` reaches this process only.
    */
   transport?: EventTransport
+  /**
+   * How many broadcasts may lead to one another before the next is dropped, with an error in the log;
+   * default `10`. With several instances a loop has more messages each round, so keep it low.
+   */
+  maxHops?: number
 }
 
 /**
@@ -319,7 +440,6 @@ export interface EventsOptions {
  * On close, listeners that are still running are awaited.
  */
 export function events(options: EventsOptions = {}): Plugin {
-  const { transport } = options
   // The bus belongs to the app, not to this object: the same `events()` may be given to a
   // second app, as a shared `plugins` array of tests does.
   const buses = new WeakMap<App, EventBus>()
@@ -329,7 +449,7 @@ export function events(options: EventsOptions = {}): Plugin {
     setup(app) {
       const bus = app.get(EventBus)
       buses.set(app, bus)
-      bus._collect(app, transport)
+      bus._collect(app, options)
     },
     start: (app) => buses.get(app)?._connect(),
     stop: (app) => buses.get(app)?._drain(),

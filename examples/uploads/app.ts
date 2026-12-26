@@ -139,6 +139,9 @@ const picture = {
 
 const byId = { params: z.object({ id: z.uuid() }) }
 
+// Characters that turn the direction of a text can make "exe" look as if it were not the end.
+const shown = (name: string) => name.replace(/[\p{Cs}\u202A-\u202E\u2066-\u2069]/gu, '_')
+
 @Controller()
 export class FileController {
   readonly #files = inject(FileStore)
@@ -176,7 +179,7 @@ export class FileController {
       'content-type': file.type,
       'x-content-type-options': 'nosniff',
       // Saved and not opened, so a file never runs as a page of this site.
-      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`)}`,
+      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(shown(file.name)).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`)}`,
     })
   }
 }

@@ -12,7 +12,8 @@ type DataOf<T> = undefined extends T ? [data?: T] : [data: T]
  * What a `@Socket()` route's method on the client returns, at once. It connects by itself, and
  * again after a close that the application did not ask for: after about a second, then twice as
  * long each time, up to 30 seconds. After the codes 1003, 1007 and 4400 to 4499 it does not come
- * back.
+ * back. A frame that is no message of Hino is dropped. An error that a listener throws stops neither
+ * the socket nor the other listeners; it is thrown again as an uncaught one.
  */
 export interface ClientSocket<S = any> {
   /** `connecting` also while it waits to connect again. `closed` is for good. */
@@ -94,7 +95,16 @@ export function openSocket(
   let wait = FIRST_WAIT
 
   const tell = (event: string, data?: unknown) => {
-    for (const listener of [...(listeners.get(event) ?? [])]) listener(data)
+    for (const listener of [...(listeners.get(event) ?? [])]) {
+      try {
+        listener(data)
+      } catch (error) {
+        // As with an EventTarget: the runtime reports it, and what comes after this call still runs.
+        queueMicrotask(() => {
+          throw error
+        })
+      }
+    }
   }
 
   /** One attempt is over. `opened` is when it was open, if ever. */
@@ -150,9 +160,14 @@ export function openSocket(
     }
     current.onmessage = ({ data }) => {
       if (state !== 'open') return
-      const message = JSON.parse(data) as { event: string; data?: unknown }
+      let message: { event?: unknown; data?: unknown } | null | undefined
+      try {
+        // A binary frame is no text, whatever its bytes say.
+        if (typeof data === 'string') message = JSON.parse(data)
+      } catch {}
+      const event = message?.event
       // The client's own events are not the server's to send.
-      if (message.event !== 'open' && message.event !== 'close') tell(message.event, message.data)
+      if (typeof event === 'string' && event !== 'open' && event !== 'close') tell(event, message!.data)
     }
     // A close follows, which says more.
     current.onerror = () => {}

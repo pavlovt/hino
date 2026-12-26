@@ -2,6 +2,91 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.43.0
+
+The second part of the audit: streams, sockets, databases, queues, caches, locks and uploads. And
+what a first evaluation with AI models found in the guides.
+
+Added:
+
+- `yield ssePing` opens a quiet `@Sse()` stream: the status and the headers go out before the first
+  event. It is no event for a client, and keeps a proxy from closing the stream.
+- `outbox({ maxAttempts })` sets a message that keeps failing aside. `messages({ failed: true })`
+  lists those, and `retry()` sends them again. No migration is needed.
+- `timeout` of `s3Storage()`, 30 seconds by default, and `readyTimeout` of `redisTransport()`, 10
+  seconds.
+- `context.getMetadata(Plan.KEY)` has the type of the decorator that `createDecorator()` made.
+- A lock store may give its fencing token as a `bigint` or as digits in a string.
+- An empty `NODE_REPL_HISTORY` turns the history of the console off.
+- Guides: a recipe against webhooks that come twice, what a job knows about its tries, and how to read
+  a number and a boolean from a query. The example there took `?notify=false` for `true`.
+
+Changed, breaking:
+
+- Work that goes on after its `transaction()` has ended throws, where it ran on a connection that may
+  belong to another request. Await it, or start it in `afterCommit()`. So does work that an inner
+  transaction left behind and that was rolled back. A listener of `void bus.emit()` that reads the
+  database after the commit fails with a line in the log: emit in `afterCommit()`.
+- Inner transactions that run at the same time, one of them rolled back, or one that still runs at the
+  end, make the outer one fail, also with `Promise.allSettled()`. The same goes for a query of the outer
+  one beside an inner one that is rolled back, which took it along without a word. Run them in turn.
+- Queues refuse the job ids that are keys of BullMQ, such as `active`, which broke the whole queue.
+  The queue in memory refuses what BullMQ refuses: ids such as `'42'` and `'a:b'`, and a colon in the
+  name of a queue. Write `'order-42'`. No queue takes an empty id. `concurrency` has to be a whole
+  number from 1.
+- At most ten broadcasts can lead to one another. The next is not sent, with an error in the log: it was
+  a loop without end. `events({ maxHops })` allows a longer chain.
+- `redisTransport()` fails the boot after 10 seconds without Redis (`readyTimeout`).
+- A job of the queue in memory does not see the `AsyncLocalStorage` of the code that added it.
+- The lock of a tick of a schedule lives for 7 days, or one day for a job that runs more than once a
+  minute, so that a late tick runs and never twice. A lock adapter of your own gets that `ttl`, and has
+  to delete old locks if its store does not. A tick that comes later than that is skipped and logged.
+- `command()` throws for a `short` that is not one character or is used twice.
+- `sockets()` allows only origins of `http:` and `https:` by default, and behind a trusted proxy that
+  ends TLS (`X-Forwarded-Proto` or `Forwarded`) no page of `http:`. List others, such as
+  `capacitor://localhost`, in `origins`.
+- A `@Tool()`, `@Resource()` or `@Prompt()` on a GET with a `body` schema stops the boot: its calls
+  failed. Use `query`, or `@Post()`.
+- When more requests of one address than the `limit` of the refusals are at the guards, the others
+  wait, up to 10 seconds, and may get a `429`. Raise the limit where many users share an address.
+- `defineMessages()` throws for a language that is given twice, such as `de` and `DE`.
+- A lock store that answers with anything but a fence or `undefined` gives a `503`. Before, `null`
+  counted as the lock.
+- Locks and idempotency refuse at once for a second after their store did not answer three times.
+- `s3Storage()` and `diskStorage()` check keys and content types also when they are called directly,
+  and limits of an upload that are negative or no whole number are refused.
+- The typed client sends the `cookie` header that you set along with `cookies`.
+- For a server that you make yourself with sockets: `shouldUpgradeCallback` should take only a GET.
+
+Fixed:
+
+- Rate limits: guesses that are sent at the same moment no longer all reach the guards.
+- Streams: a HEAD left the stream of an `@Sse()` route open; a schema that did not answer blocked the
+  shutdown; a line break in the id of an event is refused.
+- Sockets: a method no longer runs for a caller who was signed out meanwhile; `maxBuffered` counts
+  bytes; a POST with an `Upgrade` header no longer runs the `@Get()` of the path.
+- The typed client goes on after a broken message or an error in a listener, reads large events in
+  linear time, and handles a root path and an error that is no object.
+- `hinojs/mcp`: arguments with half a surrogate pair, or named like a property of every object.
+- Cursors at the ends of a number's range and for `interval` and `time`; `flush()` of the outbox that
+  never ended; queries of the outbox after the shutdown.
+- Events: boot and shutdown with a Redis that does not answer. `app.close()` waits for what listeners
+  emit during the shutdown, 5 seconds at most.
+- Schedules: a tick that came more than a minute late could run on two instances.
+- The queue in memory ran a job with a `delay` of more than 24 days at once.
+- The idempotency store in memory stays within `maxSize`. An answer that does not fit is sent and not
+  kept, and its repeat is a `409`.
+- Cache: a load that failed no longer keeps out what another instance loaded; `deleteTags()` takes any
+  number of tags; one request at a time tries a store that hung.
+- Locks: extending is tried again soon after a failure, so a short pause of Redis loses no lock.
+- `s3Storage()`: `get()` could go on without end when a HEAD is refused; an error inside a `200` at the
+  end of an upload is tried again.
+- Characters that turn the direction of a text, which can make `.exe` look like `.pdf`, are taken out
+  of the names of downloads and attachments.
+- Mail: nobody gets a second copy when the queue refuses the job for the remaining recipients, and a
+  wrong key of an attachment fails at `send()`.
+- i18n: `de_AT` is read as `de-AT`, and a message without a translation claims no language.
+
 ## 0.42.0
 
 The serious findings of an audit, and examples for the whole framework.

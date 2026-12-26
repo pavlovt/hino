@@ -20,13 +20,14 @@ export interface RateLimitStore {
   hit(key: string, window: number, limit: number): RateLimitCount | PromiseLike<RateLimitCount>
 }
 
-/** How often entries whose window has ended are looked for. */
+/** How often entries whose window has ended are looked for, and how often when there is no room. */
 const SWEEP_EVERY = 10_000
+const SWEEP_FULL = 1_000
 
 /** @internal A map whose entries end with their window, the oldest first. */
 export class Windows<T extends { readonly end: number }> {
   readonly #entries = new Map<string, T>()
-  #sweepAt = 0
+  #sweptAt = Number.NEGATIVE_INFINITY
 
   get size(): number {
     return this.#entries.size
@@ -55,11 +56,11 @@ export class Windows<T extends { readonly end: number }> {
   }
 
   /** Drops what has ended. Now and then, not at each call: in a flood from many addresses the map is long. */
-  sweep(): void {
+  sweep(full = false): void {
     const now = Date.now()
-    if (now < this.#sweepAt) return
+    if (now < this.#sweptAt + (full ? SWEEP_FULL : SWEEP_EVERY)) return
     for (const [key, entry] of this.#entries) if (entry.end <= now) this.#entries.delete(key)
-    this.#sweepAt = now + SWEEP_EVERY
+    this.#sweptAt = now
   }
 }
 
@@ -84,6 +85,11 @@ export function memoryStore(options: { max?: number } = {}): RateLimitStore {
       over.sweep()
       let entry = over.get(key) ?? under.get(key)
       if (!entry) {
+        if (under.size + over.size >= max) {
+          // What has ended goes before a count that still runs.
+          under.sweep(true)
+          over.sweep(true)
+        }
         if (under.size + over.size >= max) (under.size > 0 ? under : over).dropOldest()
         entry = { count: 0, end: Date.now() + window }
         under.set(key, entry)

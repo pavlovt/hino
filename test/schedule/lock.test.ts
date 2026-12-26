@@ -131,8 +131,8 @@ describe('a cron job with a lock', () => {
     two.ticks[0]!(due)
     await vi.advanceTimersByTimeAsync(0)
     expect(taken).toEqual([
-      ['nightly@2026-01-01T03:00:00.000Z', 60_000],
-      ['nightly@2026-01-01T03:00:00.000Z', 60_000],
+      ['nightly@2026-01-01T03:00:00.000Z', 604_800_000],
+      ['nightly@2026-01-01T03:00:00.000Z', 604_800_000],
     ])
     expect(runs).toBe(1)
 
@@ -149,6 +149,106 @@ describe('a cron job with a lock', () => {
     expect(runs).toBe(2)
     await a.close()
     await b.close()
+  })
+
+  test('a tick that is late runs when nobody has run it, and never twice', async () => {
+    const lock = memoryLock()
+    const runs: string[] = []
+    const { adapter, ticks } = manualAdapter()
+    const logger = new MemoryLogger()
+    const instance = (name: string) => {
+      @Injectable()
+      class Jobs {
+        @Cron('0 3 * * *', { name: 'nightly', lock: true })
+        report() {
+          runs.push(name)
+        }
+      }
+      return createApp({ plugins: [schedule({ adapter, lock })], providers: [Jobs], logger })
+    }
+    const a = await instance('a')
+    const b = await instance('b')
+    const hour = 3_600_000
+    const first = new Date('2026-01-01T03:00:00.000Z')
+    vi.setSystemTime(first)
+    ticks[0]!(first)
+    await vi.advanceTimersByTimeAsync(0)
+    for (const late of [
+      61_000,
+      151_000,
+      hour,
+      30 * hour,
+      6 * 24 * hour,
+      7 * 24 * hour - 1,
+      7 * 24 * hour,
+      999 * hour,
+    ]) {
+      vi.setSystemTime(first.getTime() + late)
+      ticks[1]!(first)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    expect(runs).toEqual(['a'])
+    const late = logger.entries.filter(({ message }) => message.includes('too late'))
+    expect(late.map(({ level }) => level)).toEqual(['error', 'error', 'error'])
+
+    // A laptop that slept over the night, alone.
+    const second = new Date('2026-03-02T03:00:00.000Z')
+    vi.setSystemTime(second.getTime() + 6 * hour)
+    ticks[1]!(second)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(runs).toEqual(['a', 'b'])
+    await a.close()
+    await b.close()
+  })
+
+  test('the lock of a job that runs more than once a minute is kept for a day', async () => {
+    const taken: Record<string, number> = {}
+    const lock: LockAdapter = {
+      acquire(name, ttl) {
+        taken[name.split('@')[0]!] = ttl
+        return true
+      },
+    }
+    const { adapter, ticks } = manualAdapter()
+    @Injectable()
+    class Jobs {
+      @Cron('*/10 * * * * *', { name: 'often', lock: true })
+      often() {}
+      @Cron('30 0 3 * * *', { name: 'daily', lock: true })
+      daily() {}
+      @Cron('* * * * *', { name: 'minute', lock: true })
+      minute() {}
+    }
+    const app = await createApp({ plugins: [schedule({ adapter, lock })], providers: [Jobs], logger: false })
+    for (const tick of ticks) tick()
+    await vi.advanceTimersByTimeAsync(0)
+    const day = 86_400_000
+    expect(taken).toEqual({ often: day, daily: 7 * day, minute: 7 * day })
+    await app.close()
+  })
+
+  test('the default adapter makes up for the first tick that was slept through', async () => {
+    const taken: string[] = []
+    const lock: LockAdapter = {
+      acquire(name) {
+        taken.push(name)
+        return true
+      },
+    }
+    const runs: string[] = []
+    @Injectable()
+    class Jobs {
+      @Cron('0 3 * * *', { timezone: 'UTC', lock: true })
+      report() {
+        runs.push(new Date().toISOString().slice(0, 13))
+      }
+    }
+    const app = await createApp({ plugins: [schedule({ lock })], providers: [Jobs], logger: false })
+    vi.setSystemTime(new Date('2026-01-03T09:00:00.000Z'))
+    await vi.advanceTimersByTimeAsync(3 * 3_600_000)
+    expect(taken).toEqual(['Jobs.report@2026-01-01T03:00:00.000Z'])
+    expect(runs).toHaveLength(1)
+    await app.close()
   })
 
   test('the default adapter passes the moment of the schedule, also when the timer is late', async () => {

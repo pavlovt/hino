@@ -171,6 +171,59 @@ has to see to what comes later: a unique column for the id in your database, wri
 transaction that does the work. `@Idempotent()` is not for this, since a webhook sender does
 not send an `Idempotency-Key`.
 
+For work without a database, the store of [idempotency keys](idempotency.md) remembers what was
+done, for as long as you say. It is used here without its plugin:
+
+```ts
+import { randomUUID } from 'node:crypto'
+import { ConflictException, Controller, HttpCode, Post, Public, UseGuards } from 'hinojs'
+import { redisStore } from 'hinojs/idempotency'
+import { webhookSignature } from 'hinojs/webhooks'
+import type { Context } from 'hono'
+import { Redis } from 'ioredis'
+
+declare const env: { WEBHOOK_SECRET: string; REDIS_URL: string }
+declare function work(): Promise<void>
+
+const MINUTE = 60_000
+const seen = redisStore(new Redis(env.REDIS_URL), { prefix: 'hino:webhook:' })
+
+@Controller('webhooks')
+export class OnceController {
+  @Public()
+  @Post('once')
+  @UseGuards(webhookSignature({ secret: env.WEBHOOK_SECRET }))
+  @HttpCode(204)
+  async receive(_input: unknown, c: Context) {
+    const delivery = c.req.header('webhook-id')!
+    const owner = randomUUID()
+    // For longer than the work can take: a process that dies in it keeps the id for so long.
+    const before = await seen.claim(delivery, owner, 'delivery', 5 * MINUTE)
+    if (before?.response !== undefined) return // done
+    if (before) throw new ConflictException('This delivery is being handled') // the sender asks again
+    try {
+      await work()
+    } catch (error) {
+      await seen.release(delivery, owner)
+      throw error
+    }
+    await seen.keep(delivery, owner, { request: 'delivery', response: 'done' }, 7 * 24 * 60 * MINUTE)
+  }
+}
+```
+
+- **Keep the id for longer than a repeat can come:** with a signed time, twice the `tolerance`
+  for somebody who has seen the request, and for the sender's own repeats as long as it goes on
+  trying, which for some is days. Without a signed time, as with GitHub, a repeat can come at any
+  time: only a unique column that is never emptied holds.
+- **A process that dies between the work and `keep`** leaves work that is done again. Where that is
+  wrong, write the id in the transaction that does the work.
+- **The Redis must not evict keys** (`maxmemory-policy noeviction`): one that is a cache too may
+  drop an id, and the repeat does the work again.
+- Not a [lock](locks.md), which forgets as soon as the work is done, and not the
+  [cache](cache.md): of two requests at the same time both would find nothing in it, and a store
+  that fails answers as an empty one.
+
 Which id to use:
 
 | Sender | Id of the delivery | Signed |

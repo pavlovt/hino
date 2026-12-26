@@ -156,6 +156,19 @@ describe('the language of a request', () => {
   })
 })
 
+describe('tags', () => {
+  it('are read with an underscore too, as other systems store them', () => {
+    expect(messages.translator('de_AT').language).toBe('de')
+    expect(messages.translator('zh_hant_TW').language).toBe('zh-Hant')
+  })
+
+  it('that differ in case alone are one language, given twice', () => {
+    const one = { a: 'A' } as const
+    expect(() => defineMessages('en', one, { de: { a: 'B' }, DE: { a: 'C' } })).toThrow("'DE'")
+    expect(() => defineMessages('en', one, { EN: { a: 'B' } })).toThrow("'EN'")
+  })
+})
+
 describe('validation messages', () => {
   it("are zod's own in the caller's language, and a key of the app's is translated", async () => {
     const response = await post({ name: 5, nick: 'x' }, 'de')
@@ -165,6 +178,22 @@ describe('validation messages', () => {
     const { errors } = (await response.json()) as any
     expect(errors[0].message).toMatch(/Ungültige Eingabe/)
     expect(errors[1].message).toBe('Dieser Name ist vergeben')
+  })
+
+  it('that are no key are the same for everyone, and name no language', async () => {
+    @Controller('/own')
+    class Own {
+      @Post('/', { body: z.object({ a: z.string('Only in English') }) })
+      add() {}
+    }
+    const own = await createApp({ logger: false, controllers: [Own], plugins: [i18n(messages)] })
+    const response = await own.request('/own', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'accept-language': 'de' },
+      body: '{}',
+    })
+    expect(((await response.json()) as any).errors[0].message).toBe('Only in English')
+    expect(response.headers.get('content-language')).toBeNull()
   })
 
   it('stay in English without a zod locale, but for keys', async () => {

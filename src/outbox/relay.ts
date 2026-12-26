@@ -1,5 +1,5 @@
 import { AsyncResource } from 'node:async_hooks'
-import { and, asc, eq, inArray, lte, notInArray, type SQL, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, lt, lte, notInArray, type SQL, sql } from 'drizzle-orm'
 import type { Db } from '../drizzle/index.js'
 import { bare } from '../error-for-log.js'
 import type { LogFields, Logger } from '../logger.js'
@@ -48,7 +48,23 @@ interface Outcome {
   readonly lane: Lane
   readonly entry: Taken
   readonly sent: boolean
+  /** Why it was not, when that was its last attempt. */
+  readonly givenUp?: GivenUp['failed']
 }
+
+/** What the `options` of a message that was given up have beside their own. */
+export interface GivenUp {
+  failed?: { at: string; error: string }
+}
+
+/**
+ * A message that was given up is due at the end of time: no look finds it, also not that of an instance
+ * with an older version, and the table needs no column for it.
+ */
+const NEVER = sql`'infinity'::timestamptz`
+export const isGivenUp = ({ dueAt }: OutboxTable, yes = true) =>
+  yes ? sql<boolean>`${dueAt} = ${NEVER}` : sql<boolean>`${dueAt} < ${NEVER}`
+export const sendAgain = { attempts: 0, dueAt: sql`clock_timestamp()` }
 
 /**
  * Sends the messages of the table. A message is taken with one statement, which moves its
@@ -60,6 +76,7 @@ export class Relay {
   readonly #table: OutboxTable
   readonly #logger: Logger
   readonly #lanes: Lane[]
+  readonly #maxAttempts: number
   /** The relay is not a part of the request whose commit woke it. */
   readonly #scope = new AsyncResource('hino.outbox')
   readonly #logged = new Map<string, { at: number; left: number }>()
@@ -71,14 +88,18 @@ export class Relay {
   #started = false
   #closing = false
   #stopped = false
-  #idle: Array<() => void> = []
+  /** The database is closed next. */
+  #ended = false
+  #idle: Array<{ resolve: () => void; reject: (error: unknown) => void }> = []
 
   constructor(
     db: Db<any>,
     table: OutboxTable,
     logger: Logger,
     deliver: Partial<Record<OutboxKind, (row: OutboxRow) => Promise<void>>>,
+    maxAttempts = Number.POSITIVE_INFINITY,
   ) {
+    this.#maxAttempts = maxAttempts
     this.#db = db
     this.#table = table
     this.#logger = logger
@@ -110,6 +131,7 @@ export class Relay {
   /** Sends what is due, and resolves when each message has been tried. */
   flush(): Promise<void> {
     this.#scope.runInAsyncScope(() => {
+      this.#settle()
       for (const lane of this.#lanes) this.#pump(lane)
     })
     return this.#whenIdle()
@@ -136,6 +158,10 @@ export class Relay {
       DRAIN,
       Promise.all([this.#settling, this.#polling, ...this.#lanes.map((lane) => lane.pumping)]),
     )
+    // A queue may still answer, and the table cannot be told any more: the claim runs out by itself.
+    this.#ended = true
+    const over = isClosed()
+    for (const { reject } of this.#idle.splice(0)) reject(over)
   }
 
   #poll(): void {
@@ -241,17 +267,15 @@ export class Relay {
     const entry: Taken = { row, since: performance.now(), ended: false }
     lane.taken.set(row.id, entry)
     const run = (async () => {
-      let sent = true
       try {
         await lane.deliver(row)
+        this.#outcomes.push({ lane, entry, sent: true })
       } catch (error) {
-        sent = false
-        if (!entry.ended) this.#failed(row, error)
+        // After its time was up only good news counts: the message need not be sent again.
+        if (entry.ended) return
+        this.#failed(lane, entry, error)
       }
-      // After it was given up only good news counts: the message need not be sent again.
-      if (entry.ended && !sent) return
       entry.ended = true
-      this.#outcomes.push({ lane, entry, sent })
       this.#settle()
     })().finally(() => lane.running.delete(run))
     lane.running.add(run)
@@ -267,28 +291,39 @@ export class Relay {
     for (const entry of lane.taken.values()) {
       if (entry.ended || performance.now() - entry.since < CLAIM * 1_000) continue
       entry.ended = true
-      this.#failed(entry.row, new Error(`No answer in ${CLAIM} seconds`))
-      this.#outcomes.push({ lane, entry, sent: false })
+      this.#failed(lane, entry, new Error(`No answer in ${CLAIM} seconds`))
     }
   }
 
-  #failed({ kind, name, messageId: id, attempts: attempt }: OutboxRow, error: unknown): void {
-    this.#trouble(kind, 'Outbox: a message could not be sent and will be tried again', error, {
-      kind,
-      name,
-      id,
-      attempt,
+  #failed(lane: Lane, entry: Taken, error: unknown): void {
+    const { kind, name, messageId: id, attempts: attempt } = entry.row
+    const fields = { kind, name, id, attempt }
+    if (attempt < this.#maxAttempts) {
+      this.#outcomes.push({ lane, entry, sent: false })
+      this.#trouble(kind, 'Outbox: a message could not be sent and will be tried again', error, fields)
+      return
+    }
+    const why = String(bare(error)).slice(0, 1_000)
+    this.#outcomes.push({
+      lane,
+      entry,
+      sent: false,
+      givenUp: { at: new Date().toISOString(), error: why },
+    })
+    this.#logger.error('Outbox: a message was given up. Outbox.retry() sends it again', {
+      ...fields,
+      error: bare(error),
     })
   }
 
   /** Writes down what became of the messages: all that have ended since the last time at once. */
   #settle(): void {
-    if (this.#outcomes.length > 0) this.#settling ??= this.#write()
+    if (this.#outcomes.length > 0 && !this.#ended) this.#settling ??= this.#write()
   }
 
   async #write(): Promise<void> {
     await undefined // as in #take
-    while (this.#outcomes.length > 0) {
+    while (this.#outcomes.length > 0 && !this.#ended) {
       const outcomes = this.#outcomes
       this.#outcomes = []
       try {
@@ -297,6 +332,17 @@ export class Relay {
         // They stay taken, so that this relay does not send them again, and the next look tries.
         this.#outcomes.push(...outcomes)
         this.#trouble('database', 'Outbox: what was sent cannot be deleted yet', error)
+        // No next look comes by itself in a relay that was not started: whoever waits has to know.
+        if (!this.#started) {
+          const cause = bare(error)
+          for (const { reject } of this.#idle.splice(0)) {
+            reject(
+              new Error('hino: flush(): the table could not be told what was sent. Call it again.', {
+                cause,
+              }),
+            )
+          }
+        }
         break
       }
       for (const { lane, entry } of outcomes) {
@@ -316,9 +362,17 @@ export class Relay {
   async #note(outcomes: Outcome[]): Promise<void> {
     const table = this.#table
     const sent = outcomes.filter((outcome) => outcome.sent).map(({ entry }) => entry.row.id)
-    const failed = outcomes.filter((outcome) => !outcome.sent).map(({ entry }) => entry.row)
+    const failed = outcomes.filter(({ sent, givenUp }) => !sent && !givenUp).map(({ entry }) => entry.row)
     // Whoever has it now: it is sent.
     if (sent.length > 0) await this.#db.delete(table).where(inArray(table.id, sent))
+    for (const { entry, givenUp } of outcomes) {
+      if (!givenUp) continue
+      const options = JSON.stringify({ ...JSON.parse(entry.row.options), failed: givenUp })
+      await this.#db
+        .update(table)
+        .set({ dueAt: NEVER, options })
+        .where(this.#ours([entry.row]))
+    }
     if (failed.length === 0) return
     // Longer each time, and not the same for all that failed together.
     const wait = sql`least(${LONGEST_WAIT}, power(2, least(${table.attempts}, 10) - 1)) * (0.5 + random() / 2)`
@@ -350,14 +404,15 @@ export class Relay {
   async #report(): Promise<void> {
     if (performance.now() - this.#reported < QUIET) return
     this.#reported = performance.now()
-    const { createdAt } = this.#table
+    const { createdAt, dueAt } = this.#table
     const [found] = await this.#db
       .select({
         waiting: sql<number>`count(*)::int`,
         oldest: sql<number>`extract(epoch from clock_timestamp() - min(${createdAt}))::int`,
       })
       .from(this.#table)
-      .where(lte(createdAt, fromNow(sql`${-QUIET / 1000}::float8`)))
+      // Those that were given up wait for a person, and the log said so then.
+      .where(and(lte(createdAt, fromNow(sql`${-QUIET / 1000}::float8`)), lt(dueAt, NEVER)))
     if (!found?.waiting) return
     this.#logger.warn('Outbox: messages are waiting to be sent', {
       waiting: found.waiting,
@@ -389,13 +444,18 @@ export class Relay {
   }
 
   #checkIdle(): void {
-    if (this.#idle.length > 0 && this.#isIdle()) for (const resolve of this.#idle.splice(0)) resolve()
+    if (this.#idle.length > 0 && this.#isIdle()) for (const { resolve } of this.#idle.splice(0)) resolve()
   }
 
   #whenIdle(): Promise<void> {
-    return this.#isIdle() ? Promise.resolve() : new Promise((resolve) => this.#idle.push(resolve))
+    if (this.#isIdle()) return Promise.resolve()
+    if (this.#ended) return Promise.reject(isClosed())
+    return new Promise((resolve, reject) => this.#idle.push({ resolve, reject }))
   }
 }
+
+const isClosed = () =>
+  new Error('hino: flush(): the app is closed. What is not sent is in the table, for the next start.')
 
 const fromNow = (seconds: SQL) => sql`clock_timestamp() + ${seconds} * interval '1 second'`
 

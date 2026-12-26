@@ -94,11 +94,19 @@ export function command<Result = unknown>(
 export function command(definition: Command): Command {
   const { options = {}, positionals = [] } = definition
   const taken = new Set<string>()
+  const shorts = new Set<string>()
   for (const [name, option] of Object.entries(options)) {
     if (name === 'help' || option.short === 'h') {
       throw new Error('hino: --help and -h are every command’s own. Give the option another name.')
     }
     taken.add(name)
+    const { short } = option
+    if (short === undefined) continue
+    if ([...short].length !== 1 || short === '-') {
+      throw new Error(`hino: the option --${name}: \`short\` is one character, not '${short}'.`)
+    }
+    if (shorts.has(short)) throw new Error(`hino: a command has two options with the short name -${short}.`)
+    shorts.add(short)
   }
   for (const [index, positional] of positionals.entries()) {
     const name = positional.replace(/\.\.\.$/, '')
@@ -425,7 +433,9 @@ export const consoleCommand: Command = command({
     fill(server.context)
     server.on('reset', fill)
     // In the home folder: what is typed here can be a secret, and has no place in a repository.
-    if (process.stdin.isTTY) server.setupHistory(join(homedir(), '.hino_console_history'), () => {})
+    // Node makes the file for its owner alone. Its own variable for no history counts here too.
+    if (process.stdin.isTTY && process.env.NODE_REPL_HISTORY?.trim() !== '')
+      server.setupHistory(join(homedir(), '.hino_console_history'), () => {})
     await new Promise<void>((resolve) => {
       server.once('exit', () => resolve())
       signal.addEventListener('abort', () => server.close(), { once: true })

@@ -80,6 +80,32 @@ describe('diskStorage', () => {
     expect(await readFile(join(outer, 'x'), 'utf8')).toBe('outside')
   })
 
+  test('a content type that would end the first line is refused, also past `Storage`', async () => {
+    const root = await folder()
+    const adapter = diskStorage(root)
+    await expect(adapter.put('k', new Uint8Array([1]), { contentType: 'a/b\nmore' })).rejects.toThrow(
+      'content type',
+    )
+    expect(await readdir(root)).toEqual([])
+  })
+
+  test('a file whose place a link has taken since fails the stream, and the link is not followed', async (context) => {
+    const outer = await folder()
+    await writeFile(join(outer, 'secret'), 'hino1 text/plain\nsecret')
+    const root = join(outer, 'root')
+    const files = new Storage(diskStorage(root))
+    await files.put('k', 'public', { contentType: 'text/plain' })
+    const file = (await files.get('k'))!
+    await files.delete('k')
+    try {
+      await symlink(join(outer, 'secret'), join(root, 'k'), 'file')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EPERM') return context.skip()
+      throw error
+    }
+    await expect(read(file.stream)).rejects.toThrow('was replaced or deleted before it was read')
+  })
+
   test('a failed put leaves no temporary file', async () => {
     const root = await folder()
     const files = new Storage(diskStorage(root))

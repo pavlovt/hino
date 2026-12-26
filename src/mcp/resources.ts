@@ -131,7 +131,8 @@ function failed(sent: Sent): McpError {
         : status < 500
           ? ErrorCode.InvalidRequest
           : ErrorCode.InternalError
-  const text = isObject(data) ? String(data.detail ?? data.title) : `The route answered ${status}`
+  const said = isObject(data) ? [data.detail, data.title].find((text) => typeof text === 'string') : undefined
+  const text = (said as string | undefined) ?? `The route answered ${status}`
   return new McpError(code, text, data)
 }
 

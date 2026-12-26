@@ -37,6 +37,10 @@ data: {"text":" an application layer"}
 route, before the stream starts. The status is `200`, also for `@Post`, and `@HttpCode()`
 does not change it: the stream has begun by the time a status is sent.
 
+**The client waits until the first `yield`.** The status and the headers go out with the first event,
+so a handler that has nothing to say for a while looks like a connection that hangs. See
+[A stream that begins quietly](#a-stream-that-begins-quietly).
+
 In Nest, `@Sse()` returns an Observable. In Hino it returns an async iterable, and any
 object with `Symbol.asyncIterator` will do, so a handler can also return the stream of an
 SDK as it is.
@@ -58,6 +62,37 @@ class ChatController {
   }
 }
 ```
+
+## A stream that begins quietly
+
+Hino reads the first event before it sends the status, so that [an error before it](#errors) is still
+an ordinary HTTP error. Until then `fetch` does not return, an `EventSource` stays in `CONNECTING`,
+and a proxy may give up. A handler that waits for its first event says that it is there with
+`ssePing`, once it has looked up what it might refuse:
+
+```ts
+import { Controller, Get, type Input, inject, NotFoundException, Sse, ssePing } from 'hinojs'
+
+const oneJob = { params: z.object({ id: z.coerce.number() }) }
+
+@Controller('jobs')
+class JobController {
+  private jobs = inject(JobService)
+
+  @Get(':id/progress', oneJob)
+  @Sse()
+  async *progress({ params, signal }: Input<typeof oneJob>) {
+    const job = await this.jobs.find(params.id)
+    if (!job) throw new NotFoundException() // still a 404
+    yield ssePing // now the status and the headers go out
+    for await (const step of this.jobs.follow(job, signal)) yield { step }
+  }
+}
+```
+
+It is sent as a comment, `:`. A client gets no event for it, the typed client has it neither in its
+events nor in their type, and no `response` schema applies. Yield it now and then to keep a proxy from
+closing a quiet stream. `EventLog` needs none: it sends an id at once, and one every `heartbeat`.
 
 ## Resuming after a lost connection
 
@@ -120,7 +155,8 @@ class OrderFeed {
   to get none of them.
 - **Guards run on every connection.** The log knows nothing of callers. The ids say how many
   events the log has had, so a shared log tells a caller how busy the others are: keep a log
-  for each user or room where that matters.
+  for each user or room where that matters. `size` is shared as well: a busy tenant pushes the
+  events of the others out, and they get the `410`.
 - `event.data` is kept as it was given. Do not change it after `add()`.
 
 In a browser with `EventSource`, which reconnects by itself and gives up after a refusal
@@ -204,7 +240,8 @@ const summary = { ...byId, response: z.object({ text: z.string() }) }
 
 - **Before the first event**, an error is an ordinary HTTP error. So look things up and
   throw `NotFoundException` before the first `yield`, and the client gets a `404` problem
-  document. For this, Hino reads the first event before it sends the status.
+  document. For this, Hino reads the first event before it sends the status; `ssePing` counts
+  as one.
 - **After the first event** the status is already sent. The stream ends with an event
   named `error` whose data is the problem document, built the same way as for any other
   route: an `HttpException` as it is, `mapError` for your own errors, and a `500` without
@@ -245,6 +282,12 @@ has aborted is never told.
 if (!signal.aborted) await once(signal, 'abort') // once() is from node:events
 ```
 
+## HEAD
+
+A `HEAD` on the route of a `@Get()` stream has the status and the headers of the `GET`. The handler
+runs up to its first event, because it may still refuse. Then `input.signal` aborts and the generator
+is ended, so nothing after the first `yield` runs, apart from a `finally`.
+
 ## Guards
 
 The guards run once, before the stream begins. What changes later, such as a role that is taken away,
@@ -279,7 +322,7 @@ handler may return a `Response` too, and it is sent as it is.
 ## What it does not do
 
 - No heartbeat of its own, except with `EventLog`. A proxy that closes idle connections
-  needs something now and then; yield it from the handler.
+  needs something now and then: `yield ssePing` from the handler.
 - No replay across instances or restarts: `EventLog` is in memory, as said above. The
   typed client does not reconnect by itself.
 

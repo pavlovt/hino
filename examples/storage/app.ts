@@ -100,8 +100,11 @@ const typeOf = (claim: string) =>
 
 const byId = { params: z.object({ id: z.uuid() }) }
 
+// Characters that turn the direction of a text can make "exe" look as if it were not the end.
+const shown = (name: string) => name.replace(/[\p{Cs}\u202A-\u202E\u2066-\u2069]/gu, '_')
+
 const attachment = (name: string) =>
-  `attachment; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`)}`
+  `attachment; filename*=UTF-8''${encodeURIComponent(shown(name)).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`)}`
 
 @Controller('documents')
 export class DocumentController {

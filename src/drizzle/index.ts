@@ -225,13 +225,13 @@ export interface DatabaseService<R extends AnyRelations> extends HealthIndicator
   readonly db: Db<R>
   /** The connection itself, also inside a transaction. */
   readonly root: Db<R>
-  /** Whether this code runs inside `transaction()`. */
+  /** Whether this code runs inside `transaction()`. False in work that has outlived it. */
   readonly inTransaction: boolean
   /**
    * Runs `fn` in a transaction. While it runs, `db` is the transaction in every repository and
    * in this class, so the services `fn` calls take part without a `tx` argument. Inside another
-   * `transaction()` it is a savepoint. Await everything you start in `fn`: work that is still
-   * running when `fn` returns runs after the commit, outside the transaction. `{ retry: 3 }`
+   * `transaction()` it is a savepoint. Await everything you start in `fn`: in work that is still
+   * running when `fn` returns, `db`, `transaction()` and `afterCommit()` throw. `{ retry: 3 }`
    * runs `fn` again when PostgreSQL refuses the transaction for a concurrent one.
    */
   transaction<T>(fn: (tx: Db<R>) => Promise<T>, config?: TransactionOptions): Promise<T>
@@ -272,9 +272,14 @@ interface TransactionScope<R extends AnyRelations> {
   readonly enlisted: Enlisted[]
   /** False from the moment `fn` has ended: code it left running has no transaction any more. */
   open: boolean
+  /** It ended with a rollback. */
+  undone: boolean
   /** The savepoints that are open in it. */
   readonly inside: Set<TransactionScope<R>>
-  /** Two of them were open at once. Drizzle gives both the same name, so a rollback may hit either. */
+  /**
+   * Something else ran while one of them was open: another one, which Drizzle gives the same name, or a
+   * query of this scope, which is inside the savepoint for PostgreSQL. A rollback may undo it too.
+   */
   crowded: boolean
   /** One was rolled back then: what the database has is not what the code thinks. */
   mixed: boolean
@@ -287,6 +292,7 @@ const scopeIn = <R extends AnyRelations>(outer: TransactionScope<R> | undefined)
   hooks: [],
   enlisted: [],
   open: true,
+  undone: false,
   inside: new Set(),
   crowded: false,
   mixed: false,
@@ -297,22 +303,50 @@ function* around<R extends AnyRelations>(scope: TransactionScope<R>): Generator<
   for (let at: TransactionScope<R> | undefined = scope; at; at = at.outer) yield at
 }
 
-const hasRows = (scope: TransactionScope<any>): boolean =>
-  scope.enlisted.some(({ row, settled }) => row !== undefined || !settled) || [...scope.inside].some(hasRows)
+const isOpen = (scope: TransactionScope<any>): boolean => {
+  for (const { open } of around(scope)) if (!open) return false
+  return true
+}
 
-/** Rows wait for the commit, so a savepoint has to have ended by then, and it must be known how. */
+const isOver = () =>
+  new Error(
+    'hino: the transaction is over, and this code was started in it. Await what you start inside ' +
+      'transaction(), or start it in afterCommit().',
+  )
+
+/**
+ * The transaction that code of `scope` is in now. After an inner one has committed it is the one around
+ * it, which has its writes too. Code that outlives the outermost is refused: that connection may be in a
+ * transaction of another request by now, and a write on a new one would outlive a rollback.
+ */
+function live<R extends AnyRelations>(scope: TransactionScope<R>): TransactionScope<R> {
+  for (const at of around(scope)) {
+    if (at.open) {
+      if (isOpen(at)) return at
+      break
+    }
+    if (at.undone && [...around(at)].at(-1)!.open) {
+      throw new Error(
+        'hino: the inner transaction() that this code was started in was rolled back, and this would be ' +
+          'kept without the rest of it. Await what you start inside transaction().',
+      )
+    }
+    if (at.undone) break
+  }
+  throw isOver()
+}
+
+/** A commit is for what the code thinks is written, so a savepoint has to have ended, and it must be known how. */
 function checkSavepoints(scope: TransactionScope<any>): void {
-  if (!hasRows(scope)) return
   if (scope.inside.size > 0) {
     throw new Error(
-      'hino: a transaction() inside this one still runs, so nobody knows whether the messages in the outbox ' +
-        'are right. Await it.',
+      'hino: a transaction() inside this one still runs, so only a part of its work would be committed. Await it.',
     )
   }
   if (scope.mixed) {
     throw new Error(
-      'hino: two transaction() ran at once inside this one, and one was rolled back. PostgreSQL may have ' +
-        'undone the work of the other, so the messages in the outbox may be wrong. Run them one after the other.',
+      'hino: a transaction() inside this one was rolled back while another one, or a query of this one, ran ' +
+        'beside it. PostgreSQL may have undone that work too. Run them one after the other.',
     )
   }
 }
@@ -328,7 +362,9 @@ function encodeCursor(values: unknown[]): string {
       ? { $date: value.toISOString() }
       : typeof value === 'bigint'
         ? { $bigint: value.toString() }
-        : value,
+        : typeof value === 'number' && !Number.isFinite(value)
+          ? { $number: String(value) } // NaN and Infinity, which JSON would make null
+          : value,
   )
   return Buffer.from(JSON.stringify(plain)).toString('base64url')
 }
@@ -341,6 +377,7 @@ function decodeCursor(cursor: string, length: number): unknown[] {
       if (typeof value !== 'object' || value === null) return value
       if ('$date' in value) return new Date(String(value.$date))
       if ('$bigint' in value) return BigInt(String(value.$bigint))
+      if ('$number' in value) return Number(value.$number)
       throw new Error('shape')
     })
   } catch {
@@ -358,8 +395,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 function fitsColumn(column: { dataType: string }, value: unknown): boolean {
   const [kind, detail] = column.dataType.split(' ')
   if (kind === 'number') {
-    if (typeof value !== 'number' || !Number.isFinite(value)) return false
-    if (detail === 'int32') return Number.isInteger(value) && Math.abs(value) <= 2 ** 31 - 1
+    if (typeof value !== 'number') return false
+    if (detail === 'int32') return Number.isInteger(value) && value >= -(2 ** 31) && value < 2 ** 31
     return detail === 'int53' ? Number.isSafeInteger(value) : true
   }
   if (kind === 'bigint') return typeof value === 'bigint'
@@ -369,7 +406,7 @@ function fitsColumn(column: { dataType: string }, value: unknown): boolean {
   if (typeof value !== 'string') return false
   if (detail === 'uuid') return UUID.test(value)
   if (detail === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(value)
-  if (detail === 'numeric') return /^-?\d+(?:\.\d+)?$/.test(value)
+  if (detail === 'numeric') return /^(?:-?\d+(?:\.\d+)?|NaN|-?Infinity)$/.test(value)
   // A string that the driver cannot send: PostgreSQL has no NUL in text.
   return !value.includes('\0')
 }
@@ -409,9 +446,10 @@ const REFUSED = new Set(['40001', '40P01'])
 
 /**
  * A text that is not a value of the type: 22003 numeric_value_out_of_range, 22P02
- * invalid_text_representation, 22007 and 22008 for dates, 22021 (NUL) and 22P05 (NUL in JSON).
+ * invalid_text_representation, 22007 and 22008 for dates, 22009 for a time zone and 22015 for an
+ * interval, 22021 (NUL) and 22P05 (NUL in JSON).
  */
-const UNREADABLE = new Set(['22003', '22P02', '22007', '22008', '22021', '22P05'])
+const UNREADABLE = new Set(['22003', '22P02', '22007', '22008', '22009', '22015', '22021', '22P05'])
 
 /**
  * Whether PostgreSQL refused a parameter while it read it, before the statement ran. The same codes
@@ -493,10 +531,16 @@ export function defineDatabase<R extends AnyRelations>(
       scope.open = false
       const writes = new Map<Enlisted['write'], unknown[]>()
       for (const { write, row } of scope.enlisted) {
-        if (row !== undefined) writes.set(write, [...(writes.get(write) ?? []), row])
+        if (row === undefined) continue
+        const rows = writes.get(write)
+        if (rows) rows.push(row)
+        else writes.set(write, [row])
       }
       for (const [write, rows] of writes) await write(tx, rows)
       return result
+    } catch (error) {
+      scope.undone = true
+      throw error
     } finally {
       scope.open = false
     }
@@ -508,20 +552,41 @@ export function defineDatabase<R extends AnyRelations>(
    * is lost, so only the outermost one can be run again.
    */
   const savepoint = async <T>(
-    outer: TransactionScope<R>,
+    parent: TransactionScope<R>,
     fn: (tx: Db<R>) => Promise<T>,
     config: PgTransactionConfig | undefined,
   ): Promise<T> => {
+    const outer = live(parent)
     const scope = scopeIn(outer)
     if (outer.inside.size > 0) outer.crowded = true
     outer.inside.add(scope)
+    let abandon!: (error: unknown) => void
+    const abandoned = new Promise<never>((_resolve, reject) => {
+      abandon = reject
+    })
+    const run = async (tx: Db<R>): Promise<T> => {
+      let failure: unknown
+      try {
+        const result = await within(scope, tx, fn)
+        if (isOpen(outer)) return result
+        failure = isOver()
+      } catch (error) {
+        if (isOpen(outer)) throw error
+        failure = error
+      }
+      // The connection is given back and may be in a transaction of someone else, where Drizzle would
+      // now release or roll back a savepoint. So Drizzle never hears of the end.
+      abandon(failure)
+      return new Promise<never>(() => {})
+    }
     try {
-      const result = await outer.nest!((tx) => within(scope, tx, fn), config)
+      const result = await Promise.race([outer.nest!(run, config), abandoned])
       outer.hooks.push(...scope.hooks)
       outer.enlisted.push(...scope.enlisted)
       outer.mixed ||= scope.mixed
       return result
     } catch (error) {
+      scope.undone = true
       for (const at of around(outer)) at.mixed ||= at.crowded
       throw error
     } finally {
@@ -531,26 +596,26 @@ export function defineDatabase<R extends AnyRelations>(
   }
 
   const enlist: Enlist = (prepare, write) => {
-    const scope = storage.getStore()
-    if (!scope) {
-      return Promise.reject(new Error('hino: this needs a transaction. Call it inside transaction().'))
-    }
-    const checkOpen = () => {
-      for (const { open } of around(scope)) {
-        if (!open)
-          throw new Error('hino: the transaction is over. Await what you start inside transaction().')
-      }
+    const inside = storage.getStore()
+    if (!inside) {
+      return Promise.reject(
+        new Error(
+          'hino: the outbox is for a transaction: call it inside transaction(), with the data the message is ' +
+            'about. Without one, use Queues or EventBus.',
+        ),
+      )
     }
     // No transaction is left to report it, so without an `await` it has to be an unhandled rejection.
+    let scope: TransactionScope<R>
     try {
-      checkOpen()
+      scope = live(inside)
     } catch (error) {
       return Promise.reject(error)
     }
     const entry: Enlisted = { ready: Promise.resolve(), row: undefined, settled: false, write }
     const ready = (async () => {
       const { result, row } = await prepare()
-      checkOpen()
+      live(scope)
       entry.row = row
       entry.settled = true
       return result
@@ -560,6 +625,11 @@ export function defineDatabase<R extends AnyRelations>(
     entry.ready = ready
     scope.enlisted.push(entry)
     return ready
+  }
+
+  const current = (): TransactionScope<R> | undefined => {
+    const scope = storage.getStore()
+    return scope && live(scope)
   }
 
   @Injectable()
@@ -574,11 +644,17 @@ export function defineDatabase<R extends AnyRelations>(
     }
 
     get db(): Db<R> {
-      return storage.getStore()?.tx ?? this.root
+      const scope = current()
+      if (scope && scope.inside.size > 0) scope.crowded = true
+      return scope?.tx ?? this.root
     }
 
     get inTransaction(): boolean {
-      return storage.getStore() !== undefined
+      try {
+        return current() !== undefined
+      } catch {
+        return false
+      }
     }
 
     async checkHealth(): Promise<void> {
@@ -601,7 +677,7 @@ export function defineDatabase<R extends AnyRelations>(
         throw new Error('hino: transaction(): `retry` is a whole number, 0 or more.')
       }
       const pgConfig = Object.keys(rest).length > 0 ? (rest as PgTransactionConfig) : undefined
-      const outer = storage.getStore()
+      const outer = current()
       if (outer) return savepoint(outer, fn, pgConfig)
       for (let attempt = 0; ; attempt++) {
         // New for each attempt: the callbacks and the rows of one that failed are dropped with it.
@@ -622,7 +698,7 @@ export function defineDatabase<R extends AnyRelations>(
     }
 
     afterCommit(fn: () => unknown): void {
-      const scope = storage.getStore()
+      const scope = current()
       if (scope) scope.hooks.push(fn)
       else void this.#afterCommit(fn)
     }

@@ -127,7 +127,10 @@ export class Conn implements Opening {
 
   // What the hub calls.
 
-  /** Writes a frame, or keeps it until the socket is open. A client that does not read is cut here. */
+  /**
+   * Writes a frame, or keeps it until the socket is open. A client that does not read is cut here,
+   * by what waits already: the size of one frame alone is the application's choice, not the client's.
+   */
   write(frame: string): void {
     const { maxBuffered } = this.#hub.settings
     if (this.#state === 'open') {
@@ -139,7 +142,7 @@ export class Conn implements Opening {
         return
       }
       this.#line.push(frame)
-      this.#lineSize += frame.length
+      this.#lineSize += Buffer.byteLength(frame)
     }
   }
 
@@ -288,8 +291,10 @@ export class Conn implements Opening {
       await running
     }
     this.#working = false
-    if (this.#paused && this.#state === 'open') this.#wire!.resume()
+    const paused = this.#paused
+    // Before the wire is read again: a message that arrives inside that call may pause it anew.
     this.#paused = false
+    if (paused && this.#state === 'open') this.#wire!.resume()
   }
 
   #pause(): void {

@@ -148,7 +148,7 @@ export function savepointTests(
         await add(sku)
       })
     await expect(database.transaction(() => Promise.all([one('a'), fail().catch(() => {})]))).rejects.toThrow(
-      'ran at once inside this one',
+      'ran beside it',
     )
     // The one that is rolled back is a level deeper.
     const done = gate()
@@ -161,7 +161,7 @@ export function savepointTests(
         database.transaction(() => fail().catch(() => {})).then(done.open),
       ]),
     )
-    await expect(failed).rejects.toThrow('ran at once inside this one')
+    await expect(failed).rejects.toThrow('ran beside it')
     // The message comes afterwards, a level higher.
     const after = database.transaction(async () => {
       await database.transaction(() =>
@@ -169,7 +169,7 @@ export function savepointTests(
       )
       await add('a')
     })
-    await expect(after).rejects.toThrow('ran at once inside this one')
+    await expect(after).rejects.toThrow('ran beside it')
     expect([await sent(), await stored()]).toEqual([[], []])
     // One after the other is fine, and after it the transaction goes on.
     await database.transaction(async () => {
@@ -195,7 +195,7 @@ export function savepointTests(
     expect([await sent(), await stored()]).toEqual([[], []])
   })
 
-  test('an add() that comes after its savepoint has ended is refused, and fails nothing', async () => {
+  test('an add() that comes after its savepoint has ended is one of the outer transaction', async () => {
     const { database, add, sent } = await setUp()
     const over = gate()
     let late: Promise<unknown> = Promise.resolve()
@@ -206,7 +206,27 @@ export function savepointTests(
         await add('a')
       })
       over.open()
-      await expect(late).rejects.toThrow('the transaction is over')
+      await late
+    })
+    expect(await sent()).toEqual(['a', 'late'])
+  })
+
+  test('and is refused when that savepoint was rolled back', async () => {
+    const { database, add, sent } = await setUp()
+    const over = gate()
+    let late: Promise<unknown> = Promise.resolve()
+    await database.transaction(async () => {
+      const undone = database.transaction(async () => {
+        late = over.opened.then(() => add('late'))
+        late.catch(() => {})
+        throw new Error('no')
+      })
+      await undone.catch(() => {})
+      over.open()
+      await expect(late).rejects.toThrow(
+        'the inner transaction() that this code was started in was rolled back',
+      )
+      await add('a')
     })
     expect(await sent()).toEqual(['a'])
   })

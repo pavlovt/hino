@@ -110,8 +110,7 @@ export class Reports {
 Every instance has the timer. When it fires, each asks for the lock of that tick, which is
 named by the job and the moment the schedule gave: `Reports.sendDaily@2026-01-01T07:00:00.000Z`.
 The one that gets it runs the job, and the others leave the tick alone. So it does not
-matter how long the job takes or how far apart the clocks of the instances are, up to a
-minute.
+matter how long the job takes or how far apart the clocks of the instances are, up to ten minutes.
 
 - **Without `schedule({ lock })`** the lock is in memory, which one process sees. The app
   logs a warning at boot, because with two instances that lock stops nothing. Pass
@@ -119,9 +118,17 @@ minute.
 - **A lock that cannot be asked:** when Redis is down or does not answer in ten seconds,
   the tick is not run, and the error is logged. A second run is what the lock is there to
   prevent.
-- **Overlap** is still counted in each instance. When a run takes longer than the
-  schedule's period, another instance can start the next one. Give such a job a longer
-  period, or make it safe to run twice at a time.
+- **An instance that stood still**, such as a laptop that slept or a frozen container, runs the tick it
+  missed when it goes on, unless another instance has. The lock of a tick is kept for a week for that, and
+  for a day when the job runs more than once a minute. A tick that is later than that is not run, and the log
+  has the error `Scheduled job not run: this instance is too late to know whether another ran it`. Of several
+  ticks that it slept through, the timer makes up for the first alone.
+- **A Redis that forgets** the locks, after a restart without its data or because its memory is full, cannot
+  tell a late instance that the tick was run.
+- **The lock is for one tick, not for the run.** `overlap: false`, the default, looks at the runs of its
+  own instance. When a run takes longer than the schedule's period, another instance starts the next
+  one beside it. Give such a job a longer period, make it safe to run twice at a time, or take a
+  [lock](locks.md) in it for as long as it works.
 - **Only `@Cron()`** takes `lock`. The instances start at different moments, so their
   `@Interval()` timers do not fire together and there is no tick to share. Write
   `@Cron('*/30 * * * * *', { lock: true })` for "every 30 seconds, on one instance".
@@ -187,6 +194,11 @@ export class PriceService {
   event. A cache that must not be stale needs an expiry time as well.
 - **Without `events({ transport })`** `broadcast` is `emit`, so the same code runs as one
   process and in a test.
+- **When Redis cannot be reached** in ten seconds the boot fails with the reason:
+  `redisTransport(redis, { readyTimeout })`.
+- **Who can publish in your Redis can emit any event in every instance**, with any payload, as they can
+  add jobs to its queues. The messages are not signed: keep Redis closed to others, give an application
+  that shares it an ACL user of its own, and do not take a payload for checked input.
 
 A transport is two functions. `memoryTransport()` is the one for tests, and this is all of
 it:

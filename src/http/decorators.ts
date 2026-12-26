@@ -157,10 +157,16 @@ export function SetMetadata(key: unknown, value: unknown): ClassOrMethodDecorato
   return classOrMethod((context) => update(context, CUSTOM, (current) => new Map(current).set(key, value)))
 }
 
+declare const VALUE: unique symbol
+/** The `KEY` of a decorator made with {@link createDecorator}: `getMetadata()` gives its value's type. */
+export interface MetadataKey<T> {
+  readonly [VALUE]: T
+}
+
 /** Creates a typed metadata decorator: `const Plan = createDecorator<'free' | 'pro'>()`, then `@Plan('pro')`. */
 export function createDecorator<T>(key: unknown = Symbol('hino.decorator')) {
   const decorator = (value: T) => SetMetadata(key, value)
-  decorator.KEY = key
+  decorator.KEY = key as MetadataKey<T>
   return decorator
 }
 
@@ -227,6 +233,10 @@ export type SseDecorator = <
 /**
  * Makes a route a stream of server-sent events. The handler returns an async iterable,
  * usually by being an async generator; each value it yields is sent as one JSON event.
+ *
+ * The status and the headers go out with the first value, so that an error before it is an
+ * ordinary HTTP error. Until then a client waits: where the first event may take long,
+ * `yield ssePing` as soon as nothing can be refused any more.
  */
 export function Sse(): SseDecorator {
   return (_value, context) => setMemberMeta(context as MemberContext, SSE, true)

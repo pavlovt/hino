@@ -4,7 +4,7 @@ import type { Context, Next } from 'hono'
 import type { App } from '../app.js'
 import { forLog } from '../error-for-log.js'
 import type { EventTransport } from '../events/index.js'
-import { clientAddress, networkOf } from '../http/client-address.js'
+import { clientAddress, isFromProxy, networkOf } from '../http/client-address.js'
 import {
   ForbiddenException,
   HttpException,
@@ -200,6 +200,10 @@ export class Hub implements SocketsHost {
     return alreadyLogged(new ServiceUnavailableException('The server is shutting down'))
   }
 
+  #gone(): HttpException {
+    return alreadyLogged(new ServiceUnavailableException('The connection ended before the socket opened'))
+  }
+
   /** A browser asks nobody before it opens a socket to another site, and sends that site's cookies. */
   #checkOrigin(c: Context): void {
     const origin = c.req.header('origin')
@@ -207,7 +211,7 @@ export class Hub implements SocketsHost {
     if (origin === undefined) return
     const { origins } = this.settings
     let allowed: boolean
-    if (origins === undefined) allowed = isSameHost(origin, c)
+    if (origins === undefined) allowed = isSameHost(origin, c) && !this.#isDowngraded(origin, c)
     else if (typeof origins === 'function') allowed = origins(origin, c) === true
     else allowed = origins.includes(origin)
     if (allowed) return
@@ -218,6 +222,28 @@ export class Hub implements SocketsHost {
       { origin: origin.slice(0, 200), path: c.req.path },
     )
     throw new ForbiddenException('The origin may not open a socket. See `origins` of sockets()')
+  }
+
+  /**
+   * A page of `http:` where the proxy in front says that the app is reached by `https:`. The first
+   * value is that of the outermost proxy. A client may have written it itself, and gains nothing:
+   * the page of another cannot set a header, and the header can only refuse.
+   */
+  #isDowngraded(origin: string, c: Context): boolean {
+    const first = (header: string) => c.req.header(header)?.split(',')[0]?.trim() ?? ''
+    const isTls =
+      /^https$/i.test(first('x-forwarded-proto')) ||
+      /(^|;)\s*proto="?https"?\s*(;|$)/i.test(first('forwarded'))
+    if (!isTls || new URL(origin).protocol !== 'http:') return false
+    if (isFromProxy(c)) return true
+    this.#warnOnce(
+      'scheme',
+      'A page of http: may open a socket, though a header, `X-Forwarded-Proto` or `Forwarded`, says that the app is reached by https:. The ' +
+        'header does not count, for `trustProxy` of createApp() does not name the proxy that sent it. Set it, or ' +
+        'list the origins in sockets({ origins }). This is logged once.',
+      { origin: origin.slice(0, 200), path: c.req.path },
+    )
+    return false
   }
 
   /** A browser cannot send a header with a socket, but it can offer subprotocols. */
@@ -245,6 +271,8 @@ export class Hub implements SocketsHost {
     }
     const caller = await this.#callerOf(c)
     if (this.#ending) throw this.#leaving()
+    // Left while the guards ran: the listener below would not hear of it any more.
+    if (c.req.raw.signal.aborted) throw this.#gone()
     this.#checkPlace(caller, c)
     const conn = new Conn(this, kind, route.path, c, caller)
     this.#add(conn)
@@ -252,15 +280,18 @@ export class Hub implements SocketsHost {
     c.req.raw.signal.addEventListener('abort', () => conn.abandoned(), { once: true })
     setRequestSignal(c, conn.signal)
     const upgrading = this.#upgrading.get(c)
-    if (upgrading && (this.#disconnected.get(caller) ?? 0) > upgrading.since) conn.shut(4401, 'Signed out')
+    const signedOut = upgrading !== undefined && (this.#disconnected.get(caller) ?? 0) > upgrading.since
     try {
-      const calling = (async () => instance[route.handlerName]!(input, conn))()
-      this.track(calling)
-      conn.handle(handlersOf(kind, await calling))
-      if (this.#ending) throw this.#leaving()
-      if (conn.ended) {
-        throw alreadyLogged(new ServiceUnavailableException('The connection ended before the socket opened'))
+      if (signedOut) {
+        // The socket opens only to say so: a refused upgrade has no code, and the client would come back.
+        conn.shut(4401, 'Signed out')
+      } else {
+        const calling = (async () => instance[route.handlerName]!(input, conn))()
+        this.track(calling)
+        conn.handle(handlersOf(kind, await calling))
       }
+      if (this.#ending) throw this.#leaving()
+      if (conn.ended) throw this.#gone()
       const env = c.env as { [UPGRADE]?: Upgrade } | undefined
       const answer = await (env?.[UPGRADE] ?? this.#upgrade)?.(c, conn)
       if (!answer) {
@@ -269,6 +300,8 @@ export class Hub implements SocketsHost {
             'server `websocket: await websocket(app)`. In a test use connect() of hinojs/testing, not app.request().',
         )
       }
+      // Its connection broke before the server could take it: that is no 101.
+      if (conn.ended) throw this.#gone()
       for (const [name, value] of route.headers) c.header(name, value)
       // What was given to `c.header()` goes on a response that `c` makes, and this one is the server's.
       for (const [name, value] of c.body(null).headers) answer.headers.append(name, value)
@@ -581,13 +614,14 @@ function removeFrom<T>(map: Map<string, Set<T>>, key: string, value: T): void {
 
 /**
  * A page of `http:` may be anyone's who is in between, so it opens no socket to a server that has TLS
- * itself. Behind a proxy that ends TLS the app sees `http`, and does not know better. The scheme of
- * the origin also says which port is left out of the address.
+ * itself. Behind a proxy that ends TLS the app sees `http`: see `#isDowngraded`. The scheme of the
+ * origin also says which port is left out of the address. An origin of another scheme is an application
+ * or an extension, and none of this host's pages.
  */
 function isSameHost(origin: string, c: Context): boolean {
   try {
     const { protocol, host } = new URL(origin)
-    if (host === '') return false
+    if (host === '' || (protocol !== 'http:' && protocol !== 'https:')) return false
     if (protocol === 'http:' && new URL(c.req.url).protocol === 'https:') return false
     const own = c.req.header('host') ?? new URL(c.req.url).host
     return new URL(`${protocol}//${own}`).host === host

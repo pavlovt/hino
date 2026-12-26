@@ -90,8 +90,8 @@ export class UserService extends Repository('users') {
   `transaction()` inside another, or Drizzle's own `tx.transaction()`. One that you open in SQL
   (`savepoint a`) is unknown to the outbox, and its messages stay when it is rolled back.
 - **Run savepoints one after the other.** They share one connection, and when one of several that run at
-  once is rolled back, PostgreSQL may undo the work of another. With messages in the outbox such a
-  transaction fails, and so does one that ends while a `transaction()` in it still runs.
+  once is rolled back, PostgreSQL may undo the work of another. Such a transaction fails, and so does
+  one that ends while a `transaction()` in it still runs.
 - **The payload is checked as the consumer will see it**, after JSON: `z.date()` for a `Date` fails
   here, and `z.coerce.date()` works. As in a [queue](queues.md#payloads), a payload is a JSON value.
 - **`delay`** counts from the sending, not from the commit.
@@ -188,23 +188,25 @@ as it is now; or let it carry a version, and refuse an older one than the row ha
 ## When a message cannot be sent
 
 It stays, and is tried again: after about a second, then twice as long each time, up to a minute. It
-is never given up, because only you can know whether it may be dropped. One that always fails does not
+is not given up unless you [say after how many attempts](#giving-up), because only you can know whether it
+may be dropped. One that always fails does not
 hold up the others: of the 100 that are on their way for each kind, messages that were tried before get
 up to half of the free places, and new ones the rest.
 
-Two warnings in the log say so. They have the error's name, message, code and stack, and never the
-payload. Alert on the second one:
+Two warnings in the log say so, and an error when a message is given up. They have the error's name,
+message, code and stack, and never the payload. Alert on the last two:
 
 | Line | When |
 |---|---|
 | `Outbox: a message could not be sent and will be tried again` | a send failed. It has the error, the queue and the id. Once a minute for each kind; `notLogged` counts the others |
 | `Outbox: messages are waiting to be sent` | there are messages older than a minute, whatever the reason: `waiting` and `oldestSeconds`. Once a minute, from each instance |
+| `Outbox: a message was given up. Outbox.retry() sends it again` | it failed `maxAttempts` times. It has the error, the queue and the id. Once for each message |
 
 For a dashboard, ask the table:
 
 ```sql
-select kind, name, count(*), min(created_at) as oldest, max(attempts) as attempts
-from outbox_messages group by kind, name;
+select kind, name, due_at = 'infinity' as given_up, count(*), min(created_at) as oldest, max(attempts) as attempts
+from outbox_messages group by kind, name, given_up;
 ```
 
 A message that can never be sent, such as one for a queue that Redis has under another type, is deleted by hand:
@@ -214,7 +216,46 @@ The [health endpoint](lifecycle.md) does not report any of this: to take an inst
 balancer would not send a message sooner.
 
 An `emit` that no running instance has a listener for waits too. That is so during a deployment, until
-the instances with the listener are there, and for ever when the listener was removed.
+the instances with the listener are there, and when the listener was removed, for ever or until it is
+given up.
+
+### Giving up
+
+```ts
+outbox({ database: Database, table: outboxMessages, maxAttempts: 2000 })
+```
+
+A message that has failed `maxAttempts` times stays in the table and is not sent any more. **An outage
+counts too**: while Redis is down every message fails about once in 45 seconds, 80 times in an hour and 2000
+times in a day. So take a number that outlasts the longest outage you want to sit out. An instance that has
+no listener for an `emit` counts an attempt as well.
+
+`messages({ failed: true })` has what was given up, with `failed.at` and `failed.error`. When the cause is
+gone, `retry()` sends it again with all its attempts: every message, or those with the ids you give. A
+[command](tasks.md) is a good place for it:
+
+```ts
+import { inject } from 'hinojs'
+import { Outbox } from 'hinojs/outbox'
+import { command } from 'hinojs/tasks'
+
+export const retryOutbox = command({
+  description: 'Sends the messages again that were given up',
+  options: { list: { type: 'boolean' } },
+  async run({ list }) {
+    const outbox = inject(Outbox)
+    if (list) console.table(await outbox.messages({ failed: true }))
+    else console.log(await outbox.retry())
+  },
+})
+```
+
+A task does not send by itself: a running instance finds the messages within five seconds. The table needs no
+migration for this. A message that was given up has `infinity` as its `due_at`, and the error in its
+`options`. Read `due_at` in SQL: Drizzle makes an `Invalid Date` of `infinity`.
+
+`messages()` without an argument has the ones that were given up too, for they were not sent. To count what
+waits, use `messages({ failed: false })`.
 
 ## Shutdown
 

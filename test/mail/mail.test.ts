@@ -285,6 +285,8 @@ describe('what a mail is made of', () => {
     ['attachments that are not a list', { attachments: 'x' }],
     ['an attachment that is null', { attachments: [null] }],
     ['a bad sender', { from: 'a@b\r\n' }],
+    ['a key that no storage takes', { attachments: [{ filename: 'a', key: '../passwd' }] }],
+    ['a key that is no string', { attachments: [{ filename: 'a', key: 5 }] }],
   ]
   it.each(bad)('refuses %s, without repeating it', (_, part) => {
     let error: Error | undefined
@@ -296,6 +298,25 @@ describe('what a mail is made of', () => {
     expect(error).toBeInstanceOf(TypeError)
     expect(error!.message).toMatch(/^hino: mail: /)
     expect(error!.message).not.toMatch(/eve|passwd|@example/)
+  })
+
+  it('takes what turns the direction of a text out of a filename, and leaves an honest name', async () => {
+    const smtpd = await server()
+    const honest = 'חשבונית\u200F (1).pdf'
+    const mail = prepare(
+      {
+        ...hello,
+        attachments: [
+          { filename: 'invoice\u202Efdp.exe', content: 'x' },
+          { filename: honest, content: 'x' },
+        ],
+      },
+      from,
+    )
+    expect(mail.attachments!.map((file) => file.filename)).toEqual(['invoice_fdp.exe', honest])
+    await local(smtpd.port).send(mail as never)
+    expect(smtpd.received[0]!.data).not.toContain('%E2%80%AE')
+    expect(smtpd.received[0]!.data).toContain('invoice_fdp.exe')
   })
 
   it('takes only what a mail is made of', () => {
@@ -399,6 +420,47 @@ describe('several recipients', () => {
     expect(asked).toHaveLength(1)
   })
 
+  it.each([
+    ['for a moment', 2],
+    ['for good', Infinity],
+  ])('gives nobody a second copy when the queue takes no job %s', { timeout: 20_000 }, async (_, times) => {
+    let greylisted = true
+    const smtpd = await server((command) => {
+      if (!command.includes('<bob@') || !greylisted) return undefined
+      greylisted = false
+      return '451 later'
+    })
+    const { adapter, asked } = hurried()
+    const add = adapter.add
+    let failures = times
+    adapter.add = (queue, payload, options) =>
+      (payload as { envelope?: unknown }).envelope && failures-- > 0
+        ? Promise.reject(new Error('READONLY ann@example.com'))
+        : add(queue, payload, options)
+    const { mailer, logger } = await app(local(smtpd.port), adapter)
+    const { messageId } = await mailer.send({ ...hello, to: ['ann@example.com', 'bob@example.com'] })
+    await adapter.idle()
+    const ann = smtpd.received.filter((one) => one.to.some((to) => to.includes('<ann@')))
+    expect(ann).toHaveLength(1)
+    if (times === 2) {
+      expect(adapter.failed).toEqual([])
+      expect(asked[1]!.payload.envelope).toEqual(['bob@example.com'])
+      expect(smtpd.received.at(-1)!.to).toEqual(['RCPT TO:<bob@example.com>'])
+    } else {
+      expect(adapter.failed).toHaveLength(1)
+      expect(adapter.failed[0]).toMatchObject({ attempt: 1, error: { cause: { code: 'EQUEUE' } } })
+      const missing = { messageId, rejected: 1 }
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('not queued again'), missing)
+      const error = adapter.failed[0]!.error as Error
+      const said = [
+        error.message,
+        (error.cause as Error).stack,
+        ((error.cause as Error).cause as Error).stack,
+      ]
+      expect(JSON.stringify([said, logger.error.mock.calls])).not.toContain('ann@')
+    }
+  })
+
   it('refuses an envelope that is not a part of to', async () => {
     const transport = memoryMail()
     const { adapter } = await app(transport)
@@ -407,6 +469,20 @@ describe('several recipients', () => {
     await adapter.idle()
     expect(transport.sent).toEqual([])
     expect(adapter.failed[0]!.attempt).toBe(1)
+  })
+})
+
+describe('a url with a "%" that is not encoded', () => {
+  it.each(['smtps://user:50%off@h.example', 'smtps://us%er:x@h.example'])('%s says what to write', (url) => {
+    let error: Error | undefined
+    try {
+      smtp({ url })
+    } catch (thrown) {
+      error = thrown as Error
+    }
+    expect(error!.message).toContain('Write it as "%25"')
+    expect(error!.message).not.toContain('off')
+    expect(() => smtp({ url: 'smtps://user:50%25off@h.example' })).not.toThrow()
   })
 })
 
@@ -436,6 +512,11 @@ describe('what a failure says', () => {
     expect(await failure(later.port)).toMatchObject({ permanent: false, responseCode: 451 })
     const never = await server((c) => (c.startsWith('RCPT') ? '550 no' : undefined))
     expect(await failure(never.port)).toMatchObject({ permanent: true })
+  })
+
+  it('is final for a message that is too large for the server', async () => {
+    const smtpd = await server((c) => (c === 'END' ? '552 too large' : undefined))
+    expect(await failure(smtpd.port)).toMatchObject({ code: 'EMESSAGE', responseCode: 552, permanent: true })
   })
 
   it('keeps the class and the place of a bug in a transport, and not its words', async () => {
@@ -494,6 +575,26 @@ describe('replyTo', () => {
     await adapter.idle()
     expect(transport.sent).toEqual([])
     expect(adapter.failed[0]!.attempt).toBe(3)
+  })
+})
+
+describe('attachments from storage of which one cannot be asked for', () => {
+  it('cancels the others, which may hold a connection', async () => {
+    let cancelled = 0
+    const files = memoryStorage()
+    files.get = async (key) => {
+      if (key === 'broken') throw new Error('store down')
+      await new Promise((done) => setTimeout(done, 20))
+      return { size: 1, contentType: 'a/b', stream: new ReadableStream({ cancel: () => void cancelled++ }) }
+    }
+    const made = await createApp({
+      logger: false,
+      plugins: [queues(), mail({ transport: memoryMail(), from }), storage({ adapter: files })],
+    })
+    closing.push(() => made.close())
+    const attachments = ['a', 'broken', 'b'].map((key) => ({ filename: key, key }))
+    await expect(made.get(Mailer).sendNow({ ...hello, attachments })).rejects.toMatchObject({ code: 'Error' })
+    expect(cancelled).toBe(2)
   })
 })
 

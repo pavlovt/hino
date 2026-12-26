@@ -56,7 +56,7 @@ describe.skipIf(!url)('more than one instance, over Redis', () => {
     }
     const a = await instance('a')
     const b = await instance('b')
-    const due = new Date('2026-01-01T03:00:00.000Z')
+    const due = new Date()
     a.tick(due)
     b.tick(due)
     await a.app.close() // waits for the lock's answer and the run

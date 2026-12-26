@@ -793,14 +793,6 @@ describe('events', () => {
       ['warn', 'order.placed'],
       ['warn', 'tick'],
     ])
-    // So savepoints that are mixed up are no matter of the outbox.
-    await writer.shop.transaction(async () => {
-      await writer.box.emit(Tick)
-      await Promise.allSettled([
-        writer.shop.transaction(async () => {}),
-        writer.shop.transaction(() => Promise.reject(new Error('no'))),
-      ])
-    })
     writer.app.get(EventBus).on(Placed, () => {})
     await writer.shop.transaction(() => writer.box.emit(Placed, { sku: 'tea' }))
 

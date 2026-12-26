@@ -93,7 +93,8 @@ not typed: pass a `FormData`, with the fields that the handler needs first in fr
 `body` may also be a `FormData` or a `URLSearchParams` that you filled in yourself, on any
 route; it is sent as it is. `cookies` are sent as a `Cookie` header. A browser ignores that header and sends its
 own cookies, so in a browser leave the part out when its schema allows it, or pass the
-values only to satisfy the type.
+values only to satisfy the type. A cookie that is `undefined` or `null` is left out, and those of a
+`cookie` header in `headers` are sent too, unless the call names the same one.
 
 ## Results
 

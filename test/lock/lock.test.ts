@@ -188,6 +188,44 @@ describe('a lock that is lost', () => {
     expect(await first).toBe('done')
   })
 
+  test.each([
+    [1000, 1],
+    [3000, 1],
+    [30_000, 9],
+  ])('with a lifetime of %i ms is asked for again %i times when the store hangs', async (lifetime, again) => {
+    vi.useFakeTimers()
+    const extend = vi.fn(() => new Promise<boolean>(() => {}))
+    const one = await instance({ ...memoryStore(), extend })
+    const { run, started, finish } = work()
+    const first = one.run('a', run, { lifetime })
+    const { signal } = await started
+    await vi.advanceTimersByTimeAsync(lifetime - 1)
+    expect(signal.aborted).toBe(false)
+    expect(extend).toHaveBeenCalledTimes(1 + again)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(signal.aborted).toBe(true)
+    finish()
+    await expect(first).rejects.toThrow(LockLostError)
+    await vi.advanceTimersByTimeAsync(lifetime)
+    expect(extend).toHaveBeenCalledTimes(1 + again)
+  })
+
+  test('is not lost for one extension that got no answer, also with a short lifetime', async () => {
+    vi.useFakeTimers()
+    const store = memoryStore()
+    let asked = 0
+    const extend: LockStore['extend'] = (...args) =>
+      ++asked === 1 ? new Promise<boolean>(() => {}) : store.extend(...args)
+    const one = await instance({ ...store, extend })
+    const { run, started, finish } = work()
+    const first = one.run('a', run, { lifetime: 1000 })
+    const { signal } = await started
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(signal.aborted).toBe(false)
+    finish()
+    expect(await first).toBe('done')
+  })
+
   test('while the process stood still is noticed at the latest when the work ends', async () => {
     const store = memoryStore()
     const one = await instance(store)
@@ -228,6 +266,71 @@ describe('when the store fails', () => {
     expect(never).not.toHaveBeenCalled()
     // It may have taken the lock without saying so.
     expect(release).toHaveBeenCalledTimes(2)
+  })
+
+  test('to say who has the lock, the work does not run', async () => {
+    const never = vi.fn()
+    for (const answer of [null, false, Number.NaN, 'OK', {}]) {
+      const release = vi.fn(() => true)
+      const one = await instance({ ...memoryStore(), acquire: () => answer as never, release })
+      await expect(one.run('a', never), String(answer)).rejects.toThrow(LockUnavailableError)
+      expect(release).toHaveBeenCalledTimes(1)
+    }
+    // Lua's false, as clients and wrappers may hand it on.
+    for (const answer of [false, undefined, '', 0, 'OK', []]) {
+      const one = await instance(redisStore({ eval: async () => answer }))
+      await expect(one.run('a', never), String(answer)).rejects.toThrow(LockUnavailableError)
+    }
+    expect(never).not.toHaveBeenCalled()
+  })
+
+  test('to say it in a number that can be compared, the work does not run; a whole number may come as text', async () => {
+    const never = vi.fn()
+    for (const answer of ['12 ', '-1', '1.5', '', 2n ** 53n, String(2n ** 53n)]) {
+      const one = await instance({ ...memoryStore(), acquire: () => answer as never })
+      await expect(one.run('a', never), String(answer)).rejects.toThrow(LockUnavailableError)
+    }
+    expect(never).not.toHaveBeenCalled()
+    // As a `bigint` of Postgres arrives.
+    for (const answer of ['42', 42n, 42]) {
+      const one = await instance({
+        ...memoryStore(),
+        acquire: async () => answer as never,
+        release: () => true,
+      })
+      expect(await one.run('a', ({ fence }) => fence)).toBe(42)
+    }
+  })
+
+  test('to answer three times in a row, it is left alone for a second, and no work runs meanwhile', async () => {
+    vi.useFakeTimers()
+    const store = memoryStore()
+    let hangs = true
+    const acquire = vi.fn<LockStore['acquire']>((...args) =>
+      hangs ? new Promise<number>(() => {}) : store.acquire(...args),
+    )
+    const one = await instance({ ...store, acquire })
+    const ran = vi.fn()
+    const refused = async () =>
+      expect(await one.run('a', ran).catch((error) => error)).toBeInstanceOf(LockUnavailableError)
+    const slow = [refused(), refused(), refused()]
+    await vi.advanceTimersByTimeAsync(1000)
+    await Promise.all(slow)
+    // No timer runs here: who waited for the store would hang.
+    for (let i = 0; i < 5; i++) await refused()
+    expect(acquire).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(1000)
+    const probe = refused()
+    await refused()
+    expect(acquire).toHaveBeenCalledTimes(4)
+    await vi.advanceTimersByTimeAsync(1000)
+    await probe
+    await refused()
+    expect(ran).not.toHaveBeenCalled()
+    hangs = false
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await one.run('a', () => 'back')).toBe('back')
+    expect(await one.run('a', () => 'and stays')).toBe('and stays')
   })
 
   test('to answer in time, the work does not run', async () => {

@@ -360,6 +360,39 @@ describe('the process', () => {
     expect(err).toContain('the process is still running')
   })
 
+  test('the console keeps no history when Node is told to keep none', async () => {
+    const tty = process.stdin.isTTY
+    process.stdin.isTTY = true
+    vi.stubEnv('NODE_REPL_HISTORY', '')
+    repl.history.length = 0
+    try {
+      const app = await createTestApp({})
+      const stop = new AbortController()
+      const running = runCommand(app, consoleCommand, [], stop.signal)
+      await vi.waitFor(() => expect(repl.context.app).toBe(app))
+      stop.abort()
+      await running
+      await app.close()
+      expect(repl.history).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+      process.stdin.isTTY = tty
+    }
+  })
+
+  test('a short name that parseArgs would refuse, or that two options have, is an error of the code', () => {
+    const run = () => {}
+    const make = (...shorts: string[]) =>
+      command({
+        options: Object.fromEntries(shorts.map((short, n) => [`o${n}`, { type: 'boolean', short }])),
+        run,
+      })
+    expect(() => make('ab')).toThrow('is one character')
+    expect(() => make('')).toThrow('is one character')
+    expect(() => make('a', 'a')).toThrow('two options with the short name -a')
+    expect(() => make('a', 'b')).not.toThrow()
+  })
+
   test('the console has app, get and the services by their names, also after .clear', async () => {
     @Injectable()
     class Mailer {}

@@ -38,12 +38,32 @@ export class SseId {
   // Private, so that no object a handler writes is one of these by its shape.
   readonly #id: string
   constructor(id: string) {
+    // It is written into the stream as it is, where a line break would begin a field of its own.
+    if (/[\r\n]/.test(id)) throw new Error('hino: the id of an event cannot have a line break in it.')
     this.#id = id
   }
   get id(): string {
     return this.#id
   }
 }
+
+/** The class of {@link ssePing}, for its type. */
+export class SsePing {
+  // Private, so that no object a handler writes is one of these by its shape.
+  readonly #ping = true
+  /** @internal */
+  static is(value: unknown): value is SsePing {
+    return typeof value === 'object' && value !== null && #ping in value
+  }
+}
+
+/**
+ * A sign of life of an `@Sse()` route: `yield ssePing`. It is a comment, for which no client
+ * fires an event and which no response schema applies to. The status and the headers go out with
+ * the first thing a handler yields, so one that has nothing to say yet yields this once it knows
+ * that it will not refuse. Yielded now and then, it keeps a proxy from closing a quiet stream.
+ */
+export const ssePing: SsePing = new SsePing()
 
 interface OpenStream {
   /** Aborts `input.signal`, which asks the handler to finish. */
@@ -146,6 +166,7 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
 
   const encode = async (value: unknown) => {
     if (value instanceof SseId) return `id: ${value.id}\n\n`
+    if (SsePing.is(value)) return ':\n\n'
     const message = value instanceof SseMessage ? value : undefined
     let data = message ? message.data : value
     if (schema) {
@@ -175,7 +196,7 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
     return type.startsWith('application/problem+json') ? response.text() : PROBLEM_500
   }
 
-  /** `writeSSE` always writes a `data:` line, which an id without an event must not have. */
+  /** `writeSSE` always writes a `data:` line, which an id without an event and a ping must not have. */
   const send = (stream: SSEStreamingApi, message: Awaited<ReturnType<typeof encode>>): Promise<unknown> =>
     typeof message === 'string' ? stream.write(message) : stream.writeSSE(message)
 
@@ -233,6 +254,15 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
     })
     // Before the stream counts as open: a header that cannot be set throws.
     for (const [header, headerValue] of headers) c.header(header, headerValue)
+    // Nobody would read the stream, and so nobody would end it. The first event was needed for the
+    // status, which is that of a GET; the handler goes no further.
+    if (c.req.method === 'HEAD') {
+      controller.abort()
+      release()
+      c.header('content-type', 'text/event-stream')
+      c.header('cache-control', 'no-cache')
+      return c.body(null)
+    }
     streams.add({ controller, stop, done })
     // The client went away: nothing can be sent any more, so there is nothing to wait for.
     const request = c.req.raw.signal
@@ -253,9 +283,10 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
         while (!first.done && !stopped) {
           const step = await orStopped(iterator.next())
           if (step === STOPPED || step.done) break
-          const sent = await orStopped(send(stream, await encode(step.value)))
+          const sent = await orStopped(encode(step.value).then((message) => send(stream, message)))
           if (sent === STOPPED) {
-            // The client is not reading. Closing would wait for it; this drops what is queued.
+            // The client is not reading, or the schema does not answer. Closing would wait for the
+            // client; this drops what is queued.
             stream.abort()
             break
           }

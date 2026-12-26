@@ -46,8 +46,12 @@ export interface IdempotencyStore {
   release(key: string, owner: string): void | PromiseLike<void>
 }
 
-/** How often records whose time is over are looked for. */
+/** @internal The answer is too large for what is left. The claim is still there, and a short answer fits. */
+export class NoRoomError extends Error {}
+
+/** How often records whose time is over are looked for, and how often when the store is full. */
 const SWEEP_EVERY = 10_000
+const SWEEP_FULL = 1_000
 /** What a record takes besides its response, roughly. */
 const RECORD_SIZE = 500
 
@@ -56,7 +60,7 @@ const RECORD_SIZE = 500
  * test of two apps shares. Two processes do not share it, and a process that ends forgets its
  * keys: use `redisStore`. It holds about `maxSize` bytes, 64 MiB by default. When it
  * is full it takes no new key, and those requests are refused: to forget one would let its
- * request run again.
+ * request run again. An answer that does not fit is not kept, and its repeats are refused.
  */
 export function memoryStore(options: { maxSize?: number } = {}): IdempotencyStore {
   const { maxSize = 64 * 1024 * 1024 } = options
@@ -69,7 +73,7 @@ export function memoryStore(options: { maxSize?: number } = {}): IdempotencyStor
   }
   const entries = new Map<string, Entry>()
   let used = 0
-  let sweepAt = 0
+  let sweptAt = Number.NEGATIVE_INFINITY
   const sizeOf = (entry: Entry) => RECORD_SIZE + (entry.response?.length ?? 0)
   const remove = (key: string) => {
     const entry = entries.get(key)
@@ -87,25 +91,34 @@ export function memoryStore(options: { maxSize?: number } = {}): IdempotencyStor
     remove(key)
     return undefined
   }
+  const sweep = (every: number) => {
+    const now = Date.now()
+    if (now < sweptAt + every) return
+    for (const [name, entry] of entries) if (entry.end <= now) remove(name)
+    sweptAt = now
+  }
   return {
     claim(key, owner, request, lifetime) {
-      const now = Date.now()
-      if (now >= sweepAt) {
-        for (const [name, entry] of entries) if (entry.end <= now) remove(name)
-        sweepAt = now + SWEEP_EVERY
-      }
+      sweep(SWEEP_EVERY)
       const entry = find(key)
       if (entry && (entry.owner !== owner || entry.response !== undefined)) return entry
+      if (used >= maxSize) sweep(SWEEP_FULL)
       if (used >= maxSize) {
         throw new Error('The idempotency store in memory is full. Raise `maxSize`, or use redisStore')
       }
-      put(key, { owner, request, end: now + lifetime })
+      put(key, { owner, request, end: Date.now() + lifetime })
       return undefined
     },
     keep(key, owner, { request, response }, lifetime) {
       const entry = find(key)
       if (entry && entry.owner !== owner) return false
-      put(key, { owner, request, response, end: Date.now() + lifetime })
+      const next = { owner, request, response, end: Date.now() + lifetime }
+      // A short one, that says only how the request ended, is always taken: there is one for a claim.
+      const fits = () =>
+        response.length <= RECORD_SIZE || used - (entry ? sizeOf(entry) : 0) + sizeOf(next) <= maxSize
+      if (!fits()) sweep(SWEEP_FULL)
+      if (!fits()) throw new NoRoomError('The idempotency store in memory has no room for the response')
+      put(key, next)
       return true
     },
     release(key, owner) {

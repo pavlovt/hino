@@ -41,6 +41,10 @@ const app = await createApp({
 })
 ```
 
+The second argument of a consumer, `JobContext`, is what the queue knows about the job: `id`, `queue`,
+`attempt` (1 for the first try) and `attempts` (how many there are in all). There is no need to count
+them yourself.
+
 ## Payloads
 
 `createQueue(name, schema, defaults)` ties a payload type to the queue name.
@@ -73,14 +77,15 @@ stores it in the same transaction: see [Outbox](outbox.md).
 | `createQueue`, `add` | `attempts` | tries before the job counts as failed; default `1` |
 | `createQueue`, `add` | `backoff` | wait before the second try, in ms; doubles each time; default `1000` |
 | `add` | `delay` | wait before the first try, in ms |
-| `add` | `id` | your own job id; adding an id that is still queued does nothing. BullMQ refuses a number (`'42'`) and a colon: write `'order-42'` |
-| `@Consume` | `concurrency` | jobs of this queue running at once in this process; default `1` |
+| `add` | `id` | your own job id; adding an id that is still queued does nothing. BullMQ refuses a number (`'42'`) and a colon, and names that it uses itself (`'active'`) break its queue, so `add` refuses them, also with the queue in memory: write `'order-42'` |
+| `@Consume` | `concurrency` | jobs of this queue running at once in this process, a whole number from 1; default `1` |
 
 ## Failures
 
 A consumer that throws fails the attempt. Hino logs it with the queue, the job id and the
-attempt, as a warning while retries remain and as an error on the last one. Throw
-`UnrecoverableJobError` when trying again cannot help:
+attempt, as a warning while retries remain and as an error on the last one. A consumer that returns
+has done its job, whatever it returns. When the job cannot be done and trying again cannot help,
+throw `UnrecoverableJobError`: it has failed at once.
 
 ```ts
 if (blocked(email.to)) throw new UnrecoverableJobError('address is blocked')
@@ -116,7 +121,8 @@ shutdown hooks run. Jobs that have not started stay in the queue.
 ### Memory
 
 The default. Jobs live in the process's memory: right for development and tests, and
-acceptable for a single process that can lose queued work on a restart.
+acceptable for a single process that can lose queued work on a restart. As with Redis, a job is
+not a part of the code that added it: not of its transaction, and not of its `AsyncLocalStorage`.
 
 ```ts
 import { memoryQueue, queues } from 'hinojs/queue'

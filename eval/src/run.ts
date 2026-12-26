@@ -25,7 +25,7 @@ export const DEFAULTS: Settings = {
   models: ['claude-sonnet-5-6', 'claude-haiku-5-5'],
   docs: 'guides',
   rounds: 3,
-  maxTokens: 16_000,
+  maxTokens: 32_000,
   effort: 'medium',
   maxPages: 12,
   maxTurns: 20,

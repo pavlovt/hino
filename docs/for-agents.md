@@ -552,6 +552,7 @@ See [WebSockets](websockets.md) and `examples/websockets`.
 | a list of recent events in the service, to send again after a reconnect | `EventLog`: `yield*` of `log.read(headers['last-event-id'], signal)` in an `@Sse()` route ([Streaming](streaming.md#resuming-after-a-lost-connection)) |
 | `typeorm-extension` factories, or `insert` helpers written for each test | `factory()`, `assertRow()` and `assertNoRow()` from `hinojs/drizzle/factory` ([Testing](testing.md#rows-for-a-test)) |
 | `@Sse()` that returns an Observable | `@Sse()` on an async generator ([Streaming](streaming.md)) |
+| a first event sent only so that the client connects, or to keep a stream open | `yield ssePing`: no client gets an event for it ([Streaming](streaming.md#a-stream-that-begins-quietly)) |
 | `@nestjs/websockets`, `@nestjs/platform-ws`, `@nestjs/platform-socket.io`, `RedisIoAdapter` | `@Socket()` and the `sockets({ caller, transport: redisTransport(redis, { channel: 'shop:sockets' }) })` plugin from `hinojs/ws` ([WebSockets](websockets.md)) |
 | `NestFactory.create(AppModule)`, `app.listen(3000)` | `createApp({ controllers })`, `listen(app, { port: 3000 })` from `hinojs/node` |
 | `helmet`, `app.enableCors()`, `compression` | Hono middleware ([Middleware](middleware.md)) |

@@ -15,8 +15,8 @@ const REASONS = new Set(
 export interface SmtpOptions {
   /**
    * `smtps://user:password@host` for TLS from the start (port 465), `smtp://user:password@host`
-   * for STARTTLS (port 587), which the server then has to offer. Encode `@` and `:` in the user
-   * and the password.
+   * for STARTTLS (port 587), which the server then has to offer. Encode `@`, `:` and `%` in the
+   * user and the password, as `encodeURIComponent()` does.
    */
   url: string
   /**
@@ -52,14 +52,20 @@ function read(url: string) {
     throw new Error('hino: smtp(): the url takes no path and no query.')
   }
   const secure = protocol === 'smtps:'
+  let auth: { user: string; pass: string } | undefined
+  try {
+    if (username || password)
+      auth = { user: decodeURIComponent(username), pass: decodeURIComponent(password) }
+  } catch {
+    throw new Error(
+      'hino: smtp(): the user or the password has a "%" that is not encoded. Write it as "%25".',
+    )
+  }
   return {
     host: hostname.replace(/^\[|\]$/g, ''),
     port: port ? Number(port) : secure ? 465 : 587,
     secure,
-    auth:
-      username || password
-        ? { user: decodeURIComponent(username), pass: decodeURIComponent(password) }
-        : undefined,
+    auth,
   }
 }
 

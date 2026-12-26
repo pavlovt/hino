@@ -207,15 +207,22 @@ too, AWS answers `404` for a file that is not there; without it `403`, and `get`
   with files of 200 MiB it held about 195 MiB at its peak with one upload, 260 to 310 with four
   and 450 with ten, from 80 before. A rate limit or a queue of your own keeps that in bounds.
 - A request whose connection breaks, or that the store answers with `429` or `5xx`, is sent
-  again, three times at most. A source stream is read once: the bytes of the part are what is
+  again, three times at most. An error inside a `200`, with which S3 can answer the end of a
+  multipart upload, counts as a `5xx`. A source stream is read once: the bytes of the part are what is
   sent again.
+- A store that is silent for 30 seconds, before it answers or between two pieces of a file that is
+  read, has its request given up and, but for a file that is half read, sent again. `timeout` sets
+  another number of milliseconds. How far an upload has come cannot be seen, so a request with a
+  body is given a second more for each 32 KB: a full part has about 4 minutes and 50 seconds. The
+  end of a multipart upload has the 5 minutes that `fetch` allows, since a store may take long to
+  put a large file together. How slowly you read a file does not count.
 - When the answer to the end of a multipart upload is lost, the adapter asks for the file and
   compares its size and `ETag`. If that does not settle it, `put` fails with "it is not known
   whether the file was stored": look with `get` before you send it again. A bucket that
   encrypts with a key of KMS gives other `ETag`s, so there a lost answer always ends so.
 - An upload that fails is aborted, so that no parts are left. A process that is killed cannot do
   that: give the bucket a lifecycle rule that aborts incomplete multipart uploads.
-- `get` asks the store about the file (`HEAD`), and for its content at the first read of the
+- `get` asks the store about the file (`HEAD`, or a `GET` where that is refused), and for its content at the first read of the
   stream, so that a `HEAD` request or a look at the size holds no connection. A file that is
   replaced in between fails the stream.
 - The credentials are the ones you give. They are not read from the profile or the role of the
@@ -233,7 +240,8 @@ cut to whole seconds.
 
 A download is answered as `Content-Disposition: attachment`, with `filename` as the name under
 which the browser saves it. It may be any text, such as the name of an upload: what does not fit
-in a header is encoded (RFC 6266), and control characters and slashes become `_`.
+in a header is encoded (RFC 6266), and control characters, slashes and the characters that turn the
+direction of a text, which can make `.exe` look like `.pdf`, become `_`.
 
 ```ts
 import { inject, Injectable } from 'hinojs'
@@ -343,7 +351,8 @@ const app = await createTestApp({
 An adapter is three methods, `put`, `get` and `delete`, and two that it may leave out,
 `signDownload` and `signUpload` (`StorageAdapter`). The last argument of `put` is
 `{ contentType }`. `Storage` checks the key and the options
-before it calls one. `put` stores all of the body or nothing.
+before it calls one; `diskStorage()` and `s3Storage()` check the key once more, for code that calls
+them itself. `put` stores all of the body or nothing.
 
 ## Example
 

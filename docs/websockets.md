@@ -107,10 +107,17 @@ does not apply. So `sockets()` looks at the `Origin` header, and refuses with a 
 sockets({ origins: ['https://app.example.com'] })
 ```
 
-- A server that has TLS itself refuses a page of `http:`, also of its own host. Behind a proxy that ends
-  TLS, Hino sees plain HTTP and cannot tell: there a page of `http://` with your host name, which
-  anyone on the way can make, may open a socket with the cookies of the user. Send
-  `Strict-Transport-Security`, or list the origin with `https:` in `origins`.
+- A server that has TLS itself refuses a page of `http:`, also of its own host: anyone on the way can
+  make one, and it would open a socket with the cookies of the user. Behind a proxy that ends TLS, Hino
+  sees plain HTTP. There it refuses such a page when the proxy sends `X-Forwarded-Proto: https`, or
+  `Forwarded` with `proto=https`, **and** [`trustProxy`](rate-limiting.md#the-clients-address) names that proxy. Without `trustProxy` the page
+  passes, and one warning in the log says so. For a proxy that does not send the header, list the
+  origin with `https:` in `origins`.
+- An origin that is neither `http:` nor `https:`, as that of an app in a web view
+  (`capacitor://app.example.com`), is never the same host. List it.
+- The default compares two headers of one request. It does not help an app that has no sign-in because
+  only its network reaches it: a site can point its own name at your address (DNS rebinding), and then
+  both headers have that name. Set `origins` there.
 - The list replaces the default. A function, `(origin, c) => boolean`, decides for itself; only
   `true` lets the request pass.
 - A request without `Origin` passes, for it is not from a browser. That is no gap: such a client
@@ -300,7 +307,7 @@ All of them are options of `sockets()`, for the whole app, and each instance cou
 | `maxPerCaller` | 10 for a known caller, 100 for an address | the upgrade is refused with a `429` |
 | `maxMessage` | 65536 bytes | closed with 1009, before the message is read into memory |
 | `rate` | `{ limit: 100, window: 10_000 }` for each socket; `false` for none | closed with 1008 |
-| `maxBuffered` | 1048576 bytes that wait for a client that reads slowly | the connection is cut |
+| `maxBuffered` | 1048576 bytes that wait for a client that reads slowly | the connection is cut at the next send |
 | `maxAge` | 3600000 ms; `false` for none | closed with 1000 |
 
 **`maxPerCaller`** counts by what `caller` returns: 10 is a user with ten tabs. Without `caller`, or
@@ -337,7 +344,9 @@ room.close()
   `close()` when the user signs out.
 - `headers` is asked before each attempt, so a new token is used. Only a bearer token of it can be
   sent. A call takes `params` and `query`, and no headers or cookies: a browser sends its own.
-- `on()` returns a function that removes the listener.
+- `on()` returns a function that removes the listener. An error that a listener throws is reported as
+  an uncaught one, which ends a Node process; the socket and the other listeners go on.
+- A frame that is not a message of the form above is dropped.
 - An event of yours cannot be named `error`, `open` or `close` in `send`, nor `error` in `receive`.
 - Node 22 and later have a `WebSocket`. Another one goes in the option `WebSocket`.
 
@@ -368,7 +377,8 @@ the rest.
 **Use Node 22.21, 24.9 or later.** An older one gives every request with an `Upgrade` header to the
 WebSocket server. A plain request that offers another protocol, as Java's HTTP client does with
 `Upgrade: h2c`, then gets a `400` in place of its answer, on every route of the app. `listen()` logs a
-warning there. Sockets themselves work.
+warning there. A `POST` with `Upgrade: websocket` runs the `@Get()` of its path there. Sockets
+themselves work.
 
 For [a server of your own](lifecycle.md#a-server-of-your-own):
 
@@ -379,8 +389,11 @@ import { gracefulShutdown, websocket } from 'hinojs/node'
 const server = createAdaptorServer({
   fetch: app.fetch,
   websocket: await websocket(app),
-  // The same for other protocols, which `listen()` does by itself.
-  serverOptions: { shouldUpgradeCallback: (request) => request.headers.upgrade?.toLowerCase() === 'websocket' },
+  // Other protocols and methods stay ordinary requests, which `listen()` does by itself.
+  serverOptions: {
+    shouldUpgradeCallback: (request) =>
+      request.method === 'GET' && request.headers.upgrade?.toLowerCase() === 'websocket',
+  },
 })
 server.listen(3000)
 gracefulShutdown(app, server)

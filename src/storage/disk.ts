@@ -8,7 +8,7 @@ import { close, constants, fstat, open as openNumber, read } from 'node:fs'
 import { type FileHandle, lstat, mkdir, open, rename, rm, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { checkKey, chunksOf, isContentType, type StorageAdapter } from './storage.js'
+import { checkContentType, checkKey, chunksOf, isContentType, type StorageAdapter } from './storage.js'
 
 /** What the first line begins with. Another format gets another number. */
 const MARKER = 'hino1 '
@@ -48,12 +48,12 @@ async function patiently<T>(action: () => Promise<T>): Promise<T> {
   }
 }
 
-/** `undefined` for a file that is not there. */
+/** `undefined` for a file that is not there, or that a link took the place of. */
 async function found<T>(action: () => Promise<T>): Promise<T | undefined> {
   try {
     return await patiently(action)
   } catch (error) {
-    if (codeOf(error) === 'ENOENT') return undefined
+    if (codeOf(error) === 'ENOENT' || codeOf(error) === 'ELOOP') return undefined
     throw error
   }
 }
@@ -100,6 +100,7 @@ export function diskStorage(root: string): StorageAdapter {
   return {
     async put(key, body, { contentType }) {
       const path = pathOf(key)
+      checkContentType(contentType)
       await mkdir(folder, { recursive: true })
       // No key begins with a dot, so this is no file of one.
       const temporary = join(folder, `.tmp-${randomUUID()}`)

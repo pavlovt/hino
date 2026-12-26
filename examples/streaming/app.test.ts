@@ -14,7 +14,9 @@ test('each yielded value arrives as one event', async () => {
   expect(response.headers.get('content-type')).toBe('text/event-stream')
 
   // Reading the body to its end waits for the stream to finish.
-  const events = (await response.text()).trim().split('\n\n')
+  // The first thing is the ping, a comment: a client gets no event for it.
+  const [ping, ...events] = (await response.text()).trim().split('\n\n')
+  expect(ping).toBe(':')
   expect(events.slice(0, 2)).toEqual(['data: {"word":"Hino"}', 'data: {"word":"is"}'])
   expect(events).toHaveLength(7)
 })
@@ -38,7 +40,8 @@ test('a client that stops reading stops the work', async () => {
   const response = await app.request('/drafts/1/summary', { method: 'POST' })
 
   const reader = response.body!.getReader()
-  await reader.read()
+  await reader.read() // the ping
+  await reader.read() // the first word
   await reader.cancel()
 
   await new Promise((resolve) => setTimeout(resolve, 20))

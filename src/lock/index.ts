@@ -3,7 +3,7 @@ import { inject } from '../di/inject.js'
 import { forLog } from '../error-for-log.js'
 import { ConflictException, ServiceUnavailableException } from '../http/exceptions.js'
 import { Logger } from '../logger.js'
-import { answerOf, STORE_WAIT } from '../store-call.js'
+import { answerOf, STORE_WAIT, StoreGate, StoreRestsError } from '../store-call.js'
 import { type LockStore, memoryStore } from './store.js'
 
 export { type LockStore, memoryStore, type RedisStoreClient, redisStore } from './store.js'
@@ -59,10 +59,27 @@ export interface LockOptions {
   lifetime?: number
 }
 
+/**
+ * The fencing token that a store gave. A database may hand a `bigint` on as text. One that a number
+ * cannot hold exactly could be equal to the next one, and what is no number says nothing about who
+ * has the lock: `null`, `false` and `NaN` are not `undefined` either.
+ */
+function fenceOf(answer: unknown): number | undefined {
+  if (answer === undefined) return undefined
+  if (typeof answer === 'number' && Number.isFinite(answer)) return answer
+  if (typeof answer === 'bigint' || (typeof answer === 'string' && /^\d+$/.test(answer))) {
+    const fence = Number(answer)
+    if (Number.isSafeInteger(fence)) return fence
+  }
+  throw new Error('The store answered without a fencing token that is a number')
+}
+
 /** The longest time of a timer. Node runs a longer one after 1 ms. */
 const LONGEST = 2_147_483_647
 /** The time between two attempts to take a lock that another has: it doubles, up to the second. */
 const RETRY = [25, 250] as const
+/** The longest time between two attempts to extend a lock, after one that failed. */
+const EXTEND_AGAIN = 1_000
 
 function check(name: string, value: number, least: number): void {
   if (!Number.isInteger(value) || value < least || value > LONGEST) {
@@ -91,6 +108,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export class Locks {
   readonly #store: LockStore
   readonly #logger: Logger
+  readonly #gate = new StoreGate()
 
   constructor(store: LockStore, logger: Logger) {
     this.#store = store
@@ -139,11 +157,11 @@ export class Locks {
       const since = stopwatch()
       let fence: number | undefined
       try {
-        fence = await answerOf(this.#store.acquire(name, token, lifetime))
+        fence = fenceOf(await this.#gate.ask(() => this.#store.acquire(name, token, lifetime)))
         if (fence !== undefined && since() >= lifetime) throw new Error('The store answered too late')
       } catch (cause) {
         // The lock may have been taken all the same, or be taken once the store is back.
-        void this.#release(name, token).catch(() => {})
+        if (!(cause instanceof StoreRestsError)) void this.#release(name, token).catch(() => {})
         throw new LockUnavailableError(name, { cause })
       }
       if (fence !== undefined) return { fence, since }
@@ -192,18 +210,19 @@ export class Locks {
       try {
         const extended = await answerOf(
           this.#store.extend(name, token, lifetime),
-          Math.min(STORE_WAIT, lifetime / 3),
+          Math.min(STORE_WAIT, lifetime / 3, Math.max(1, lifetime - since())),
         )
         if (over()) return
         if (!extended || since() >= lifetime) return lose()
         failure = undefined
         since = asked
         watch()
+        extending = setTimeout(extend, lifetime / 3)
       } catch (error) {
-        // Tried again while there is time.
         failure = error
+        // Again while there is time, and sooner: another third later it may be over.
+        if (!over()) extending = setTimeout(extend, Math.min(EXTEND_AGAIN, lifetime / 10))
       }
-      if (!over()) extending = setTimeout(extend, lifetime / 3)
     }
     watch()
     extending = setTimeout(extend, lifetime / 3)

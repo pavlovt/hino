@@ -250,7 +250,11 @@ with small answers. Therefore:
 not run. Known keys still get their answers. An answer that no longer fits is sent and not kept: the log
 has an error, and a repeat is a `409`. What else uses this Redis, such as queues and locks, cannot
 write either, so give it an alarm on its memory. **When the memory store is full**, at 64 MiB, it is the
-same: `503` for new keys, until old ones are over.
+same: `503` for new keys, until old ones are over. An answer that does not fit into what is left is
+sent and not kept; its repeats are a `409` that says so, and the answers that are kept stay.
+
+**When the store hangs**, a request with a key gets its `503` after a second. After three in a row the
+store is not asked for a second, and the `503` comes at once; then one request at a time tries it.
 
 ## What it does not promise
 
