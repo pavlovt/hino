@@ -4,8 +4,11 @@ import { decode, verify, verifyWithJwks } from 'hono/jwt'
 import type { JWTPayload } from 'hono/utils/jwt/types'
 import type { Plugin } from '../app.js'
 import { inject } from '../di/inject.js'
+import { forLog } from '../error-for-log.js'
+import { ServiceUnavailableException } from '../http/exceptions.js'
+import { alreadyLogged } from '../http/logged.js'
 import { Logger } from '../logger.js'
-import { type Authenticator, auth } from './index.js'
+import { type AuthOptions, auth, type SelectiveAuthenticator } from './index.js'
 
 type Key = Parameters<typeof verify>[1]
 type AlgOrOptions = Parameters<typeof verify>[2]
@@ -19,9 +22,15 @@ type AsymmetricAlgorithm = JwksVerifyOptions['allowedAlgorithms'][number]
 export interface JwksOptions {
   /**
    * Where the keys are published, such as `https://issuer.example/.well-known/jwks.json`.
-   * A function runs once at boot in an injection context.
+   * It has to be `https:`, except on this machine: whoever can change the answer signs in as
+   * anybody. A function runs once at boot in an injection context.
    */
   url?: string | (() => string)
+  /**
+   * Take a `url` with `http:` from another machine, for a provider inside your own network that
+   * has no certificate. The boot logs a warning with its host.
+   */
+  allowHttp?: boolean
   /** Keys that are known already, beside those of `url` or in their place. */
   keys?: Jwk[]
   /** The algorithms a token may be signed with: `['RS256']`. A token of another one is refused. */
@@ -40,12 +49,13 @@ export interface JwksOptions {
   fetch?: (url: string, init: RequestInit) => Promise<Response>
 }
 
-interface JwtAuthCommon<T> {
+interface JwtCommon {
   cookie?: string
-  /** The other checks of Hono's `verify()`: `iss`, `aud`, `typ` and the rest. */
+  /**
+   * The other checks of Hono's `verify()`: `iss`, `aud`, `typ` and the rest. `iat` and `nbf` may be 30
+   * seconds ahead of this clock; `exp` is exact.
+   */
   verify?: Checks
-  /** Which roles a caller has, for `RolesGuard` and `@Roles()`: `roles: (claims) => [claims.role]`. */
-  roles?: (claims: T) => readonly string[]
 }
 
 interface WithSecret {
@@ -71,29 +81,132 @@ interface WithJwks {
 }
 
 /** One key and its algorithm, or a set of published keys. */
-export type JwtAuthOptions<T> = JwtAuthCommon<T> & (WithSecret | WithJwks)
+export type JwtOptions = JwtCommon & (WithSecret | WithJwks)
+
+/** {@link JwtOptions}, with the `roles` and `permissions` of `auth()`: `roles: (claims) => [claims.role]`. */
+export type JwtAuthOptions<T> = JwtOptions & Pick<AuthOptions<T>, 'roles' | 'permissions'>
+
+/** What a key says of itself, which the type of Hono's key leaves out. */
+interface KeyParts {
+  kty?: string
+  crv?: string
+  alg?: string
+  use?: string
+  key_ops?: string[]
+}
+
+/** The algorithms of a public key, each with the kind of key and the curve it needs. */
+const KINDS: Record<AsymmetricAlgorithm, readonly [kty: string, crv?: string]> = {
+  RS256: ['RSA'],
+  RS384: ['RSA'],
+  RS512: ['RSA'],
+  PS256: ['RSA'],
+  PS384: ['RSA'],
+  PS512: ['RSA'],
+  ES256: ['EC', 'P-256'],
+  ES384: ['EC', 'P-384'],
+  ES512: ['EC', 'P-521'],
+  EdDSA: ['OKP', 'Ed25519'],
+}
+
+/**
+ * Whether a key is one to check signatures of the algorithm with. A provider also publishes keys
+ * for encryption, and keys of other kinds: a token that names one of those is a wrong token, and
+ * the key would be an error in Hono, not a refusal.
+ */
+function fits(key: KeyParts, alg: AsymmetricAlgorithm): boolean {
+  const [kty, crv] = KINDS[alg]
+  return (
+    key.kty === kty &&
+    (crv === undefined || key.crv === crv) &&
+    (key.alg === undefined || key.alg === alg) &&
+    (key.use === undefined || key.use === 'sig') &&
+    (!Array.isArray(key.key_ops) || key.key_ops.includes('verify'))
+  )
+}
+
+const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+function checkUrl(url: string, allowHttp: boolean, logger: Logger): void {
+  const parsed = URL.canParse(url) ? new URL(url) : undefined
+  if (parsed?.protocol === 'https:') return
+  if (parsed?.protocol === 'http:') {
+    if (LOCAL.has(parsed.hostname)) return
+    if (allowHttp) {
+      logger.warn(
+        `jwtAuth: the keys come from ${parsed.host} over http. Whoever can change them on their way signs ` +
+          'in as anybody.',
+      )
+      return
+    }
+  }
+  throw new Error(
+    `hino: jwtAuth({ jwks }) needs a \`url\` that begins with https://, and got ${JSON.stringify(url)}. ` +
+      'Whoever can change the keys on their way signs in as anybody. http:// is for localhost, and for ' +
+      'another machine with `allowHttp: true`.',
+  )
+}
+
+/** Seconds that the clock of whoever signed a token may be ahead of this one, for `iat` and `nbf`. */
+const LEEWAY = 30
+
+/** Hono's checks of `iat` and `nbf` have no leeway, so they are made here, once the signature is right. */
+function hasBegun(payload: object, checks: Checks | undefined): boolean {
+  const latest = Date.now() / 1000 + LEEWAY
+  return (['iat', 'nbf'] as const).every((name) => {
+    const value = (payload as Record<string, unknown>)[name]
+    if (checks?.[name] === false || value === undefined) return true
+    return typeof value === 'number' && Number.isFinite(value) && value <= latest
+  })
+}
+
+/** Milliseconds without another fetch after one that failed, while there are no keys at all. */
+const PAUSE = 1_000
+
+/** Not a 401: the token may be right. In the log already. */
+const away = () =>
+  alreadyLogged(
+    new ServiceUnavailableException('Sign-in is not available at the moment', {
+      headers: { 'retry-after': '1' },
+    }),
+  )
 
 /** The keys of a JWKS URL, kept for a while and fetched again when they are old or lack a `kid`. */
 function keySet(options: JwksOptions, logger: Logger) {
   const url = typeof options.url === 'function' ? options.url() : options.url
   const { cacheFor = 10 * 60_000, cooldown = 30_000, timeout = 5_000 } = options
+  if (url !== undefined) checkUrl(url, options.allowHttp === true, logger)
   const get = options.fetch ?? ((input: string, init: RequestInit) => fetch(input, init))
   let fetched: Jwk[] | undefined
   let fetchedAt = Number.NEGATIVE_INFINITY
   let loading: Promise<void> | undefined
+  let failedAt: number | undefined
 
   const load = (): Promise<void> => {
     loading ??= (async () => {
       try {
-        const response = await get(url!, { signal: AbortSignal.timeout(timeout) })
+        // A redirect could lead to http.
+        const response = await get(url!, { signal: AbortSignal.timeout(timeout), redirect: 'error' })
         if (!response.ok) throw new Error(`the answer was ${response.status}`)
         const body = (await response.json()) as { keys?: unknown }
         if (!Array.isArray(body?.keys)) throw new Error('the answer has no list of `keys`')
-        fetched = body.keys as Jwk[]
+        fetched = body.keys.filter((key): key is Jwk => typeof key === 'object' && key !== null)
+        failedAt = undefined
       } catch (error) {
         // Keys that were good a while ago are better than no sign-in at all.
-        if (!fetched) throw new Error(`hino: jwtAuth() could not get the keys from ${url}`, { cause: error })
-        logger.warn('The JWKS could not be fetched; the keys it had are still used', { url, error })
+        if (!fetched) {
+          // Once for each fetch: the requests in the pause are answered without a line of their own.
+          failedAt = Date.now()
+          logger.error('The JWKS could not be fetched, and there are no keys yet: nobody can sign in', {
+            url,
+            error: forLog(error),
+          })
+          throw away()
+        }
+        logger.warn('The JWKS could not be fetched; the keys it had are still used', {
+          url,
+          error: forLog(error),
+        })
       } finally {
         fetchedAt = Date.now()
         loading = undefined
@@ -102,73 +215,134 @@ function keySet(options: JwksOptions, logger: Logger) {
     return loading
   }
 
-  return async (kid: string | undefined): Promise<Jwk[]> => {
+  return async (kid: string, alg: AsymmetricAlgorithm): Promise<Jwk[]> => {
+    const fitting = (keys: readonly Jwk[] = []) =>
+      keys.filter((key) => key.kid === kid && fits(key as KeyParts, alg))
+    // A key that the application has already needs no provider.
+    const given = fitting(options.keys)
+    if (given.length > 0) return given
     if (url !== undefined) {
-      const age = Date.now() - fetchedAt
-      const known =
-        kid !== undefined && [...(options.keys ?? []), ...(fetched ?? [])].some((key) => key.kid === kid)
-      if (!fetched || age > cacheFor || (!known && age > cooldown)) await load()
+      const now = Date.now()
+      const age = now - fetchedAt
+      // A provider that is away is not asked again for each request.
+      if (!fetched && failedAt !== undefined && now - failedAt < Math.min(cooldown, PAUSE)) throw away()
+      if (!fetched || age > cacheFor || (!fetched.some((key) => key.kid === kid) && age > cooldown))
+        await load()
     }
-    return [...(options.keys ?? []), ...(fetched ?? [])]
+    return fitting(fetched)
   }
 }
 
 /** Hono's errors about the `alg` option and not about a token. */
 const CONFIGURATION = new Set(['JwtAlgorithmNotImplemented', 'JwtAlgorithmRequired'])
 
-/**
- * An authenticator for JSON Web Tokens, over `verify()` of `hono/jwt`. The caller is the
- * token's payload. It reads tokens and issues none: sign them with `sign()` of `hono/jwt` in
- * your own login route.
- *
- * `createApp({ plugins: [jwtAuth<Claims>({ secret, alg: 'HS256' })], guards: [SignedIn] })`
- */
-export function jwtAuth<T = JWTPayload>(options: JwtAuthOptions<T>): Plugin {
-  const { secret, alg, cookie, jwks } = options
+/** What is wrong with the options, said when they are given and not with the first token. */
+function checkOptions({ secret, alg, jwks, verify: checks }: JwtOptions): void {
   if (jwks ? secret !== undefined || alg !== undefined : secret === undefined || alg === undefined) {
     throw new Error('hino: jwtAuth() takes `secret` and `alg`, or `jwks`: one way to find the key.')
   }
   if (jwks && jwks.url === undefined && !jwks.keys?.length) {
     throw new Error('hino: jwtAuth({ jwks }) needs a `url`, or `keys`.')
   }
-  const authenticator = (): Authenticator<T> => {
-    const key = typeof secret === 'function' ? secret() : secret
-    const keysFor = jwks ? keySet(jwks, inject(Logger)) : undefined
-    return {
-      challenge: 'Bearer',
-      async authenticate(c: Context) {
-        const header = c.req.header('authorization')?.match(/^Bearer +(\S+)$/i)?.[1]
-        const token = header ?? (cookie ? getCookie(c, cookie) : undefined)
-        if (!token) return null
-        try {
-          // `verify()` reads the claims before it checks the signature, and takes for granted
-          // that they are an object: a token whose payload is `null` would be a fault of ours.
-          const { payload } = decode(token) as { payload: unknown }
-          if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return null
-          if (keysFor && jwks) {
-            const { header } = decode(token) as { header: { kid?: unknown } }
-            const keys = await keysFor(typeof header.kid === 'string' ? header.kid : undefined)
-            return (await verifyWithJwks(token, {
-              keys,
-              allowedAlgorithms: jwks.algorithms,
-              ...(options.verify ? { verification: options.verify } : {}),
-            })) as T
-          }
-          return (await verify(token, key as Key, { ...options.verify, alg: alg as Algorithm })) as T
-        } catch (error) {
-          // What Hono says about the token (malformed, expired, another algorithm, a wrong
-          // signature) means there is no caller. Anything else is a fault, and is not hidden:
-          // so is an algorithm that Hono does not have, which no token can be blamed for.
-          if (error instanceof Error && error.name.startsWith('Jwt') && !CONFIGURATION.has(error.name)) {
-            return null
-          }
-          throw error
-        }
-      },
+  if (jwks && !(jwks.algorithms?.length > 0 && jwks.algorithms.every((name) => Object.hasOwn(KINDS, name)))) {
+    throw new Error(
+      `hino: jwtAuth({ jwks }) needs \`algorithms\`: one or more of ${Object.keys(KINDS).join(', ')}.`,
+    )
+  }
+  // Hono leaves out a check whose value is empty, as that of a missing variable is.
+  for (const name of ['iss', 'aud'] as const) {
+    if (checks && name in checks && !checks[name]) {
+      throw new Error(
+        `hino: jwtAuth({ verify }) has \`${name}\` without a value, so it would not be checked.`,
+      )
     }
   }
+}
+
+/**
+ * An authenticator for JSON Web Tokens, over `verify()` of `hono/jwt`, for {@link firstOf} and
+ * `auth()`. Most applications want {@link jwtAuth}, the plugin with it. Call it in the
+ * `authenticator` function, which runs at boot in an injection context.
+ */
+export function jwtAuthenticator<T = JWTPayload>(options: JwtOptions): SelectiveAuthenticator<T> {
+  checkOptions(options)
+  const { secret, alg, cookie, jwks } = options
+  const key = typeof secret === 'function' ? secret() : secret
+  const logger = jwks ? inject(Logger) : undefined
+  const keysFor = jwks && logger ? keySet(jwks, logger) : undefined
+  const unchecked = (['iss', 'aud'] as const).filter((name) => !options.verify?.[name])
+  if (jwks && unchecked.length > 0) {
+    logger?.warn(
+      `jwtAuth: \`verify\` has no ${unchecked.map((name) => `\`${name}\``).join(' and no ')}. A token that ` +
+        'the provider signed for another application may be taken here.',
+    )
+  }
+  // Hono's own checks of these two are off: see `hasBegun`.
+  const checks: Checks = { ...options.verify, iat: false, nbf: false }
+  const begun = (payload: object) => (hasBegun(payload, options.verify) ? (payload as T) : null)
+  const cookieOf = (c: Context) => (cookie ? getCookie(c, cookie) || undefined : undefined)
+  const bearerOf = (c: Context) => c.req.header('authorization')?.match(/^Bearer +(\S+)$/i)?.[1]
   return {
-    ...auth<T>({ authenticator, ...(options.roles ? { roles: options.roles } : {}) }),
+    challenge: 'Bearer',
+    // The token of a cookie is one that a browser sends by itself.
+    crossSiteSafe: (c) => bearerOf(c) !== undefined,
+    // The header before the cookie, as below. One with another kind of token, such as a session's,
+    // is not of this authenticator: a JSON Web Token has three parts.
+    has: (c) => {
+      const bearer = c.req.header('authorization')?.match(/^Bearer(?:\s+(.*))?$/i)
+      return bearer ? (bearer[1] ?? '').split('.').length === 3 : cookieOf(c) !== undefined
+    },
+    async authenticate(c: Context) {
+      const token = bearerOf(c) ?? cookieOf(c)
+      if (!token) return null
+      try {
+        // `verify()` reads the claims before it checks the signature, and takes for granted
+        // that they are an object: a token whose payload is `null` would be a fault of ours.
+        const { header, payload } = decode(token) as { header: unknown; payload: unknown }
+        if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return null
+        if (!keysFor || !jwks) {
+          return begun(await verify(token, key as Key, { ...checks, alg: alg as Algorithm }))
+        }
+        // The algorithm is one of the application's, and the key's. A token that names no key, or
+        // another algorithm, is refused before the provider is asked for anything.
+        const { kid, alg: named } = (header ?? {}) as { kid?: unknown; alg?: unknown }
+        const algorithm = jwks.algorithms.find((name) => name === named)
+        if (typeof kid !== 'string' || !algorithm) return null
+        return begun(
+          await verifyWithJwks(token, {
+            keys: await keysFor(kid, algorithm),
+            allowedAlgorithms: [algorithm],
+            verification: checks,
+          }),
+        )
+      } catch (error) {
+        // What Hono says about the token (malformed, expired, another algorithm, a wrong
+        // signature) means there is no caller. Anything else is a fault, and is not hidden:
+        // so is an algorithm that Hono does not have, which no token can be blamed for.
+        if (error instanceof Error && error.name.startsWith('Jwt') && !CONFIGURATION.has(error.name)) {
+          return null
+        }
+        throw error
+      }
+    },
+  }
+}
+
+/**
+ * The plugin for JSON Web Tokens: `auth()` with a {@link jwtAuthenticator}. The caller is the
+ * token's payload. It reads tokens and issues none: sign them with `sign()` of `hono/jwt` in
+ * your own login route.
+ *
+ * `createApp({ plugins: [jwtAuth<Claims>({ secret, alg: 'HS256' })], guards: [SignedIn] })`
+ */
+export function jwtAuth<T = JWTPayload>(options: JwtAuthOptions<T>): Plugin {
+  checkOptions(options)
+  return {
+    ...auth<T>({
+      authenticator: () => jwtAuthenticator<T>(options),
+      ...(options.roles ? { roles: options.roles } : {}),
+      ...(options.permissions ? { permissions: options.permissions } : {}),
+    }),
     name: 'auth/jwt',
   }
 }

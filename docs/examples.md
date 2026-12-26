@@ -1,6 +1,6 @@
 # Examples
 
-Hino comes with 36 small apps, one per feature, in [`examples`](../examples/README.md).
+Hino comes with 39 small apps, one per feature, in [`examples`](../examples/README.md).
 Each is complete, type-checked and tested with the package, so it matches the version it
 comes with. They are in the npm package too, in `node_modules/hinojs/examples`.
 
@@ -87,6 +87,7 @@ The other examples show one feature each.
 | --- | --- | --- | --- |
 | [guards](../examples/guards/app.ts) | A guard of your own, public routes, roles, and the signed-in user passed from the guard to the handler. | | [Guards and access rules](guards.md) |
 | [auth-jwt](../examples/auth-jwt/app.ts) | Sign-in with a JSON Web Token: `jwtAuth()` reads the token, and the guards of `hinojs/auth` decide. Its test calls a guarded route without a token. | | [Authentication](auth.md) |
+| [permissions](../examples/permissions/app.ts) | `@Permission()` in front of a route and the check of one record in its handler, both answered by one plain function, with a test that no route gives a record to a stranger. | | [Permissions](permissions.md) |
 | [better-auth](../examples/better-auth/README.md) | A small project in several files: accounts, a user's own notes and an admin area. better-auth keeps the users, passwords and sessions. | PostgreSQL with the migrations applied, and `DATABASE_URL`, `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL`. It needs two more packages, `better-auth` and `@better-auth/drizzle-adapter`. | [Sign-in with better-auth](better-auth.md) |
 
 ## Database

@@ -7,8 +7,23 @@ import { createToken } from '../di/tokens.js'
 import { type ContextKey, createContextKey } from '../http/context-key.js'
 import { ROLES_KEY } from '../http/decorators.js'
 import { UnauthorizedException } from '../http/exceptions.js'
-import type { CanActivate, ExecutionContext } from '../http/guards.js'
+import { type CanActivate, type ExecutionContext, READS_NO_ROLES } from '../http/guards.js'
 import type { RouteInfo } from '../http/router.js'
+import { PERMISSIONS, type PermissionRule } from './permissions.js'
+
+export { type CallerOf, firstOf, type SelectiveAuthenticator } from './first-of.js'
+export {
+  type CallerPermissions,
+  definePermissions,
+  type PermissionChecks,
+  type PermissionDecision,
+  type PermissionDecorator,
+  type PermissionGuard,
+  type PermissionKinds,
+  type PermissionNeed,
+  type PermissionRule,
+  type PermissionUse,
+} from './permissions.js'
 
 /** The Hono variable that holds the caller. Every key from `callerKey()` reads it. */
 const CALLER = 'caller'
@@ -28,6 +43,18 @@ export interface Authenticator<T = unknown> {
   authenticate(c: Context): T | null | undefined | Promise<T | null | undefined>
   /** The `WWW-Authenticate` header of the 401, for example `Bearer`. */
   readonly challenge?: string
+  /**
+   * Whether the request comes with credentials of this kind, right or wrong: is the header
+   * there, or the cookie. Only for {@link firstOf}, which asks it to choose.
+   */
+  has?(c: Context): boolean
+  /**
+   * `true` when the credentials of this request are in a header that a browser never adds by
+   * itself, such as `x-api-key` or `Authorization: Bearer`; not a cookie, and not Basic, which a
+   * browser remembers. Only then may another site have started a request that this authenticator
+   * answers, where a plugin checks that: `braceAuthPlugin()` with cookie sessions. Without it, no.
+   */
+  crossSiteSafe?(c: Context): boolean
 }
 
 /** The application's authenticator. `auth()` provides it, and a test replaces it with `signedInAs()`. */
@@ -87,8 +114,13 @@ export class Auth {
   async require(c: Context): Promise<unknown> {
     const caller = await this.caller(c)
     if (caller !== null) return caller
+    throw this._refusal()
+  }
+
+  /** @internal The 401 for a request without a caller. */
+  _refusal(): UnauthorizedException {
     const { challenge } = this.#authenticator
-    throw new UnauthorizedException(
+    return new UnauthorizedException(
       'Sign in first',
       challenge ? { headers: { 'www-authenticate': challenge } } : {},
     )
@@ -114,6 +146,8 @@ export class SignedIn implements CanActivate {
     return true
   }
 }
+
+READS_NO_ROLES.add(SignedIn)
 
 /**
  * A guard that checks `@Roles()`: the caller needs one of the route's roles. A route without
@@ -155,8 +189,17 @@ export interface AuthOptions<T> {
   /**
    * Which roles a caller has, for `RolesGuard` and `@Roles()`. Leave it out when the
    * application has no roles, or checks them with a guard of its own.
+   *
+   * Roles are a part of the caller, so this is the rule itself and answers at once.
    */
   roles?: (caller: T) => readonly string[]
+  /**
+   * What a caller may do, for `@Permission()` and `Access` of {@link definePermissions}. Three
+   * functions in each other: the first runs once at boot and can `inject()`; the second is asked
+   * once for a request, only when something needs a permission, and may be async; the last decides:
+   * `() => (user) => decide((need) => user.role === 'admin' || need.action === 'read')`.
+   */
+  permissions?: () => PermissionRule<T>
 }
 
 /**
@@ -170,6 +213,7 @@ export function auth<T>(options: AuthOptions<T>): Plugin {
     providers: [
       { provide: AUTHENTICATOR, useFactory: options.authenticator },
       ...(options.roles ? [{ provide: ROLES, useValue: options.roles }] : []),
+      ...(options.permissions ? [{ provide: PERMISSIONS, useFactory: options.permissions }] : []),
     ],
     setup: (app) => checkRoles(app, options.roles !== undefined),
   }
@@ -201,7 +245,7 @@ function checkRoles(app: App, hasRoles: boolean): void {
  * For a test: the override that puts a caller in the place of the authenticator, so no token
  * is signed and no database is asked. `createTestApp({ ...options, overrides: [signedInAs(ada)] })`.
  * Pass `null` for nobody, or a function of the request for a test with several callers. The
- * application's `roles` rule stays.
+ * application's `roles` and `permissions` stay.
  */
 export function signedInAs<T>(
   caller: T | null | ((c: Context) => T | null | Promise<T | null>),

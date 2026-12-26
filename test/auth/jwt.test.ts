@@ -86,6 +86,14 @@ test('no token, a forged one, an expired one and one of another algorithm are al
   )
 })
 
+test('a payload that is no object is nobody, also when it is signed', async () => {
+  const app = await build()
+  for (const payload of [null, ['ada'], 'ada', 5]) {
+    const value = await sign(payload as never, secret, 'HS256')
+    expect((await app.request('/me', bearer(value))).status).toBe(401)
+  }
+})
+
 test('the token is read from a cookie when the option names one, and the header wins', async () => {
   const app = await build({ cookie: 'session' })
   const ada = await token()
@@ -126,6 +134,28 @@ test("the other checks of Hono's verify() are passed on", async () => {
 
   expect((await app.request('/me', bearer(await token()))).status).toBe(401)
   expect((await app.request('/me', bearer(await token({ iss: 'https://shop.example' })))).status).toBe(200)
+})
+
+test('`iat` and `nbf` may be 30 seconds ahead, and `exp` is exact', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 })
+  try {
+    const now = 1_700_000_000
+    const app = await build()
+    const status = async (claims: object, on = app) =>
+      (await on.request('/me', bearer(await token({ exp: now + 60, ...claims })))).status
+    for (const name of ['iat', 'nbf']) {
+      expect(await status({ [name]: now + 30 }), name).toBe(200)
+      expect(await status({ [name]: now + 31 }), name).toBe(401)
+      for (const wrong of ['1', null, {}]) expect(await status({ [name]: wrong }), name).toBe(401)
+      // Turned off by the application, as in Hono.
+      const off = await build({ verify: { [name]: false } })
+      expect(await status({ [name]: now + 3600 }, off), name).toBe(200)
+    }
+    expect(await status({ exp: now + 1 })).toBe(200)
+    expect(await status({ exp: now })).toBe(401)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 describe('keys from a JWKS', () => {
@@ -247,7 +277,9 @@ describe('keys from a JWKS', () => {
       const logger = {
         debug() {},
         info() {},
-        warn: (message: string, fields?: LogFields) => void warnings.push([message, fields]),
+        // Not the one of the boot, about `iss` and `aud`.
+        warn: (message: string, fields?: LogFields) =>
+          void (message.startsWith('jwtAuth') || warnings.push([message, fields])),
         error() {},
       }
       const { state, fetch } = provider([pair.public])
@@ -263,11 +295,11 @@ describe('keys from a JWKS', () => {
       const cold = provider([pair.public])
       cold.state.down = true
       const none = await boot({ url, fetch: cold.fetch })
-      expect((await none.request('/me', bearer(await signed(pair.private)))).status).toBe(500)
+      expect((await none.request('/me', bearer(await signed(pair.private)))).status).toBe(503)
       // An answer that is not a key set is the same fault.
       cold.state.down = false
       cold.state.answer = { not: 'keys' }
-      expect((await none.request('/me', bearer(await signed(pair.private)))).status).toBe(500)
+      expect((await none.request('/me', bearer(await signed(pair.private)))).status).toBe(503)
     } finally {
       vi.useRealTimers()
     }
@@ -298,6 +330,220 @@ describe('keys from a JWKS', () => {
     ).toBe(200)
     expect(asked[0]).toBe(url)
     expect(state.asked).toBe(1)
+  })
+
+  test('the url has to be https, and a redirect is not followed', async () => {
+    const { fetch } = provider([])
+    for (const bad of [
+      'http://issuer.example/jwks.json',
+      'http://localhost.issuer.example/jwks.json',
+      'http://localhost@issuer.example/jwks.json',
+      'file:///etc/keys.json',
+      'data:application/json,{"keys":[]}',
+      '/.well-known/jwks.json',
+      '',
+    ]) {
+      await expect(boot({ url: bad, fetch }), bad).rejects.toThrow(/needs a `url` that begins with https/)
+      await expect(boot({ url: () => bad, fetch }), bad).rejects.toThrow(/needs a `url`/)
+    }
+    const inits: RequestInit[] = []
+    const app = await boot({
+      url: 'http://localhost:8080/jwks.json',
+      fetch: async (_url: string, init: RequestInit) => {
+        inits.push(init)
+        return Response.json({ keys: [] })
+      },
+    })
+    const pair = await keyPair('k1')
+    expect((await app.request('/me', bearer(await signed(pair.private)))).status).toBe(401)
+    expect(inits[0]!.redirect).toBe('error')
+    expect(inits[0]!.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  test('the algorithm is one of the application and of the key, and never what the token says', async () => {
+    const pair = await keyPair('k1')
+    const { alg: _alg, ...noAlg } = pair.public
+    const { state, fetch } = provider([pair.public])
+    const app = await boot({ url, fetch })
+    const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+    const claims = part({ sub: 'eve', role: 'admin', exp: inAnHour() })
+    const status = async (value: string) => (await app.request('/me', bearer(value))).status
+
+    // `none`, in the ways it is written; HS256 with the public key as the secret; no kid.
+    for (const alg of ['none', 'None', 'NONE', '', null, ['RS256'], undefined]) {
+      expect(await status(`${part({ alg, typ: 'JWT', kid: 'k1' })}.${claims}.`)).toBe(401)
+    }
+    const spki = JSON.stringify(pair.public)
+    const mac = await sign({ sub: 'eve', exp: inAnHour() }, spki, 'HS256')
+    const [, body] = mac.split('.')
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(spki),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign'],
+    )
+    const text = `${part({ alg: 'HS256', typ: 'JWT', kid: 'k1' })}.${body}`
+    const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text))
+    expect(await status(`${text}.${Buffer.from(signature).toString('base64url')}`)).toBe(401)
+    expect(await status(`${part(null)}.${claims}.AA`)).toBe(401)
+    expect(await status(`${part({ alg: 'RS256', typ: 'JWT' })}.${claims}.AA`)).toBe(401)
+    expect(await status(`${part({ alg: 'RS256', typ: 'JWT', kid: { a: 1 } })}.${claims}.AA`)).toBe(401)
+    // None of these was a reason to ask the provider.
+    expect(state.asked).toBe(0)
+
+    // A key for encryption, of another kind, and no key at all: a refusal and not a fault.
+    state.keys = [
+      { ...noAlg, use: 'enc' },
+      { ...noAlg, kid: 'k2', kty: 'EC' },
+      { ...noAlg, kid: 'k3', key_ops: ['encrypt'] },
+      { ...noAlg, kid: 'k4', alg: 'RS512' },
+      null,
+      'k1',
+    ] as never
+    for (const kid of ['k1', 'k2', 'k3', 'k4']) {
+      expect(await status(await signed({ ...pair.private, kid }))).toBe(401)
+    }
+    expect(state.asked).toBe(1)
+
+    // A key that names no algorithm, as Entra ID publishes them, is used with the application's.
+    const other = await boot({ keys: [noAlg] })
+    expect((await other.request('/me', bearer(await signed(pair.private)))).status).toBe(200)
+  })
+
+  test('a flood of made-up kids is one request, and one at a time', async () => {
+    const pair = await keyPair('k1')
+    const { state, fetch } = provider([pair.public])
+    let open = 0
+    let most = 0
+    const app = await boot({
+      url,
+      fetch: async (input: string, init: RequestInit) => {
+        most = Math.max(most, ++open)
+        await new Promise((resolve) => setImmediate(resolve))
+        open--
+        return fetch(input, init)
+      },
+    })
+    const made = await Promise.all(
+      Array.from({ length: 50 }, (_, index) => signed({ ...pair.private, kid: `made-up-${index}` })),
+    )
+    const answers = await Promise.all(made.map((value) => app.request('/me', bearer(value))))
+    expect(new Set(answers.map((answer) => answer.status))).toEqual(new Set([401]))
+    for (const value of made) await app.request('/me', bearer(value))
+    expect(state.asked).toBe(1)
+    expect(most).toBe(1)
+  })
+
+  test('a provider that is away from the start is asked once a second, not for each request', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const pair = await keyPair('k1')
+      const { state, fetch } = provider([pair.public])
+      state.down = true
+      const lines: string[] = []
+      const logger = {
+        debug() {},
+        info() {},
+        warn() {},
+        error: (message: string) => void lines.push(message),
+      }
+      const app = await boot({ url, fetch }, { logger })
+      const value = bearer(await signed(pair.private))
+      const answers = await Promise.all(Array.from({ length: 5 }, () => app.request('/me', value)))
+      answers.push(await app.request('/me', value))
+      expect(answers.map(({ status }) => status)).toEqual([503, 503, 503, 503, 503, 503])
+      expect(answers[5]!.headers.get('retry-after')).toBe('1')
+      expect(await answers[5]!.text()).not.toContain('issuer')
+      expect(state.asked).toBe(1)
+      expect(lines).toEqual(['The JWKS could not be fetched, and there are no keys yet: nobody can sign in'])
+      vi.setSystemTime(Date.now() + 1_001)
+      expect((await app.request('/me', value)).status).toBe(503)
+      expect([state.asked, lines.length]).toEqual([2, 2])
+
+      state.down = false
+      vi.setSystemTime(Date.now() + 1_001)
+      expect((await app.request('/me', value)).status).toBe(200)
+      expect(state.asked).toBe(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('without `iss` or `aud` the boot warns, and one without a value stops it', async () => {
+    const lines: string[] = []
+    const logger = { debug() {}, info() {}, warn: (message: string) => void lines.push(message), error() {} }
+    const { fetch } = provider([])
+    const verify = { iss: 'https://issuer.example', aud: 'shop' }
+    await createTestApp({
+      plugins: [jwtAuth({ jwks: { url, fetch, algorithms: ['RS256'] }, verify })],
+      logger,
+    })
+    expect(lines).toEqual([])
+    await createTestApp({ plugins: [jwtAuth({ jwks: { url, fetch, algorithms: ['RS256'] } })], logger })
+    expect(lines).toEqual([expect.stringContaining('`verify` has no `iss` and no `aud`')])
+
+    // Keys that are given are a provider's too.
+    const pair = await keyPair('k1')
+    lines.length = 0
+    await createTestApp({
+      plugins: [jwtAuth({ jwks: { keys: [pair.public], algorithms: ['RS256'] } })],
+      logger,
+    })
+    expect(lines).toEqual([expect.stringContaining('`verify` has no `iss` and no `aud`')])
+
+    const loose = jwtAuth as (options: object) => unknown
+    for (const empty of ['', undefined, null]) {
+      expect(() => loose({ secret, alg: 'HS256', verify: { aud: empty } })).toThrow(/`aud` without a value/)
+      expect(() => loose({ secret, alg: 'HS256', verify: { iss: empty } })).toThrow(/`iss` without a value/)
+    }
+  })
+
+  test('a key that was given is used without the provider, and the provider for every other', async () => {
+    const [given, published] = [await keyPair('given'), await keyPair('published')]
+    const { state, fetch } = provider([published.public])
+    state.down = true
+    const app = await boot({ url, fetch, keys: [given.public] })
+    const status = async (key: Jwk) => (await app.request('/me', bearer(await signed(key)))).status
+    expect(await status(given.private)).toBe(200)
+    expect(state.asked).toBe(0)
+    expect(await status(published.private)).toBe(503)
+    // In the pause after the failure, too.
+    expect(await status(given.private)).toBe(200)
+
+    // A given key that is not one for the algorithm does not hide the provider's of the same name.
+    const up = provider([published.public])
+    const other = await boot({
+      url,
+      fetch: up.fetch,
+      keys: [{ ...given.public, kid: 'published', use: 'enc' }],
+    })
+    expect((await other.request('/me', bearer(await signed(published.private)))).status).toBe(200)
+  })
+
+  test('`allowHttp` takes http from another machine, and nothing else', async () => {
+    const lines: string[] = []
+    const logger = { debug() {}, info() {}, warn: (message: string) => void lines.push(message), error() {} }
+    const { fetch } = provider([])
+    const more = { logger, verify: { iss: 'x', aud: 'y' } }
+    await boot({ url: 'http://keycloak.auth.svc:8080/certs?a=b', fetch, allowHttp: true }, more)
+    expect(lines).toEqual([expect.stringContaining('the keys come from keycloak.auth.svc:8080 over http')])
+    for (const bad of ['file:///etc/keys.json', 'ftp://keycloak/certs', 'keycloak:8080/certs', '']) {
+      await expect(boot({ url: bad, fetch, allowHttp: true }, more), bad).rejects.toThrow(/needs a `url`/)
+    }
+    await expect(boot({ url: 'http://keycloak/certs', fetch, allowHttp: 'no' }, more)).rejects.toThrow(
+      /needs a `url`/,
+    )
+    lines.length = 0
+    await boot({ url, fetch, allowHttp: true }, more)
+    expect(lines).toEqual([])
+  })
+
+  test('the algorithms have to be ones of a public key', () => {
+    const loose = jwtAuth as (options: object) => unknown
+    for (const algorithms of [undefined, [], ['HS256'], ['none'], ['RS256', 'HS256'], ['toString']]) {
+      expect(() => loose({ jwks: { url, algorithms } })).toThrow(/needs `algorithms`: one or more of RS256/)
+    }
   })
 
   test('one way to find the key', () => {

@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from 'hono'
+import { forLog } from '../error-for-log.js'
 import { BadRequestException, titleFor } from '../http/exceptions.js'
 import { scopeFor } from '../http/request-scope.js'
 import { isUpgraded, type Opening, type Wire } from '../http/socket.js'
+import type { LogFields } from '../logger.js'
 import type { Hub, Kind } from './hub.js'
 
 /** @internal In milliseconds. A test makes them shorter. */
@@ -349,7 +351,7 @@ export class Conn implements Opening {
       frame = JSON.stringify({ event: 'error', data: { ...problem, event } })
     } catch (failure) {
       // An extension that JSON has no word for, such as a bigint.
-      this.#log().error('An error could not be sent', this.#fields({ event, error: failure }))
+      this.#log().error('An error could not be sent', this.#fields({ event, error: forLog(failure) }))
       frame = JSON.stringify({
         event: 'error',
         data: { type: 'about:blank', title: titleFor(500), status: 500, event },
@@ -362,7 +364,9 @@ export class Conn implements Opening {
     // Not at once: this may run in the middle of a send to a room.
     const told = Promise.resolve().then(() => done(closed))
     this.#hub.track(
-      told.catch((error) => this.#log().error('The onClose of a socket failed', this.#fields({ error }))),
+      told.catch((error) =>
+        this.#log().error('The onClose of a socket failed', this.#fields({ error: forLog(error) })),
+      ),
     )
   }
 
@@ -370,7 +374,7 @@ export class Conn implements Opening {
     return this.#hub.app.logger.forRequest(this.c)
   }
 
-  #fields(more: Record<string, unknown> = {}): Record<string, unknown> {
+  #fields(more: LogFields = {}): LogFields {
     return { route: this.path, socket: this.id, ...more }
   }
 

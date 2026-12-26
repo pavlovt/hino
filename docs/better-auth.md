@@ -96,6 +96,8 @@ notes and an admin area.
 |---|---|
 | `auth` | returns the instance. A function, because it runs at boot in an injection context. May be async |
 | `roles` | which roles a session has. Default: `user.role`, split at commas. `false` for a roles guard of your own |
+| `permissions` | what a session may do, for [`@Permission()`](permissions.md) |
+| `authenticator` | more kinds of credentials beside the sessions: `(own) => firstOf(jwtAuthenticator<Claims>({ … }), own)`, see [Several kinds of credentials](auth.md#several-kinds-of-credentials). Write it before `roles` and `permissions`, which then know both callers |
 | `bodyLimit` | the largest body, in bytes, that better-auth's routes read. Default 1 MB. `false` for none |
 
 ## Why `makeAuth` is in a file of its own
@@ -322,9 +324,9 @@ The database for such a test is PGlite through `testDatabase()` of
 
 - **One OpenAPI document** for both. better-auth's `openAPI()` plugin makes a document of
   its own, at its own path.
-- **Permissions and organizations.** `@Roles()` reads `user.role`. For better-auth's access
-  control or its organization plugin, call `auth.api.userHasPermission()` in a guard of
-  yours, or give `roles` a rule that reads them.
+- **Organizations.** `@Roles()` reads `user.role`. For the roles of the organization plugin, give `roles`
+  or `permissions` a rule that reads them. The roles of better-auth's access control go behind
+  `@Permission()`: see [Permissions](permissions.md#better-auth).
 - **A typed Hino client for better-auth's routes.** better-auth has a client of its own.
 
 ## Coming from `@thallesp/nestjs-better-auth`

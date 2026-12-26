@@ -21,6 +21,12 @@ export type GuardLike = Class<CanActivate> | CanActivate | GuardFunction
  */
 export const SENDER_GUARDS = new WeakMap<GuardLike, SenderGuard>()
 
+/** @internal Hino's guards that have nothing to do with `@Roles()`, for the check of the boot. */
+export const READS_NO_ROLES = new WeakSet<GuardLike>()
+
+/** @internal The guards that a decorator of their own brings, with how it is written: for the errors of the boot. */
+export const WRITTEN_AS = new WeakMap<GuardLike, string>()
+
 /** @internal */
 export interface SenderGuard {
   readonly problems: Readonly<Record<number, string>>

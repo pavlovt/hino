@@ -78,7 +78,9 @@ send and join rooms; what it sends goes out first once the socket is open.
   and a browser does not even show that: its `WebSocket` closes with the code 1006. Look in the
   access log, or in a test.
 - **The guards run once.** What changes later, such as a sign-out or a role that is taken away,
-  does not reach an open socket by itself: see [Signing out](#signing-out).
+  does not reach an open socket by itself: see [Signing out](#signing-out). That holds for
+  `@Permission()` on the route too. `await this.access.of(socket.c)` in a message's handler asks
+  [the application's rule](permissions.md#the-rule) again each time.
 - A request that is no upgrade gets the same guards, and then a `426`. An upgrade is a `GET` with both
   `Upgrade: websocket` and `Connection: Upgrade`.
 - **The request scope ends when the upgrade is answered**, not with the socket: `onRequestEnd` runs

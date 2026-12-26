@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
+import { events, OnEvent } from '../../src/events/index.js'
 import { Controller, createApp, Injectable, inject, type LogFields, Logger, Post } from '../../src/index.js'
 import {
   Consume,
   createQueue,
   type JobContext,
+  JobFailed,
   memoryQueue,
   QueuePayloadError,
   Queues,
@@ -180,4 +182,41 @@ describe('queues', () => {
       /queue reports has two consumers/,
     )
   })
+})
+
+test("the log of a failed job is without the data of a driver's error, and the listener has it", async () => {
+  const logger = new MemoryLogger()
+  const Orders = createQueue('orders-that-fail', z.object({ n: z.number() }), { attempts: 2, backoff: 1 })
+  const thrown = Object.assign(new Error('Failed query: insert $1\nparams: hidden'), {
+    query: 'insert $1',
+    params: ['hidden'],
+  })
+  const heard: unknown[] = []
+  @Injectable()
+  class Worker {
+    @Consume(Orders)
+    work() {
+      throw thrown
+    }
+    @OnEvent(JobFailed)
+    failed(event: { error: unknown }) {
+      heard.push(event.error)
+    }
+  }
+  const adapter = memoryQueue()
+  const app = await createApp({ providers: [Worker], plugins: [events(), queues({ adapter })], logger })
+  await app.get(Queues).add(Orders, { n: 1 })
+  await adapter.idle()
+  expect(heard).toHaveLength(1)
+  await app.close()
+  expect(logger.entries.map(({ message }) => message)).toEqual([
+    'Queue job failed and will be retried',
+    'Queue job failed',
+  ])
+  for (const { fields } of logger.entries) {
+    const error = fields!.error as Error & { params?: unknown }
+    expect(error.message).toBe('Failed query: insert $1')
+    expect(error.params).toBeUndefined()
+  }
+  expect(heard[0]).toBe(thrown)
 })

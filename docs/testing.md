@@ -45,6 +45,9 @@ const app = await createTestApp({ ...options, overrides: [signedInAs({ id: 1, ro
 expect((await app.request('/audit')).status).toBe(200)
 ```
 
+Give it the app's `guards` as well, best by spreading the same `options`: a controller with `@Roles()` and no
+guard that reads them does not start, in a test either.
+
 `signedInAs(null)` is nobody, and a function of the request chooses a caller for each
 request. See [Authentication](auth.md#tests).
 

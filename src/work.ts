@@ -1,3 +1,4 @@
+import { forLog } from './error-for-log.js'
 import type { Logger } from './logger.js'
 
 /**
@@ -54,7 +55,7 @@ export async function runInside<T>(
     // Neither promise may be left without a handler: the plugin may not look at what it got.
     if (state.running) {
       state.refusal = new Error('run() was called a second time, which is refused')
-      logger.error(`${who} failed`, { error: state.refusal })
+      logger.error(`${who} failed`, { error: forLog(state.refusal) })
       const refused = Promise.reject<T>(state.refusal)
       refused.catch(() => {})
       return refused
@@ -73,7 +74,7 @@ export async function runInside<T>(
     if (error !== state.refusal || !state.refusal) failure = { error }
   }
   if (failure && !state.running) {
-    logger.error(`${who} failed`, failure)
+    logger.error(`${who} failed`, { error: forLog(failure.error) })
     failure = undefined
   }
   try {
@@ -82,6 +83,6 @@ export async function runInside<T>(
     if (failure?.error === error) failure = undefined
     throw error
   } finally {
-    if (failure) logger.error(`${who} failed`, failure)
+    if (failure) logger.error(`${who} failed`, { error: forLog(failure.error) })
   }
 }

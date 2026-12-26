@@ -45,6 +45,8 @@ npx tsx examples/controllers/main.ts
 | sign in with a JWT                                                   | [auth-jwt](auth-jwt/app.ts)                         |
 | check roles from a token, with the guards of `hinojs/auth`           | [auth-jwt](auth-jwt/app.ts)                         |
 | test a guarded route without a token                                 | [auth-jwt](auth-jwt/app.test.ts)                    |
+| let a user change only what is theirs (permissions)                  | [permissions](permissions/app.ts)                   |
+| test that no route gives a record to a stranger                      | [permissions](permissions/app.test.ts)              |
 | have sign-up, sign-in and sessions done by better-auth               | [better-auth](better-auth/app.ts)                   |
 | check roles that better-auth keeps, and call its admin endpoints     | [better-auth](better-auth/admin.ts)                 |
 | see a small project in several files, with a database and accounts   | [better-auth](better-auth/README.md)                |
@@ -99,7 +101,7 @@ What each one shows, and what it needs to start, is in the guide
 [Examples](../docs/examples.md).
 
 `auth-jwt`, `basic-api`, `better-auth`, `cache`, `client`, `config`, `controllers`, `dependency-injection`,
-`drizzle`, `errors`, `events`, `guards`, `i18n`, `idempotency`, `instances`, `jobs`, `lifecycle`, `locks`, `mail`, `mcp`, `middleware`, `openapi`, `opentelemetry`, `outbox`, `plugin`,
+`drizzle`, `errors`, `events`, `guards`, `i18n`, `idempotency`, `instances`, `jobs`, `lifecycle`, `locks`, `mail`, `mcp`, `middleware`, `openapi`, `opentelemetry`, `outbox`, `permissions`, `plugin`,
 `queues`, `rate-limiting`, `repository`, `site`, `storage`, `streaming`, `tasks`, `testing`, `uploads`, `validation`, `versioning`, `webhooks`, `websockets`.
 
 `opentelemetry` has a `telemetry.ts` that starts the SDK, and needs two more packages,

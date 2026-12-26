@@ -2,7 +2,13 @@ import { isAPIError } from 'better-auth/api'
 import type { Context, MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { Plugin } from '../app.js'
-import { auth as authPlugin, type CallerKey, callerKey } from '../auth/index.js'
+import {
+  type Authenticator,
+  type AuthOptions,
+  auth as authPlugin,
+  type CallerKey,
+  callerKey,
+} from '../auth/index.js'
 import { inject } from '../di/inject.js'
 import { createToken, type Token } from '../di/tokens.js'
 import { HttpException } from '../http/exceptions.js'
@@ -49,18 +55,26 @@ export function sessionKey<A extends BetterAuthInstance>(): CallerKey<SessionOf<
   return callerKey<SessionOf<A>>()
 }
 
-export interface BetterAuthOptions<A extends BetterAuthInstance> {
+export interface BetterAuthOptions<A extends BetterAuthInstance, T = SessionOf<A>> {
   /**
    * Returns the better-auth instance. Runs once at boot in an injection context, so the
    * database and the secret come from providers: `auth: () => makeAuth(inject(Database).db)`.
    */
   auth: () => A | Promise<A>
   /**
+   * More kinds of credentials beside the sessions: gets the plugin's own authenticator and returns
+   * the one to use, `(own) => firstOf(jwtAuthenticator<Claims>({ … }), own)`. The caller is then a
+   * session or theirs. Runs once at boot in an injection context.
+   */
+  authenticator?: (own: Authenticator<SessionOf<A>>) => Authenticator<T>
+  /**
    * Which roles a session has, for `RolesGuard` and `@Roles()`. The default reads
    * `user.role`, which better-auth's `admin()` plugin keeps as `admin,support`. `false` is
    * for an application that checks `@Roles()` with a guard of its own.
    */
-  roles?: ((session: SessionOf<A>) => readonly string[]) | false
+  roles?: ((session: T) => readonly string[]) | false
+  /** What a session may do, for `@Permission()`: as in `auth()` of `hinojs/auth`. */
+  permissions?: NonNullable<AuthOptions<T>['permissions']>
   /**
    * The largest body, in bytes, that better-auth's routes read. better-auth has no limit of
    * its own. Default 1 MB; `false` for none.
@@ -121,14 +135,16 @@ function rolesOfUser(session: unknown): readonly string[] {
  * `createApp({ plugins: [betterAuthPlugin({ auth: () => makeAuth(inject(Database).db) })],
  * guards: [SignedIn, RolesGuard] })`
  */
-export function betterAuthPlugin<A extends BetterAuthInstance>(options: BetterAuthOptions<A>): Plugin {
+export function betterAuthPlugin<A extends BetterAuthInstance, T = SessionOf<A>>(
+  options: BetterAuthOptions<A, T>,
+): Plugin {
   const { roles = rolesOfUser, bodyLimit: maxBody = 1024 * 1024 } = options
 
   // The authenticator and the roles rule of hinojs/auth, so `auth()` is not listed beside this.
-  const base = authPlugin<SessionOf<A>>({
+  const base = authPlugin<T>({
     authenticator: () => {
       const instance = inject(BetterAuth)
-      return {
+      const sessions: Authenticator<SessionOf<A>> = {
         async authenticate(c) {
           // The cookie, or a token in `Authorization` with better-auth's bearer plugin: it
           // reads both from the headers.
@@ -146,8 +162,10 @@ export function betterAuthPlugin<A extends BetterAuthInstance>(options: BetterAu
           return response
         },
       }
+      return options.authenticator?.(sessions) ?? (sessions as unknown as Authenticator<T>)
     },
     ...(roles === false ? {} : { roles }),
+    ...(options.permissions ? { permissions: options.permissions } : {}),
   })
 
   return {

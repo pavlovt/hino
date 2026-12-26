@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer'
 import type { Context } from 'hono'
+import { forLog } from '../error-for-log.js'
 import { keepAddress } from '../http/client-address.js'
 import {
   BadRequestException,
@@ -457,7 +458,7 @@ export class Keeper {
       // The key stays taken, so a repeat is a 409 and does not run.
       this.#logger.error(`A response could not be kept, so repeats with its ${HEADER} are refused`, {
         key,
-        error,
+        error: forLog(error),
       })
     }
   }
@@ -466,7 +467,10 @@ export class Keeper {
     try {
       await this.#release(key, owner)
     } catch (error) {
-      this.#logger.error(`An ${HEADER} could not be freed, so repeats with it are refused`, { key, error })
+      this.#logger.error(`An ${HEADER} could not be freed, so repeats with it are refused`, {
+        key,
+        error: forLog(error),
+      })
     }
   }
 }

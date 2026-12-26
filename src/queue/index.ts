@@ -1,5 +1,6 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { App, Plugin } from '../app.js'
+import { forLog } from '../error-for-log.js'
 import { createEvent, EventBus } from '../events/index.js'
 import type { Logger } from '../logger.js'
 import {
@@ -301,7 +302,7 @@ export class Queues {
                   job: job.id,
                   attempt: job.attempt,
                   attempts: job.attempts,
-                  error,
+                  error: forLog(error),
                 }
                 if (last) {
                   this.#logger?.error('Queue job failed', fields)

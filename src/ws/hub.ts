@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context, Next } from 'hono'
 import type { App } from '../app.js'
+import { forLog } from '../error-for-log.js'
 import type { EventTransport } from '../events/index.js'
 import { clientAddress, networkOf } from '../http/client-address.js'
 import {
@@ -16,6 +17,7 @@ import { setRequestSignal } from '../http/request-scope.js'
 import type { Handlers, InnerSteps, RouteInfo } from '../http/router.js'
 import { checkResponse } from '../http/schema.js'
 import { BEARER, markUpgraded, type SocketsHost, UPGRADE, type Upgrade } from '../http/socket.js'
+import type { LogFields } from '../logger.js'
 import type { Class } from '../metadata.js'
 import { Conn, TIMES } from './connection.js'
 
@@ -302,7 +304,7 @@ export class Hub implements SocketsHost {
     throw new TooManyRequestsException('Too many open sockets')
   }
 
-  #warnOnce(what: string, message: string, fields: Record<string, unknown>): void {
+  #warnOnce(what: string, message: string, fields: LogFields): void {
     if (this.#told.has(what)) return
     this.#told.add(what)
     this.app.logger.warn(message, fields)
@@ -381,7 +383,11 @@ export class Hub implements SocketsHost {
   ): Promise<void> {
     const refuse = (error: unknown): never => {
       if (error instanceof HttpException && isLogged(error)) throw error
-      this.app.logger.error('A socket event could not be sent', { route: kind.where, event, error })
+      this.app.logger.error('A socket event could not be sent', {
+        route: kind.where,
+        event,
+        error: forLog(error),
+      })
       throw alreadyLogged(new InternalServerErrorException(undefined, { cause: error }))
     }
     const finish = (result: StandardSchemaV1.Result<unknown>) => {
@@ -452,7 +458,7 @@ export class Hub implements SocketsHost {
       transport.publish(JSON.stringify({ hino: KIND, v: VERSION, from: this.#id, ...message })))()
     return heard(
       published.catch((error) => {
-        this.app.logger.error('A socket message did not reach the other instances', { error })
+        this.app.logger.error('A socket message did not reach the other instances', { error: forLog(error) })
         throw alreadyLogged(new InternalServerErrorException(undefined, { cause: error }))
       }),
     )
@@ -469,7 +475,7 @@ export class Hub implements SocketsHost {
     }
     this.#unsubscribe = await transport.subscribe(
       (message) => this.#hear(message),
-      (error) => this.app.logger.warn('Socket transport error', { error }),
+      (error) => this.app.logger.warn('Socket transport error', { error: forLog(error) }),
     )
   }
 
@@ -492,7 +498,7 @@ export class Hub implements SocketsHost {
         'version',
         'Socket transport: an instance with another version of Hino sends messages that this one does not know. ' +
           'Its rooms and this one do not reach each other. This is logged once.',
-        { version: v },
+        { version: String(v).slice(0, 100) },
       )
       return
     }

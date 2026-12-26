@@ -17,6 +17,7 @@ export * from './di/index.js'
 export * from './http/index.js'
 export {
   ConsoleLogger,
+  type ConsoleLoggerOptions,
   type LogFields,
   Logger,
   type LoggerLike,

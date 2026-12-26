@@ -306,6 +306,18 @@ const app = await createApp({
 })
 ```
 
+For rules finer than roles there is no `PoliciesGuard`: `export const { Permission, Access, decide } =
+definePermissions<{ order: { actions: 'read' | 'update'; subject: Order } }>()` gives a typed
+`@Permission('order', 'update')`, which brings its own guard. **It asks about some order, not about
+this one.** A route that takes the id of a record also asks in the handler, after loading it: `const may
+= await this.access.of(c)`, then `may.require('order', 'update', order)`, with `private access =
+inject(Access)`. Both ask the `permissions` option of the auth plugin: `permissions: () => (user) =>
+decide((need) => user.role === 'admin' || need.subject === undefined || need.subject.owner === user.id)`. See [Permissions](permissions.md) and `examples/permissions`.
+
+For two kinds of credentials, `firstOf(apiKeys, jwtAuthenticator({ … }))` is the
+`authenticator` of `auth()`; `betterAuthPlugin()` and `braceAuthPlugin()` take
+`authenticator: (own) => firstOf(jwtAuthenticator({ … }), own)`.
+
 In a test, `signedInAs(user)` in `overrides` is the caller, with no token. Hino stores no
 users: for sign-up, passwords and sessions use better-auth with `betterAuthPlugin()` of
 `hinojs/better-auth`, which is the authenticator for the same two guards

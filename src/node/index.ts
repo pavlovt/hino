@@ -1,6 +1,7 @@
 import type { Server } from 'node:http'
 import { type ServerType, serve } from '@hono/node-server'
 import type { App } from '../app.js'
+import { forLog } from '../error-for-log.js'
 import { isOpenSocket, isWebSocket, type WebSocketOption, websocket } from './sockets.js'
 
 export { type WebSocketOption, websocket } from './sockets.js'
@@ -129,7 +130,7 @@ export function gracefulShutdown(app: App, server: ClosableServer, options: Shut
     lastResort.unref()
     close(signal)
       .catch((error) => {
-        app.logger.error('Shutdown failed', { error })
+        app.logger.error('Shutdown failed', { error: forLog(error) })
         process.exitCode = 1
       })
       // A shutdown that ended is not one that timed out, whatever keeps the process alive.

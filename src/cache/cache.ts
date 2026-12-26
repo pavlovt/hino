@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Jsonify } from '../client/index.js'
+import { forLog } from '../error-for-log.js'
 import { createEvent, type EventBus } from '../events/index.js'
 import type { Logger } from '../logger.js'
 import type { CacheStore } from './store.js'
@@ -246,7 +247,7 @@ export class Cache {
     const now = Date.now()
     if (now - this.#loggedAt < LOG_EVERY) return
     this.#logger.error('The cache store failed: values are loaded without it', {
-      error,
+      error: forLog(error),
       failures: this.#failures,
     })
     this.#loggedAt = now

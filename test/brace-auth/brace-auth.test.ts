@@ -1,8 +1,18 @@
 import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
+import { sign } from 'hono/jwt'
 import { describe, expect, test } from 'vitest'
-import { RolesGuard, SignedIn, signedInAs } from '../../src/auth/index.js'
+import {
+  type Authenticator,
+  definePermissions,
+  firstOf,
+  RolesGuard,
+  type SelectiveAuthenticator,
+  SignedIn,
+  signedInAs,
+} from '../../src/auth/index.js'
+import { jwtAuthenticator } from '../../src/auth/jwt.js'
 import {
   apiKeyOf,
   type BraceAuthInstance,
@@ -11,7 +21,17 @@ import {
   TwoFactorReady,
   userKey,
 } from '../../src/brace-auth/index.js'
-import { Controller, createApp, Get, Injectable, type Input, inject, Post, Roles } from '../../src/index.js'
+import {
+  type App,
+  Controller,
+  createApp,
+  Get,
+  Injectable,
+  type Input,
+  inject,
+  Post,
+  Roles,
+} from '../../src/index.js'
 import { createTestApp } from '../../src/testing/index.js'
 
 interface User {
@@ -95,6 +115,20 @@ const post = (body?: unknown, headers: Record<string, string> = {}) => ({
   body: JSON.stringify(body ?? {}),
 })
 const as = (token: string) => ({ authorization: `Bearer ${token}` })
+
+interface Machine {
+  machine: string
+  id: string
+}
+/** Another authenticator, whose caller has an `id` that brace-auth may know as somebody else's. */
+const machines: SelectiveAuthenticator<Machine> = {
+  has: (c) => c.req.header('x-machine') !== undefined,
+  crossSiteSafe: () => true,
+  authenticate: (c) =>
+    c.req.header('x-machine') === 'printer'
+      ? { machine: 'printer', id: c.req.header('x-id') ?? 'm-1' }
+      : null,
+}
 
 const options = (auth: Parameters<typeof makeAuth>[1] = {}, more: object = {}) => ({
   controllers: [Notes],
@@ -256,6 +290,52 @@ describe('braceAuthPlugin', () => {
     expect(await ask(await make({}), { 'x-api-key': 'bk_bob' })).toBe(401)
   })
 
+  test('permissions, for a user, for an API key that may do less, and for other credentials', async () => {
+    type Can = { book: { actions: 'write' } }
+    const { Permission, decide } = definePermissions<Can>()
+    @Controller('books')
+    class Books {
+      @Permission('book', 'write')
+      @Get()
+      books() {
+        return { ok: true }
+      }
+    }
+    const app = await createTestApp({
+      controllers: [Books],
+      plugins: [
+        braceAuthPlugin({
+          auth: () => ({
+            ...makeAuth(inject(Database)),
+            userForApiKey: (key: unknown) =>
+              key === 'k-all' || key === 'k-none'
+                ? { user: { id: '1', email: 'a@example.com', role: 'admin' }, key: { data: key } }
+                : undefined,
+          }),
+          apiKeys: true,
+          authenticator: (own) => firstOf(machines, own),
+          permissions: () => (caller, c) => {
+            const key = c.get('hino.brace-auth.api-key') as { data: string } | undefined
+            return decide(
+              (need) =>
+                need.action === 'write' &&
+                ('machine' in caller || (key?.data !== 'k-none' && caller.role === 'admin')),
+            )
+          },
+        }),
+      ],
+    })
+    const status = async (headers: Record<string, string>) =>
+      (await app.request('/books', { headers })).status
+    expect(await status({})).toBe(401)
+    expect(await status(as('t-ada'))).toBe(200)
+    expect(await status(as('t-bob'))).toBe(403)
+    expect(await status({ 'x-api-key': 'k-all' })).toBe(200)
+    expect(await status({ 'x-api-key': 'k-none' })).toBe(403)
+    expect(await status({ 'x-machine': 'printer' })).toBe(200)
+    expect(await status({ 'x-machine': 'forged', ...as('t-ada') })).toBe(401)
+  })
+
   test('`apiKeys` with a brace-auth that has none stops the boot', async () => {
     await expect(createApp(options({}, { apiKeys: true }))).rejects.toThrow(/userForApiKey/)
   })
@@ -271,6 +351,111 @@ describe('braceAuthPlugin', () => {
     expect((await app.request('/api/auth/me', { headers: as('t-bob') })).status).toBe(200)
     expect((await app.request('/api/notes')).status).toBe(401)
     await app.close()
+  })
+
+  test("what brace-auth checks of its users says nothing of another authenticator's caller", async () => {
+    // As brace-auth has it with two-factor login required: whoever has not set it up must, and it
+    // knows nothing of an id that is not one of its users.
+    const required = () => {
+      const auth = makeAuth(inject(Database), { cookies: true })
+      return { ...auth, mustSetUpTwoFactor: (id: string) => id !== '1' }
+    }
+    const base = options()
+    const build = (authenticator: (own: Authenticator<User>) => Authenticator<unknown>, more: object = {}) =>
+      createTestApp({
+        ...base,
+        plugins: [braceAuthPlugin({ auth: required, roles: () => ['member'], authenticator })],
+        guards: [SignedIn, TwoFactorReady, RolesGuard],
+        ...more,
+      })
+    const app = await build((own) => firstOf(machines, own))
+    const get = async (headers: Record<string, string>, on = app) =>
+      (await on.request('/api/notes', { headers })).status
+    expect(await get(as('t-ada'))).toBe(200)
+    expect(await get(as('t-bob'))).toBe(403)
+    expect(await get({ 'x-machine': 'printer' })).toBe(200)
+    expect(await get({ 'x-machine': 'printer', 'x-id': '2' })).toBe(200)
+
+    // A caller that the application made of brace-auth's user is still its user.
+    const changed = await build((own) => ({
+      authenticate: async (c) => {
+        const user = await own.authenticate(c)
+        return user ? { name: user.email } : null
+      },
+    }))
+    expect(await get(as('t-bob'), changed)).toBe(403)
+    // In a test the caller stands for a user of brace-auth.
+    const bob = { id: '2', email: 'bob@example.com', role: 'member' }
+    expect(await get({}, await build((own) => own, { overrides: [signedInAs(bob)] }))).toBe(403)
+
+    // From another site: the cookie comes along by itself, another authenticator's header does not.
+    const change = async (headers: Record<string, string>, on = app) =>
+      (await on.request('/api/notes', post({}, { 'sec-fetch-site': 'cross-site', ...headers }))).status
+    const cookie = { cookie: 'session=t-ada' }
+    expect(await change({ 'x-machine': 'printer' })).toBe(201)
+    expect(await change({ 'x-machine': 'printer', ...cookie })).toBe(201)
+    expect(await change(cookie)).toBe(403)
+    expect(await change({ 'x-machine': 'forged', ...cookie })).toBe(403)
+    expect(await change({})).toBe(403)
+    expect(await change({}, await build((own) => own, { overrides: [signedInAs(bob)] }))).toBe(403)
+  })
+
+  test('from another site, only a header that no browser sends by itself signs a request in', async () => {
+    const secret = 'a-secret-for-tests-only-0123456789'
+    const build = (authenticator: (own: Authenticator<User>) => Authenticator<unknown>) =>
+      createTestApp({
+        ...options(),
+        plugins: [
+          braceAuthPlugin({
+            auth: () => {
+              const auth = makeAuth(inject(Database), { cookies: true })
+              // As brace-auth's `cookieSession({ header: false })`: a bearer token is nothing to it.
+              const refuses = (c: Context) =>
+                c.req.method !== 'GET' && c.req.header('sec-fetch-site') === 'cross-site'
+              return { ...auth, session: { refuses } }
+            },
+            roles: () => ['member'],
+            authenticator,
+          }),
+        ],
+      })
+    const change = async (app: App, headers: Record<string, string>) =>
+      (await app.request('/api/notes', post({}, { 'sec-fetch-site': 'cross-site', ...headers }))).status
+    const here = async (app: App, headers: Record<string, string>) =>
+      (await app.request('/api/notes', post({}, headers))).status
+
+    const jwt = await sign({ sub: 'ada' }, secret, 'HS256')
+    const tokens = () => jwtAuthenticator<{ sub: string }>({ secret, alg: 'HS256', cookie: 'jwt' })
+    const app = await build((own) => firstOf(tokens(), own))
+    expect(await here(app, { cookie: `jwt=${jwt}` })).toBe(201)
+    expect(await change(app, { cookie: `jwt=${jwt}` })).toBe(403)
+    expect(await change(app, { authorization: `Bearer ${jwt}` })).toBe(201)
+    expect(await change(app, { authorization: `Bearer ${jwt}`, cookie: 'jwt=x' })).toBe(201)
+    // A header that is no token beside a cookie that is one: the cookie is what counts.
+    expect(await change(app, { authorization: 'Basic eA==', cookie: `jwt=${jwt}` })).toBe(403)
+    expect(await change(app, { authorization: 'Bearer', cookie: `jwt=${jwt}` })).toBe(403)
+
+    // One that says nothing, as for Basic, which a browser remembers; and a promise is no answer.
+    const basic: SelectiveAuthenticator<{ name: string }> = {
+      has: (c) => c.req.header('authorization')?.startsWith('Basic ') === true,
+      authenticate: () => ({ name: 'ada' }),
+    }
+    const wrong = { ...basic, crossSiteSafe: async () => false } as unknown as typeof basic
+    for (const one of [basic, wrong]) {
+      const silent = await build((own) => firstOf(one, own))
+      expect(await here(silent, { authorization: 'Basic eA==' })).toBe(201)
+      expect(await change(silent, { authorization: 'Basic eA==' })).toBe(403)
+    }
+    // An authenticator around another, which does not pass it on.
+    const around = await build((own) => {
+      const both = firstOf(tokens(), own)
+      return { authenticate: (c) => both.authenticate(c) }
+    })
+    expect(await change(around, { authorization: `Bearer ${jwt}` })).toBe(403)
+    // One that says it of brace-auth's own cookie is wrong, and changes nothing.
+    const careless = await build((own) => ({ authenticate: own.authenticate, crossSiteSafe: () => true }))
+    expect(await here(careless, { cookie: 'session=t-ada' })).toBe(201)
+    expect(await change(careless, { cookie: 'session=t-ada' })).toBe(403)
   })
 
   test('an instance that answers with promises fits, as brace-auth 0.5 does', async () => {

@@ -189,6 +189,35 @@ The console logger writes an error with its own fields (the `code` of a database
 `level`, `time` or `message` is written as `_level`, `_time` or `_message`: those three are
 the line's own.
 
+**Secrets.** The console logger writes `[redacted]` for the value of a field whose name has one of
+these words: `password`, `passphrase`, `passcode`, `pwd`, `pin`, `otp`, `totp`, `recoveryCode`, `secret`,
+`token`, `jwt`, `session`, `sid`, `authorization`, `cookie`, `credential`, and `Key` after `api`, `access`,
+`private`, `signing`, `encryption`, `master` or `hmac`. That holds at any depth, in errors, and for a pair
+such as `['authorization', 'Bearer …']`. So `accessToken`, `Set-Cookie`, `sessionId` and `password2` are not
+written, and neither is a number: `pin: 1234`.
+
+Written are `true`, `false` and `null`, a number under a plural that counts (`inputTokens: 512`,
+`sessions: 3`), and a name that is only about a secret (`tokenId`, `cookieName`, `passwordChangedAt`). So are
+**`key`, `auth` and `pass`** by themselves, which are often something else. It goes by the names of fields:
+a secret in a message, in a URL, in a field called `data` or in a flat list of headers is written.
+`new ConsoleLogger({ redact: /email|iban/i })` has a list of your own **in place of** this one, and
+`redact: false` none. Another logger redacts by itself, as pino does with its option `redact`.
+
+Very deep or large fields and long texts are cut, and the line says so: `[Too deep]`, `[Too much]`,
+`[990000 more characters]`. Bytes are written as their number.
+
+**Errors of a database or of Redis** carry what the statement was given, and that is your users'
+data. Where Hino logs an error that it was given, for any logger, it leaves that out: the
+parameters of Drizzle, PostgreSQL and postgres.js, the arguments of an ioredis command,
+PostgreSQL's `detail` and `where`, mysql2's `sql`, which has the values in it, and what MySQL quotes in a message (`Duplicate entry '…' for key 'users.email'`). There everything between the first quote and the last is cut, except the name of a key, a column or a table in the messages whose form is known: the part of a statement near a syntax error is lost too, and `code` and `errno` stay. The statement with its `$1`, the `code`, the `constraint`, the table and the
+stack stay. An error without such data is logged as it is, the same object. One that has it, or that has
+a driver's error as its cause, is logged as **a copy**: a plain `Error` with the name, the message, the
+stack and the fields, and without the class, its getters and its methods. A logger that asks
+`error instanceof OrderError` does not know it; `error.name` does. When you need the values, log
+them where you catch the error, or use [`queryLogger({ params: true })`](repositories.md) on your machine. Two limits: a database may put a
+value in the message itself (`invalid input syntax for type integer: "abc"`), and what you log
+with a logger of your own is not changed.
+
 To use pino or another library, pass an object with the four methods `debug`, `info`,
 `warn` and `error`, each taking a message and optional fields. A class that extends
 `Logger` works too.

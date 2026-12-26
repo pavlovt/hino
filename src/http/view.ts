@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import { createToken } from '../di/tokens.js'
+import { forLog } from '../error-for-log.js'
 import type { Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
 import { InternalServerErrorException, type ProblemDetails, problemResponse } from './exceptions.js'
@@ -116,7 +117,7 @@ export async function renderErrorView(
     } catch (error) {
       logger
         .forRequest(c)
-        .error('The error view could not be rendered', { view, status: problem.status, error })
+        .error('The error view could not be rendered', { view, status: problem.status, error: forLog(error) })
     }
   }
   return problemResponse(problem, headers)

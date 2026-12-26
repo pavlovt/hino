@@ -6,6 +6,7 @@ import {
   Worker,
   type WorkerOptions,
 } from 'bullmq'
+import { forLog } from '../error-for-log.js'
 import type { Logger } from '../logger.js'
 import { checkJobId } from './ids.js'
 import { type QueueAdapter, UnrecoverableJobError } from './index.js'
@@ -51,7 +52,7 @@ export function bullmq(options: BullmqOptions): QueueAdapter {
     let queue = queues.get(name)
     if (!queue) {
       queue = new Queue(name, { ...options.queue, ...shared })
-      queue.on('error', (error) => logger?.warn('Queue error', { queue: name, error }))
+      queue.on('error', (error) => logger?.warn('Queue error', { queue: name, error: forLog(error) }))
       queues.set(name, queue)
     }
     return queue
@@ -100,7 +101,7 @@ export function bullmq(options: BullmqOptions): QueueAdapter {
       let last: unknown
       worker.on('error', (error) => {
         last = error
-        logger?.warn('Queue worker error', { queue, error })
+        logger?.warn('Queue worker error', { queue, error: forLog(error) })
       })
       // The connection is retried for ever, so a Redis that is not there would keep the boot waiting.
       let timer: ReturnType<typeof setTimeout> | undefined

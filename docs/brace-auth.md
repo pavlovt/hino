@@ -117,6 +117,8 @@ authenticator.
 | `path` | where the routes go, under the app's `prefix`. Default `auth` |
 | `routers` | more routers for the same path, made from the instance: see [Passkeys and providers](#passkeys-and-providers) |
 | `roles` | which roles a user has, for `RolesGuard` and `@Roles()` |
+| `permissions` | what a user may do, for [`@Permission()`](permissions.md) |
+| `authenticator` | more kinds of credentials beside the sessions: `(own) => firstOf(jwtAuthenticator<Claims>({ … }), own)`, see [Several kinds of credentials](auth.md#several-kinds-of-credentials). Write it before `roles` and `permissions`, which then know both callers |
 | `apiKeys` | take brace-auth's [API keys](#api-keys) beside its sessions, from `x-api-key` or `{ header }`. Default `false` |
 | `crossSite` | `false` turns off the check of [requests from other sites](#requests-from-other-sites). Default `true` |
 | `problems` | `true` answers brace-auth's refusals as [problem documents](#the-shape-of-a-refusal). Default `false` |
@@ -194,7 +196,8 @@ const scopes = apiKeyOf<AuthInstance>(c)?.data?.scopes
 
 - A request with the header is its key's: a key that is unknown, has expired or belongs to a
   banned user is a `401`, whatever session comes with it.
-- A key has all the rights of its user until the application checks `data`.
+- A key has all the rights of its user until the application checks `data`. The place for that is the
+  rule behind `@Permission()`: see [Permissions](permissions.md#an-api-key-of-brace-auth).
 - brace-auth's own routes take no key, so a key cannot change a password or make another key.
 - `createAuth({ apiKeys: true })` is another thing: the routes with which users make keys.
 
@@ -212,6 +215,13 @@ createApp({ controllers, plugins, guards: [SignedIn, TwoFactorReady, RolesGuard]
 Such a user gets `403` with the code `two_factor_setup` from the application's routes.
 brace-auth's own routes are not behind guards, so the user can still reach
 `/auth/two-factor/setup`.
+
+With an [`authenticator`](auth.md#several-kinds-of-credentials) of your own beside brace-auth's,
+`TwoFactorReady` lets its callers pass, since brace-auth has no account for them. The check of
+[requests from other sites](#requests-from-other-sites) stays for them, since a browser may send their
+credentials by itself too: a cookie, or Basic. A request passes it only when its authenticator says
+with `crossSiteSafe(c)` that the credentials are in a header that no browser adds by itself, and they are
+right. `jwtAuthenticator()` says so for `Authorization: Bearer`, and not for its cookie.
 
 ## Passkeys and providers
 

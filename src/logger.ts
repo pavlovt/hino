@@ -1,4 +1,5 @@
 import type { Context } from 'hono'
+import { forLog } from './error-for-log.js'
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 export type LogFields = Record<string, unknown>
@@ -70,51 +71,184 @@ class ChildLogger extends Logger {
 
 const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 }
 
-function serialise(_key: string, value: unknown): unknown {
-  if (value instanceof Error) {
-    // Its own fields too: the `code` and `constraint` of a database error say what happened.
-    // Of the `command` in an error of ioredis only the name: its arguments are the data.
-    const { command } = value as { command?: { name?: unknown; args?: unknown } }
-    return {
-      ...value,
-      ...(Array.isArray(command?.args) ? { command: command.name } : {}),
-      name: value.name,
-      message: value.message,
-      stack: value.stack,
-      cause: value.cause,
-      ...(value instanceof AggregateError ? { errors: value.errors } : {}),
-    }
-  }
-  // JSON has no BigInt, and a row of a `bigint` column has one.
-  if (typeof value === 'bigint') return value.toString()
-  return value
-}
+/** Most names have none of these, and need no closer look. */
+const MAYBE =
+  /passw|pass(?:phrase|code)|pwd|secret|authorization|cookie|credential|key|token|jwt|sess|sid|pin|otp|recovery/i
+/** At the end of a word, as in `clientsecret`, or a word and the next one together, as in `api` `key`. */
+const SECRET_WORD =
+  /(?:password|passwd|passphrase|passcode|secret|authorization|cookie|credential|token|jwt|sessionid|recoverycode|(?:api|access|private|signing|encryption|master|hmac)key)s?$|^password/
+/** Only as a whole word: `shipping` has no `pin`. */
+const SHORT_WORD = /^(?:sessions?|sid|pwd|pins?|t?otp)$/
+/** A name that ends with one of these is about the secret, and does not hold it. */
+const ABOUT = new Set(
+  'id ids at by count counts length size type name expires expiry expiration ttl age limit'.split(' '),
+)
+/** With a number these say how many there are: `inputTokens: 512`. */
+const COUNTED = /(?:token|cookie|session|key|secret|credential)s$/
 
 /**
- * `JSON.stringify` for a value that contains itself: an object that was written before is
- * `[Circular]` the next time.
+ * Whether a field's name says that its value is a secret: `password`, `accessToken`, `set-cookie`,
+ * `X-Api-Key`, and not `secretary`, `tokenCount` or `secretId`.
  */
-function stringifyOnce(value: unknown): string {
-  const seen = new WeakSet<object>()
-  return JSON.stringify(value, (key, item: unknown) => {
-    if (typeof item === 'object' && item !== null) {
-      if (seen.has(item)) return '[Circular]'
-      seen.add(item)
+function namesSecret(name: string, isNumber: boolean): boolean {
+  // What a name is about stands at its end.
+  const end = name.slice(-200)
+  if (!MAYBE.test(end)) return false
+  const words = end
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    // `password2` is one too.
+    .map((word) => word.replace(/\d+$/, ''))
+    .filter((word) => word !== '' && !(isNumber && COUNTED.test(word)))
+  // The id of a session is what signs its user in.
+  const last = words.at(-1) ?? ''
+  if (ABOUT.has(last) && !(/^ids?$/.test(last) && words.at(-2) === 'session')) return false
+  // `api` and `key` are a secret together.
+  return words.some(
+    (word, index) =>
+      SHORT_WORD.test(word) || SECRET_WORD.test(word) || SECRET_WORD.test(word + (words[index + 1] ?? '')),
+  )
+}
+
+/** How deep and how much of a line's fields is written: a log line must not take the process' time. */
+const DEEPEST = 12
+const MOST = 5_000
+/** How long one text may be, and all of a line together. */
+const LONGEST = 10_000
+const MOST_TEXT = 200_000
+
+type IsSecret = (name: string, isNumber: boolean) => boolean
+
+/** A copy of a line's fields as JSON can write it: bounded, without secrets, and with no circle. */
+function plain(root: LogFields, isSecret: IsSecret): unknown {
+  let left = MOST
+  let text = MOST_TEXT
+  const above = new Set<object>()
+
+  const cut = (value: string): string => {
+    const length = Math.min(value.length, LONGEST)
+    text -= length
+    return length === value.length
+      ? value
+      : `${value.slice(0, length)}… [${value.length - length} more characters]`
+  }
+
+  const fields = (value: object, depth: number, target: Record<string, unknown> = Object.create(null)) => {
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue
+      if (left <= 0 || text <= 0) {
+        target['…'] = '[Too much]'
+        break
+      }
+      text -= key.length
+      target[key] = write((value as Record<string, unknown>)[key], key, depth)
     }
-    return serialise(key, item)
-  })
+    return target
+  }
+
+  const inside = (value: object, depth: number, inError: boolean): unknown => {
+    if (value instanceof Error) {
+      // Its own fields too: the `code` and `constraint` of a database error say what happened.
+      const clean: unknown = inError ? value : forLog(value)
+      // One that cannot be read comes back as a text.
+      if (!(clean instanceof Error)) return write(clean, '', depth)
+      const error = clean
+      const target = fields(error, depth)
+      // Last, as they are the error's own whatever a field says.
+      target.name = error.name
+      target.message = cut(String(error.message))
+      target.stack = cut(String(error.stack ?? ''))
+      if (error.cause !== undefined) target.cause = write(error.cause, 'cause', depth, true)
+      const { errors } = error as { errors?: unknown }
+      if (Array.isArray(errors)) target.errors = write(errors, 'errors', depth, true)
+      return target
+    }
+    if (Array.isArray(value)) {
+      // A header as a pair, as `[...headers]` gives them: the first says what the second is.
+      if (value.length === 2 && typeof value[0] === 'string') {
+        return [write(value[0], '', depth), write(value[1], value[0], depth, inError)]
+      }
+      const items: unknown[] = []
+      for (const item of value) {
+        if (left <= 0 || text <= 0) {
+          items.push('[Too much]')
+          break
+        }
+        items.push(write(item, '', depth, inError))
+      }
+      return items
+    }
+    return fields(value, depth)
+  }
+
+  const write = (given: unknown, key: string, depth: number, inError = false): unknown => {
+    left--
+    let value = given
+    const isNumber = typeof value === 'number' || typeof value === 'bigint'
+    if (!isNumber && ((typeof value !== 'string' && typeof value !== 'object') || value === null))
+      return value
+    // Not a boolean or `null`, which say whether there is one.
+    if (key !== '' && isSecret(key, isNumber)) return '[redacted]'
+    // JSON has no BigInt, and a row of a `bigint` column has one.
+    if (typeof value === 'bigint') return value.toString()
+    if (typeof value === 'number') return value
+    if (typeof value === 'string') return cut(value)
+    if (ArrayBuffer.isView(value)) return `[${value.byteLength} bytes]`
+    if (!(value instanceof Error) && typeof (value as { toJSON?: unknown }).toJSON === 'function') {
+      value = (value as { toJSON(key: string): unknown }).toJSON(key)
+      if (typeof value === 'bigint') return value.toString()
+      if (typeof value === 'string') return cut(value)
+      if (typeof value !== 'object' || value === null) return value
+    }
+    if (value instanceof String) return cut(value.valueOf())
+    if (value instanceof Number || value instanceof Boolean) return value.valueOf()
+    if (above.has(value as object)) return '[Circular]'
+    if (depth >= DEEPEST) return '[Too deep]'
+    above.add(value as object)
+    try {
+      return inside(value as object, depth + 1, inError)
+    } finally {
+      above.delete(value as object)
+    }
+  }
+
+  return fields(root, 0)
 }
 
 /** What a line says of itself. A field of the same name is written with `_` in front. */
 const OWN = new Set(['level', 'time', 'message'])
 
-/** Writes one JSON object per line: `info` and below to stdout, `warn` and `error` to stderr. */
+export interface ConsoleLoggerOptions {
+  /** The least that is written. Default `info`. */
+  level?: LogLevel
+  /**
+   * Which fields are written as `[redacted]`: those whose name matches, in place of Hino's own
+   * list, or none with `false`. A boolean is always written.
+   */
+  redact?: RegExp | false
+}
+
+/**
+ * Writes one JSON object per line: `info` and below to stdout, `warn` and `error` to stderr. The
+ * value of a field whose name says that it is a secret is written as `[redacted]`, at any depth.
+ */
 export class ConsoleLogger extends Logger {
   readonly #threshold: number
+  readonly #isSecret: IsSecret
 
-  constructor(options: { level?: LogLevel } = {}) {
+  constructor(options: ConsoleLoggerOptions = {}) {
     super()
     this.#threshold = ORDER[options.level ?? 'info']
+    const { redact } = options
+    this.#isSecret =
+      redact === undefined
+        ? namesSecret
+        : redact === false
+          ? () => false
+          : // Not `test()`, which with the flag `g` goes on where it stopped the last time.
+            (name) => name.search(redact) >= 0
   }
 
   debug(message: string, fields?: LogFields): void {
@@ -139,20 +273,16 @@ export class ConsoleLogger extends Logger {
     for (const key of Object.keys(fields ?? {})) entry[OWN.has(key) ? `_${key}` : key] = fields![key]
     let line: string
     try {
-      line = JSON.stringify(entry, serialise)
-    } catch {
-      // A value that contains itself. A logger that throws would turn a log line into an error.
-      try {
-        line = stringifyOnce(entry)
-      } catch (error) {
-        // A getter or a `toJSON` that throws. The line is written without its fields.
-        line = JSON.stringify({
-          level,
-          time: entry.time,
-          message,
-          logError: `The fields could not be written: ${error instanceof Error ? error.message : String(error)}`,
-        })
-      }
+      line = JSON.stringify(plain(entry, this.#isSecret))
+    } catch (error) {
+      // A getter or a `toJSON` that throws. The line is written without its fields: a logger that
+      // throws would turn a log line into an error.
+      line = JSON.stringify({
+        level,
+        time: entry.time,
+        message,
+        logError: `The fields could not be written: ${error instanceof Error ? error.message : String(error)}`,
+      })
     }
     if (ORDER[level] >= ORDER.warn) console.error(line)
     else console.log(line)

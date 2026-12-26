@@ -4,6 +4,7 @@ import { type ParseArgsOptionsConfig, parseArgs } from 'node:util'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { type App, type AppOptions, createApp } from '../app.js'
 import { runInInjectionContext } from '../di/inject.js'
+import { forLog } from '../error-for-log.js'
 import { ConsoleLogger, type LogFields, Logger, type LoggerLike, toLogger } from '../logger.js'
 
 /** Milliseconds after a task and its app have ended before a process that lives on is told. */
@@ -296,7 +297,8 @@ async function execute(
     }
   } catch (error) {
     // What the task threw because it was told to stop is not a failure to report.
-    if (!(stopped && (error as Error)?.name === 'AbortError')) report.error('The task failed', { error })
+    if (!(stopped && (error as Error)?.name === 'AbortError'))
+      report.error('The task failed', { error: forLog(error) })
     process.exitCode = 1
   } finally {
     for (const signal of signals) process.off(signal, onSignal)
@@ -353,7 +355,7 @@ export async function runCommands(
     input = await read(chosen, rest)
   } catch (error) {
     if (!(error instanceof UsageError)) {
-      toLogger(options.logger || stderrLogger()).error('The task failed', { error })
+      toLogger(options.logger || stderrLogger()).error('The task failed', { error: forLog(error) })
     } else say(`${error.message}\n\n${usage(name, chosen)}`)
     process.exitCode = 1
     return

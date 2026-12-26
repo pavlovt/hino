@@ -245,6 +245,13 @@ has aborted is never told.
 if (!signal.aborted) await once(signal, 'abort') // once() is from node:events
 ```
 
+## Guards
+
+The guards run once, before the stream begins. What changes later, such as a role that is taken away,
+does not end an open stream. In a stream that lasts, ask again before an event that matters:
+`(await this.access.of(c)).can('order', 'read', order)` asks [the application's rule](permissions.md#the-rule)
+anew with every call, once the first event is sent.
+
 ## Request-scoped providers
 
 On a stream, `onRequestEnd` is called when the stream ends, not when the handler returns.

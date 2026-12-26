@@ -1,4 +1,5 @@
 import type { App, Plugin } from '../app.js'
+import { forLog } from '../error-for-log.js'
 import type { MethodDecorator } from '../http/decorators.js'
 import type { Logger } from '../logger.js'
 import {
@@ -315,7 +316,10 @@ export class Scheduler {
     } catch (error) {
       // Not run: a second run is what the lock is there to prevent.
       state.lastError = error
-      this.#logger?.error('Scheduled job not run: the lock could not be taken', { job: state.name, error })
+      this.#logger?.error('Scheduled job not run: the lock could not be taken', {
+        job: state.name,
+        error: forLog(error),
+      })
     } finally {
       clearTimeout(timer)
     }
@@ -336,7 +340,7 @@ export class Scheduler {
           state.lastError = undefined
         } catch (error) {
           state.lastError = error
-          this.#logger?.error('Scheduled job failed', { job: state.name, error })
+          this.#logger?.error('Scheduled job failed', { job: state.name, error: forLog(error) })
           throw error
         }
       }

@@ -2,6 +2,7 @@ import { type Context, Hono, type MiddlewareHandler, type Next } from 'hono'
 import { matchedRoutes } from 'hono/route'
 import { Container, type Provider } from './di/container.js'
 import { type InjectionToken, Scope } from './di/tokens.js'
+import { forLog } from './error-for-log.js'
 import { checkBodyLimit, DEFAULT_BODY_LIMIT, overLimit } from './http/body-limit.js'
 import { arrive, compileTrust, type TrustProxy } from './http/client-address.js'
 import { CONTROLLER } from './http/decorators.js'
@@ -19,7 +20,9 @@ import { compileMiddleware, endingRequest, type MiddlewareLike } from './http/mi
 import { scopeFor, whenRequestEnds } from './http/request-scope.js'
 import {
   assertGuarded,
+  assertOnRoutes,
   assertPlugins,
+  assertRolesRead,
   assertUniqueRoutes,
   buildHandlers,
   claimHandlers,
@@ -29,6 +32,7 @@ import {
   type InnerRoute,
   type InnerSteps,
   joinPath,
+  offRoute,
   onlyForVersion,
   placeRoute,
   ROUTE_OF,
@@ -512,7 +516,7 @@ export class App {
         await drain()
       } catch (error) {
         this._closeFailed = true
-        this.logger.error('Waiting for running requests failed', { error })
+        this.logger.error('Waiting for running requests failed', { error: forLog(error) })
       }
     })
     await Promise.all([this.endStreams(), this.endSockets(), ...drained])
@@ -521,7 +525,7 @@ export class App {
         await plugin.stop?.(this)
       } catch (error) {
         this._closeFailed = true
-        this.logger.error(`Plugin ${plugin.name} failed to stop`, { error })
+        this.logger.error(`Plugin ${plugin.name} failed to stop`, { error: forLog(error) })
       }
     }
     for (const instance of [...this.container.instances()].reverse()) {
@@ -530,7 +534,9 @@ export class App {
         await (instance as Hooks).onApplicationShutdown?.(signal)
       } catch (error) {
         this._closeFailed = true
-        this.logger.error(`${nameOf(instance as object)}.onApplicationShutdown failed`, { error })
+        this.logger.error(`${nameOf(instance as object)}.onApplicationShutdown failed`, {
+          error: forLog(error),
+        })
       }
     }
   }
@@ -623,7 +629,7 @@ export class App {
         } catch (error) {
           // The endpoint is open to whoever can reach it, and a driver's message names hosts,
           // ports and users. The log gets the error; the answer says only that the check is down.
-          this.logger.warn('Health check failed', { check: nameOf(indicator), error })
+          this.logger.warn('Health check failed', { check: nameOf(indicator), error: forLog(error) })
           return { status: 'down' as const }
         } finally {
           clearTimeout(timer)
@@ -752,6 +758,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     })
   assertUniqueRoutes(routes)
   if (options.requireGuards) assertGuarded(routes)
+  assertRolesRead(routes)
+  assertOnRoutes(controllers, controllers)
   app._setRoutes(routes)
   if (settings.guards.some((guard) => SENDER_GUARDS.has(guard))) {
     throw new Error(
@@ -1051,6 +1059,13 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
         )
       }
     }
+    // The same for guards on the methods of a service: nobody would run them. A value and what a
+    // factory made are known by their instances only.
+    const made = container.instances().flatMap((instance) => {
+      const cls = (instance as object | null | undefined)?.constructor
+      return typeof cls === 'function' ? [cls as Class] : []
+    })
+    assertOnRoutes(new Set([...container.classes().map(({ cls }) => cls), ...made]), controllers)
     for (const instance of [...container.instances()]) {
       if (instance !== app) await (instance as Hooks).onApplicationBootstrap?.()
     }
@@ -1061,6 +1076,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     container.watch((cls, scope) => {
       if (warned.has(cls)) return
       warned.add(cls)
+      const wrong = offRoute(cls, controllers)
+      if (wrong) logger.warn(wrong)
       const missed = [
         ...(scope === Scope.DEFAULT && typeof cls.prototype?.onApplicationBootstrap === 'function'
           ? ['onApplicationBootstrap()']

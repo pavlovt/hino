@@ -108,6 +108,43 @@ export function getClassMeta<T>(cls: AbstractClass, key: MetaKey<T>): T | undefi
   return undefined
 }
 
+/** What decorators put on one class, without what its base classes have. */
+export interface ClassLevel {
+  readonly own: ReadonlyMap<symbol, unknown>
+  readonly members: ReadonlyMap<string | symbol, ReadonlyMap<symbol, unknown>>
+}
+
+/** What decorators put on a class and on each of its base classes, the farthest base first. */
+export function classLevels(cls: AbstractClass): ClassLevel[] {
+  return stores(cls).reverse()
+}
+
+/** What decorators put on the class itself, if any did. */
+export function ownLevel(cls: AbstractClass): ClassLevel | undefined {
+  return Object.hasOwn(cls, Symbol.metadata) && Object.hasOwn(cls[Symbol.metadata] ?? {}, STORE)
+    ? stores(cls)[0]
+    : undefined
+}
+
+/** What a class and each of its base classes have for `key`, the farthest base first. */
+export function collectClassMeta<T>(cls: AbstractClass, key: MetaKey<T>): T[] {
+  return stores(cls)
+    .reverse()
+    .flatMap((store) => (store.own.has(key) ? [store.own.get(key) as T] : []))
+}
+
+/** Class metadata of the class itself, without what a base class has. */
+export function getOwnClassMeta<T>(cls: AbstractClass, key: MetaKey<T>): T | undefined {
+  return ownLevel(cls)?.own.get(key) as T | undefined
+}
+
+/** What a member has in the class and in each of its base classes, the farthest base first. */
+export function memberLevels(cls: AbstractClass, member: string | symbol): ReadonlyMap<symbol, unknown>[] {
+  return stores(cls)
+    .reverse()
+    .flatMap((store) => store.members.get(member) ?? [])
+}
+
 /** Reads metadata of one member; a subclass value wins over its base class. */
 export function getMemberMeta<T>(
   cls: AbstractClass,

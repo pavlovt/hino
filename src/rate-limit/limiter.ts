@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import type { App } from '../app.js'
+import { forLog } from '../error-for-log.js'
 import { clientAddress, networkOf, originOf } from '../http/client-address.js'
 import { ServiceUnavailableException, TooManyRequestsException } from '../http/exceptions.js'
 import { alreadyLogged } from '../http/logged.js'
@@ -368,7 +369,7 @@ export class Limiter {
         refuse
           ? 'The rate limit store failed: requests are refused'
           : 'The rate limit store failed: requests pass uncounted',
-        { error: this.#lastError, requests: this.#failures },
+        { error: forLog(this.#lastError), requests: this.#failures },
       )
       this.#loggedAt = now
       this.#failures = 0

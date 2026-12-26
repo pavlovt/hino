@@ -100,7 +100,7 @@ test('every relative link in the guides, the indexes and the README leads to a f
   expect(broken).toEqual([])
 })
 
-test("the guides' TypeScript blocks compile", { timeout: 120_000 }, () => {
+test("the guides' TypeScript blocks compile", { timeout: 300_000 }, () => {
   const { status, output } = run('scripts/check-guides.mjs')
   expect(output).toMatch(/^check-guides: \d+ blocks compile/)
   expect(status).toBe(0)

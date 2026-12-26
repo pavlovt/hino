@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { App, Plugin } from '../app.js'
+import { forLog } from '../error-for-log.js'
 import type { Logger } from '../logger.js'
 import {
   type Class,
@@ -201,7 +202,7 @@ export class EventBus {
           try {
             await (message ? listener(payload, message) : listener(payload))
           } catch (error) {
-            this.#logger?.error('Event listener failed', { event: name, error })
+            this.#logger?.error('Event listener failed', { event: name, error: forLog(error) })
             throw error
           }
         }
@@ -252,7 +253,7 @@ export class EventBus {
 
   /** @internal Starts to listen for what the other instances broadcast. */
   async _connect(): Promise<void> {
-    const onError = (error: unknown) => this.#logger?.warn('Event transport error', { error })
+    const onError = (error: unknown) => this.#logger?.warn('Event transport error', { error: forLog(error) })
     this.#unsubscribe = await this.#transport?.subscribe((message) => {
       let parsed: { from?: unknown; event?: unknown; payload?: unknown; id?: unknown }
       try {

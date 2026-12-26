@@ -1,6 +1,14 @@
 import type { Context } from 'hono'
 import { expect, test } from 'vitest'
-import { Auth, auth, callerKey, RolesGuard, SignedIn, signedInAs } from '../../src/auth/index.js'
+import {
+  Auth,
+  auth,
+  callerKey,
+  definePermissions,
+  RolesGuard,
+  SignedIn,
+  signedInAs,
+} from '../../src/auth/index.js'
 import {
   type CanActivate,
   Controller,
@@ -90,6 +98,14 @@ class Staff {
   @Get('door')
   door() {
     return { ok: true }
+  }
+}
+
+@Controller()
+class Me {
+  @Get('me')
+  me(_input: Input, c: Context) {
+    return Caller.get(c)
   }
 }
 
@@ -229,7 +245,7 @@ test('the function that returns the authenticator may be async, and `undefined` 
         }),
       }),
     ],
-    controllers: [Routes],
+    controllers: [Me],
     guards: [SignedIn],
   })
 
@@ -289,9 +305,65 @@ test('signedInAs(null) is nobody, and a function chooses the caller for each req
 test('signedInAs works in an application that has no auth plugin', async () => {
   const app = await build({
     plugins: [],
-    controllers: [Routes],
+    controllers: [Me],
     guards: [SignedIn],
     overrides: [signedInAs({ name: 'eve', roles: [] })],
   })
   expect(await (await app.request('/me')).json()).toMatchObject({ name: 'eve' })
+})
+
+test('@Roles() that no guard reads stops the boot, also without the auth plugin', async () => {
+  @Controller('x')
+  class Unread {
+    @Roles('admin')
+    @Get()
+    x() {
+      return { ok: true }
+    }
+  }
+  const { Permission, decide } = definePermissions<{ x: { actions: 'see' } }>()
+  @Controller('y')
+  class WithPermission {
+    @Roles('admin')
+    @Permission('x', 'see')
+    @Get()
+    y() {}
+  }
+  const start = (options: object) => createTestApp({ controllers: [Unread], ...options })
+  const message =
+    /these routes have @Roles\(\), but RolesGuard does not guard them[\s\S]*GET \/x \(Unread\.x\)/
+  await expect(start({})).rejects.toThrow(message)
+  await expect(start({})).rejects.toThrow(
+    /In a test, give createTestApp the app's `guards` too.*createDecorator<string\[\]>\(\)/,
+  )
+  await expect(start({ guards: [SignedIn], overrides: [signedInAs({})] })).rejects.toThrow(message)
+  const plugins = [
+    auth({
+      authenticator: () => ({ authenticate: () => ({}) }),
+      permissions: () => () => decide(() => true),
+    }),
+  ]
+  await expect(start({ plugins, controllers: [WithPermission] })).rejects.toThrow(/GET \/y/)
+
+  // A guard of the application's own may be the one, in each of its forms; and a public route has none.
+  const refuse = () => false
+  class Own implements CanActivate {
+    canActivate() {
+      return false
+    }
+  }
+  for (const guard of [refuse, Own, new Own()]) {
+    const app = await start({ guards: [guard] })
+    expect((await app.request('/x')).status).toBe(403)
+  }
+  @Roles('admin')
+  @Controller('open')
+  class Open {
+    @Public()
+    @Get()
+    open() {
+      return { ok: true }
+    }
+  }
+  expect((await (await start({ controllers: [Open] })).request('/open')).status).toBe(200)
 })

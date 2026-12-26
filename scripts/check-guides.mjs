@@ -61,6 +61,9 @@ const MODULES = [
 /** Names a guide uses without declaring them, and what they are. */
 const AMBIENT = {
   app: "declare const app: import('hinojs').App",
+  // The guide on permissions defines it in its first block, and its rules get their types from it.
+  decide:
+    "declare const decide: ReturnType<typeof import('hinojs/auth').definePermissions<{ order: { actions: 'read' | 'update' | 'refund'; subject: { owner: any } }; report: { actions: 'read' } }>>['decide']",
   // What an application's `defineDatabase()` returns, over the tables of the tests: a class
   // that extends it has its methods, with their types.
   Repository: "import { Repository } from '../../test/drizzle/fixture.js'",

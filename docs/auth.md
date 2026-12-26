@@ -9,6 +9,8 @@ use the answer. It stores no users, checks no passwords and issues no tokens: an
 | an authenticator | says who the caller is, or that there is none |
 | `SignedIn` | a guard: `401` without a caller |
 | `RolesGuard` | a guard: checks `@Roles()` against the caller's roles |
+| `definePermissions()` | gives `@Permission()`, for rules finer than roles, and the check of one record in a handler: see [Permissions](permissions.md) |
+| `firstOf(a, b)` | one authenticator of several, such as API keys and tokens |
 | `callerKey<T>()` | the typed key a handler reads the caller with |
 | `signedInAs()` | puts a caller in the authenticator's place in a test |
 
@@ -73,8 +75,9 @@ const app = await createApp({
 | `secret` | the key the tokens are verified with. A function runs once at boot and can `inject()`, so the key comes from the checked configuration |
 | `alg` | the algorithm, required as in Hono. A token signed with another one is refused |
 | `cookie` | also read the token from this cookie, when there is no `Authorization` header. A browser sends a cookie with requests that another site starts, so add `csrf()` of `hono/csrf` to the app's `middleware` with it |
-| `verify` | the other checks of Hono's `verify()`: `iss`, `aud`, `typ` and the rest |
+| `verify` | the other checks of Hono's `verify()`: `iss`, `aud`, `typ` and the rest. An `iss` or `aud` without a value, as from a missing variable, stops the boot: Hono would leave the check out. `iat` and `nbf` may be 30 seconds ahead of this machine's clock; `exp` is exact |
 | `roles` | which roles a caller has, for `RolesGuard` |
+| `permissions` | what a caller may do, for [`@Permission()`](permissions.md) |
 
 - The token is read from `Authorization: Bearer <token>`.
 - No token, a forged one, an expired one and one of another algorithm are all "no caller":
@@ -103,23 +106,26 @@ jwtAuth<Claims>({
 
 The key is the one with the token's `kid`. The keys are fetched with the first token, not
 at boot, and kept for ten minutes. A `kid` that the list does not have fetches it again, so
-a key that the provider rotated in is found at once.
+a key that the provider rotated in is found at once. Only a token that names one of your
+`algorithms` and a `kid` can cause that.
 
 | `jwks` | |
 |---|---|
-| `url` | where the keys are published. A function runs once at boot and can `inject()` |
+| `url` | where the keys are published. It has to be `https://`, except on `localhost`, and a redirect is not followed: whoever can change the answer signs in as anybody. A function runs once at boot and can `inject()` |
+| `allowHttp` | `true` takes an `http://` url from another machine, for a provider inside your own network without a certificate. The boot logs a warning with its host |
 | `keys` | keys you have already, beside those of `url` or in their place |
-| `algorithms` | the algorithms a token may be signed with. Required. Only asymmetric ones: a token signed with `HS256` is refused |
+| `algorithms` | the algorithms a token may be signed with. Required. Only asymmetric ones: a token signed with `HS256`, or with `none`, is refused. The key has to be one for that algorithm too: not one for encryption (`use: 'enc'`) or of another kind |
 | `cacheFor` | milliseconds the fetched keys are used. Default 10 minutes |
 | `cooldown` | milliseconds between two fetches for an unknown `kid`, so that made-up tokens do not become requests to the provider. Default 30 seconds |
 | `timeout` | milliseconds a fetch may take. Default 5000 |
 | `fetch` | the `fetch` to use, for a proxy or a test |
 
 - A provider that does not answer: the keys it gave before are still used, and a warning
-  is logged. With no keys yet, the request is a `500`, since nobody can be told from
-  anybody.
+  is logged. With no keys yet, the request is a `503`, since nobody can be told from
+  anybody. The provider is asked again after a second, and each try that fails is one line in the log.
 - Set `verify.iss` and `verify.aud`. Without them a token that the same provider signed
-  for another application is a caller here.
+  for another application is a caller here. The boot logs a warning for each that is missing;
+  some providers put no `aud` in their tokens, and then check what they have in its place.
 
 ## Your own authenticator
 
@@ -155,7 +161,70 @@ const app = await createApp({
   not an error. The guard turns `null` into the `401`.
 - `authenticate` may be async, and the caller may be any value: a user row, a session, a
   token's claims.
-- An application has one authenticator. Two plugins that bring one stop the boot.
+- An application has one authenticator. Two plugins that bring one stop the boot. For several
+  kinds of credentials, make one of them with `firstOf()`.
+
+## Several kinds of credentials
+
+`firstOf()` makes one authenticator of several. `jwtAuthenticator()` is what `jwtAuth()` is made
+of, without the plugin:
+
+```ts
+import { auth, callerKey, firstOf, type SelectiveAuthenticator } from 'hinojs/auth'
+import { jwtAuthenticator } from 'hinojs/auth/jwt'
+
+interface Machine {
+  machine: string
+}
+export const Caller = callerKey<Claims | Machine>()
+
+const apiKeys = (): SelectiveAuthenticator<Machine> => {
+  const keys = inject(ApiKeyService)
+  return {
+    // Is there a key, right or wrong.
+    has: (c) => c.req.header('x-api-key') !== undefined,
+    authenticate: (c) => keys.machineOf(c.req.header('x-api-key')),
+  }
+}
+
+const app = await createApp({
+  controllers,
+  plugins: [
+    auth<Claims | Machine>({
+      authenticator: () =>
+        firstOf(apiKeys(), jwtAuthenticator<Claims>({ secret: () => inject(Env).JWT_SECRET, alg: 'HS256' })),
+      roles: (caller) => ('machine' in caller ? ['machine'] : [caller.role]),
+    }),
+  ],
+  guards: [SignedIn, RolesGuard],
+})
+```
+
+- **The first whose credentials the request has decides alone.** Wrong ones are a `401`, also
+  when the request has right ones of the next kind: it would else be signed in as somebody other
+  than it asked for, and a key that has been revoked would go unnoticed.
+- So each but the last needs `has(c)`: whether the request comes with its credentials, right or
+  wrong. The last is asked when no other has any. When two share a header, `has` tells them
+  apart. `jwtAuthenticator()` takes a bearer token for its own when it has the three parts of a
+  JSON Web Token, so a session's bearer token goes on to the next.
+- An authenticator that throws is a `500`. The next is not asked.
+- **`crossSiteSafe(c)`**, which is optional, says that this request's credentials are in a header that no
+  browser adds by itself: `crossSiteSafe: () => true` for the `x-api-key` above. brace-auth's
+  [check of requests from other sites](brace-auth.md#requests-from-other-sites) refuses whoever does not
+  say it. Never say it for a cookie or for Basic: a browser sends both by itself, also when another
+  site started the request.
+- The caller is one of theirs, a union, and `roles` and `permissions` are one rule for all.
+- `WWW-Authenticate` has the challenge of each.
+- `betterAuthPlugin()` and `braceAuthPlugin()` have routes and middleware besides their
+  authenticator, so they stay in `plugins`. They give you their own authenticator to combine:
+
+```ts no-check
+betterAuthPlugin({
+  auth: () => makeAuth(inject(Database).db),
+  authenticator: (own) => firstOf(jwtAuthenticator<Claims>({ jwks, verify }), own),
+  roles: (caller) => ('sub' in caller ? ['service'] : [caller.user.role]),
+})
+```
 
 ## When the caller is read
 
@@ -211,16 +280,24 @@ with the reason in the log, and nobody passes.
 
 A route without `@Roles()` passes `RolesGuard`, so it can be listed for the whole app.
 
-Two mistakes stop the boot, so that `@Roles()` is never ignored without a word:
+Three mistakes stop the boot, so that `@Roles()` is never ignored without a word:
 
 - `RolesGuard` is used and `roles` was not given.
 - `roles` was given and a route has `@Roles()`, but `RolesGuard` is not among its guards.
   The error lists the routes.
+- A route has `@Roles()` and no guard that could read it: it has none, or only `SignedIn`,
+  `@Permission()` and others of Hino's that do not. A guard of your own counts as one that may.
 
-For rules other than roles, write a guard of your own with `createDecorator`, as in
+## Permissions
+
+A role says who somebody is, a permission what they may do, and to which record. `@Permission('order',
+'update')` in front of a route and `may.require('order', 'update', order)` in its handler ask one
+function of your application, which is the `permissions` option of the auth plugin:
+[Permissions: who may do what](permissions.md).
+
+For rules other than roles and permissions, write a guard of your own with `createDecorator`, as in
 [Guards](guards.md#roles-and-other-metadata), and read the caller with `Caller.get(context.c)`.
-An application that checks roles with its own guard leaves `roles` out, and nothing is
-checked at boot.
+An application that checks roles with its own guard leaves `roles` out.
 
 ## Tests
 
@@ -256,7 +333,8 @@ const app = await createTestApp({
 })
 ```
 
-The application's `roles` rule stays, so `@Roles()` is tested with the real rule. Test the
+The application's `roles` and `permissions` stay, so `@Roles()` and `@Permission()` are tested with
+the real rules. Test the
 authenticator itself, such as a login route and its token, without `signedInAs()`.
 
 ## OpenAPI
@@ -307,7 +385,5 @@ reads `user.role` of better-auth's `admin()` plugin. See
 - **Users, passwords, sessions, OAuth, password reset.** Use a library that has them and
   make it the authenticator. For [better-auth](https://www.better-auth.com) that is done:
   see [With better-auth](#with-better-auth).
-- **Several authenticators tried in turn**, such as a cookie for browsers and a key for
-  programs. Write one authenticator that looks at both.
 - **A `@CurrentUser()` parameter.** Hino has no parameter decorators: the handler reads
   `Caller.get(c)`.

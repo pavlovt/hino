@@ -4,8 +4,10 @@ import { APIError } from 'better-auth/api'
 import { admin, bearer } from 'better-auth/plugins'
 import type { Context } from 'hono'
 import { cors } from 'hono/cors'
+import { sign } from 'hono/jwt'
 import { expect, test, vi } from 'vitest'
-import { Auth, RolesGuard, SignedIn, signedInAs } from '../../src/auth/index.js'
+import { Auth, definePermissions, firstOf, RolesGuard, SignedIn, signedInAs } from '../../src/auth/index.js'
+import { jwtAuthenticator } from '../../src/auth/jwt.js'
 import { betterAuthPlugin, betterAuthToken, sessionKey } from '../../src/better-auth/index.js'
 import {
   type App,
@@ -403,4 +405,65 @@ test('auth() of hinojs/auth beside the plugin stops the boot: the plugin is the 
   await expect(
     build({ plugins: [betterAuthPlugin({ auth: () => makeAuth(newStore()) }), second] }),
   ).rejects.toThrow(/Authenticator/)
+})
+
+test('permissions of a session, and other credentials beside it', async () => {
+  const secret = 'another-secret-0123456789abcdef0123'
+  type Can = { report: { actions: 'read' } }
+  const { Permission, decide } = definePermissions<Can>()
+  @Controller('stats')
+  class Stats {
+    @Permission('report', 'read')
+    @Get()
+    stats() {
+      return { ok: true }
+    }
+  }
+  const store = newStore()
+  const app = await createTestApp({
+    controllers: [Stats],
+    plugins: [
+      betterAuthPlugin({
+        auth: () => makeAuth(store),
+        authenticator: (own) =>
+          firstOf(
+            {
+              challenge: 'ApiKey',
+              has: (c) => c.req.header('x-api-key') !== undefined,
+              authenticate: (c) => (c.req.header('x-api-key') === 'k-1' ? { machine: 'printer' } : null),
+            },
+            jwtAuthenticator<{ sub: string }>({ secret, alg: 'HS256' }),
+            own,
+          ),
+        permissions: () => (caller) =>
+          decide(
+            (need) =>
+              need.action === 'read' &&
+              ('machine' in caller || 'sub' in caller || caller.user.role === 'admin'),
+          ),
+      }),
+    ],
+  })
+  const signUp = await app.request('/api/auth/sign-up/email', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: url },
+    body: JSON.stringify({ name: 'Ada', email: 'ada@example.com', password: 'a-long-password' }),
+  })
+  expect(signUp.status).toBe(200)
+  const authorization = `Bearer ${signUp.headers.get('set-auth-token')}`
+  const status = async (headers: Record<string, string>) => (await app.request('/stats', { headers })).status
+
+  const nobody = await app.request('/stats')
+  expect(nobody.status).toBe(401)
+  expect(nobody.headers.get('www-authenticate')).toBe('ApiKey, Bearer')
+  expect(await status({ authorization })).toBe(403)
+  store.user![0]!.role = 'admin'
+  expect(await status({ authorization })).toBe(200)
+  expect(await status({ 'x-api-key': 'k-1' })).toBe(200)
+  expect(await status({ 'x-api-key': 'wrong', authorization })).toBe(401)
+  // The session's own bearer token has no three parts, so it is not taken for the other's.
+  expect(authorization.split('.').length).not.toBe(3)
+  expect(await status({ authorization: `Bearer ${await sign({ sub: 'service' }, secret, 'HS256')}` })).toBe(
+    200,
+  )
 })

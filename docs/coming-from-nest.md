@@ -95,6 +95,8 @@ factories, replacements, and classes that must exist even though nothing injects
 | `@nestjs/passport`, a strategy class, `AuthGuard('jwt')` | an authenticator and the guard `SignedIn` from `hinojs/auth`; for tokens `jwtAuth()` from `hinojs/auth/jwt` |
 | `@nestjs/jwt`, `JwtModule`, `JwtService` | `sign()` and `verify()` from `hono/jwt` |
 | a `RolesGuard` of your own with `Reflector` | `RolesGuard` from `hinojs/auth`, with `roles: (user) => user.roles` |
+| `@casl/ability`, a `PoliciesGuard` and `@CheckPolicies()` | `@Permission('order', 'update')` from `definePermissions()` of `hinojs/auth`, and `may.require('order', 'update', order)` in the handler for the record. The CASL ability goes behind the `permissions` option: see [Permissions](permissions.md#casl) |
+| `AuthGuard(['api-key', 'jwt'])` | `firstOf(apiKeys, jwtAuthenticator({ … }))` as the `authenticator` of `auth()`. Wrong credentials of the first are a `401`; Passport would try the next |
 | `overrideGuard(AuthGuard).useValue(...)` in a test | `signedInAs(user)` in `overrides` |
 | `@thallesp/nestjs-better-auth`: `AuthModule.forRoot({ auth })`, its `AuthGuard` | `betterAuthPlugin({ auth })` from `hinojs/better-auth`, and `SignedIn` |
 | its `@AllowAnonymous()`, `@OptionalAuth()`, `@Session()` | `@Public()`; `@Public()` with `inject(Auth).find(c, Session)`; `Session.get(c)`: see [better-auth](better-auth.md) |

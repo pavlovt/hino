@@ -1,8 +1,8 @@
 import { AsyncResource } from 'node:async_hooks'
 import { and, asc, eq, inArray, lte, notInArray, type SQL, sql } from 'drizzle-orm'
 import type { Db } from '../drizzle/index.js'
-import type { Logger } from '../logger.js'
-import { bare } from './bare.js'
+import { bare } from '../error-for-log.js'
+import type { LogFields, Logger } from '../logger.js'
 import type { OutboxTable } from './table.js'
 
 export type OutboxKind = 'job' | 'emit' | 'broadcast'
@@ -366,7 +366,7 @@ export class Relay {
   }
 
   /** Logs, and then counts for a while what it would have logged about the same thing. */
-  #trouble(about: string, message: string, error: unknown, fields: Record<string, unknown> = {}): void {
+  #trouble(about: string, message: string, error: unknown, fields: LogFields = {}): void {
     const last = this.#logged.get(about)
     if (last && performance.now() - last.at < QUIET) {
       last.left++

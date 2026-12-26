@@ -27,6 +27,7 @@ import type { HealthIndicator, OnApplicationBootstrap, OnApplicationShutdown } f
 import type { ClassProvider } from '../di/container.js'
 import { Injectable } from '../di/decorators.js'
 import { inject } from '../di/inject.js'
+import { forLog } from '../error-for-log.js'
 import {
   BadRequestException,
   ConflictException,
@@ -35,7 +36,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '../http/exceptions.js'
-import { Logger } from '../logger.js'
+import { type LogFields, Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
 import { type Enlist, enlisting } from './enlist.js'
 
@@ -623,7 +624,7 @@ export function defineDatabase<R extends AnyRelations>(
       try {
         await fn()
       } catch (error) {
-        this.#logger.error('afterCommit callback failed', { error })
+        this.#logger.error('afterCommit callback failed', { error: forLog(error) })
       }
     }
   }
@@ -1127,7 +1128,10 @@ export function queryLogger(options: QueryLoggerOptions = {}): {
   const logger = inject(Logger)
   return {
     logQuery(query, params) {
-      logger.debug('query', options.params ? { sql: query, params } : { sql: query })
+      logger.debug(
+        'query',
+        options.params ? { sql: query, params: params as LogFields[string] } : { sql: query },
+      )
     },
   }
 }

@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import type { RequestScope } from '../di/container.js'
+import { forLog } from '../error-for-log.js'
 import type { Logger } from '../logger.js'
 
 /**
@@ -35,7 +36,7 @@ async function runHooks(hooks: OnRequestEnd[], error: unknown, logger: Logger): 
     try {
       await hook.onRequestEnd(error)
     } catch (failure) {
-      logger.error(`${hook.constructor?.name || 'anonymous'}.onRequestEnd failed`, { error: failure })
+      logger.error(`${hook.constructor?.name || 'anonymous'}.onRequestEnd failed`, { error: forLog(failure) })
     }
   }
 }
@@ -57,6 +58,9 @@ export function holdRequest(c: Context): void {
   scopeFor(c).held = true
 }
 
+/** Whether an `@Sse()` stream of the request is open: from its first event on. */
+export const isHeld = (c: Context): boolean => scopes.get(c)?.held === true
+
 /** Ends a request that {@link holdRequest} kept open. */
 export function releaseRequest(c: Context, error: unknown, logger: Logger): Promise<void> | undefined {
   const scope = scopes.get(c)
@@ -73,7 +77,8 @@ type Done = (error?: unknown) => void | Promise<void>
 
 /** Calls `done`. It cannot fail the request, nor keep the others from being called. */
 function tell(done: Done, error: unknown, logger: Logger): void {
-  const report = (failure: unknown) => logger.error('A whenRequestEnds callback failed', { error: failure })
+  const report = (failure: unknown) =>
+    logger.error('A whenRequestEnds callback failed', { error: forLog(failure) })
   try {
     Promise.resolve(done(error)).catch(report)
   } catch (failure) {

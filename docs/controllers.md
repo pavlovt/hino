@@ -263,8 +263,9 @@ a provider: `inject()` works in it as in any controller.
 
 ## Inheritance
 
-Routes are inherited. A subclass can add routes or replace a handler; the route decorator
-stays on the base method.
+Routes are inherited, with their guards and middleware. A subclass can add routes or replace a handler;
+the route decorator stays on the base method. What a subclass adds to the guards, and what
+`@Public()` does there, is under [Where guards apply](guards.md#where-guards-apply).
 
 ```ts
 abstract class CrudController {

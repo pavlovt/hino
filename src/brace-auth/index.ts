@@ -1,12 +1,20 @@
 import { type Context, Hono, type MiddlewareHandler, type Next } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { Mount, Plugin } from '../app.js'
-import { Auth, auth as authPlugin, type CallerKey, callerKey } from '../auth/index.js'
+import {
+  AUTHENTICATOR,
+  Auth,
+  type Authenticator,
+  type AuthOptions,
+  auth as authPlugin,
+  type CallerKey,
+  callerKey,
+} from '../auth/index.js'
 import { Injectable } from '../di/decorators.js'
 import { inject } from '../di/inject.js'
 import { createToken, type Token } from '../di/tokens.js'
 import { ForbiddenException, HttpException } from '../http/exceptions.js'
-import type { CanActivate, ExecutionContext } from '../http/guards.js'
+import { type CanActivate, type ExecutionContext, READS_NO_ROLES } from '../http/guards.js'
 import type { Middleware } from '../http/middleware.js'
 
 /**
@@ -84,7 +92,7 @@ export function apiKeyOf<A extends BraceAuthInstance>(c: Context): ApiKeyOf<A> |
   return c.get(API_KEY) as ApiKeyOf<A> | undefined
 }
 
-export interface BraceAuthOptions<A extends BraceAuthInstance> {
+export interface BraceAuthOptions<A extends BraceAuthInstance, T = UserOf<A>> {
   /**
    * Returns the brace-auth instance. Runs once at boot in an injection context, so the
    * database comes from a provider: `auth: () => makeAuth(inject(Database).sql)`.
@@ -97,8 +105,19 @@ export interface BraceAuthOptions<A extends BraceAuthInstance> {
    * and of `createPasskeys()`. Runs at boot in an injection context.
    */
   routers?: (auth: A) => ReadonlyArray<Hono<any, any, any>>
+  /**
+   * More kinds of credentials beside the sessions: gets the plugin's own authenticator and returns
+   * the one to use, `(own) => firstOf(jwtAuthenticator<Claims>({ … }), own)`. The caller is then a
+   * user or theirs. Runs once at boot in an injection context.
+   */
+  authenticator?: (own: Authenticator<UserOf<A>>) => Authenticator<T>
   /** Which roles a user has, for `RolesGuard` and `@Roles()`: `(user) => [user.role]`. */
-  roles?: (user: UserOf<A>) => readonly string[]
+  roles?: (user: T) => readonly string[]
+  /**
+   * What a user may do, for `@Permission()`: as in `auth()` of `hinojs/auth`. With
+   * `apiKeys`, `apiKeyOf(c)` is the key the request came with, for one that may do less.
+   */
+  permissions?: NonNullable<AuthOptions<T>['permissions']>
   /**
    * Take brace-auth's API keys (0.4.0 or later) beside its sessions, from the header
    * `x-api-key` or the one named here. A request with the header is its key's and nothing else:
@@ -175,13 +194,28 @@ const NO_API_KEYS =
   'hinojs/brace-auth: `apiKeys` is on, but the brace-auth instance has no `userForApiKey`. ' +
   'It needs brace-auth 0.4.0 or later.'
 
+/**
+ * The user that brace-auth found for the request: `null` when it found nobody, so that a caller is
+ * another authenticator's, and `undefined` when it was not asked, as with `signedInAs()`.
+ */
+const OWN = 'hino.brace-auth.user'
+
 /** Refuses a request that another site started, when the session is one a browser sends by itself. */
 @Injectable()
 class OwnPagesOnly implements Middleware {
   readonly #instance = inject(BraceAuth)
+  readonly #auth = inject(Auth)
+  readonly #authenticator = inject(AUTHENTICATOR)
 
-  use(c: Context, next: Next) {
-    if (this.#instance.session.refuses?.(c)) throw new ForbiddenException(CROSS_SITE)
+  async use(c: Context, next: Next) {
+    // The check is about credentials that a browser sends by itself, whoever reads them. Only a
+    // request whose authenticator says that its own came in another way, and are right, goes on.
+    if (this.#instance.session.refuses?.(c)) {
+      const safe = this.#authenticator.crossSiteSafe?.(c) === true
+      if (!safe || (await this.#auth.caller(c)) === null || c.get(OWN) !== null) {
+        throw new ForbiddenException(CROSS_SITE)
+      }
+    }
     return next()
   }
 }
@@ -189,8 +223,8 @@ class OwnPagesOnly implements Middleware {
 /**
  * A guard for an application that requires two-factor login: a signed-in user who has not
  * set it up yet is answered `403` with the code `two_factor_setup`. Nobody signed in passes,
- * since that is `SignedIn`'s to refuse. brace-auth's own routes stay open, so the user can
- * set it up.
+ * since that is `SignedIn`'s to refuse, and so does the caller of another authenticator, who has no
+ * account here. brace-auth's own routes stay open, so the user can set it up.
  */
 @Injectable()
 export class TwoFactorReady implements CanActivate {
@@ -198,13 +232,19 @@ export class TwoFactorReady implements CanActivate {
   readonly #instance = inject(BraceAuth)
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const user = (await this.#auth.caller(context.c)) as { id?: unknown } | null
+    const caller = await this.#auth.caller(context.c)
+    // brace-auth's user, also when the application made another caller of it. A caller of another
+    // authenticator has no two-factor login here: brace-auth knows nobody of that id.
+    const own = context.c.get(OWN) as unknown
+    const user = (caller === null || own === undefined ? caller : own) as { id?: unknown } | null
     if (user && typeof user.id === 'string' && (await this.#instance.mustSetUpTwoFactor(user.id))) {
       throw new ForbiddenException({ detail: 'Set up two-factor login first', code: 'two_factor_setup' })
     }
     return true
   }
 }
+
+READS_NO_ROLES.add(TwoFactorReady)
 
 /**
  * brace-auth in a Hino application. The plugin makes the instance from the application's
@@ -215,28 +255,47 @@ export class TwoFactorReady implements CanActivate {
  * `createApp({ plugins: [braceAuthPlugin({ auth: () => makeAuth(inject(Database).sql) })],
  * guards: [SignedIn] })`
  */
-export function braceAuthPlugin<A extends BraceAuthInstance>(options: BraceAuthOptions<A>): Plugin {
+export function braceAuthPlugin<A extends BraceAuthInstance, T = UserOf<A>>(
+  options: BraceAuthOptions<A, T>,
+): Plugin {
   const { path = 'auth', crossSite = true, problems = false, bodyLimit: maxBody = 100 * 1024 } = options
 
   const { apiKeys = false } = options
   const keyHeader = apiKeys === false ? undefined : apiKeys === true ? 'x-api-key' : apiKeys.header
 
-  const base = authPlugin<UserOf<A>>({
+  const base = authPlugin<T>({
     authenticator: () => {
       const instance = inject(BraceAuth)
       if (keyHeader !== undefined && !instance.userForApiKey) throw new Error(NO_API_KEYS)
-      return {
+      const accounts: Authenticator<UserOf<A>> = {
         authenticate: async (c) => {
           const key = keyHeader === undefined ? undefined : c.req.header(keyHeader)
-          if (key === undefined) return ((await instance.userOf(c)) as UserOf<A> | undefined) ?? null
+          if (key === undefined) {
+            const user = ((await instance.userOf(c)) as UserOf<A> | undefined) ?? null
+            c.set(OWN, user)
+            return user
+          }
           const found = await instance.userForApiKey?.(key)
           if (!found) return null
           c.set(API_KEY, found.key)
+          c.set(OWN, found.user)
           return found.user as UserOf<A>
+        },
+      }
+      if (!options.authenticator) return accounts as unknown as Authenticator<T>
+      const chosen = options.authenticator(accounts)
+      return {
+        ...(chosen.challenge === undefined ? {} : { challenge: chosen.challenge }),
+        crossSiteSafe: (c) => chosen.crossSiteSafe?.(c) === true,
+        authenticate: (c) => {
+          // Until brace-auth finds somebody, whoever comes is not its user.
+          c.set(OWN, null)
+          return chosen.authenticate(c)
         },
       }
     },
     ...(options.roles ? { roles: options.roles } : {}),
+    ...(options.permissions ? { permissions: options.permissions } : {}),
   })
 
   /** The instance, once its database is known to be ready. */

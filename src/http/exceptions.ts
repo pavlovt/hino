@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
+import { forLog } from '../error-for-log.js'
 import type { Logger } from '../logger.js'
 import { isLogged } from './logged.js'
 
@@ -184,7 +185,7 @@ export function sendProblem(
     try {
       own = renderProblem(problem, c, error)
     } catch (failure) {
-      logger.forRequest(c).error('renderProblem failed', { error: failure })
+      logger.forRequest(c).error('renderProblem failed', { error: forLog(failure) })
     }
     if (own instanceof Response) {
       if (!headers) return own
@@ -227,27 +228,35 @@ export function resolveError(
     try {
       mapped = mapError(error, c)
     } catch (failure) {
-      logger.forRequest(c).error('mapError failed', { error: failure })
+      logger.forRequest(c).error('mapError failed', { error: forLog(failure) })
     }
     if (mapped instanceof Response) return mapped
     if (mapped instanceof HttpException) {
       // The mapped exception says what to send; the log keeps what was thrown.
       if (mapped.status >= 500) {
-        logger.forRequest(c).error(mapped.message, { error, method: c.req.method, path: c.req.path })
+        logger
+          .forRequest(c)
+          .error(mapped.message, { error: forLog(error), method: c.req.method, path: c.req.path })
       }
       return { problem: mapped.getResponse(), headers: mapped.headers, error: mapped }
     }
   }
   if (error instanceof HttpException) {
     if (error.status >= 500 && !isLogged(error)) {
-      logger.forRequest(c).error(error.message, { error, method: c.req.method, path: c.req.path })
+      const cleaned = forLog(error)
+      logger.forRequest(c).error((cleaned as unknown as Error).message, {
+        error: cleaned,
+        method: c.req.method,
+        path: c.req.path,
+      })
     }
     return { problem: error.getResponse(), headers: error.headers, error }
   }
   if (error instanceof HTTPException) {
     if (error.status >= 500) {
-      logger.forRequest(c).error(error.message || titleFor(error.status), {
-        error,
+      const cleaned = forLog(error)
+      logger.forRequest(c).error((cleaned as unknown as Error).message || titleFor(error.status), {
+        error: cleaned,
         method: c.req.method,
         path: c.req.path,
       })
@@ -261,6 +270,8 @@ export function resolveError(
     if (error.message && error.message !== problem.title) problem.detail = error.message
     return { problem, headers: undefined, error }
   }
-  logger.forRequest(c).error('Unhandled error', { error, method: c.req.method, path: c.req.path })
+  logger
+    .forRequest(c)
+    .error('Unhandled error', { error: forLog(error), method: c.req.method, path: c.req.path })
   return { problem: { type: 'about:blank', title: titleFor(500), status: 500 }, headers: undefined, error }
 }

@@ -1,5 +1,6 @@
 import type { Plugin } from '../app.js'
 import { inject } from '../di/inject.js'
+import { forLog } from '../error-for-log.js'
 import { ConflictException, ServiceUnavailableException } from '../http/exceptions.js'
 import { Logger } from '../logger.js'
 import { answerOf, STORE_WAIT } from '../store-call.js'
@@ -177,7 +178,7 @@ export class Locks {
       if (over()) return
       stop()
       const lost = new LockLostError(name, failure === undefined ? undefined : { cause: failure })
-      this.#logger.error('A lock was lost while the work under it ran', { lock: name, error: lost })
+      this.#logger.error('A lock was lost while the work under it ran', { lock: name, error: forLog(lost) })
       controller.abort(lost)
     }
     /** Without an extension the lock is taken for lost when its time is over, whatever the store says later. */
@@ -219,7 +220,7 @@ export class Locks {
         } catch (error) {
           this.#logger.warn('A lock could not be given back. It ends with its lifetime', {
             lock: name,
-            error,
+            error: forLog(error),
           })
           if (signal.aborted) return signal.reason
           return since() < lifetime ? undefined : new LockLostError(name, { cause: error })

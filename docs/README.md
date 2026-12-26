@@ -28,6 +28,7 @@ for a coding agent.
 - [Webhooks received](webhooks.md)
 - [Tasks from the command line](tasks.md)
 - [Authentication: who the caller is](auth.md)
+- [Permissions: who may do what](permissions.md)
 - [Sign-in with better-auth](better-auth.md)
 - [Sign-in with brace-auth](brace-auth.md)
 - [Errors](errors.md)

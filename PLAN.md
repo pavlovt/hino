@@ -8,13 +8,13 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-25, at 0.40.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 to M35 are done, and of M36 all but the permissions, authenticators and log redaction:
+Status on 2026-12-26, at 0.41.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 to M36 are done:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
-0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18
-and M36: publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
+0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18:
+publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
 against Nest. The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -68,6 +68,7 @@ The version follows the milestones:
 | 0.38.0 | M35 |
 | 0.39.0 | Mail and translations of M36 |
 | 0.40.0 | Streams, MCP, test rows and the audit in CI, of M36 |
+| 0.41.0 | Permissions, authenticators, inherited guards and log redaction, the end of M36 |
 
 M21 has no version of its own.
 
@@ -2224,10 +2225,13 @@ Decided while building it:
   keys, and validation messages in that language. Only the header detection of `hono/language` is
   used, because its middleware sets a cookie. The own texts of other libraries than zod, problem
   titles and exception messages are not translated.
-- **Permissions:** `@Permission()` for rules finer than roles (named in M24). The design is
-  below, under "M36, permissions".
-- **Authenticators:** `firstOf(a, b)` and keys from a JWKS URL (named in M24).
-- **Log redaction** (from the audit).
+- **Permissions. Done, 0.41.0:** `@Permission()` for rules finer than roles (named in M24). The
+  design is below, under "M36, permissions".
+- **Authenticators. Done, 0.41.0:** `firstOf(a, b)` and keys from a JWKS URL (named in M24). Not
+  tried with a real identity provider. Old keys have no maximum age while the provider is away.
+- **Log redaction. Done, 0.41.0** (from the audit), by the names of fields and the known forms of
+  the drivers' errors. A secret inside a text of the application's own is not found.
+- **Guards of a base class. Done, 0.41.0:** a subclass with guards of its own dropped them.
 - **Dependabot and `pnpm audit` in CI. Done, 0.40.0.**
 - **Signed cursors: not built.** A forged cursor only moves the start inside `where`, which two
   reviews tried to refute. What a cursor gives away is the value of a hidden column that the page
@@ -2242,7 +2246,7 @@ Still not planned after this comparison: GraphQL, transports for microservices (
 gRPC), CQRS, durable workflows, modules, pipes and parameter decorators. Each is large, or
 Hino has another way for it, and none was needed by an application so far.
 
-**M36, permissions. Being built, for 0.41.0.** Added on 2026-12-25, after a look at CASL
+**M36, permissions. Done, 0.41.0.** Added on 2026-12-25, after a look at CASL
 (`@casl/ability` 7.1) and accesscontrol (3.1). `@Roles()` asks which role a caller has. A
 permission asks what a caller may do: an action on a kind of thing (`update` an `order`), and
 then on one record (this order). Hino gets the seam for that question and no engine: the
@@ -2296,6 +2300,13 @@ Decided on 2026-12-26, and stronger than what follows where they differ:
   per request, may be asynchronous and loads what is needed; `decide(need)` is synchronous. In a
   handler `const may = await access.of(c)` comes first, then `may.require('order', 'update', order)`,
   so a forgotten `await` does not compile, where before it would have let the action through.
+
+As built, where it differs from the design below: the function is `definePermissions<Can>()`, a
+resource is declared as `{ actions: 'read' | 'update'; subject: Order }`, and it returns
+`Permission`, `Access` and `decide()`, which gives the rule its types. `may.can()` and
+`may.require()` do not compile without the record; the wider question is `may.canSome()`. A
+decorator for routes stops the boot where there is no route. What Hino cannot find is a handler
+that never asks about its record: the guide has a test for that.
 
 Built in this order. Step 1 decides whether the rest keeps this shape.
 
@@ -2421,8 +2432,7 @@ tested on the version applications use.
 11. **M30** (cache), done.
 12. **M31** (locks, idempotency), done, before **M32** (outbox, webhooks), done, whose consumers need it.
 13. **M33** (WebSockets), done. **M34** (storage), done.
-14. **M35** (tasks), done. The parts of **M36**, when an application asks; its permissions
-    were asked for on 2026-12-25 and are next.
+14. **M35** (tasks), done. **M36** (smaller additions, permissions), done.
 15. **M18** after v1.
 
 ### Models for the open milestones

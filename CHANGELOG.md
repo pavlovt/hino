@@ -2,6 +2,58 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.41.0
+
+Permissions, several kinds of credentials, and logs without secrets.
+
+This version closes a hole: a subclass of a controller with guards of its own dropped the guards of
+its base class, in every version before. Most changes below stop the boot where an app was open, or
+where a decorator did nothing, without a word.
+
+Added:
+
+- `definePermissions()` in `hinojs/auth`: `@Permission('order', 'update')` with typed names, which
+  brings its guard; `Access` for one record in a handler, `may.require('order', 'update', order)`;
+  and `decide()` for the rule that answers both, the `permissions` option of `auth()`, `jwtAuth()`,
+  `betterAuthPlugin()` and `braceAuthPlugin()`. CASL, accesscontrol and better-auth's roles go
+  behind it: see the new guide `docs/permissions.md`.
+- `firstOf()` and `jwtAuthenticator()` sign in callers with different credentials in one app, also
+  with the new `authenticator` option of `betterAuthPlugin()` and `braceAuthPlugin()`.
+- `crossSiteSafe(c)` of an authenticator says that its credentials are in a header that no browser
+  adds by itself. Without it, brace-auth's cross-site check refuses the request.
+- `jwks.allowHttp`, and `redact` of `ConsoleLogger`.
+
+Changed, breaking:
+
+- A subclass keeps the guards, `@Use()` middleware, `@Header()` and metadata of its base class and
+  of the base methods that it replaces. An application's own metadata key on a base class now
+  reaches a subclass that has metadata of its own.
+- `@UseGuards()`, `@Roles()`, `@Public()`, `@Use()`, `@BodyLimit()`, `@RateLimit()` and
+  `@Idempotent()` stop the boot on a method that is no route and in a class that is no controller.
+- These stop the boot too: a repeated guard or middleware that would now run after another one of
+  the base's; a `@Public()` subclass of a guarded base; a subclass with guards or `@Roles()` of its
+  own over a method that the base made `@Public()`. Write `@Public()` again on such a method.
+  `@Public()` on a base class does not open a subclass.
+- `@Roles()` without a guard that could read it stops the boot, also when middleware or a handler
+  reads the roles: use a decorator made with `createDecorator()` there. A test needs the app's
+  `guards`.
+- `jwtAuth({ jwks })`: http needs `allowHttp`, except on localhost. Redirects, encryption keys and
+  keys of the wrong kind are refused. `algorithms` that are empty or not for public keys stop the
+  boot, and so does `verify.iss` or `verify.aud` without a value; checking neither is a warning. A
+  provider that never answered is a `503`, and no longer a `500`.
+- `ConsoleLogger` writes `[redacted]` for fields with a secret's name, numbers and header pairs
+  included, cuts long texts and deep or large fields, and writes bytes as their number.
+- Errors that Hino logs, with any logger, lose a statement's parameters, PostgreSQL's `detail` and
+  `where`, mysql2's `sql`, and what MySQL quotes in a message, except names in known forms. A logger
+  may get a copy: a plain `Error` without its class.
+
+Fixed:
+
+- `iat` and `nbf` of a token may be 30 seconds ahead.
+- A token with a `null` header, or one that names an encryption key, is a `401` and not a `500`.
+- A key given in `jwks.keys` works while the provider is away.
+- A failed job's log lines have no data of the driver.
+
 ## 0.40.0
 
 Streams that resume, MCP resources and prompts, and rows for tests.
