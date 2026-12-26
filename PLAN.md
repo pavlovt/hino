@@ -8,13 +8,12 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-26, at 0.47.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 to M37 are done:
+Status on 2026-12-26, at 0.47.0: every milestone from M0 to M26 is done. M27 to M37 are done:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
 0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
-audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. Open besides M18, M38 (performance), M40 (Cloudflare), M41 (against other frameworks),
+audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. Open: M38 (performance), M40 (Cloudflare), M41 (against other frameworks),
 M42 (retries, timeouts and a circuit breaker), M43 (the repository layer and the outbox on SQLite),
 M44 (the core of `hinojs/graphql`) and M45 (`hinojs/graphql` past its core):
 publishing to npm (nothing is published, and it waits for a go-ahead). The list is under "Open items from finished milestones".
@@ -854,6 +853,11 @@ Deno and Cloudflare Workers, but nothing tests it.
 - AWS Lambda and Azure Functions, added on 2026-12-26 from the check behind M39: a smoke test of
   `app.fetch` behind an adapter of each, and on the page what does not fit there: schedules,
   consumers, WebSockets, and stores in memory.
+
+Done on 2026-12-26, before v1 as the owner decided, and without a version of its own: `src/` did not have to
+change. `pnpm check:runtimes` runs the packed library on Bun, Deno, Node and Lambda's emulator, and
+`docs/runtimes.md` has a table of every entry. Azure Functions was tried only by calling the handler on Node; no real account of
+AWS or Azure was used. Hono 5 has no `hono/aws-lambda`, so the guide uses `@hono/aws-lambda`.
 
 **M19. Starter.** `create-hino`, so `pnpm create hino` copies a working project: a
 `tsconfig.json` set up for standard decorators, Vitest with `hino/vite`, one controller,

@@ -40,7 +40,7 @@ the answer for Hino is probably no today: there is no 1.0, no support policy, an
 search for an error.
 
 **Where does it run?** For Cloudflare Workers and other edge runtimes, take Hono. Hino is tested on
-Node only.
+Node, Bun, Deno and AWS Lambda, not all of it on each: see [runtimes](runtimes.md).
 
 ## The same route in each
 

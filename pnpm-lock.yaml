@@ -15,6 +15,9 @@ importers:
       '@anthropic-ai/sdk':
         specifier: 1.25.0
         version: 1.25.0(zod@4.6.7)
+      '@azure/functions':
+        specifier: ^4.17.1
+        version: 4.17.1
       '@better-auth/drizzle-adapter':
         specifier: 1.7.31
         version: 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)(valibot@1.6.0(typescript@7.1.2))(zod@4.6.7))
@@ -30,6 +33,9 @@ importers:
       '@fastify/busboy':
         specifier: ^3.2.7
         version: 3.2.7
+      '@hono/aws-lambda':
+        specifier: 1.0.3
+        version: 1.0.3(hono@5.0.4)
       '@hono/graphql-server':
         specifier: ^0.7.4
         version: 0.7.4(hono@5.0.4)
@@ -154,6 +160,14 @@ packages:
     peerDependenciesMeta:
       zod:
         optional: true
+
+  '@azure/functions-extensions-base@0.3.0':
+    resolution: {integrity: sha512-Cux0hLu5ZXlC/Kb+yvJVhRLIdkfFwui2HeT5oGZL00r/GCUUkhGTzRfZUjRN4Bq729mPv3okPucz2z7SMQLStA==}
+    engines: {node: '>=18.0'}
+
+  '@azure/functions@4.17.1':
+    resolution: {integrity: sha512-uvfAoU/j89p1IJ4pi1r4DJysznmbdLV/KZgx26TxF3z06Cnu2NiiNZLHL83Km9oHy+sSuaSUKuEsdj32tL3C6A==}
+    engines: {node: '>=20.0'}
 
   '@babel/helper-string-parser@7.29.20':
     resolution: {integrity: sha512-sPRQqeKNPZPktD7DhGmytVyH0Ay2SSAMww5db18ElaHSYjeQAJU6sDteBQSNRK9lJyOMPReVD5AzsFDAE2vhew==}
@@ -503,6 +517,12 @@ packages:
     resolution: {integrity: sha512-wtF6h+DY6M3YaDBPAmvuuA6jV8Sif9MjtOI5euKFWRgCDl5PeDpPsHR9u2l6St5ceY8AZgoNDww5+HvEsXFsGg==}
     engines: {node: '>=6'}
     hasBin: true
+
+  '@hono/aws-lambda@1.0.3':
+    resolution: {integrity: sha512-EIj0KgAhUXtd2tIIWDyql9nEwFer+DzliaSW9lKA+zlkKnxR6NmzgGZgbctiDhH5yrzEWRBayFu7beR6BYM35A==}
+    engines: {node: '>=16.9.0'}
+    peerDependencies:
+      hono: '>=4.13.9 || ^5.0.0-0'
 
   '@hono/graphql-server@0.7.4':
     resolution: {integrity: sha512-2IuesmF/kPW4FVWdrG/5L6R5PQjqQ8W9tNwNzOQVD0kOOvv9PTG/hxVWBwAeNmd+/7sIuJtg9+POFnLilTki9g==}
@@ -2497,6 +2517,13 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
+  '@azure/functions-extensions-base@0.3.0': {}
+
+  '@azure/functions@4.17.1':
+    dependencies:
+      '@azure/functions-extensions-base': 0.3.0
+      cookie: 0.7.2
+
   '@babel/helper-string-parser@7.29.20': {}
 
   '@babel/helper-validator-identifier@7.29.20': {}
@@ -2710,6 +2737,10 @@ snapshots:
       long: 5.3.2
       protobufjs: 7.6.6
       yargs: 17.7.3
+
+  '@hono/aws-lambda@1.0.3(hono@5.0.4)':
+    dependencies:
+      hono: 5.0.4
 
   '@hono/graphql-server@0.7.4(hono@5.0.4)':
     dependencies:

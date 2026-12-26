@@ -260,6 +260,8 @@ Set `maxmemory-policy noeviction` on that Redis: jobs, locks and keys must not b
 
 ## AWS and Azure
 
+This is for containers. For AWS Lambda and Azure Functions see [runtimes](runtimes.md).
+
 ### The idle time of the balancer
 
 A balancer for HTTP keeps connections to the app open and sends requests over them. When the app closes one

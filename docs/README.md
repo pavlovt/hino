@@ -55,6 +55,7 @@ for a coding agent.
 - [OpenTelemetry](opentelemetry.md)
 - [More than one instance](instances.md)
 - [Deployment: containers, Kubernetes, AWS and Azure](deployment.md)
+- [Bun, Deno, AWS Lambda and Azure Functions](runtimes.md)
 - [OpenAPI](openapi.md)
 - [Typed client](client.md)
 - [Testing](testing.md)

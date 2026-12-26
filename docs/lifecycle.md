@@ -33,6 +33,8 @@ request. See [Dependency injection](dependency-injection.md#the-end-of-a-request
 
 ## Serving on Node
 
+For Bun, Deno, AWS Lambda and Azure Functions see [runtimes](runtimes.md).
+
 ```ts
 import { listen } from 'hinojs/node'
 
