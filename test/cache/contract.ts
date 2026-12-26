@@ -193,4 +193,46 @@ export function storeContract(name: string, makeStore: () => CacheStore): void {
       expect(['one', 'two']).toContain(await a.get('k'))
     })
   })
+
+  test(`${name}: after a change nobody reads what was before it, while two instances load`, async () => {
+    const { a, b } = await instances()
+    // What the database has, and what it had when the last change of the cache was over.
+    let now = 0
+    let atLeast = 0
+    let writing = true
+    const old: string[] = []
+    let hits = 0
+    const reader = async (cache: Cache, i: number) => {
+      while (writing) {
+        const load = async () => {
+          const read = now
+          await sleep((i * 7) % 5)
+          return read
+        }
+        await cache.getOrSet('k', load, tagged('t', 'u'))
+        // A store in memory answers without a pause, and would never let the writer run.
+        await sleep(0)
+        const expected = atLeast
+        const value = await cache.get<number>('k')
+        if (value !== undefined) hits++
+        if (value !== undefined && value < expected) old.push(`${value} after ${expected}`)
+      }
+    }
+    const readers = [a, b, a, b, a, b].map(reader)
+    const start = Date.now()
+    // Two seconds, and on a busy machine longer: without hits it would prove nothing.
+    for (let i = 0; Date.now() < start + (hits > 20 ? 2_000 : 12_000); i++) {
+      now++
+      const writer = i % 2 ? a : b
+      if (i % 4 === 0) await writer.delete('k')
+      else if (i % 4 === 1) await writer.set('k', now, tagged('t', 'u'))
+      else await writer.deleteTags(i % 4 === 2 ? 't' : 'u')
+      atLeast = now
+      await sleep(i % 6)
+    }
+    writing = false
+    await Promise.all(readers)
+    expect(old).toEqual([])
+    expect(hits).toBeGreaterThan(20)
+  })
 }

@@ -40,6 +40,13 @@ export interface ListenOptions extends ShutdownOptions {
    * connection for ever, unless a proxy in front stops it.
    */
   requestTimeout?: number
+  /**
+   * Milliseconds that a connection with no request in flight stays open. Node's default is 5000.
+   * Behind a load balancer make it longer than the balancer's idle time (an AWS Application Load
+   * Balancer: 60 seconds, so 65_000), or the balancer may send a request on a connection that is
+   * just closing and answer it with a `502`. A shutdown does not wait for it. 0 is no limit.
+   */
+  keepAliveTimeout?: number
 }
 
 export interface Shutdown {
@@ -180,17 +187,23 @@ export async function listen(app: App, options: ListenOptions = {}): Promise<Lis
 
 function start(app: App, options: ListenOptions, sockets: WebSocketOption | undefined): Promise<Listening> {
   return new Promise((resolve, reject) => {
-    const { requestTimeout } = options
+    const { requestTimeout, keepAliveTimeout } = options
+    // Only what was set: an option that is `undefined` would replace Node's default. Node checks
+    // the values. `headersTimeout` needs no change: it runs while a request arrives, not between them.
+    const timeouts = {
+      ...(requestTimeout === undefined ? {} : { requestTimeout }),
+      ...(keepAliveTimeout === undefined ? {} : { keepAliveTimeout }),
+    }
     const server = serve(
       {
         fetch: app.fetch,
         port: options.port ?? 3000,
         hostname: options.hostname,
-        ...(requestTimeout === undefined && !sockets
+        ...(Object.keys(timeouts).length === 0 && !sockets
           ? {}
           : {
               serverOptions: {
-                ...(requestTimeout === undefined ? {} : { requestTimeout }),
+                ...timeouts,
                 ...(sockets ? { shouldUpgradeCallback: isWebSocket } : {}),
               },
             }),

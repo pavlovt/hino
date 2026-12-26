@@ -8,13 +8,13 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-26, at 0.45.0: every milestone from M0 to M26 is done except M18 (other
+Status on 2026-12-26, at 0.46.0: every milestone from M0 to M26 is done except M18 (other
 runtimes), which is not started and comes after v1. M27 to M37 are done:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
 0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
-audit of 0.41.0 found (`AUDIT-0.41.0.md`). Open besides M18, M38 (performance), M39 (running in the cloud), M40 (Cloudflare), M41 (against other frameworks),
+audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. Open besides M18, M38 (performance), M40 (Cloudflare), M41 (against other frameworks),
 M42 (retries, timeouts and a circuit breaker), M43 (the repository layer and the outbox on SQLite),
 M44 (the core of `hinojs/graphql`) and M45 (`hinojs/graphql` past its core):
 publishing to npm (nothing is published, and it waits for a go-ahead). The list is under "Open items from finished milestones".
@@ -86,6 +86,7 @@ The version follows the milestones:
 | 0.43.0 | Step 2 of M37, and what the first evaluation found |
 | 0.44.0 | Step 3 of M37 |
 | 0.45.0 | Step 4 of M37, which ends it |
+| 0.46.0 | M39, and step 1 of M38 |
 
 M21 has no version of its own.
 
@@ -2527,6 +2528,14 @@ application needs it: until then one can write it against the interface.
 Not planned: a Prometheus endpoint in Hino, since the OpenTelemetry SDK and a collector have one; a
 client for secret stores, since the platform gives secrets as environment variables or files; a Helm
 chart. Lambda and Azure Functions are in M18.
+
+Steps 1 to 4 done, 0.46.0. Step 5 is left out: the owner decided on 2026-12-26 that it waits for an application.
+Tried with kind on one node: a rolling update lost 0 of 19,337 requests on new connections and 1 of 12,941
+on kept ones, scaling up and down lost none of 9,858, and all 8,429 jobs were done. No cloud was tried. The trial
+found two faults in Hino, both fixed: a cut idle connection of the `pg` pool ended the process, and adding a
+job without Redis waited for ever. Left as it is: a `SIGTERM` before `listen()` is lost when node is process 1
+(the example handles it), one delayed BullMQ job in 744 runs on a cluster was late by more than 10 seconds for
+a reason that was not found, and BullMQ before 5.21 may write `maxLen` of its event stream when it counts.
 
 *Done when* steps 1 to 4 are released or, for step 4, dropped with the reason, the guide is on the
 site, and its image and its shutdown are tested in CI. Step 5 does not hold it up.

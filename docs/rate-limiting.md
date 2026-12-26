@@ -239,6 +239,7 @@ const app = await createApp({
 
 - **Two different apps on one Redis** need two prefixes:
   `redisStore(redis, { prefix: 'shop:rate-limit:' })`. The default is `hino:rate-limit:`.
+- **A [Redis Cluster](instances.md#redis-cluster)** works, with the `Cluster` of ioredis.
 - **For one process on purpose**, pass `memoryStore()`, and there is no warning.
 - **When the store fails**, or does not answer in a second, the request passes uncounted. With
   `onStoreError: 'refuse'` it is answered with `503`. Choose that where a request that is not

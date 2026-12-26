@@ -1,5 +1,6 @@
 import type { Server } from 'node:http'
-import { expect, test } from 'vitest'
+import { connect } from 'node:net'
+import { expect, test, vi } from 'vitest'
 import {
   Controller,
   createApp,
@@ -11,6 +12,7 @@ import {
   Sse,
 } from '../../src/index.js'
 import { listen } from '../../src/node/index.js'
+import { Socket, sockets } from '../../src/ws/index.js'
 
 test('listen() serves the app and shuts down gracefully', async () => {
   const events: string[] = []
@@ -105,6 +107,84 @@ test('an open stream does not hold the shutdown for the whole timeout', async ()
   expect(state.ended).toBe(true)
   // The stream was closed, not cut: the client reads to its end without an error.
   while (!(await reader.read()).done) {}
+})
+
+/** One connection, held open: what is sent on it and whether the server has closed it. */
+async function keptAlive(port: number) {
+  const socket = connect(port, '127.0.0.1')
+  let received = ''
+  let ended = false
+  socket.on('data', (chunk) => {
+    received += chunk
+  })
+  // A connection that is cut may end with a reset, which is a close all the same.
+  socket.on('error', () => {})
+  const closed = new Promise<void>((done) => {
+    socket.once('close', () => {
+      ended = true
+      done()
+    })
+  })
+  const request = async () => {
+    received = ''
+    socket.write('GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n')
+    await vi.waitFor(() => expect(received).toContain('"status"'))
+    return received.split('\r\n')[0]
+  }
+  return { request, closed, ended: () => ended, destroy: () => socket.destroy() }
+}
+
+test('keepAliveTimeout is the time that an idle connection stays open', { timeout: 20_000 }, async () => {
+  const start = async (options: { keepAliveTimeout?: number; shutdownTimeout?: number }) => {
+    const app = await createApp({ logger: false, health: true })
+    return listen(app, { port: 0, hostname: '127.0.0.1', signals: false, ...options })
+  }
+  const servers = [
+    await start({ keepAliveTimeout: 65_000 }),
+    await start({ keepAliveTimeout: 100 }),
+    await start({}),
+  ] as const
+  const long = await keptAlive(servers[0].port)
+  const short = await keptAlive(servers[1].port)
+  const usual = await keptAlive(servers[2].port)
+  try {
+    expect(await long.request()).toBe('HTTP/1.1 200 OK')
+    await short.request()
+    // Last, so that the others have been idle for longer when Node's default closes this one.
+    await usual.request()
+
+    await usual.closed
+    expect(short.ended()).toBe(true)
+    expect(long.ended()).toBe(false)
+    expect(await long.request()).toBe('HTTP/1.1 200 OK')
+
+    // The shutdown closes the idle connection, long before its own time and the shutdown's.
+    const started = Date.now()
+    await servers[0].close()
+    await long.closed
+    expect(Date.now() - started).toBeLessThan(5_000)
+  } finally {
+    for (const connection of [long, short, usual]) connection.destroy()
+    await Promise.all(servers.map((server) => server.close()))
+  }
+})
+
+test('keepAliveTimeout is set with WebSockets too, and Node checks it', async () => {
+  @Controller()
+  class Echo {
+    @Socket('echo')
+    echo() {
+      return {}
+    }
+  }
+  const app = await createApp({ controllers: [Echo], logger: false, plugins: [sockets()] })
+  const options = { port: 0, hostname: '127.0.0.1', signals: false } as const
+  const listening = await listen(app, { ...options, keepAliveTimeout: 65_000 })
+  expect((listening.server as Server).keepAliveTimeout).toBe(65_000)
+  await listening.close()
+  const other = await createApp({ logger: false })
+  await expect(listen(other, { ...options, keepAliveTimeout: -1 })).rejects.toThrow(RangeError)
+  await other.close()
 })
 
 test('requestTimeout is the time that a whole request may take', async () => {

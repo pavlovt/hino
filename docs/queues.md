@@ -153,8 +153,14 @@ queues({ adapter: bullmq({ connection: { host: 'localhost', port: 6379 } }) })
 Options: `connection`, `prefix`, `keepFailed` (failed jobs kept in Redis, default 1000),
 `readyTimeout` and `queue` and `worker` for BullMQ's own options. When a consumer cannot
 reach Redis in `readyTimeout` milliseconds (default 10000) the boot fails with the reason;
-BullMQ itself would keep trying for ever. A connection that is lost later is logged as
+BullMQ itself would keep trying for ever. `Queues.add()` waits as long and then rejects, so a request
+does not hang while Redis is gone. The job may still be added when Redis is back: give it an
+`id` when the caller tries again, or write it to the [outbox](outbox.md). A connection that is lost later is logged as
 `Queue worker error` and BullMQ connects again by itself.
+
+On a [Redis Cluster](instances.md#redis-cluster) the `connection` is a `Cluster` of ioredis. BullMQ wants all
+keys of a queue on one server, so the queue `mail` then has the prefix `{bull:mail}`; a tool that
+shows the queues needs that prefix too. A `prefix` with a hash tag of your own, `{shop}`, stays as it is.
 
 A web process and a worker process are two apps that share the queue definitions: the web
 app lists no consumers and only adds jobs; the worker app lists the consumer providers.
@@ -169,11 +175,22 @@ payload, such as its trace. Store them beside the payload and give them back as 
 the `AdapterJob`. An adapter that leaves them out still works, and each of its jobs starts a
 trace of its own.
 
-## Traces
+With `counts` it says how many jobs a queue has: `{ waiting, delayed }`, and `active` and `failed` when it
+knows them. Only [`otel()`](opentelemetry.md#what-waits) asks, about once a minute from every process that consumes
+the queue, so it must be cheap also when many wait. Without `counts` the queue has no such gauge.
+
+## Traces and metrics
 
 With [`otel()`](opentelemetry.md) in the app's plugins, adding a job and running it are spans of
 one trace, across processes too. The payload stays as it is, and jobs that were in the queue
 before still run. `messaging.process.duration` measures the consumers.
+
+`hino.queue.job.count` says how many jobs wait, run and have failed, for each queue that the app
+consumes: see [What waits](opentelemetry.md#what-waits), also for
+[scaling the workers](opentelemetry.md#scaling-the-workers) by it. For this `bullmq()` opens one more
+connection for each queue that the process consumes and does not add to, unless you give it a client.
+It only reads. BullMQ before 5.21 writes `streams.events.maxLen` to Redis with each such connection, though:
+with one of those, give the workers the same `queue` options as the producers.
 
 ## One consumer per queue
 

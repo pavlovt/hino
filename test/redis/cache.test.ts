@@ -1,6 +1,6 @@
 import { Redis } from 'ioredis'
 import { afterAll, describe, expect, test } from 'vitest'
-import { Cache, cache, redisStore } from '../../src/cache/index.js'
+import { Cache, type CacheStore, cache, redisStore } from '../../src/cache/index.js'
 import { events, redisTransport } from '../../src/events/index.js'
 import { createTestApp } from '../../src/testing/index.js'
 import { held, sleep, storeContract } from '../cache/contract.js'
@@ -23,6 +23,82 @@ describe.skipIf(!url)('cache over Redis', () => {
   })
 
   storeContract('redisStore', () => redisStore(redis(), { prefix: fresh() }))
+  // The scripts for a cluster, whose steps are apart, on one server.
+  storeContract('redisStore for a cluster', () => redisStore(redis(), { prefix: fresh(), cluster: true }))
+
+  describe('with the steps for a cluster', () => {
+    /** A store that calls `between` before the script that has `part` in it. */
+    const storeWith = (prefix: string, part: string, between: () => Promise<void>) => {
+      const client = {
+        eval: async (script: string, count: number, ...args: (string | number)[]) => {
+          if (script.includes(part)) await between()
+          return redis().eval(script, count, ...args)
+        },
+      }
+      return redisStore(client, { prefix, cluster: true })
+    }
+    const tags = ['t', 'u']
+
+    test('a change before any step of a fill keeps the old value out', async () => {
+      const changes: Array<[string, (store: CacheStore) => unknown, string | undefined]> = [
+        ['a dropped tag', (store) => store.deleteTags(['t']), undefined],
+        ['a delete', (store) => store.delete('k'), undefined],
+        ['a set', (store) => store.set('k', 'written', 60_000, tags), 'written'],
+      ]
+      for (const [name, change, expected] of changes) {
+        // Before the first script, then before the second, until a fill has no more of them.
+        for (let at = 1, reached = true; reached; at++) {
+          const prefix = fresh()
+          const other = redisStore(redis(), { prefix, cluster: true })
+          let step = Number.NEGATIVE_INFINITY
+          reached = false
+          const store = storeWith(prefix, '', async () => {
+            if (++step !== at) return
+            reached = true
+            await change(other)
+          })
+          const fill = await store.claim('k', 60_000, tags)
+          step = 0
+          await fill('old')
+          expect(await other.get('k'), `${name} before step ${at}`).toBe(reached ? expected : 'old')
+          if (!reached) expect(at).toBeGreaterThan(3)
+          // The key is good again.
+          await other.delete('k')
+          await (await other.claim('k', 60_000, tags))('new')
+          expect(await other.get('k')).toBe('new')
+        }
+      }
+    })
+
+    test('a tag that is dropped between the two steps of a set takes the value with it', async () => {
+      const prefix = fresh()
+      const other = redisStore(redis(), { prefix, cluster: true })
+      const store = storeWith(prefix, "'HSET'", async () => other.deleteTags(['t']))
+      await store.set('k', 'old', 60_000, tags)
+      expect(await other.get('k')).toBeUndefined()
+    })
+
+    test('a load that ends late does not replace what was loaded after the drop', async () => {
+      const prefix = fresh()
+      const other = redisStore(redis(), { prefix, cluster: true })
+      const store = storeWith(prefix, "'HSET'", async () => {
+        await other.deleteTags(['t'])
+        await (await other.claim('k', 60_000, tags))('new')
+      })
+      await (await store.claim('k', 60_000, tags))('old')
+      expect(await other.get('k')).toBe('new')
+    })
+
+    test('a tag that is dropped while an entry is read makes it a miss', async () => {
+      const prefix = fresh()
+      const other = redisStore(redis(), { prefix, cluster: true })
+      await other.set('k', 'old', 60_000, tags)
+      const store = storeWith(prefix, "return redis.call('GET', KEYS[1])", () =>
+        Promise.resolve(other.deleteTags(['u'])),
+      )
+      expect(await store.get('k')).toBeUndefined()
+    })
+  })
 
   async function cacheWith(prefix: string) {
     const app = await createTestApp({ plugins: [cache({ store: redisStore(redis(), { prefix }) })] })

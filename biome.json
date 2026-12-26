@@ -12,6 +12,7 @@
       "*.json",
       "!dist",
       "!.tmp",
+      "!bench/results",
       "!!**/.claude",
       "!examples/*/migrations",
       "!examples/better-auth/auth-schema.ts"

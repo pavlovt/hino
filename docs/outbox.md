@@ -202,7 +202,9 @@ message, code and stack, and never the payload. Alert on the last two:
 | `Outbox: messages are waiting to be sent` | there are messages older than a minute, whatever the reason: `waiting` and `oldestSeconds`. Once a minute, from each instance |
 | `Outbox: a message was given up. Outbox.retry() sends it again` | it failed `maxAttempts` times. It has the error, the queue and the id. Once for each message |
 
-For a dashboard, ask the table:
+With [`otel()`](opentelemetry.md#what-waits) there are two gauges: `hino.outbox.message.oldest_age`, the
+one to alert on, and `hino.outbox.message.count`. They read the table by its index, so they stay cheap when many
+messages wait. For a dashboard by queue and event, ask the table:
 
 ```sql
 select kind, name, due_at = 'infinity' as given_up, count(*), min(created_at) as oldest, max(attempts) as attempts

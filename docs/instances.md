@@ -4,6 +4,7 @@ In production an app usually runs as two or more copies of the same process behi
 balancer. Each copy is a whole app: it has its own singletons, its own timers and its own
 event bus. A request needs nothing for that, because one instance answers it. This page
 lists what each instance has for itself, and what to do when that is not what you want.
+[Deployment](deployment.md) has the image, the manifests for Kubernetes and a checklist of the stores.
 
 | What | With two instances | What to do |
 |---|---|---|
@@ -19,6 +20,7 @@ lists what each instance has for itself, and what to do when that is not what yo
 | an idempotency key | each knows its own, so a repeat may run on the other | [`redisStore(redis)`](idempotency.md) of `hinojs/idempotency` |
 | the queue in memory | each has its own, and loses it when it stops | [`bullmq()`](queues.md#bullmq) |
 | the [outbox](outbox.md) | both send from one table, and each message is taken by one of them | nothing |
+| the [gauges of what waits](opentelemetry.md#what-waits) in a queue or the outbox | both report the same number | take the `max` over the instances, not the sum |
 | an `@Sse()` stream | open on the instance that got the request | `broadcast` the event, and let each instance write to its own streams |
 | a [WebSocket](websockets.md) | open on the instance that got the request; a send to a room reaches the sockets of that instance | [`sockets({ transport })`](websockets.md#more-than-one-instance): then a send and `disconnect()` reach all of them |
 | the count of a caller's sockets, `maxPerCaller` | each counts for itself | right for what it protects, the memory of the instance |
@@ -65,7 +67,8 @@ Two different apps on one Redis must not share keys or a channel:
 `redisTransport(redis, { channel: 'shop:events' })` (and a third name, `shop:sockets`, for [`sockets()`](websockets.md#more-than-one-instance)) and
 `redisStore(redis, { prefix: 'shop:rate-limit:' })`. The defaults are `hino:lock:`,
 `hino:events` and `hino:rate-limit:`; the one of `hinojs/lock` has `hino:locks:` and
-the one of `hinojs/idempotency` has `hino:idempotency:`, with the same option.
+the one of `hinojs/idempotency` has `hino:idempotency:`, with the same option. The client may be one of a
+[Redis Cluster](#redis-cluster).
 
 Each module calls its store `redisStore`. An app that uses several names them as it imports them, and
 all of them share the connection:
@@ -92,6 +95,70 @@ const app = await createApp({
 
 Locks and idempotency keys must not be evicted, and a cache wants to be. On one Redis the policy is
 `noeviction`; the entries of the cache then go when their time is over.
+
+## Redis Cluster
+
+A Redis Cluster is several Redis servers that share the keys among them. "Cluster mode enabled" on AWS
+ElastiCache is one, and so is Azure Managed Redis with the clustering policy "OSS". Give the plugins the
+`Cluster` of ioredis in the place of `Redis`:
+
+```ts
+import { Cluster } from 'ioredis'
+
+const redis = new Cluster([
+  // Any of its servers. With more than one, the app also starts while one of them is down.
+  { host: 'redis-1.internal', port: 6379 },
+  { host: 'redis-2.internal', port: 6379 },
+])
+```
+
+| What | On a cluster |
+|---|---|
+| `redisStore` of [rate limits](rate-limiting.md#more-than-one-instance) | works |
+| `redisStore` of [idempotency keys](idempotency.md), also for [`once`](webhooks.md) of a webhook | works |
+| `redisLock` of `@Cron({ lock: true })` | works |
+| `redisStore` of [locks](locks.md#stores), also for `{ lock: 'exclusive' }` | works. Each lock has a counter of its own for the fencing token |
+| `redisStore` of the [cache](cache.md#stores) | works. A read of an entry with tags asks Redis twice |
+| `redisTransport` for [events](events.md) and [sockets](websockets.md#more-than-one-instance) | works. Redis sends each message to all servers of the cluster |
+| [`bullmq()`](queues.md#bullmq) | works with `new Cluster(nodes, { redisOptions: { maxRetriesPerRequest: null } })` as `connection`. Each queue has its own prefix, `{bull:mail}` for the queue `mail` |
+
+A cluster places a key by its name, and one step can only use keys that are in one place. The stores see to
+that, and spread the rest over the servers. A prefix with a **hash tag**, a part in braces such as
+`{shop}:cache:`, puts all keys of a store on one server: do that only if you want it.
+
+- **`new Redis()` is the wrong client for a cluster.** Most calls then fail with `MOVED`, and locks and the
+  cache with `CROSSSLOT`. A rate limit lets requests through when its store fails, and the cache loads each
+  time, so look at the log after the change.
+- **A service that shows a cluster as one server**, behind one address, such as Azure Managed Redis with
+  the policy "Enterprise", should take `new Redis()`. That was not tried. Tell the two stores that use
+  several keys: `redisStore(redis, { cluster: true })` of `hinojs/lock` and of `hinojs/cache`. For
+  `bullmq()` set a `prefix` with a hash tag, `{shop}`.
+- **From one Redis to a cluster**, locks, cache entries and queues have other keys. Stop the instances that
+  use the old Redis before those with the cluster start, and let the queues run empty first. On one Redis
+  the keys are what they were.
+
+**When a server of the cluster dies**, a replica takes its place after some seconds:
+`cluster-node-timeout` and a little more. Until then every call for a key of that server fails, about a
+third of the keys with three of them. In a test with a timeout of 2 seconds it took 5. The rest goes on.
+
+- A lock with the usual `lifetime` of 30 seconds was still held after that; one with 6 seconds was lost,
+  and its `signal` aborted. Choose a lifetime well above the time a replacement takes.
+- A `delete` or a `deleteTags` of the cache rejects. It may have dropped some of its tags and not others:
+  call it again.
+- **The last writes may be missing on the replica**, since Redis answers before it has them. So a lock that was
+  just taken can be taken again, which is what the [fencing token](locks.md) is for, a rate limit can
+  count too few, and an entry of the cache that was just dropped can come back, until its lifetime ends.
+  That holds for every Redis with a replica, cluster or not.
+- A broadcast that is on its way can be lost. Subscribers connect again by themselves.
+
+**While a slot moves to another server** (a reshard), what uses one key goes on: a count, the extension of a
+lock. Taking a lock and storing an entry use two, and may fail for as long as the keys of that slot
+are on their way.
+
+Hino's tests run on a cluster of three servers and three replicas on one machine, with Redis 7, and move a
+slot and replace a server there. The server that dies was tried by hand. Nothing was tried in a cloud: what
+is said here about AWS and Azure is from their documentation. ElastiCache with encryption needs two more options of ioredis, `dnsLookup` and
+`redisOptions: { tls: {} }`: see [its guide](https://github.com/redis/ioredis#special-note-aws-elasticache-clusters-with-tls).
 
 ## A cron job that one instance runs
 

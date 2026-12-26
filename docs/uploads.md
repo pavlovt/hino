@@ -201,7 +201,8 @@ await listen(app, { port: 3000, requestTimeout: 60 * 60 * 1000 }) // an hour: 4.
 It holds for every route of the server. `0` turns it off, and then a client that sends one byte
 now and then keeps its connection for as long as it likes, and enough of them use up the
 server's connections: do that only behind a proxy with a limit of its own. A server that you make
-yourself has the same setting, `server.requestTimeout`. Proxies and load balancers in front
+yourself has the same setting, `server.requestTimeout`. The time that a connection with no
+request stays open is another option, [`keepAliveTimeout`](lifecycle.md#serving-on-node). Proxies and load balancers in front
 have their own times and body sizes, such as nginx's `client_max_body_size`.
 
 ### In the OpenAPI document

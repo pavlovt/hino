@@ -1,6 +1,6 @@
 {
   "name": "hinojs",
-  "version": "0.45.0",
+  "version": "0.46.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -181,6 +181,7 @@
     "check:migrations": "node scripts/check-migrations.mjs",
     "check:starter": "node scripts/check-starter.mjs",
     "check:pack": "node scripts/check-pack.mjs",
+    "check:image": "node scripts/check-image.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -190,6 +191,7 @@
     "format": "biome check --write .",
     "test:e2e": "tsx test/e2e/smoke.ts",
     "bench": "tsx bench/run.ts",
+    "bench:orders": "node bench/orders/start.mjs",
     "example": "tsx examples/basic-api/main.ts",
     "website": "node scripts/website.mjs",
     "eval": "tsx eval/src/main.ts"

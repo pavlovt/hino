@@ -1,0 +1,13 @@
+{
+  // Compiled, and not run through tsx: what is measured is what an application gets from the package.
+  // Here `hinojs` is only a type; at run time it is the package itself, so `dist`.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "noCheck": true,
+    "rootDir": "../..",
+    "outDir": "../../.tmp/bench",
+    "paths": {}
+  },
+  "include": [".", "../load"]
+}

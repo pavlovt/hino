@@ -27,7 +27,7 @@ import type { HealthIndicator, OnApplicationBootstrap, OnApplicationShutdown } f
 import type { ClassProvider } from '../di/container.js'
 import { Injectable } from '../di/decorators.js'
 import { inject } from '../di/inject.js'
-import { forLog } from '../error-for-log.js'
+import { bare, forLog } from '../error-for-log.js'
 import {
   BadRequestException,
   ConflictException,
@@ -641,7 +641,16 @@ export function defineDatabase<R extends AnyRelations>(
       // A subclass made by `memoryDatabase` brings its own connection.
       this.root = (connections.get(new.target)?.() ?? connect()) as Db<R>
       enlisting.set(this, enlist)
+      // A pool tells of an idle connection that was cut, as when the database restarts, with an event
+      // that ends the process when nobody listens. It makes a new one for the next query.
+      const pool = (this.root as { $client?: { on?: unknown; idleCount?: unknown } }).$client
+      if (typeof pool?.on === 'function' && typeof pool.idleCount === 'number') {
+        pool.on('error', this.#onLost)
+      }
     }
+
+    readonly #onLost = (error: unknown) =>
+      this.#logger.warn('An idle database connection was lost', { error: bare(error) })
 
     get db(): Db<R> {
       const scope = current()
@@ -662,13 +671,20 @@ export function defineDatabase<R extends AnyRelations>(
     }
 
     async onApplicationShutdown(): Promise<void> {
-      if (options.close) {
-        await options.close(this.root)
-        return
+      type Client = {
+        end?: () => unknown
+        close?: () => unknown
+        off?: (event: string, listener: unknown) => unknown
       }
-      const client = (this.root as { $client?: { end?: () => unknown; close?: () => unknown } }).$client
-      if (typeof client?.end === 'function') await client.end()
-      else if (typeof client?.close === 'function') await client.close()
+      const client = (this.root as { $client?: Client }).$client
+      try {
+        if (options.close) await options.close(this.root)
+        else if (typeof client?.end === 'function') await client.end()
+        else if (typeof client?.close === 'function') await client.close()
+      } finally {
+        // With a `close` of its own the pool may live on, and another app may use it.
+        if (options.close && typeof client?.off === 'function') client.off('error', this.#onLost)
+      }
     }
 
     async transaction<T>(fn: (tx: Db<R>) => Promise<T>, config: TransactionOptions = {}): Promise<T> {

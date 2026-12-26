@@ -1,0 +1,62 @@
+# The same image with another command. It has no Service: nobody sends it requests.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: texts-worker
+spec:
+  # As many as the queue needs, whatever the number of web pods.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: texts
+      part: worker
+  template:
+    metadata:
+      labels:
+        app: texts
+        part: worker
+    spec:
+      # Longer than worker.ts may take: shutdownTimeout 5 + closeTimeout 30, and 10 more for telemetry.
+      # A job that is killed runs again on another worker.
+      terminationGracePeriodSeconds: 50
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: texts:1
+          command: ["node", "dist/worker.js"]
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: texts
+            - secretRef:
+                name: texts
+          # A rolling update waits for it, so a version whose workers do not start stops there.
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

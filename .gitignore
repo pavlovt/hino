@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+bench/results/
 .tmp/
 docs/llms-full.txt
 *.tsbuildinfo

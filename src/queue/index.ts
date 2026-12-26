@@ -1,6 +1,7 @@
 import { AsyncResource } from 'node:async_hooks'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { App, Plugin } from '../app.js'
+import type { Backlog } from '../backlog.js'
 import { forLog } from '../error-for-log.js'
 import { createEvent, EventBus } from '../events/index.js'
 import type { Logger } from '../logger.js'
@@ -106,6 +107,18 @@ export interface AdapterJob {
 export type StoreOptions = Required<QueueDefaults> &
   Pick<AddOptions, 'delay' | 'id'> & { headers?: Record<string, string> | undefined }
 
+/** How many jobs a queue has, for the metrics. */
+export interface QueueCounts {
+  /** Jobs that could run now and that no consumer has taken. */
+  waiting: number
+  /** Jobs that wait for a time: for their `delay`, or for the next try. */
+  delayed: number
+  /** Jobs that run. */
+  active?: number
+  /** Jobs that failed for the last time, as far as the store keeps them. */
+  failed?: number
+}
+
 /** Where jobs are stored and how they reach consumers. See `memoryQueue()` and `hinojs/queue/bullmq`. */
 export interface QueueAdapter {
   /** What the jobs are in, for traces: `bullmq`. Default `hino`. */
@@ -130,6 +143,12 @@ export interface QueueAdapter {
     options: Required<ConsumeOptions>,
     handler: (job: AdapterJob) => Promise<void>,
   ): Promise<() => Promise<void>>
+  /**
+   * How many jobs the queue has. Asked by `otel()` alone, each time the metrics are collected, for
+   * the queues that the app consumes. It must be cheap, whatever the number of jobs. It may fail or
+   * take long: the gauge is then out of date. Without it there is no gauge for the queue.
+   */
+  counts?(queue: string): Promise<QueueCounts>
   /** Releases connections. Called after every consumer has stopped, also when one failed to. */
   close?(): Promise<void>
   /**
@@ -200,6 +219,9 @@ export class Queues {
   #logger: Logger | undefined
   #bus: EventBus | undefined
   #around: AroundWork | undefined
+  /** The app's, and those in it that are of this service. */
+  #listed: Set<Backlog> | undefined
+  readonly #backlogs: Backlog[] = []
 
   constructor(adapter: QueueAdapter) {
     this.#adapter = adapter
@@ -271,6 +293,7 @@ export class Queues {
   _collect(app: App): void {
     this.#logger = app.logger
     this.#around = app._aroundWork
+    this.#listed = app._backlogs
     this.#adapter.bind?.({ logger: app.logger })
     app.collects((cls) => (getMembersWith(cls, CONSUMERS).length > 0 ? 'consumers (@Consume)' : undefined))
     // Every plugin's providers are registered before any `setup` runs, so this finds the bus
@@ -348,11 +371,18 @@ export class Queues {
       this.#stops.push(
         await this.#adapter.consume(name, { concurrency: consumer.options.concurrency ?? 1 }, run),
       )
+      if (!this.#adapter.counts) continue
+      const read = async () => this.#adapter.counts!(name)
+      const backlog: Backlog = { kind: 'queue', name, system: this.#system, read }
+      this.#backlogs.push(backlog)
+      this.#listed?.add(backlog)
     }
   }
 
   /** @internal Stops consumers, waits for running jobs, then closes the adapter. */
   async _stop(lost?: Logger): Promise<void> {
+    // First, for a question to a closed adapter could open its connection again.
+    for (const backlog of this.#backlogs.splice(0)) this.#listed?.delete(backlog)
     // In a process that consumes nothing, jobs in memory end with it.
     const waiting = this.#adapter instanceof MemoryQueueAdapter ? this.#adapter._waiting() : 0
     if (lost && waiting > 0) {
@@ -449,6 +479,18 @@ export class MemoryQueueAdapter implements QueueAdapter {
     return async () => {
       state.consumer = undefined
       await Promise.all([...state.running])
+    }
+  }
+
+  async counts(queue: string): Promise<QueueCounts> {
+    const state = this.#queues.get(queue)
+    let delayed = 0
+    for (const key of this.#timers.values()) if (key.startsWith(keyOf(queue, ''))) delayed++
+    return {
+      waiting: state?.waiting.length ?? 0,
+      delayed,
+      active: state?.running.size ?? 0,
+      failed: this.failed.filter((job) => job.queue === queue).length,
     }
   }
 

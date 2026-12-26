@@ -1,0 +1,10 @@
+# The settings that are no secret. The two addresses, which hold passwords, are in the Secret `texts`:
+# local.yaml has one for a trial. In a cloud it comes from the platform's store of secrets.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: texts
+data:
+  PORT: "3000"
+  # One: the ingress or the balancer in front of the pods. See docs/deployment.md.
+  TRUST_PROXY: "1"

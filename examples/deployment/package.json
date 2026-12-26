@@ -1,0 +1,30 @@
+{
+  "name": "hino-deployment",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "db:generate": "drizzle-kit generate",
+    "db:check": "drizzle-kit check"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "bullmq": "^6.9.0",
+    "drizzle-orm": "1.0.0-rc.6",
+    "hinojs": "*",
+    "hono": "^5.0.0",
+    "ioredis": "^6.2.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "1.0.0-rc.6",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

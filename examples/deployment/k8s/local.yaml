@@ -1,0 +1,72 @@
+# For a trial on a cluster of your own machine, such as kind, and for nothing else: a PostgreSQL and a
+# Redis that lose their data with their pod, and a Secret whose password is in this file.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: texts
+stringData:
+  DATABASE_URL: postgres://postgres:local-only@postgres:5432/postgres
+  REDIS_URL: redis://redis:6379
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+spec:
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - name: POSTGRES_PASSWORD
+              value: local-only
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+spec:
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          # Jobs must not be evicted when the memory is full.
+          args: ["--maxmemory-policy", "noeviction"]

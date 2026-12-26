@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { hashTag, mustPlaceKeys } from '../redis-cluster.js'
 
 /**
  * Stores what was loaded for a key, or does nothing when a `set`, a `delete` or a drop of one
@@ -179,11 +180,16 @@ const CLAIM_HOLDS = 600_000
 /**
  * Keeps entries in Redis, for instances that share them: `cache({ store: redisStore(redis) })`,
  * with the ioredis instance the app already has. `prefix` comes before each key; default
- * `hino:cache:`. Two apps on one Redis need two prefixes. Its scripts read keys that they are
- * not given by name, which Redis Cluster does not allow.
+ * `hino:cache:`. Two apps on one Redis need two prefixes. With the `Cluster` of ioredis the entries
+ * and the tags are spread over its nodes; a prefix with a hash tag, such as `{shop}:cache:`, puts
+ * all on one. `cluster` says that the client is of a cluster, for one that does not say so itself.
  */
-export function redisStore(redis: RedisStoreClient, options: { prefix?: string } = {}): CacheStore {
+export function redisStore(
+  redis: RedisStoreClient,
+  options: { prefix?: string; cluster?: boolean } = {},
+): CacheStore {
   const prefix = options.prefix ?? 'hino:cache:'
+  if (mustPlaceKeys(redis, prefix, options.cluster)) return clusterStore(redis, prefix)
   const entryKey = (key: string) => `${prefix}e:${key}`
   const claimKey = (key: string) => `${prefix}c:${key}`
   const tagPrefix = `${prefix}t:`
@@ -219,6 +225,109 @@ export function redisStore(redis: RedisStoreClient, options: { prefix?: string }
       return async (value) => {
         if (value === undefined) await redis.eval(GIVE_BACK, 1, claimKey(key), tokens[0]!)
         else await write(key, value, ttl, tags, tokens)
+      }
+    },
+  }
+}
+
+// On a cluster an entry and its tags are on different nodes, and no script can use both. So what is
+// one step above is several here. An old value stays out all the same, for two reasons:
+//
+// - An entry is stored with the tokens its tags had *before* its value was loaded. A tag that was
+//   dropped since, at any moment, has another token or none, and the entry is never read.
+// - A reader takes the entry first and its tags' tokens after. A token that is gone never comes
+//   back, so one that is still there was there when the entry was read.
+//
+// An entry and its claim are on one node, so a `set` or a `delete` still wins in one step.
+
+/** KEYS: the entry. */
+const READ = `return redis.call('HGETALL', KEYS[1])`
+
+/** KEYS: the tag. */
+const TAG_READ = `return redis.call('GET', KEYS[1])`
+
+/** KEYS: the tag. ARGV: a new token, how long it must live. */
+const TAG_TOKEN = `${TOKEN}return token(KEYS[1], ARGV[1], ARGV[2])`
+
+/** KEYS: the tag. ARGV: the token it had, how long it must live. 0 when it was dropped since. */
+const TAG_KEEP = `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if redis.call('PTTL', KEYS[1]) < tonumber(ARGV[2]) then redis.call('PEXPIRE', KEYS[1], ARGV[2]) end
+return 1`
+
+/**
+ * KEYS: the entry, the claim. ARGV: the value, the lifetime, for a fill the token of its claim or
+ * else nothing, and each tag's name and token.
+ */
+const PLACED_WRITE = `if ARGV[3] ~= '' then
+  local now = redis.call('GET', KEYS[2])
+  if now ~= ARGV[3] and now ~= ARGV[3] .. '+' then return 0 end
+end
+redis.call('DEL', KEYS[1], KEYS[2])
+redis.call('HSET', KEYS[1], 'v', ARGV[1])
+for i = 4, #ARGV, 2 do redis.call('HSET', KEYS[1], '#' .. ARGV[i], ARGV[i + 1]) end
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
+return 1`
+
+/** The store for a cluster. Each of its scripts uses keys of one node, all given by name. */
+function clusterStore(redis: RedisStoreClient, prefix: string): CacheStore {
+  const entryKey = (key: string) => `${prefix}e:${hashTag(key)}`
+  const claimKey = (key: string) => `${prefix}c:${hashTag(key)}`
+  const tagKey = (tag: string) => `${prefix}t:${tag}`
+
+  const tokensOf = (tags: readonly string[], ttl: number) =>
+    Promise.all(
+      tags.map((tag) => redis.eval(TAG_TOKEN, 1, tagKey(tag), randomUUID(), ttl) as Promise<string>),
+    )
+
+  const write = async (
+    key: string,
+    value: string,
+    ttl: number,
+    tags: readonly string[],
+    tokens: readonly string[],
+    claimed = '',
+  ) => {
+    const pairs = tags.flatMap((tag, i) => [tag, tokens[i]!])
+    await redis.eval(PLACED_WRITE, 2, entryKey(key), claimKey(key), value, ttl, claimed, ...pairs)
+  }
+
+  return {
+    shared: true,
+    async get(key) {
+      const entry = (await redis.eval(READ, 1, entryKey(key))) as string[]
+      let value: string | undefined
+      const checks: Promise<boolean>[] = []
+      for (let i = 0; i < entry.length; i += 2) {
+        const [field, held] = [entry[i]!, entry[i + 1]!]
+        if (field === 'v') value = held
+        else checks.push(redis.eval(TAG_READ, 1, tagKey(field.slice(1))).then((token) => token === held))
+      }
+      return (await Promise.all(checks)).every(Boolean) ? value : undefined
+    },
+    async set(key, value, ttl, tags) {
+      await write(key, value, ttl, tags, await tokensOf(tags, ttl))
+    },
+    async delete(key) {
+      await redis.eval(REMOVE, 2, entryKey(key), claimKey(key))
+    },
+    async deleteTags(tags) {
+      await Promise.all(tags.map((tag) => redis.eval(REMOVE, 1, tagKey(tag))))
+    },
+    async claim(key, ttl, tags) {
+      const [[claimed], tokens] = await Promise.all([
+        redis.eval(CLAIM, 1, claimKey(key), randomUUID(), CLAIM_HOLDS) as Promise<[string]>,
+        tokensOf(tags, CLAIM_HOLDS),
+      ])
+      return async (value) => {
+        if (value === undefined) {
+          await redis.eval(GIVE_BACK, 1, claimKey(key), claimed)
+          return
+        }
+        const kept = await Promise.all(
+          tags.map((tag, i) => redis.eval(TAG_KEEP, 1, tagKey(tag), tokens[i]!, ttl)),
+        )
+        // Nobody would read it, and it could take the place of an entry that is good.
+        if (kept.every((answer) => Number(answer) === 1)) await write(key, value, ttl, tags, tokens, claimed)
       }
     },
   }

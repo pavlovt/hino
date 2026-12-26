@@ -23,6 +23,7 @@ import type { App, Plugin } from '../app.js'
 import { clientAddress } from '../http/client-address.js'
 import { sentStatus } from '../http/socket.js'
 import type { Work } from '../work.js'
+import { reportBacklogs } from './backlogs.js'
 
 // The names are those of the semantic conventions 1.46.0. The HTTP ones and `error.type` are
 // stable there; everything under `messaging` is in development and may still be renamed.
@@ -183,6 +184,8 @@ export function otel(options: OtelOptions = {}): Plugin {
   let jobs: Histogram | undefined
   let runs: Histogram | undefined
   let measuring = false
+  /** What ends the gauges of each app. */
+  const gauges = new WeakMap<App, () => void>()
   /** Without an SDK the work just runs. Asked each time, since one may start later. */
   const idle = (active: OtelContext) => !measuring && active === ROOT_CONTEXT && untraced()
 
@@ -261,7 +264,7 @@ export function otel(options: OtelOptions = {}): Plugin {
   return {
     name: 'otel',
     readsAddress: options.clientAddress === true,
-    setup() {
+    setup(app) {
       safely(() => {
         const meter = metrics.getMeter(SCOPE)
         measuring = meter !== createNoopMeter()
@@ -278,7 +281,12 @@ export function otel(options: OtelOptions = {}): Plugin {
           ...seconds,
           description: 'Duration of a run of a scheduled job.',
         })
+        if (measuring) gauges.set(app, reportBacklogs(meter, app))
       })
+    },
+
+    stop(app) {
+      safely(() => gauges.get(app)?.())
     },
 
     aroundRequest(c, next, app) {

@@ -2,6 +2,42 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.46.0
+
+Hino behind a load balancer, on Kubernetes and on a Redis Cluster. Nothing has to be changed in an application.
+
+Added:
+
+- `listen()` takes `keepAliveTimeout`: how long an idle connection stays open. Behind a load balancer set it
+  longer than the balancer's idle time (an AWS ALB: `65_000`), so that it does not get a `502` on a
+  connection that the server is closing. The default stays Node's.
+- `otel()` reports how many jobs wait, are delayed, run and have failed in each queue the app consumes
+  (`hino.queue.job.count`), and how many messages wait in the outbox and how old the oldest is
+  (`hino.outbox.message.count`, `hino.outbox.message.oldest_age`).
+- `QueueAdapter` has an optional `counts(queue)`. `bullmq()` and `memoryQueue()` have it; an adapter
+  without it works as before.
+- Redis Cluster. The stores for locks and the cache, and `bullmq()`, work with the `Cluster` of ioredis
+  without a hash tag in the prefix. `redisStore(redis, { cluster: true })` in `hinojs/lock` and
+  `hinojs/cache` is for a cluster behind one address. Keys on a single Redis are the same as before; on a
+  cluster those of locks, the cache and queues are others.
+- A guide, [Deployment](docs/deployment.md), and the example `deployment`: a Dockerfile, Kubernetes
+  manifests, a worker and a migration job. `pnpm check:image` builds that image in CI and checks its probes
+  and its shutdown.
+- The example `orders`: a database, an outbox, a queue, a cache and a rate limit in one API.
+  `pnpm bench:orders` puts it under load, next to the same application on plain Hono.
+- A guide, [GraphQL](docs/graphql.md), and an example, with `@hono/graphql-server`.
+
+Changed:
+
+- `Queues.add()` with `bullmq()` rejects when Redis does not take the job in `readyTimeout`, 10 seconds by
+  default. It waited for ever, and the request with it. The job may still be added when Redis is back.
+
+Fixed:
+
+- A database that restarts, or cuts an idle connection, no longer ends the process: the class of
+  `defineDatabase()` listens to the pool of `pg` and logs a warning. With a `drizzle()` of your own, add the
+  listener as in [the guide](docs/database.md).
+
 ## 0.45.0
 
 The last part of the audit: the features that it missed. Nothing has to be changed in an application.

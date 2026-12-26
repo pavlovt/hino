@@ -56,6 +56,37 @@ describe.skipIf(!url)('hinojs/drizzle on a PostgreSQL server', () => {
     bob = rows[1]!.id
   })
 
+  test('an idle connection that the server cuts is a line in the log, and the next query has a new one', async () => {
+    const lines: string[] = []
+    const at = (message: string) => void lines.push(message)
+    const other = await createApp({
+      logger: { debug: at, info: at, warn: at, error: at },
+      providers: [Database],
+    })
+    const { root } = other.get(Database)
+    const pidOf = async () => {
+      const { rows } = (await root.execute(sql`select pg_backend_pid() as pid`)) as {
+        rows: { pid: number }[]
+      }
+      return rows[0]!.pid
+    }
+    const pid = await pidOf()
+    await app.get(Database).root.execute(sql`select pg_terminate_backend(${pid})`)
+    await expect.poll(() => lines, { timeout: 10_000 }).toEqual(['An idle database connection was lost'])
+    expect(await pidOf()).not.toBe(pid)
+    await other.close()
+  })
+
+  test('an app that closed no longer listens to a pool that lives on', async () => {
+    const shared = drizzle(url!, { relations })
+    const own = defineDatabase(relations, () => shared, { close: () => {} })
+    const other = await createApp({ logger: false, providers: [own.Database] })
+    expect(shared.$client.listenerCount('error')).toBe(1)
+    await other.close()
+    expect(shared.$client.listenerCount('error')).toBe(0)
+    await shared.$client.end()
+  })
+
   afterAll(async () => {
     await app?.get(Database).root.execute(sql`drop table if exists accounts`)
     await app?.close()

@@ -142,6 +142,10 @@ npx tsx examples/controllers/main.ts
 | log the database queries                                             | [repository](repository/database.ts) |
 | add a job or emit an event together with the data, and lose neither  | [outbox](outbox/app.ts)              |
 | do a job once though it comes twice                                  | [outbox](outbox/app.ts)              |
+| list rows with optional filters, newest first, with a cursor         | [orders](orders/app.ts)              |
+| read a row with its relations in one query                           | [orders](orders/app.ts)              |
+| choose indexes for a filtered list                                   | [orders](orders/schema.ts)           |
+| use the database, outbox, cache and rate limit together              | [orders](orders/README.md)           |
 
 ### Work outside a request
 
@@ -162,6 +166,9 @@ npx tsx examples/controllers/main.ts
 | let one caller at a time do a piece of work, over all instances     | [locks](locks/app.ts)                 |
 | tell a held, lost and unavailable lock apart                        | [locks](locks/app.ts)                 |
 | stop waiting for a lock when the client has gone                    | [locks](locks/app.ts)                 |
+| run the jobs in a process of their own (a worker)                   | [deployment](deployment/app.ts)       |
+| put the app in a container (Dockerfile)                             | [deployment](deployment/README.md)    |
+| run server, workers and migrations on Kubernetes                    | [deployment](deployment/README.md)    |
 | trace a request through a queue to its consumer (OpenTelemetry)     | [opentelemetry](opentelemetry/app.ts) |
 | answer in the caller's language (translations, validation messages) | [i18n](i18n/app.ts)                   |
 
@@ -184,10 +191,10 @@ What each one shows, and what it needs to start, is in the guide
 [Examples](../docs/examples.md).
 
 `auth-jwt`, `basic-api`, `better-auth`, `brace-auth`, `cache`, `client`, `config`,
-`controllers`, `credentials`, `decorators`, `dependency-injection`, `drizzle`, `errors`,
-`events`, `graphql`, `guards`, `helpdesk`, `i18n`, `idempotency`, `inheritance`, `instances`,
+`controllers`, `credentials`, `decorators`, `dependency-injection`, `deployment`, `drizzle`,
+`errors`, `events`, `graphql`, `guards`, `helpdesk`, `i18n`, `idempotency`, `inheritance`, `instances`,
 `jobs`, `lifecycle`, `locks`, `mail`, `mcp`, `middleware`, `openapi`, `opentelemetry`,
-`outbox`, `own-server`, `permissions`, `plugin`, `queues`, `rate-limiting`, `repository`,
+`orders`, `outbox`, `own-server`, `permissions`, `plugin`, `queues`, `rate-limiting`, `repository`,
 `shop`, `site`, `storage`, `streaming`, `tasks`, `testing`, `uploads`, `validation`,
 `versioning`, `webhooks`, `websockets`.
 
@@ -198,9 +205,14 @@ What each one shows, and what it needs to start, is in the guide
 `site` has a `views` folder with its BraceML files beside its other files, and `websockets` has the page
 to try it in, `page.ts`.
 
-`drizzle`, `repository` and `outbox` have more files: their tables, their Drizzle
+`deployment` is a small project too: its `main.ts` starts the server, `worker.ts` the worker and
+`migrate.ts` the migration, and it has a `package.json` of its own for its image. [Its
+README](deployment/README.md) lists the files.
+
+`drizzle`, `repository`, `outbox` and `orders` have more files: their tables, their Drizzle
 Kit configuration and their migrations. Their own READMEs list them
-([drizzle](drizzle/README.md), [repository](repository/README.md), [outbox](outbox/README.md)).
+([drizzle](drizzle/README.md), [repository](repository/README.md), [outbox](outbox/README.md),
+[orders](orders/README.md)).
 
 `better-auth` is a small project and not one file: `app.ts` has the account routes and the
 options, and the rest is in files of their own, which [its README](better-auth/README.md)

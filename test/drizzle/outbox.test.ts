@@ -8,8 +8,10 @@ import { Client } from 'pg'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { defineDatabase } from '../../src/drizzle/index.js'
 import { type App, createApp } from '../../src/index.js'
+import { otel } from '../../src/otel/index.js'
 import { Outbox, outbox, testOutbox } from '../../src/outbox/index.js'
 import { createQueue, queues } from '../../src/queue/index.js'
+import { startSdk } from '../otel/sdk.js'
 import {
   createTables,
   dropTables,
@@ -124,6 +126,39 @@ describe.skipIf(!url)('hinojs/outbox on a PostgreSQL server', () => {
     const sent = all.flatMap(({ queue }) => queue.added.map(({ payload }) => payload.sku))
     expect(sent).toHaveLength(600)
     expect(new Set(sent).size).toBe(600)
+  }, 60_000)
+
+  test('otel() counts a long backlog up to a limit, by the index', async () => {
+    const sdk = startSdk()
+    const statements: { query: string; params: unknown[] }[] = []
+    const { Database: Watched } = defineDatabase(relations, () =>
+      drizzle(url!, {
+        relations,
+        logger: { logQuery: (query, params) => void statements.push({ query, params }) },
+      }),
+    )
+    // Due in an hour, so that no relay takes them.
+    await client.query(`insert into outbox_messages (message_id, kind, name, options, created_at, due_at, tried)
+      select n, 'job', 'mails', '{}', now() - n * interval '1 second', now() + interval '1 hour', true
+      from generate_series(1, 30000) n`)
+    await client.query('analyze outbox_messages')
+    const app = await createApp({
+      logger: false,
+      providers: [Watched],
+      plugins: [otel(), queues(), outbox({ database: Watched, table: outboxMessages })],
+    })
+    apps.push(app)
+    const points = await sdk.gauge('hino.outbox.message.count')
+    expect(points.find(({ attributes }) => attributes['hino.outbox.message.kind'] === 'job')?.value).toBe(
+      10_000,
+    )
+    const [statement, ...more] = statements.filter(({ query }) => query.includes('least(count'))
+    expect(more).toEqual([])
+    const { rows } = await client.query(`explain ${statement!.query}`, statement!.params)
+    const plan = rows.map((row) => row['QUERY PLAN']).join('\n')
+    expect(plan).not.toContain('Seq Scan')
+    expect(plan.match(/using outbox_messages_kind_tried_due_at_id_index/g)).toHaveLength(6)
+    await sdk.stop()
   }, 60_000)
 
   test('relays that wake up on one backlog share it', async () => {

@@ -106,8 +106,9 @@ live together; for one feature, take its example below.
 | [drizzle](../examples/drizzle/README.md) | Drizzle on PostgreSQL: a provider for the connection, tables that give the routes their schemas, a transaction, and migrations by Drizzle Kit. Its routes need a sign-in: `token-of-ada` or `token-of-bob` as a bearer token. | PostgreSQL with the migrations applied, and `DATABASE_URL`. | [Database](database.md) |
 | [repository](../examples/repository/README.md) | The same app as drizzle on `hinojs/drizzle`, with sign-in: services that extend `Repository`, a transaction across services, an event after commit, pages by cursor and by number, and each note only for its owner, with a version against lost edits. | PostgreSQL with the migrations applied, `DATABASE_URL` and `JWT_SECRET` (32 characters or more). | [Repositories](repositories.md), [Concurrency](concurrency.md) |
 | [outbox](../examples/outbox/README.md) | An order whose receipt job and event are stored in its transaction and sent after the commit, and a consumer that does a message once though it comes twice. | PostgreSQL with the migrations applied, and `DATABASE_URL`. Set `REDIS_URL` for a queue that outlives the process. | [Outbox](outbox.md) |
+| [orders](../examples/orders/README.md) | Products, customers and orders with lines: a list with filters and a cursor, an order with its relations in one query, an order placed in a transaction with its job in the outbox, a cached read and a rate limit for each customer. | `JWT_SECRET` (32 characters or more). The database is in memory; with `DATABASE_URL` it is PostgreSQL with the migrations applied. Set `REDIS_URL` for several processes. | [Repositories](repositories.md), [Outbox](outbox.md), [Cache](cache.md) |
 
-Each of the three has its tables in `schema.ts`, the connection in `database.ts`, a
+Each of the four has its tables in `schema.ts`, the connection in `database.ts`, a
 `drizzle.config.ts` and a `migrations` folder. Their tests run on PGlite, PostgreSQL in
 memory, so they need no database server.
 
@@ -122,6 +123,7 @@ memory, so they need no database server.
 | [i18n](../examples/i18n/app.ts) | Messages in the caller's language: typed keys, plurals, validation messages, and a cached value for each language. | | [Translations](i18n.md) |
 | [instances](../examples/instances/app.ts) | The app as several processes: a cron job that one of them runs, a slow one that no two run at once, and an event that all of them hear. | Runs as one process as it is. To see two share, set the same `REDIS_URL` and start it on `PORT=3000` and `PORT=3001`. | [More than one instance](instances.md) |
 | [locks](../examples/locks/app.ts) | A slow report that one caller at a time builds, over all instances, and an order that the data lets be paid once. Its routes need a sign-in: `token-of-ada` or `token-of-bob` as a bearer token. | Runs as one process as it is. Set `REDIS_URL` for locks that instances share. | [Locks](locks.md) |
+| [deployment](../examples/deployment/README.md) | One image as a server, a worker and a migration, with its Dockerfile, its Kubernetes manifests and a shutdown that loses no request and no job. | PostgreSQL with the migrations applied, `DATABASE_URL` and `REDIS_URL`. | [Deployment](deployment.md) |
 | [opentelemetry](../examples/opentelemetry/app.ts) | One trace from a request through a queue to the consumer, a span of the app's own, and the trace's id in the log. `telemetry.ts` starts the SDK. | It sends to a collector on `http://localhost:4318`; `OTEL_TRACES_EXPORTER=console` prints instead. It needs `@opentelemetry/api` and `@opentelemetry/sdk-node`. | [OpenTelemetry](opentelemetry.md) |
 
 ## Pages, documents and clients

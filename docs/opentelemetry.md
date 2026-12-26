@@ -1,7 +1,8 @@
 # OpenTelemetry
 
 `otel()` of `hinojs/otel` gives an application traces and metrics: a span for each request, job,
-scheduled run and event listener, durations as histograms, and the trace's id in every log line.
+scheduled run and event listener, durations as histograms, how many jobs wait, and the trace's id in
+every log line.
 Hino uses the OpenTelemetry API only. The SDK, which sends all this somewhere, is yours.
 
 ```ts
@@ -196,6 +197,82 @@ A histogram has the count as well: requests by route, and failures as the points
 `error.type`. For a queue that counts attempts, not jobs. No attribute has a path, an id or
 anything of a user, so the number of time series stays small. An `@Sse()` stream counts with
 the time it was open.
+
+### What waits
+
+| Gauge | Attributes |
+|---|---|
+| `hino.queue.job.count` | `messaging.destination.name` (the queue), `messaging.system.name`, `hino.queue.job.state`: `waiting`, `delayed`, `active` or `failed` |
+| `hino.outbox.message.count` | `hino.outbox.message.kind`: `job`, `emit` or `broadcast` |
+| `hino.outbox.message.oldest_age`, in seconds | the same. 0 when none waits |
+
+- **`waiting`** could run now and has no consumer yet. **`delayed`** waits for its `delay` or for the next
+  try. **`failed`** has used up its attempts: `bullmq()` keeps the last 1000 (`keepFailed`), so it is no
+  count of all failures.
+- **The outbox** counts what is not sent yet, without what was
+  [given up](outbox.md#giving-up). The count stops at 10,000 for each kind, so that it costs the same when a
+  million wait. The age tells a relay or a queue that is stuck. With more than 10,000 messages that
+  were tried before, the oldest may be older than it says.
+- Redis and the database are asked each time the metrics are collected, by default once a minute.
+  Without `otel()` or without an SDK nobody asks.
+- **When the store does not answer** in two seconds, the export goes on without it, and one line in the
+  log says so. The SDK for JavaScript then sends the last number again, with OTLP and with Prometheus. So during
+  an outage these gauges stand still: have an alert on Redis and the database themselves.
+
+**Every process that has a consumer reports its queue, and every instance the outbox.** They look at the
+same Redis and the same table, so each of them has the whole number. Take the largest, and never the sum: with
+five workers a sum is five times too much. There is no option that picks one process to report, because
+that process could be the one that is down. A web process that only adds jobs reports no queue. Two
+apps in one process report the larger number, for the same reason. In PromQL:
+
+```text
+max by (messaging_destination_name, hino_queue_job_state) (hino_queue_job_count)
+max by (job, hino_outbox_message_kind) (hino_outbox_message_oldest_age_seconds) > 300
+```
+
+- **`job`** is Prometheus's label for the service. The outbox needs it, because each service has a table of its own
+  and one would hide the other. Queues need it when two services have one of the same name in different
+  Redis servers.
+- **The name of the age** depends on the way to Prometheus. Over OTLP, straight to Prometheus or through a
+  collector, the unit is added by default: `hino_outbox_message_oldest_age_seconds`. The exporter for
+  JavaScript, `@opentelemetry/exporter-prometheus`, adds none: `hino_outbox_message_oldest_age`. An alert on the
+  wrong name never fires, so look the name up first. The two counts have the same name either way.
+- **The queue in memory** is another matter: there each process has its own jobs, and the sum over the
+  processes is right.
+
+### Scaling the workers
+
+What waits together with what runs, divided by the `concurrency` of the consumer, is the number of
+workers. Without the `active` ones a worker would be taken away as soon as it has emptied the queue, in
+the middle of its jobs. [KEDA](https://keda.sh/docs/latest/scalers/prometheus/) asks Prometheus and does
+the division:
+
+```yaml
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: worker
+spec:
+  scaleTargetRef:
+    name: worker # the Deployment of the workers
+  minReplicaCount: 1
+  maxReplicaCount: 20
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus:9090
+        query: >-
+          sum(max by (hino_queue_job_state) (hino_queue_job_count{
+          messaging_destination_name="emails", hino_queue_job_state=~"waiting|active"}))
+        threshold: '5' # the concurrency of the consumer
+```
+
+- **Keep at least one worker.** The workers report the queue, so with none of them nobody does, and
+  nothing would start the first.
+- A number is as old as the last export. `OTEL_METRIC_EXPORT_INTERVAL=15000`, in milliseconds, exports four
+  times a minute.
+- A worker that has gone may count for some minutes more, until Prometheus drops its series. That delays
+  scaling down, and never scaling up.
 
 ## Logs
 

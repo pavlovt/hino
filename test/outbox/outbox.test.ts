@@ -918,6 +918,54 @@ describe('traces and context', () => {
     await sdk.stop()
   })
 
+  test('otel() reports how many messages wait, and how old the oldest is', async () => {
+    const sdk = startSdk({ delta: true })
+    const queue = spyQueue(() => {
+      throw new Error('Redis is down')
+    })
+    const { app, shop, box } = await start({
+      queue,
+      logger: false,
+      plugins: [
+        otel(),
+        queues({ adapter: queue.adapter }),
+        outbox({ database: Database, table: outboxMessages, maxAttempts: 3 }),
+      ],
+    })
+    const gauge = async (name: string) =>
+      Object.fromEntries(
+        (await sdk.gauge(`hino.outbox.message.${name}`)).map(({ attributes, value }) => [
+          attributes['hino.outbox.message.kind'],
+          value,
+        ]),
+      )
+    const none = { job: 0, emit: 0, broadcast: 0 }
+    expect(await gauge('count')).toEqual(none)
+    expect(await gauge('oldest_age')).toEqual(none)
+
+    await shop.place('tea')
+    await until(async () => (await rows())[0]?.tried === true)
+    await box.flush()
+    // One that was tried, whose turn is moved on, one that is new, and one that was given up.
+    await client.query(`update outbox_messages set created_at = now() - interval '1 hour',
+      due_at = now() + interval '1 minute'`)
+    await client.query(`insert into outbox_messages (message_id, kind, name, options, created_at, due_at, tried)
+      values ('n', 'job', 'mails', '{}', now() + interval '1 hour', now() + interval '1 hour', false),
+        ('b', 'broadcast', 'tick', '{}', now() - interval '10 minutes', now() - interval '10 minutes', false),
+        ('g', 'job', 'mails', '{}', now() - interval '1 day', 'infinity', true)`)
+    expect(await gauge('count')).toEqual({ job: 2, emit: 0, broadcast: 1 })
+    const age = await gauge('oldest_age')
+    expect(age.job).toBeGreaterThanOrEqual(3600)
+    expect(age.job).toBeLessThan(3700)
+    expect(age.broadcast).toBeGreaterThanOrEqual(600)
+    expect(age.broadcast).toBeLessThan(700)
+    expect(age.emit).toBe(0)
+
+    await app.close()
+    expect(await gauge('count')).toEqual({})
+    await sdk.stop()
+  })
+
   test('a listener does not see what the request had in an AsyncLocalStorage', async () => {
     const tenant = new AsyncLocalStorage<string>()
     const seen: unknown[] = []

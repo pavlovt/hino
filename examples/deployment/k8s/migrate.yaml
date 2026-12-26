@@ -1,0 +1,41 @@
+# Run it and wait for its end before the new version is applied:
+#   job=$(kubectl create -f k8s/migrate.yaml -o name)
+#   kubectl wait --for=condition=complete --timeout=5m "$job" && kubectl apply -f k8s/web.yaml -f k8s/worker.yaml
+# A job that failed is noticed when the five minutes are over.
+# `create` and not `apply`: a Job cannot be changed, so each release has one of its own.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: texts-migrate-
+spec:
+  # A database that is not there yet is tried again. A migration that fails is rolled back.
+  backoffLimit: 3
+  # The log of a finished job can be read for a day.
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: texts:1 # the version that is about to start
+          command: ["node", "dist/migrate.js"]
+          envFrom:
+            - configMapRef:
+                name: texts
+            - secretRef:
+                name: texts
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

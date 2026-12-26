@@ -9,7 +9,8 @@ const MOST_LATE = 3
 /** How long a store that hangs is left alone. */
 const REST = 1_000
 
-class LateError extends Error {}
+/** @internal */
+export class LateError extends Error {}
 
 /** @internal The store was not asked, so there is nothing to take back. */
 export class StoreRestsError extends Error {}

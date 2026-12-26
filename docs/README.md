@@ -54,6 +54,7 @@ for a coding agent.
 - [Locks](locks.md)
 - [OpenTelemetry](opentelemetry.md)
 - [More than one instance](instances.md)
+- [Deployment: containers, Kubernetes, AWS and Azure](deployment.md)
 - [OpenAPI](openapi.md)
 - [Typed client](client.md)
 - [Testing](testing.md)

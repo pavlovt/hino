@@ -90,7 +90,14 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # A Redis Cluster for test/redis/cluster.test.ts. It is no service above: its six servers are
+      # joined after they have started. The image is the one of the service.
+      - run: sh test/redis/cluster.sh
+        env:
+          REDIS_IMAGE: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
       - run: pnpm exec vitest run test/queue test/redis test/mail/mailpit
+        env:
+          REDIS_CLUSTER_URL: redis://127.0.0.1:7100
 
   # S3 storage and its signed URLs, against a server that checks signatures.
   s3:
@@ -121,6 +128,24 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec vitest run test/s3
+
+  # The image of examples/deployment: the probes, the user, and a shutdown that loses nothing.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:image
 
   # Locks and serialization failures need two connections at once, which PGlite does not have.
   postgres:

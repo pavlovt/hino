@@ -195,8 +195,9 @@ same time.
 | `redisStore(redis, { prefix })` | several instances. Each step is one script, so only the owner extends or releases |
 
 - **Two different apps on one Redis** need two prefixes. The default is `hino:locks:`.
-- **A Redis Cluster** needs a prefix with a hash tag, `{shop}:locks:`, because a lock and the
-  counter of the fencing token must be on one node.
+- **On a [Redis Cluster](instances.md#redis-cluster)**, give it the `Cluster` of ioredis. Each lock then has
+  its own counter for the fencing token, so compare the numbers of one lock and not those of two. With a hash
+  tag in the prefix, `{shop}:locks:`, all locks are on one server and share one counter, as before.
 - **Redis must not evict keys**, or a lock can disappear: `maxmemory-policy noeviction`, as
   [BullMQ](queues.md#bullmq) asks too.
 

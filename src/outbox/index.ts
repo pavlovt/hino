@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import { and, asc, getColumns, inArray, type SQL } from 'drizzle-orm'
 import type { App, Plugin } from '../app.js'
+import type { Backlog } from '../backlog.js'
 import type { ClassProvider } from '../di/container.js'
 import { type Enlist, enlisting } from '../drizzle/enlist.js'
 import type { DatabaseService, Db } from '../drizzle/index.js'
@@ -58,6 +59,9 @@ interface Link extends OutboxOptions {
   write: (tx: Db<any>, rows: NewMessage[]) => Promise<void>
   /** False in a process that does not serve: it writes and does not send. */
   serving: boolean
+  /** What waits in the table, for the metrics, and where the app lists it. */
+  backlog: Backlog
+  backlogs: Set<Backlog>
 }
 
 type NewMessage = OutboxTable['$inferInsert']
@@ -297,19 +301,41 @@ export class Outbox {
       }
     }
     const { logger, _aroundWork: around } = app
-    const { serving } = app
-    this.#link = { database, table, service, queues, bus, around, logger, relay, enlist, write, serving }
+    const { serving, _backlogs: backlogs } = app
+    const backlog: Backlog = { kind: 'outbox', read: () => relay.counts() }
+    this.#link = {
+      database,
+      table,
+      service,
+      queues,
+      bus,
+      around,
+      logger,
+      relay,
+      enlist,
+      write,
+      serving,
+      backlog,
+      backlogs,
+    }
     app._beforeStop(() => relay.drain())
   }
 
   /** @internal */
   _start(): void {
-    if (!this.held) this.#link?.relay.start()
+    if (this.held || !this.#link) return
+    const { relay, backlog, backlogs } = this.#link
+    relay.start()
+    backlogs.add(backlog)
   }
 
   /** @internal */
   async _stop(): Promise<void> {
-    await this.#link?.relay.stop()
+    if (!this.#link) return
+    const { relay, backlog, backlogs } = this.#link
+    // First, so that no question comes to a database that is closed next.
+    backlogs.delete(backlog)
+    await relay.stop()
   }
 }
 

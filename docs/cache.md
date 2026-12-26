@@ -154,9 +154,12 @@ const app = await createApp({
   memory until their lifetime ends.
 - Every key expires. What Redis removes for lack of memory costs a miss, never an old value.
 - A load that takes more than ten minutes is not stored.
-- One Redis server, with or without replicas. **Redis Cluster is not supported.** A replica
-  that is promoted after a failure may lack the last writes, a `delete` among them: that
+- A replica that is promoted after a failure may lack the last writes, a `delete` among them: that
   entry then stays until its lifetime ends.
+- On a [Redis Cluster](instances.md#redis-cluster), give it the `Cluster` of ioredis. An entry and its tags
+  are on different servers there, so a read asks for the entry and then for its tags. What this page
+  promises about a `delete`, a `deleteTags` and a `set` holds, with one difference: a `deleteTags`
+  that rejects may have dropped some of its tags.
 
 A store of your own has five functions: see the type `CacheStore`. Its `claim` is what keeps a
 value that was old before it was stored out.

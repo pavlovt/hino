@@ -1,11 +1,14 @@
 import { AsyncResource } from 'node:async_hooks'
 import { and, asc, eq, inArray, lt, lte, notInArray, type SQL, sql } from 'drizzle-orm'
+import { unionAll } from 'drizzle-orm/pg-core'
+import type { OutboxCounts } from '../backlog.js'
 import type { Db } from '../drizzle/index.js'
 import { bare } from '../error-for-log.js'
 import type { LogFields, Logger } from '../logger.js'
 import type { OutboxTable } from './table.js'
 
-export type OutboxKind = 'job' | 'emit' | 'broadcast'
+const KINDS = ['job', 'emit', 'broadcast'] as const
+export type OutboxKind = (typeof KINDS)[number]
 export type OutboxRow = OutboxTable['$inferSelect']
 
 /** How often the table is read for what no commit here announced, in milliseconds. */
@@ -18,6 +21,8 @@ const ROOM = 100
 const LONGEST_WAIT = 60
 /** The same trouble is logged once in this time, and a message that waits longer is trouble. */
 const QUIET = 60_000
+/** Where the counting for the metrics stops, so that it costs the same however many wait. */
+const COUNTED = 10_000
 /** How long closing waits for what is on its way. */
 const DRAIN = 5_000
 
@@ -83,6 +88,7 @@ export class Relay {
   #outcomes: Outcome[] = []
   #settling: Promise<void> | undefined
   #polling: Promise<void> | undefined
+  #counting: Promise<unknown> | undefined
   #timer: ReturnType<typeof setTimeout> | undefined
   #reported = 0
   #started = false
@@ -156,7 +162,12 @@ export class Relay {
     // Queries that run, so that the database is not closed under them.
     await atMost(
       DRAIN,
-      Promise.all([this.#settling, this.#polling, ...this.#lanes.map((lane) => lane.pumping)]),
+      Promise.all([
+        this.#settling,
+        this.#polling,
+        this.#counting,
+        ...this.#lanes.map((lane) => lane.pumping),
+      ]),
     )
     // A queue may still answer, and the table cannot be told any more: the claim runs out by itself.
     this.#ended = true
@@ -418,6 +429,47 @@ export class Relay {
       waiting: found.waiting,
       oldestSeconds: found.oldest,
     })
+  }
+
+  /** What waits, for the metrics. What was given up does not. */
+  async counts(): Promise<OutboxCounts[]> {
+    const counting = this.#count()
+    // Closing waits for it, and only the caller hears of an error.
+    this.#counting = counting.catch(() => {})
+    const found = await counting
+    return KINDS.map((kind) => found.find((row) => row.kind === kind) ?? { kind, waiting: 0, age: 0 })
+  }
+
+  /**
+   * Reads at most COUNTED new and as many tried rows of each kind, in the order of the index. A new
+   * row is due since it was written, so the first one is the oldest of all. Of tried ones the
+   * oldest is found among those that are read: with more of them it may be older still.
+   */
+  async #count(): Promise<OutboxCounts[]> {
+    const { kind, tried, dueAt, createdAt } = this.#table
+    const first = (of: OutboxKind, again: boolean) =>
+      this.#db
+        .select({ kind, since: sql<Date>`${again ? createdAt : dueAt}`.as('since') })
+        .from(this.#table)
+        .where(and(eq(kind, of), eq(tried, again), lt(dueAt, NEVER)))
+        .orderBy(asc(dueAt))
+        .limit(COUNTED)
+    const waiting = unionAll(
+      first('job', false),
+      first('job', true),
+      first('emit', false),
+      first('emit', true),
+      first('broadcast', false),
+      first('broadcast', true),
+    ).as('waiting')
+    return this.#db
+      .select({
+        kind: waiting.kind,
+        waiting: sql<number>`least(count(*), ${COUNTED})::int`,
+        age: sql<number>`greatest(extract(epoch from clock_timestamp() - min(${waiting.since})), 0)::float8`,
+      })
+      .from(waiting)
+      .groupBy(waiting.kind)
   }
 
   /** Logs, and then counts for a while what it would have logged about the same thing. */

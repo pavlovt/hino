@@ -1,5 +1,6 @@
 import { type Context, Hono, type MiddlewareHandler, type Next } from 'hono'
 import { matchedRoutes } from 'hono/route'
+import type { Backlog } from './backlog.js'
 import { Container, type Provider } from './di/container.js'
 import { type InjectionToken, Scope } from './di/tokens.js'
 import { forLog } from './error-for-log.js'
@@ -329,6 +330,8 @@ export class App {
   readonly versioning: Versioning | undefined
   /** @internal What the plugins run around work outside a request, or `undefined` when none does. */
   readonly _aroundWork: AroundWork | undefined
+  /** @internal What waits outside of the process, while the app serves. Only `otel()` reads it. */
+  readonly _backlogs = new Set<Backlog>()
   /** @internal Set by `createApp` before any plugin runs. */
   _serving = true
   /** @internal A drain, a plugin's `stop` or a shutdown hook failed. `close()` only logs it. */

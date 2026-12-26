@@ -71,7 +71,14 @@ export default defineConfig({
 // database.ts
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { createConfig, type HealthIndicator, Injectable, inject, type OnApplicationShutdown } from 'hinojs'
+import {
+  createConfig,
+  type HealthIndicator,
+  Injectable,
+  inject,
+  Logger,
+  type OnApplicationShutdown,
+} from 'hinojs'
 import { z } from 'zod'
 import { relations } from './schema.js'
 
@@ -80,6 +87,13 @@ export const Env = createConfig(z.object({ DATABASE_URL: z.url() }), { name: 'en
 @Injectable()
 export class Database implements HealthIndicator, OnApplicationShutdown {
   readonly db = drizzle(inject(Env).DATABASE_URL, { relations })
+
+  constructor() {
+    // When the database restarts, the pool tells of each idle connection that it lost, and makes new
+    // ones. Without a listener this event ends the process.
+    const logger = inject(Logger)
+    this.db.$client.on('error', ({ message }) => logger.warn('Database connection lost', { message }))
+  }
 
   async checkHealth() {
     await this.db.execute(sql`select 1`)
@@ -93,6 +107,8 @@ export class Database implements HealthIndicator, OnApplicationShutdown {
 
 - It is created at boot, from the checked [configuration](configuration.md). A missing
   `DATABASE_URL` stops the boot. The pool connects on the first query.
+- The listener for `error` keeps the process alive when the database restarts or a connection is cut.
+  The class of [`defineDatabase()`](repositories.md) has one already.
 - `checkHealth()` makes the [health endpoint](lifecycle.md) ask the database.
 - `onApplicationShutdown()` closes the pool on `app.close()`, after the requests in flight
   have finished.

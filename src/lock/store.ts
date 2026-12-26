@@ -1,3 +1,4 @@
+import { hashTag, mustPlaceKeys } from '../redis-cluster.js'
 import type { RedisScripts } from '../store-call.js'
 
 /**
@@ -61,14 +62,20 @@ export type RedisStoreClient = RedisScripts
 
 // Redis runs a script as one step. The fencing token is a counter that is never behind the
 // server's clock, in microseconds: so it goes on upwards when Redis has lost the counter.
-const ACQUIRE = `local holder = redis.call('GET', KEYS[1])
+const acquireScript = (end: string) => `local holder = redis.call('GET', KEYS[1])
 if holder and holder ~= ARGV[1] then return false end
 redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
 local now = redis.call('TIME')
 local last = tonumber(redis.call('GET', KEYS[2]) or '0')
 local fence = math.max(last + 1, tonumber(now[1]) * 1000000 + tonumber(now[2]))
-redis.call('SET', KEYS[2], string.format('%.0f', fence))
+redis.call('SET', KEYS[2], string.format('%.0f', fence)${end})
 return fence`
+
+const ACQUIRE = acquireScript('')
+
+// On a cluster each lock has its own counter, on its own node, and it must not stay for ever. A day
+// is by how much a clock may be set back, or the one of a new master be behind.
+const ACQUIRE_PLACED = acquireScript(", 'PX', 86400000 + ARGV[2]")
 
 const EXTEND = `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 return redis.call('PEXPIRE', KEYS[1], ARGV[2])`
@@ -80,15 +87,22 @@ return redis.call('DEL', KEYS[1])`
  * Locks in Redis, for instances on more than one machine:
  * `locks({ store: redisStore(redis) })`, with the ioredis instance the app already has.
  * `prefix` comes before each key; default `hino:locks:`. Two apps on one Redis need two
- * prefixes. A Redis Cluster needs one with a hash tag, such as `{shop}:locks:`, because taking
- * a lock uses two keys.
+ * prefixes. With the `Cluster` of ioredis each lock and its counter are on one node, and the locks
+ * are spread over all; a prefix with a hash tag, such as `{shop}:locks:`, puts all on one.
+ * `cluster` says that the client is of a cluster, for one that does not say so itself.
  */
-export function redisStore(redis: RedisStoreClient, options: { prefix?: string } = {}): LockStore {
+export function redisStore(
+  redis: RedisStoreClient,
+  options: { prefix?: string; cluster?: boolean } = {},
+): LockStore {
   const prefix = options.prefix ?? 'hino:locks:'
-  const key = (name: string) => `${prefix}held:${name}`
+  const placed = mustPlaceKeys(redis, prefix, options.cluster)
+  const script = placed ? ACQUIRE_PLACED : ACQUIRE
+  const key = (name: string) => `${prefix}held:${placed ? hashTag(name) : name}`
+  const fenceKey = (name: string) => (placed ? `${prefix}fence:${hashTag(name)}` : `${prefix}fence`)
   return {
     async acquire(name, token, lifetime) {
-      const answer = await redis.eval(ACQUIRE, 2, key(name), `${prefix}fence`, token, lifetime)
+      const answer = await redis.eval(script, 2, key(name), fenceKey(name), token, lifetime)
       if (answer === null) return undefined
       const fence = typeof answer === 'number' || typeof answer === 'string' ? Number(answer) : Number.NaN
       // `Number(false)` is 0: a lock that another has would be taken for one's own.

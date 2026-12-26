@@ -246,6 +246,8 @@ with small answers. Therefore:
 - **Choose `keep`** as long as your clients try again, and not longer. A key without an answer stays
   for a day in any case.
 
+The Redis may be a [Redis Cluster](instances.md#redis-cluster), with the `Cluster` of ioredis.
+
 **When Redis is full**, with `noeviction`, a request with a new key gets a `503` and its handler does
 not run. Known keys still get their answers. An answer that no longer fits is sent and not kept: the log
 has an error, and a repeat is a `409`. What else uses this Redis, such as queues and locks, cannot

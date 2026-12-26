@@ -15,20 +15,40 @@ import {
   TracerProvider,
 } from '@opentelemetry/sdk-trace'
 
-/** Registers an SDK that keeps what it gets in memory. Call `stop` when the test is over. */
-export function startSdk(options: { sampler?: Sampler } = {}) {
+/**
+ * Registers an SDK that keeps what it gets in memory. Call `stop` when the test is over. With
+ * `delta` an export has only what was measured for it; by default a gauge that nobody measured has
+ * its last number again, as it is with OTLP and Prometheus.
+ */
+export function startSdk(options: { sampler?: Sampler; delta?: boolean } = {}) {
   const exporter = new InMemorySpanExporter()
-  const measured = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE)
+  const measured = new InMemoryMetricExporter(
+    options.delta ? AggregationTemporality.DELTA : AggregationTemporality.CUMULATIVE,
+  )
   const meters = new MeterProvider({
     readers: [new PeriodicExportingMetricReader({ exporter: measured, exportIntervalMillis: 3_600_000 })],
   })
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable())
   propagation.setGlobalPropagator(new W3CTraceContextPropagator())
   trace.setGlobalTracerProvider(
-    new TracerProvider({ ...options, spanProcessors: [new SimpleSpanProcessor({ exporter })] }),
+    new TracerProvider({
+      ...(options.sampler ? { sampler: options.sampler } : {}),
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
+    }),
   )
   metrics.setGlobalMeterProvider(meters)
   const spans = (): ReadableSpan[] => exporter.getFinishedSpans()
+  /** Exports the metrics once, and gives the points of one of them in that export. */
+  const collected = async (name: string) => {
+    measured.reset()
+    await meters.forceFlush()
+    const metric = measured
+      .getMetrics()
+      .at(-1)
+      ?.scopeMetrics.flatMap((scope) => scope.metrics)
+      .find((one) => one.descriptor.name === name)
+    return metric?.dataPoints ?? []
+  }
   return {
     spans,
     /** The one span of that name. */
@@ -41,15 +61,14 @@ export function startSdk(options: { sampler?: Sampler } = {}) {
     },
     /** What a histogram has for each set of attributes. */
     async points(name: string) {
-      await meters.forceFlush()
-      const latest = measured.getMetrics().at(-1)
-      const metric = latest?.scopeMetrics
-        .flatMap((scope) => scope.metrics)
-        .find((one) => one.descriptor.name === name)
-      return (metric?.dataPoints ?? []).map(({ attributes, value }) => ({
+      return (await collected(name)).map(({ attributes, value }) => ({
         attributes,
         count: (value as { count: number }).count,
       }))
+    },
+    /** What a gauge has for each set of attributes. */
+    async gauge(name: string) {
+      return (await collected(name)).map(({ attributes, value }) => ({ attributes, value: value as number }))
     },
     async stop() {
       await meters.shutdown()

@@ -1,0 +1,81 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: texts
+spec:
+  selector:
+    app: texts
+    part: web
+  ports:
+    - port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: texts-web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: texts
+      part: web
+  strategy:
+    rollingUpdate:
+      # A new pod is ready before an old one goes.
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: texts
+        part: web
+    spec:
+      # Longer than main.ts may take: shutdownDelay 5 + shutdownTimeout 10 + closeTimeout 10, and 10
+      # more for what telemetry has not sent yet. After it the process is killed as it stands.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: texts:1
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: texts
+            - secretRef:
+                name: texts
+          # Not ready: no requests, until it is again. It asks the database.
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 3
+            # Longer than the `timeout` of the health checks in app.ts, so the answer says which is down.
+            timeoutSeconds: 3
+            failureThreshold: 2
+          # Not alive: the pod is restarted. It asks nothing but the process: a restart does not help
+          # a database.
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            # No limit for the CPU: it would slow the process down while the machine has time to spare.
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

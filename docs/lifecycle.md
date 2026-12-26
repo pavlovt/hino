@@ -71,6 +71,22 @@ const server = await listen(app, { port: 3000, shutdownDelay: 5_000 })
 A little more than the period of the readiness probe is enough. A second `SIGINT` during
 the delay ends the process at once, which is what Ctrl+C twice should do.
 
+A balancer also keeps its connections to an instance open and sends several requests over
+each. Node closes a connection that has had no request for 5 seconds (in practice about 6), and
+an AWS Application Load Balancer keeps one for 60. The balancer can then send a request on a
+connection that the server is just closing, and its client gets a `502`. Make
+`keepAliveTimeout`, in milliseconds, longer than the idle time of the balancer:
+
+```ts
+const server = await listen(app, { port: 3000, keepAliveTimeout: 65_000 })
+```
+
+A shutdown does not wait for it: idle connections are closed at once. A server of your own has
+the setting itself, `server.keepAliveTimeout`.
+
+How long an orchestrator must wait for all of that, and which idle times the balancers of AWS and Azure
+have, is in [Deployment](deployment.md#the-end-of-a-pod).
+
 ### A server of your own
 
 `listen` makes the server. When you make it yourself, because it also serves what is not the
@@ -173,6 +189,9 @@ when you serve the app another way and stop the server yourself. From then on th
 endpoint answers `503` with `{ "status": "closing", "checks": {} }`. `app.endStreams()` ends
 the open `@Sse()` streams: call it before you stop such a server, which would otherwise wait
 for them. `app.close()` calls both.
+
+A check of something that all instances share takes all of them out of the balancer at once when it
+fails: [Deployment](deployment.md#a-database-that-all-pods-share) says when to leave one out.
 
 ## Logging
 
