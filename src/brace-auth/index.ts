@@ -1,5 +1,4 @@
 import { type Context, Hono, type MiddlewareHandler, type Next } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import type { Mount, Plugin } from '../app.js'
 import {
   AUTHENTICATOR,
@@ -13,9 +12,11 @@ import {
 import { Injectable } from '../di/decorators.js'
 import { inject } from '../di/inject.js'
 import { createToken, type Token } from '../di/tokens.js'
+import { bodyLimited, checkBodyLimit } from '../http/body-limit.js'
 import { ForbiddenException, HttpException } from '../http/exceptions.js'
 import { type CanActivate, type ExecutionContext, READS_NO_ROLES } from '../http/guards.js'
 import type { Middleware } from '../http/middleware.js'
+import { joinPath } from '../http/router.js'
 
 /**
  * What the plugin uses of brace-auth. The result of `createAuth()` of `brace-auth/hono` fits
@@ -199,6 +200,14 @@ const NO_API_KEYS =
  * another authenticator's, and `undefined` when it was not asked, as with `signedInAs()`.
  */
 const OWN = 'hino.brace-auth.user'
+/** Set when that user was found by an API key, which no browser sends by itself, and not by a session. */
+const BY_KEY = 'hino.brace-auth.by-key'
+
+/** Where the plugin's routes are: known once the app has mounted them. */
+const PLACE = createToken<{ path?: string }>('hinojs/brace-auth place')
+
+/** Whether brace-auth found the caller by a session. Also when it was not asked: then nobody knows. */
+const bySession = (c: Context): boolean => c.get(OWN) !== null && c.get(BY_KEY) !== true
 
 /** Refuses a request that another site started, when the session is one a browser sends by itself. */
 @Injectable()
@@ -206,13 +215,20 @@ class OwnPagesOnly implements Middleware {
   readonly #instance = inject(BraceAuth)
   readonly #auth = inject(Auth)
   readonly #authenticator = inject(AUTHENTICATOR)
+  readonly #place = inject(PLACE)
 
   async use(c: Context, next: Next) {
+    // A provider's answer comes from the provider's site, as Apple's does, and `createOAuth()` checks
+    // it by the state that it gave out. It leaves out the same paths of its own check.
+    const { path } = this.#place
+    if (path !== undefined && c.req.path.startsWith(`${path}/`) && c.req.path.endsWith('/callback')) {
+      return next()
+    }
     // The check is about credentials that a browser sends by itself, whoever reads them. Only a
     // request whose authenticator says that its own came in another way, and are right, goes on.
     if (this.#instance.session.refuses?.(c)) {
       const safe = this.#authenticator.crossSiteSafe?.(c) === true
-      if (!safe || (await this.#auth.caller(c)) === null || c.get(OWN) !== null) {
+      if (!safe || (await this.#auth.caller(c)) === null || bySession(c)) {
         throw new ForbiddenException(CROSS_SITE)
       }
     }
@@ -262,6 +278,13 @@ export function braceAuthPlugin<A extends BraceAuthInstance, T = UserOf<A>>(
 
   const { apiKeys = false } = options
   const keyHeader = apiKeys === false ? undefined : apiKeys === true ? 'x-api-key' : apiKeys.header
+  // An empty name reads every header at once, and none is not what `{ header }` says.
+  if (typeof apiKeys === 'object' && !/^[\w!#$%&'*+.^`|~-]+$/.test(keyHeader ?? '')) {
+    throw new Error(
+      `hinojs/brace-auth: \`apiKeys: { header }\` is the name of a header, not ${JSON.stringify(keyHeader)}.`,
+    )
+  }
+  checkBodyLimit(maxBody, 'braceAuthPlugin({ bodyLimit })')
 
   const base = authPlugin<T>({
     authenticator: () => {
@@ -279,14 +302,18 @@ export function braceAuthPlugin<A extends BraceAuthInstance, T = UserOf<A>>(
           if (!found) return null
           c.set(API_KEY, found.key)
           c.set(OWN, found.user)
+          c.set(BY_KEY, true)
           return found.user as UserOf<A>
         },
+        // With the header there the session is not asked, so a cookie beside the key is nothing.
+        crossSiteSafe: (c) => keyHeader !== undefined && c.req.header(keyHeader) !== undefined,
       }
       if (!options.authenticator) return accounts as unknown as Authenticator<T>
       const chosen = options.authenticator(accounts)
       return {
         ...(chosen.challenge === undefined ? {} : { challenge: chosen.challenge }),
         crossSiteSafe: (c) => chosen.crossSiteSafe?.(c) === true,
+        once: (c) => chosen.once?.(c) === true,
         authenticate: (c) => {
           // Until brace-auth finds somebody, whoever comes is not its user.
           c.set(OWN, null)
@@ -314,7 +341,7 @@ export function braceAuthPlugin<A extends BraceAuthInstance, T = UserOf<A>>(
       const router = new Hono()
       if (problems) router.use(asProblems)
       if (maxBody !== false) {
-        router.use(bodyLimit({ maxSize: maxBody, onError: (c) => c.json({ error: 'too_large' }, 413) }))
+        router.use(bodyLimited(maxBody, (c) => c.json({ error: 'too_large' }, 413)))
       }
       router.route('/', instance.routes)
       for (const more of options.routers?.(instance) ?? []) router.route('/', more)
@@ -324,9 +351,18 @@ export function braceAuthPlugin<A extends BraceAuthInstance, T = UserOf<A>>(
 
   return {
     name: 'brace-auth',
-    providers: [{ provide: BraceAuth, useFactory: instanceAtBoot }, ...(base.providers ?? [])],
+    providers: [
+      { provide: BraceAuth, useFactory: instanceAtBoot },
+      { provide: PLACE, useFactory: () => ({}) },
+      ...(base.providers ?? []),
+    ],
     ...(crossSite ? { middleware: [OwnPagesOnly] } : {}),
     mount: [mount],
-    setup: (app) => base.setup?.(app),
+    setup(app) {
+      const places = app.mounts().filter((one) => one.public && one.path.endsWith(joinPath(path)))
+      // Of two that end alike nobody can say here which is the plugin's: then the check stays for both.
+      if (places.length === 1) app.get(PLACE).path = places[0]!.path
+      return base.setup?.(app)
+    },
   }
 }

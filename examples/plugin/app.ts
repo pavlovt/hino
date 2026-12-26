@@ -23,6 +23,7 @@ import {
   type MemberContext,
   type Middleware,
   NotFoundException,
+  needsPlugin,
   type Plugin,
   setMemberMeta,
 } from 'hinojs'
@@ -41,8 +42,12 @@ const AUDITED = createMetaKey<string>('audit.action')
 
 /** The plugin's decorator: every call of the method is recorded under `action`. */
 export function Audited(action: string) {
-  return (_value: (...args: any[]) => unknown, context: ClassMethodDecoratorContext): void =>
+  return (_value: (...args: any[]) => unknown, context: ClassMethodDecoratorContext): void => {
     setMemberMeta(context as MemberContext, AUDITED, action)
+    // A controller with this decorator, in an app without the plugin, does not start: nothing
+    // would be recorded, and nobody would know.
+    needsPlugin(context, 'audit', '@Audited() needs audit() in plugins')
+  }
 }
 
 /** The plugin's service. The application injects it like any other. */

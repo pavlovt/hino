@@ -1,6 +1,6 @@
 /**
- * File storage: an upload is streamed into the store and given back as a download. Here the
- * store is a folder of the disk; with `s3Storage()` the rest of the code stays as it is.
+ * File storage: an upload is streamed into the store, a folder of the disk or S3
+ * (s3Storage()), and given back as a download only to its owner.
  *
  * Guide: docs/storage.md
  *
@@ -9,6 +9,7 @@
  * type that a client sends are claims: the name is only shown, and the file is sent back as a
  * download that a browser does not look into.
  */
+
 import { randomUUID } from 'node:crypto'
 import {
   type AppOptions,
@@ -23,8 +24,9 @@ import {
   NotFoundException,
   Post,
 } from 'hinojs'
+import { auth, callerKey, SignedIn } from 'hinojs/auth'
 import { ApiBody } from 'hinojs/openapi'
-import { diskStorage, Storage, storage } from 'hinojs/storage'
+import { diskStorage, Storage, type StorageAdapter, storage } from 'hinojs/storage'
 import { type UploadFile, uploadParts } from 'hinojs/upload'
 import type { Context } from 'hono'
 import { z } from 'zod'
@@ -33,9 +35,25 @@ const MiB = 1024 * 1024
 
 interface Document {
   id: string
+  owner: string
   /** The client's name for it. For people to read: no key is made from it. */
   name: string
 }
+
+// In place of a real sign-in, which the examples auth-jwt and better-auth have: a token names
+// the user. Every record below has an owner, and is looked up together with the caller.
+const tokens = new Map([
+  ['token-of-ada', 'ada'],
+  ['token-of-bob', 'bob'],
+])
+export const Caller = callerKey<string>()
+const signIn = () =>
+  auth<string>({
+    authenticator: () => ({
+      challenge: 'Bearer',
+      authenticate: (c) => tokens.get(c.req.header('authorization')?.replace(/^Bearer /, '') ?? ''),
+    }),
+  })
 
 @Injectable()
 export class Documents {
@@ -43,24 +61,32 @@ export class Documents {
   /** Stands for a table of the database. */
   readonly #documents = new Map<string, Document>()
 
-  async add(part: UploadFile): Promise<Document> {
+  async add(owner: string, part: UploadFile): Promise<Document> {
     const id = randomUUID()
     // Read as it is stored. A file over the limit fails the stream, and then nothing is stored.
     await this.#files.put(`documents/${id}`, part.stream, { contentType: typeOf(part.contentType) })
-    const document = { id, name: part.filename || 'document' }
+    const document = { id, owner, name: part.filename || 'document' }
     this.#documents.set(id, document)
     return document
   }
 
-  async open(id: string) {
+  // A document of somebody else is not found. An id that is hard to guess is no permission.
+  #own(id: string, owner: string): Document {
     const document = this.#documents.get(id)
-    const file = document && (await this.#files.get(`documents/${id}`))
-    if (!file) throw new NotFoundException('No such document')
-    return { ...file, name: document.name }
+    if (document?.owner !== owner) throw new NotFoundException('No such document')
+    return document
   }
 
-  async remove(id: string): Promise<void> {
-    if (!this.#documents.delete(id)) throw new NotFoundException('No such document')
+  async open(id: string, owner: string) {
+    const { name } = this.#own(id, owner)
+    const file = await this.#files.get(`documents/${id}`)
+    if (!file) throw new NotFoundException('No such document')
+    return { ...file, name }
+  }
+
+  async remove(id: string, owner: string): Promise<void> {
+    this.#own(id, owner)
+    this.#documents.delete(id)
     await this.#files.delete(`documents/${id}`)
   }
 }
@@ -88,14 +114,14 @@ export class DocumentController {
   async add(_input: Input, c: Context) {
     for await (const part of uploadParts(c, { maxFileSize: 100 * MiB, maxFiles: 1 })) {
       // `return await`: leaving the loop closes the request, so the file has to be stored by then.
-      if (part.kind === 'file' && part.name === 'file') return await this.#documents.add(part)
+      if (part.kind === 'file' && part.name === 'file') return await this.#documents.add(Caller.get(c), part)
     }
     throw new BadRequestException('The form has no file in the field "file"')
   }
 
   @Get(':id', byId)
   async download({ params }: Input<typeof byId>, c: Context) {
-    const file = await this.#documents.open(params.id)
+    const file = await this.#documents.open(params.id, Caller.get(c))
     return c.body(file.stream, 200, {
       'content-type': file.contentType,
       'content-length': String(file.size),
@@ -106,14 +132,17 @@ export class DocumentController {
   }
 
   @Delete(':id', byId)
-  async remove({ params }: Input<typeof byId>) {
-    await this.#documents.remove(params.id)
+  async remove({ params }: Input<typeof byId>, c: Context) {
+    await this.#documents.remove(params.id, Caller.get(c))
   }
 }
 
-export const options = (folder: string) =>
+/** Files in `folder`, or in the store that is given. */
+export const options = (folder: string, adapter: StorageAdapter = diskStorage(folder)) =>
   ({
     controllers: [DocumentController],
     providers: [Documents],
-    plugins: [storage({ adapter: diskStorage(folder) })],
+    plugins: [signIn(), storage({ adapter })],
+    guards: [SignedIn],
+    requireGuards: true,
   }) satisfies AppOptions

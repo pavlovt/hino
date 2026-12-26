@@ -2,12 +2,14 @@ import { type Context, Hono } from 'hono'
 import { expect, test } from 'vitest'
 import { z } from 'zod'
 import {
+  type Authenticator,
   auth,
   definePermissions,
   firstOf,
   type PermissionChecks,
   type PermissionRule,
   RolesGuard,
+  type SelectiveAuthenticator,
   SignedIn,
   signedInAs,
 } from '../../src/auth/index.js'
@@ -22,8 +24,10 @@ import {
   Public,
   Roles,
   Sse,
+  UseGuards,
 } from '../../src/index.js'
 import { mcp, Tool } from '../../src/mcp/index.js'
+import { listen } from '../../src/node/index.js'
 import { openapi } from '../../src/openapi/index.js'
 import { connect, createTestApp } from '../../src/testing/index.js'
 import { Socket, sockets } from '../../src/ws/index.js'
@@ -607,4 +611,174 @@ test('an open stream asks again too, and until its first event it is the request
   expect(text.match(/data: \w+/g)).toEqual(['data: true', 'data: true', 'data: false'])
   // The guard and the first event together, then each event.
   expect(grants.asked).toBe(3)
+})
+
+/** Sessions that can end while a socket or a stream is open. */
+const sessionsApp = async (more: Partial<Authenticator<User>> = {}) => {
+  const sessions = new Map([['s-bob', { id: 2, role: 'editor' }]])
+  const asked: string[] = []
+  @Controller()
+  class Live {
+    private access: PermissionChecks<Can> = inject(Access)
+
+    @UseGuards(SignedIn)
+    @Socket('live', { receive: { ask: z.undefined() }, send: { may: z.boolean(), refused: z.number() } })
+    live(
+      _input: unknown,
+      socket: { c: Context; send(event: 'may' | 'refused', data: boolean | number): unknown },
+    ) {
+      return {
+        ask: async () => {
+          const may = await this.access.of(socket.c)
+          try {
+            may.require('audit', 'read')
+            socket.send('may', true)
+          } catch (error) {
+            socket.send('refused', (error as { status: number }).status)
+          }
+        },
+      }
+    }
+
+    @UseGuards(SignedIn)
+    @Get('feed')
+    @Sse()
+    async *feed(_input: Input, c: Context) {
+      const now = async () => (await this.access.of(c)).can('audit', 'read')
+      yield await now()
+      yield await now()
+      sessions.get('s-bob')!.role = 'reader'
+      yield await now()
+      sessions.clear()
+      yield await now()
+    }
+  }
+  const app = await createTestApp({
+    controllers: [Live],
+    plugins: [
+      auth<User>({
+        authenticator: () => {
+          const own: SelectiveAuthenticator<User> = {
+            has: () => true,
+            authenticate: (c) => {
+              const id = c.req.header('authorization') ?? ''
+              asked.push(id)
+              // One that renews what it found, as sessions in cookies do.
+              c.header('set-cookie', `session=${id}`, { append: true })
+              const found = sessions.get(id)
+              return found ? { ...found } : null
+            },
+            ...more,
+          }
+          return firstOf(own, own)
+        },
+        permissions: () => (user) => decide(() => user.role === 'editor'),
+      }),
+      sockets(),
+    ],
+  })
+  return { app, sessions, asked }
+}
+
+test('on an open socket the caller is found again: a changed role, and a session that has ended', async () => {
+  const { app, sessions, asked } = await sessionsApp()
+  const socket = await connect(app, '/live', { headers: { authorization: 's-bob' } })
+  expect(asked.length).toBe(1)
+  socket.send('ask')
+  expect(await socket.next('may')).toMatchObject({ data: true })
+  expect(asked.length).toBe(2)
+  sessions.get('s-bob')!.role = 'reader'
+  socket.send('ask')
+  expect(await socket.next('refused')).toMatchObject({ data: 403 })
+  sessions.clear()
+  socket.send('ask')
+  expect(await socket.next('refused')).toMatchObject({ data: 401 })
+  await app.close()
+})
+
+test('credentials that count once are not used again on an open socket', async () => {
+  const { app, sessions, asked } = await sessionsApp({ once: () => true })
+  const socket = await connect(app, '/live', { headers: { authorization: 's-bob' } })
+  sessions.clear()
+  socket.send('ask')
+  expect(await socket.next('may')).toMatchObject({ data: true })
+  expect(asked.length).toBe(1)
+  await app.close()
+})
+
+test('over HTTP an open stream finds the caller again, also with an authenticator that sets a cookie', async () => {
+  const { app } = await sessionsApp()
+  const server = await listen(app, { port: 0, hostname: '127.0.0.1', signals: false })
+  try {
+    const answer = await fetch(`http://127.0.0.1:${server.port}/feed`, {
+      headers: { authorization: 's-bob' },
+    })
+    expect((await answer.text()).match(/data: \w+/g)).toEqual([
+      'data: true',
+      'data: true',
+      'data: false',
+      'data: false',
+    ])
+  } finally {
+    await server.close()
+  }
+})
+
+test('cookies that are set after the answer has begun do not pile up', async () => {
+  let kept: Context | undefined
+  @Controller()
+  class Live {
+    private access: PermissionChecks<Can> = inject(Access)
+
+    @Get('feed')
+    @Sse()
+    async *feed(_input: Input, c: Context) {
+      kept = c
+      c.header('set-cookie', 'theme=dark', { append: true })
+      yield 0
+      for (let i = 1; i < 50; i++) {
+        await Promise.all([this.access.of(c), this.access.of(c)])
+        yield c.res.headers.getSetCookie().length
+      }
+    }
+
+    @Socket('live', { receive: { ask: z.undefined() }, send: { cookies: z.number() } })
+    live(_input: unknown, socket: { c: Context; send(event: 'cookies', data: number): unknown }) {
+      return {
+        ask: async () => {
+          await this.access.of(socket.c)
+          await this.access.of(socket.c)
+          socket.send('cookies', socket.c.res.headers.getSetCookie().length)
+        },
+      }
+    }
+  }
+  const app = await createTestApp({
+    controllers: [Live],
+    plugins: [
+      auth<User>({
+        authenticator: () => ({
+          authenticate: (c) => {
+            c.header('set-cookie', 'session=1', { append: true })
+            return users.bob
+          },
+        }),
+        permissions: () => () => decide(() => true),
+      }),
+      sockets(),
+    ],
+  })
+  const server = await listen(app, { port: 0, hostname: '127.0.0.1', signals: false })
+  try {
+    const answer = await fetch(`http://127.0.0.1:${server.port}/feed`)
+    expect(answer.headers.getSetCookie()).toContain('theme=dark')
+    await answer.text()
+    // Those of the first questions may be there: the answer had not left yet.
+    expect(kept!.res.headers.getSetCookie().length).toBeLessThan(5)
+    const socket = await connect(app, '/live')
+    socket.send('ask')
+    expect(await socket.next('cookies')).toMatchObject({ data: 0 })
+  } finally {
+    await server.close()
+  }
 })

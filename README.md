@@ -168,7 +168,7 @@ Start with [Getting started](docs/getting-started.md), or see the [full index](d
 [`packages/create-hinojs`](packages/create-hinojs/README.md).
 Coming from Nest? Read [Coming from Nest](docs/coming-from-nest.md).
 
-[`examples/`](examples/README.md) has one small app per feature, each with a test, and an
+[`examples/`](examples/README.md) has small apps for one feature each and a few whole projects, all with tests, and an
 index by task. Working with a coding agent? [Hino for agents](docs/for-agents.md) lists
 every Nest habit with the code to write, and [Getting started](docs/getting-started.md#with-a-coding-agent)
 has a block for the project's `AGENTS.md`. The guides and examples are also in the npm

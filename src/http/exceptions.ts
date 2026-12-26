@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import { forLog } from '../error-for-log.js'
 import type { Logger } from '../logger.js'
 import { isLogged } from './logged.js'
+import { suspicious } from './suspicious.js'
 
 /** An RFC 9457 problem document. */
 export interface ProblemDetails {
@@ -237,6 +238,10 @@ export function resolveError(
         logger
           .forRequest(c)
           .error(mapped.message, { error: forLog(error), method: c.req.method, path: c.req.path })
+      } else if (suspicious.has(mapped)) {
+        logger
+          .forRequest(c)
+          .warn(mapped.message, { error: forLog(error), method: c.req.method, path: c.req.path })
       }
       return { problem: mapped.getResponse(), headers: mapped.headers, error: mapped }
     }

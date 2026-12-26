@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
 import { migrate } from 'drizzle-orm/pglite/migrator'
 import type { HealthIndicator, OnApplicationBootstrap, OnApplicationShutdown } from 'hinojs'
+import { signedInAs } from 'hinojs/auth'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test, vi } from 'vitest'
 import { options } from './app.js'
@@ -30,8 +31,11 @@ class TestDatabase implements HealthIndicator, OnApplicationBootstrap, OnApplica
   }
 }
 
+// The tests are signed in as one user, unless they say otherwise.
+const asAda = signedInAs('ada@example.com')
+
 const testApp = () =>
-  createTestApp({ ...options, overrides: [{ provide: Database, useClass: TestDatabase }] })
+  createTestApp({ ...options, overrides: [asAda, { provide: Database, useClass: TestDatabase }] })
 
 const post = (body: unknown) => ({
   method: 'POST',
@@ -73,7 +77,7 @@ test('what the database refuses becomes an HTTP error in mapError', async () => 
 
 test('without DATABASE_URL the real provider stops the boot', async () => {
   vi.stubEnv('DATABASE_URL', undefined)
-  await expect(createTestApp(options)).rejects.toThrow(/DATABASE_URL/)
+  await expect(createTestApp({ ...options, overrides: [asAda] })).rejects.toThrow(/DATABASE_URL/)
   vi.unstubAllEnvs()
 })
 
@@ -84,4 +88,14 @@ test('the health endpoint asks the database, and close() closes it', async () =>
   expect(await (await app.request('/health')).json()).toMatchObject({ status: 'ok' })
   await app.close()
   expect(database.client.closed).toBe(true)
+})
+
+test('the record of somebody else is not found', async () => {
+  const app = await testApp()
+  await app.request('/users', post(ada))
+  await app.request('/users', post({ ...ada, email: 'bob@example.com', name: 'Bob' }))
+
+  expect((await app.request('/users/2')).status).toBe(404)
+  expect((await app.request('/users/2/notes', post({ text: 'Not yours' }))).status).toBe(404)
+  await app.close()
 })

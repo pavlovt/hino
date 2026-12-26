@@ -1,6 +1,6 @@
 /**
- * OpenAPI: the API description is generated from the routes' schemas, with a Swagger UI
- * page.
+ * OpenAPI and Swagger UI: the API description generated from the route schemas, with security
+ * per route, routes left out, and the document as a value for CI.
  *
  * Guide: docs/openapi.md
  *
@@ -9,10 +9,12 @@
  * decorators only add what a schema cannot say. They come from `hinojs/openapi`.
  */
 import {
+  type App,
   type AppOptions,
   type CanActivate,
   Controller,
   createApp,
+  Delete,
   Get,
   type Input,
   NotFoundException,
@@ -20,7 +22,16 @@ import {
   Public,
   UseGuards,
 } from 'hinojs'
-import { ApiExcludeEndpoint, ApiOperation, ApiResponse, ApiTags, openapi } from 'hinojs/openapi'
+import {
+  ApiExcludeController,
+  ApiExcludeEndpoint,
+  ApiOperation,
+  ApiResponse,
+  ApiSecurity,
+  ApiTags,
+  createOpenApiDocument,
+  openapi,
+} from 'hinojs/openapi'
 import { z } from 'zod'
 
 // `.meta({ id })` gives a schema a name, so the document has it once under components.
@@ -44,7 +55,7 @@ export class BookController {
   // Public routes are documented without a security requirement.
   @Public()
   @Get('', listBooks)
-  @ApiOperation({ summary: 'List books', description: 'Newest first.' })
+  @ApiOperation({ summary: 'List books', description: 'Newest first.', operationId: 'listBooks' })
   list({ query }: Input<typeof listBooks>) {
     return this.books.filter((book) => !query.year || book.year === query.year)
   }
@@ -68,6 +79,15 @@ export class BookController {
     return book
   }
 
+  // In place of the default requirement: this one takes the key of a machine.
+  @Delete(':id', { params: getBook.params })
+  @UseGuards(TokenGuard)
+  @ApiSecurity('apiKey')
+  @ApiResponse({ status: 204, description: 'Removed' })
+  remove({ params }: Input<{ params: typeof getBook.params }>) {
+    this.books = this.books.filter((book) => book.id !== params.id)
+  }
+
   @Public()
   @Get('internal/stats')
   @ApiExcludeEndpoint()
@@ -76,12 +96,33 @@ export class BookController {
   }
 }
 
+// None of its routes are in the document.
+@Controller('ops')
+@ApiExcludeController()
+export class OpsController {
+  @Public()
+  @Get()
+  status() {
+    return { up: true }
+  }
+}
+
+const info = { title: 'Library API', version: '1.0.0' }
+
+// The document as a value, to write to a file in CI or to compare with the last release.
+export const document = (app: App) => createOpenApiDocument(app, { info })
+
 export const options = {
-  controllers: [BookController],
+  controllers: [BookController, OpsController],
   plugins: [
     openapi({
-      info: { title: 'Library API', version: '1.0.0' },
-      securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
+      info,
+      servers: [{ url: 'https://api.example.com' }],
+      tags: [{ name: 'Books', description: 'The catalogue' }],
+      securitySchemes: {
+        bearer: { type: 'http', scheme: 'bearer' },
+        apiKey: { type: 'apiKey', in: 'header', name: 'x-api-key' },
+      },
       security: [{ bearer: [] }],
       ui: 'docs', // Swagger UI at /docs; needs @hono/swagger-ui. The document is at /openapi.json.
     }),

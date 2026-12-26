@@ -1,4 +1,5 @@
 import type { Context } from 'hono'
+import { isHeld } from './request-scope.js'
 
 // What a `@Socket()` route, the app and a server have to agree on. The routes themselves are in
 // `hinojs/ws`; without its plugin nothing here runs.
@@ -67,6 +68,9 @@ export function markUpgraded(c: Context): void {
  * route has put another answer, or an error, in its place.
  */
 export const isUpgraded = (c: Context): boolean => UPGRADED.has(c) && c.res.status === 200
+
+/** @internal Whether the request lives on after its answer has begun: an open socket or `@Sse()` stream. */
+export const livesOn = (c: Context): boolean => isUpgraded(c) || isHeld(c)
 
 /** @internal The status that the client gets. A server upgrades on a response object of 200 and sends 101. */
 export const sentStatus = (c: Context): number => (isUpgraded(c) ? 101 : c.res.status)

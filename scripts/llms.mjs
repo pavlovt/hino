@@ -38,12 +38,51 @@ export function blurb(markdown) {
   return text.length <= 200 ? text : `${text.slice(0, 197).replace(/\s+\S*$/, '')}…`
 }
 
-/** Every example: its folder, what its header comment says it shows, and its files. */
+/** The names that the files import from hinojs, a decorator written as \`@Name()\`. */
+function importedNames(files) {
+  const names = new Set()
+  const code = files.map(({ text }) => text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')).join('\n')
+  for (const [, typeOnly, list] of code.matchAll(/^import\s+(type\s+)?\{([^}]*)\}\s*from\s*'hinojs[^']*'/gm)) {
+    if (typeOnly) continue
+    for (const item of list.split(',')) {
+      const name = item.trim().split(/\s+as\s+/)[0]
+      if (name && !name.startsWith('type ')) names.add(new RegExp(`@${name}\\b`).test(code) ? `@${name}()` : name)
+    }
+  }
+  return names
+}
+
+/**
+ * Up to eight names for each example that tell it from the others: a name that many import,
+ * such as \`Controller\`, says nothing. The rarest come first, those of the tests after the rest.
+ */
+function withNames(all) {
+  const isTest = ({ file }) => file.endsWith('.test.ts')
+  const each = all.map((example) => ({
+    example,
+    own: importedNames(example.files.filter((file) => !isTest(file))),
+    tested: importedNames(example.files.filter(isTest)),
+  }))
+  const count = new Map()
+  for (const { own, tested } of each) {
+    for (const name of new Set([...own, ...tested])) count.set(name, (count.get(name) ?? 0) + 1)
+  }
+  const rare = (names) =>
+    [...names].filter((name) => count.get(name) <= 8).sort((a, b) => count.get(a) - count.get(b) || a.localeCompare(b))
+  return each.map(({ example, own, tested }) => ({
+    ...example,
+    names: [...new Set([...rare(own), ...rare(tested)])].slice(0, 8),
+  }))
+}
+
+/** Every example: its folder, what its header comment says it shows, its files and its names. */
 export function examples() {
-  return readdirSync(join(repo, 'examples'), { withFileTypes: true })
+  const found = readdirSync(join(repo, 'examples'), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map(({ name }) => {
-      const files = readdirSync(join(repo, 'examples', name))
+      // With its subfolders: the larger examples have one for each domain.
+      const files = readdirSync(join(repo, 'examples', name), { recursive: true })
+        .map((file) => file.replaceAll('\\', '/'))
         .filter((file) => file.endsWith('.ts'))
         .sort((a, b) => order(a) - order(b) || a.localeCompare(b))
         .map((file) => ({ file, text: read(`examples/${name}/${file}`) }))
@@ -52,6 +91,7 @@ export function examples() {
       const shows = header.replace(/^ \* ?/gm, '').split(/\n\n/)[0].replace(/\s+/g, ' ')
       return { name, shows: plain(shows), files }
     })
+  return withNames(found)
 }
 const order = (file) => ['app.ts', 'main.ts', 'app.test.ts'].indexOf(file) >>> 0
 
@@ -76,8 +116,11 @@ export function llmsTxt({ guide, example, examplesIndex, markdownOf = (name) => 
     const all = title === 'Reference' ? [...pages, ...extra] : pages
     return `## ${title}\n\n${all.map((page) => `- [${plain(page.title)}](${guide(page.name)}): ${page.blurb ?? blurb(markdownOf(page.name))}`).join('\n')}\n`
   })
-  const list = examples().map(({ name, shows }) => `- [${name}](${example(name)}): ${shows}`)
-  return `${HEAD}${lists.join('\n')}\n## Examples\n\nOne small app per feature, each with \`app.ts\`, \`main.ts\` and a test in \`app.test.ts\`. [By task](${examplesIndex}): which example to copy for what.\n\n${list.join('\n')}\n`
+  const list = examples().map(
+    ({ name, shows, names }) =>
+      `- [${name}](${example(name)}): ${shows}${names.length ? ` Uses ${names.join(', ')}.` : ''}`,
+  )
+  return `${HEAD}${lists.join('\n')}\n## Examples\n\nSmall apps for one feature each, and a few whole projects. Each has \`app.ts\`, \`main.ts\` and a test in \`app.test.ts\`. [By task](${examplesIndex}): which example to copy for what.\n\n${list.join('\n')}\n`
 }
 
 /** llms-full.txt: every guide, then every example. `guideText(name)` gives a guide ready to include. */

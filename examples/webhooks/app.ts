@@ -19,10 +19,12 @@ import {
   Injectable,
   type Input,
   inject,
+  keepRawBody,
   Post,
   Public,
   rawBody,
   UnauthorizedException,
+  Use,
   UseGuards,
 } from 'hinojs'
 import { Consume, createQueue, Queues, queues } from 'hinojs/queue'
@@ -68,7 +70,13 @@ export class WebhookController {
   // A sender that follows Standard Webhooks. `@Public()` takes off the login, not the signature.
   @Public()
   @Post('orders', orderPaid)
-  @UseGuards(webhookSignature({ secret: () => inject(Env).ORDERS_WEBHOOK_SECRET }))
+  @UseGuards(
+    webhookSignature({
+      secret: () => inject(Env).ORDERS_WEBHOOK_SECRET,
+      // How far the sender's time may be from ours, in milliseconds. Five minutes is the default.
+      tolerance: 5 * 60 * 1000,
+    }),
+  )
   @HttpCode(204)
   async orders({ body }: Input<typeof orderPaid>, c: Context) {
     // The id is signed, so it can be trusted. The queue drops a second job with it while the
@@ -91,9 +99,25 @@ export class WebhookController {
   }
 }
 
+const note = { body: z.object({ text: z.string().max(1000) }) }
+
+@Controller('imports')
+export class ImportController {
+  // A `body` schema reads the body before the handler. To see the bytes as they were sent, for a
+  // checksum or a check of your own, keep them: a signature guard does that by itself.
+  @Post('', note)
+  @Use(keepRawBody)
+  async add({ body }: Input<typeof note>, c: Context) {
+    const checksum = createHash('sha256')
+      .update(await rawBody(c))
+      .digest('hex')
+    return { length: body.text.length, checksum }
+  }
+}
+
 export const options = () =>
   ({
-    controllers: [WebhookController],
+    controllers: [WebhookController, ImportController],
     providers: [Worker],
     plugins: [queues()],
     guards: [TokenGuard],

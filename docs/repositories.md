@@ -202,9 +202,17 @@ class NoteService extends Repository('notes') {
   same.
 - **The filter is required.** `deleteMany({})` and `deleteMany()` throw. A write to every
   row is a query on `this.db`, where it reads as what it is.
-- **A filter with `undefined` in it throws.** Drizzle leaves out a condition whose value is
-  `undefined`, so `deleteMany({ userId })` with a `userId` that is missing would delete
-  every note. Leave the property out, or use `null` for "has no value".
+- **A filter with `undefined` in it throws.** `deleteMany({ userId })` with a `userId` that is
+  missing must not delete every note. Leave the property out. For "has no value" write
+  `{ isNull: true }`.
+- **So does a condition that Drizzle would leave out**, anywhere in the filter: `{ isNull: false }`
+  (write `{ isNotNull: true }`), an empty object, `EmptyFilter`, a `RAW` function that returns
+  nothing, and a `Date`, a list or an object without an operator (write `{ eq: date }`). The types
+  refuse most of them; a filter from a request or an `any` is not checked by the types.
+- **Reads are Drizzle's own** and leave such a condition out: `findMany()`, `findFirst()`,
+  `findOrThrow()`, `count()`, `exists()` and the pages then find more rows. `undefined` throws
+  there too. Do not pass a filter from a request on as it came: a condition such as the owner of a
+  row belongs in your code, as a plain value or with `eq`.
 - The rows themselves are not returned. For them, write the query on `this.db` with
   `.returning()`.
 - The table needs a primary key.
@@ -373,7 +381,17 @@ const app = await createApp({
   a concurrent one (`40001`, `40P01`) after the retries that were asked for.
 - A statement that a timeout stopped (`57014`) and a lock that was not given (`55P03`)
   become a `503`. [Concurrency](concurrency.md) has all four.
-- Every other error of the database stays a `500` without detail.
+- A parameter that PostgreSQL cannot read as its type becomes a `400` that names no value and no
+  column: a number that is too large for the column (`22003`), a text that is not a number, a UUID
+  or a value of the enum (`22P02`), a date that there is not (`22007`, `22008`), and the character
+  NUL (`22021`, `22P05`). The database cannot know whether the client or your code made the value, so
+  the log gets a **warning** with the error. A schema on the route is still better: it answers
+  before the query and says which field is wrong.
+- A check constraint (`23514`) becomes a `409` when you name it here, and stays a `500` when you do not.
+- Every other error of the database stays a `500` without detail. These stay one on purpose, because
+  the value was read and the table or the SQL refused it: a sum that overflows and a cast in the SQL
+  (`22003`, `22P02` without a parameter), a `numeric` with too many digits (`22003`), a text that is
+  too long for `varchar(n)` (`22001`) and a missing value (`23502`). Say those limits in the schema.
 
 `mapError` also takes an array, so it stands beside mappers of your own:
 `mapError: [myErrors, databaseErrors()]`.

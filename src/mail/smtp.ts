@@ -106,6 +106,8 @@ export function smtp({ url, plaintext = false }: SmtpOptions): MailTransport {
           attachments: attachments?.map(({ filename, contentType, content }) => ({
             filename,
             contentType,
+            // nodemailer shows a `message/rfc822` in the mail itself.
+            contentDisposition: 'attachment' as const,
             content: typeof content === 'string' ? content : Buffer.from(content),
           })),
         })

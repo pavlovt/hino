@@ -1,6 +1,7 @@
+import { Controller, Get } from 'hinojs'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
-import { AccountController, AuditLog, audit, Notifier, options } from './app.js'
+import { AccountController, Audited, AuditLog, audit, Notifier, options } from './app.js'
 
 test('the plugin records the decorated method, tells the application, and brings its own routes', async () => {
   const app = await createTestApp(options)
@@ -40,4 +41,16 @@ test('the plugin works without events(): nothing is emitted, everything else is 
   await app.request('/accounts/7/close')
   expect(app.get(AuditLog).entries).toEqual(['account.closed'])
   expect(app.get(Notifier).messages).toEqual([])
+})
+
+test('a controller that is @Audited does not start without the plugin', async () => {
+  @Controller('x')
+  class Forgotten {
+    @Audited('x.read')
+    @Get()
+    read() {
+      return {}
+    }
+  }
+  await expect(createTestApp({ controllers: [Forgotten] })).rejects.toThrow(/audit\(\)/)
 })

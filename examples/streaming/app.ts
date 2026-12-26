@@ -1,6 +1,7 @@
 /**
  * Streaming: a route that sends server-sent events, for text that arrives piece by piece
- * or the progress of long work.
+ * or the progress of long work. `EventLog` gives a feed ids, so that a client that
+ * reconnects gets what it missed.
  *
  * Guide: docs/streaming.md
  *
@@ -8,30 +9,64 @@
  * (usually it is an async generator), not an RxJS Observable, and yields plain values, not
  * `MessageEvent` objects. `@Sse()` goes with `@Get`, `@Post` or any other route decorator.
  */
+
 import {
   type AppOptions,
   Controller,
   createApp,
+  EventLog,
   Get,
   Injectable,
   type Input,
   inject,
   NotFoundException,
   Post,
+  Public,
+  Put,
   Sse,
   sse,
 } from 'hinojs'
+import { auth, callerKey, SignedIn } from 'hinojs/auth'
+import type { Context } from 'hono'
 import { z } from 'zod'
+
+// In place of a real sign-in, which the examples auth-jwt and better-auth have: a token names
+// the user. Every record below has an owner, and is looked up together with the caller.
+const tokens = new Map([
+  ['token-of-ada', 'ada'],
+  ['token-of-bob', 'bob'],
+])
+export const Caller = callerKey<string>()
+const signIn = () =>
+  auth<string>({
+    authenticator: () => ({
+      challenge: 'Bearer',
+      authenticate: (c) => tokens.get(c.req.header('authorization')?.replace(/^Bearer /, '') ?? ''),
+    }),
+  })
 
 @Injectable()
 export class Writer {
-  private drafts = new Map<number, string>([[1, 'Hino is an application layer for Hono']])
+  private drafts = new Map([[1, { owner: 'ada', text: 'Hino is an application layer for Hono' }]])
   stoppedEarly = 0
+  // The last 100 changes. In memory: one instance, and lost at a restart.
+  readonly changes = new EventLog<{ draftId: number; owner: string }>({ size: 100 })
+
+  // A draft of somebody else is not found.
+  private own(id: number, owner: string) {
+    const draft = this.drafts.get(id)
+    if (draft?.owner !== owner) throw new NotFoundException(`No draft with id ${id}`)
+    return draft
+  }
+
+  write(id: number, owner: string, text: string) {
+    this.own(id, owner).text = text
+    this.changes.add({ draftId: id, owner })
+  }
 
   // Stands for a language model that writes a summary word by word.
-  async *summarise(id: number, signal: AbortSignal) {
-    const draft = this.drafts.get(id)
-    if (!draft) throw new NotFoundException(`No draft with id ${id}`)
+  async *summarise(id: number, owner: string, signal: AbortSignal) {
+    const draft = this.own(id, owner).text
     try {
       for (const word of draft.split(' ')) {
         if (signal.aborted) return
@@ -50,6 +85,15 @@ const summary = {
   response: z.object({ word: z.string() }),
 }
 
+const edit = { params: summary.params, body: z.object({ text: z.string().min(1).max(10_000) }) }
+
+const resume = {
+  // What a reconnecting EventSource sends by itself.
+  headers: z.object({ 'last-event-id': z.string().optional() }),
+  // For the first connection of an EventSource, which cannot set a header.
+  query: z.object({ lastEventId: z.string().optional() }),
+}
+
 @Controller('drafts')
 export class DraftController {
   private writer = inject(Writer)
@@ -58,15 +102,38 @@ export class DraftController {
   // `signal` aborts when the client goes away or the app shuts down: pass it on.
   @Sse()
   @Post(':id/summary', summary)
-  async *summary({ params, signal }: Input<typeof summary>) {
+  async *summary({ params, signal }: Input<typeof summary>, c: Context) {
     // An error before the first yield is an ordinary HTTP error: here a 404.
-    for await (const word of this.writer.summarise(params.id, signal)) {
+    for await (const word of this.writer.summarise(params.id, Caller.get(c), signal)) {
       yield { word }
     }
   }
 
+  @Put(':id', edit)
+  write({ params, body }: Input<typeof edit>, c: Context) {
+    this.writer.write(params.id, Caller.get(c), body.text)
+  }
+
+  // Where a client goes on from after it loaded the state: take it before reading the drafts.
+  @Get('changes')
+  changes() {
+    return { lastId: this.writer.changes.lastId }
+  }
+
+  // Sends what came after the id, then each new change. An id that the log no longer has is a
+  // 410: the client loads the state again. `filter` keeps a caller to their own drafts.
+  @Sse()
+  @Get('changes/events', resume)
+  async *events({ headers, query, signal }: Input<typeof resume>, c: Context) {
+    const caller = Caller.get(c)
+    yield* this.writer.changes.read(headers['last-event-id'] || query.lastEventId, signal, {
+      filter: (change) => change.owner === caller,
+    })
+  }
+
   // sse() gives an event a name and an id.
   @Sse()
+  @Public()
   @Get('progress')
   async *progress() {
     for (const percent of [0, 50, 100]) yield sse({ event: 'progress', id: percent, data: { percent } })
@@ -76,6 +143,9 @@ export class DraftController {
 
 export const options = {
   controllers: [DraftController],
+  plugins: [signIn()],
+  guards: [SignedIn],
+  requireGuards: true,
   // How long an open stream may go on after the app starts to close. Default 2000.
   streamGrace: 1_000,
 } satisfies AppOptions

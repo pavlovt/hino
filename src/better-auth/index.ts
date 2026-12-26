@@ -1,17 +1,22 @@
 import { isAPIError } from 'better-auth/api'
-import type { Context, MiddlewareHandler } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
+import type { Context, MiddlewareHandler, Next } from 'hono'
 import type { Plugin } from '../app.js'
 import {
+  AUTHENTICATOR,
+  Auth,
   type Authenticator,
   type AuthOptions,
   auth as authPlugin,
   type CallerKey,
   callerKey,
 } from '../auth/index.js'
+import { Injectable } from '../di/decorators.js'
 import { inject } from '../di/inject.js'
 import { createToken, type Token } from '../di/tokens.js'
-import { HttpException } from '../http/exceptions.js'
+import { bodyLimited, checkBodyLimit } from '../http/body-limit.js'
+import { ForbiddenException, HttpException } from '../http/exceptions.js'
+import type { Middleware } from '../http/middleware.js'
+import { livesOn } from '../http/socket.js'
 
 /**
  * What the plugin uses of a better-auth instance. The result of `betterAuth()` fits, with
@@ -76,6 +81,13 @@ export interface BetterAuthOptions<A extends BetterAuthInstance, T = SessionOf<A
   /** What a session may do, for `@Permission()`: as in `auth()` of `hinojs/auth`. */
   permissions?: NonNullable<AuthOptions<T>['permissions']>
   /**
+   * A request that changes something, that another site started and that has a cookie is answered
+   * `403` with the code `cross_site`, for every route of the application; better-auth's own routes
+   * check it themselves. The origins that may are better-auth's `trustedOrigins`. `false` leaves
+   * the check to you. Default `true`.
+   */
+  crossSite?: boolean
+  /**
    * The largest body, in bytes, that better-auth's routes read. better-auth has no limit of
    * its own. Default 1 MB; `false` for none.
    */
@@ -85,13 +97,19 @@ export interface BetterAuthOptions<A extends BetterAuthInstance, T = SessionOf<A
 /** Where the cookies of a renewed session wait for the response, on the request's context. */
 const RENEWED = 'hino.better-auth.cookies'
 
-/** Adds the cookies of a renewed session to a response that does not have them yet. */
+const nameOf = (cookie: string): string => cookie.slice(0, cookie.indexOf('=')).trim()
+
+/**
+ * Adds the cookies of a renewed session to a response that says nothing of them yet. One that the
+ * handler set or cleared itself, as signing out does, stays as the handler had it.
+ */
 const sendRenewed: MiddlewareHandler = async (c, next) => {
   await next()
   const cookies = c.get(RENEWED) as string[] | undefined
-  if (!cookies) return
-  const sent = new Set(c.res.headers.getSetCookie())
-  const missing = cookies.filter((cookie) => !sent.has(cookie))
+  // An upgrade has a status that no `Response` can be made with, and no cookies.
+  if (!cookies || c.res.status < 200) return
+  const sent = new Set(c.res.headers.getSetCookie().map(nameOf))
+  const missing = cookies.filter((cookie) => !sent.has(nameOf(cookie)))
   if (missing.length === 0) return
   // A copy: the headers of a response that came from `fetch` cannot be changed.
   const response = new Response(c.res.body, c.res)
@@ -99,6 +117,86 @@ const sendRenewed: MiddlewareHandler = async (c, next) => {
   // Hono merges the headers of the response it has into a new one. It is to have these only.
   c.res = undefined
   c.res = response
+}
+
+/** Set for a request that another site may have started: its cookies do not say who sent it. */
+const FOREIGN = 'hino.better-auth.foreign'
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/** What the check reads of better-auth's context: a stand-in in a test need not have it all. */
+interface Trust {
+  options: { basePath?: string; trustedOrigins?: unknown }
+  trustedOrigins?: readonly string[]
+  isTrustedOrigin?(this: { trustedOrigins: readonly string[] }, origin: string): boolean
+}
+
+/** Whether a browser may have added credentials by itself: cookies, or `Authorization` that is not a bearer's. */
+const mayBeAddedByBrowser = (c: Context): boolean =>
+  c.req.header('cookie') !== undefined || /^(?!bearer\s)/i.test(c.req.header('authorization') ?? 'bearer ')
+
+/** Whether a page of another origin started the request, by what the browser says; not a browser, no. */
+function isForeign(c: Context): boolean {
+  const site = c.req.header('sec-fetch-site')
+  if (site) return site !== 'same-origin' && site !== 'none'
+  const origin = c.req.header('origin')
+  if (!origin) return false
+  return !URL.canParse(origin) || new URL(origin).host !== (c.req.header('host') ?? new URL(c.req.url).host)
+}
+
+/** Refuses a request that another site started, when it counts by what a browser sends by itself. */
+@Injectable()
+class OwnPagesOnly implements Middleware {
+  readonly #instance = inject(BetterAuth)
+  readonly #auth = inject(Auth)
+  readonly #authenticator = inject(AUTHENTICATOR)
+
+  async use(c: Context, next: Next) {
+    if (SAFE_METHODS.has(c.req.method) || !mayBeAddedByBrowser(c) || !isForeign(c)) return next()
+    const trust = (await this.#instance.$context) as Trust
+    if (await isTrusted(trust, c)) return next()
+    // From here on better-auth is asked without the cookies, so whoever it finds came in a header.
+    c.set(FOREIGN, true)
+    // Its own routes check the origin, and some have to answer another site: Apple posts to the callback.
+    if (c.req.path.startsWith(`${baseOf(trust)}/`)) return next()
+    const safe = this.#authenticator.crossSiteSafe?.(c) === true
+    if (!safe || (await this.#auth.caller(c)) === null) {
+      throw new ForbiddenException({
+        detail: 'This request was started by another site',
+        code: 'cross_site',
+      })
+    }
+    return next()
+  }
+}
+
+/** The instance's own base path. The type knows only what was passed, the value is always there. */
+const baseOf = ({ options: { basePath = '/api/auth' } }: Trust): string => basePath.replace(/\/+$/, '')
+
+/** As better-auth decides it for its own routes: its base URL and its `trustedOrigins`, a list or a function. */
+async function isTrusted(trust: Trust, c: Context): Promise<boolean> {
+  const origin = c.req.header('origin')
+  if (!origin || !trust.isTrustedOrigin) return false
+  const { trustedOrigins: asked } = trust.options
+  const more = typeof asked === 'function' ? ((await asked(c.req.raw)) as (string | null | undefined)[]) : []
+  const trustedOrigins = [
+    ...(trust.trustedOrigins ?? []),
+    ...(more ?? []).filter((one) => typeof one === 'string'),
+  ]
+  return trust.isTrustedOrigin.call({ trustedOrigins }, origin)
+}
+
+/** Reads the session where it is kept. An instance without a database keeps it in the cookie alone. */
+async function asItIsNow(instance: BetterAuthInstance): Promise<object> {
+  const options = (await instance.$context).options as { database?: unknown; secondaryStorage?: unknown }
+  const kept = Boolean(options.database || options.secondaryStorage)
+  return { disableRefresh: true, ...(kept ? { disableCookieCache: true } : {}) }
+}
+
+/** The headers without the cookies. */
+function withoutCookies(headers: Headers): Headers {
+  const rest = new Headers(headers)
+  rest.delete('cookie')
+  return rest
 }
 
 /** Answers what another plugin refuses here, such as a rate limit, as better-auth does its own errors. */
@@ -138,7 +236,8 @@ function rolesOfUser(session: unknown): readonly string[] {
 export function betterAuthPlugin<A extends BetterAuthInstance, T = SessionOf<A>>(
   options: BetterAuthOptions<A, T>,
 ): Plugin {
-  const { roles = rolesOfUser, bodyLimit: maxBody = 1024 * 1024 } = options
+  const { roles = rolesOfUser, crossSite = true, bodyLimit: maxBody = 1024 * 1024 } = options
+  checkBodyLimit(maxBody, 'betterAuthPlugin({ bodyLimit })')
 
   // The authenticator and the roles rule of hinojs/auth, so `auth()` is not listed beside this.
   const base = authPlugin<T>({
@@ -148,21 +247,36 @@ export function betterAuthPlugin<A extends BetterAuthInstance, T = SessionOf<A>>
         async authenticate(c) {
           // The cookie, or a token in `Authorization` with better-auth's bearer plugin: it
           // reads both from the headers.
+          const sent = c.req.raw.headers
+          // An answer that has begun takes no cookies: there the session is read and not renewed, and
+          // the copy in the cookie of the first request is not asked.
+          const begun = livesOn(c)
           const { headers, response } = (await instance.api.getSession({
-            headers: c.req.raw.headers,
+            headers: c.get(FOREIGN) === true ? withoutCookies(sent) : sent,
+            ...(begun ? { query: await asItIsNow(instance) } : {}),
             returnHeaders: true,
           })) as { headers: Headers; response: SessionOf<A> | null }
           // better-auth extends a session that is in use and renews its cookie cache, and
           // then it has cookies to send. Without this the browser keeps the old ones.
-          const cookies = headers.getSetCookie()
+          const cookies = begun ? [] : headers.getSetCookie()
           for (const cookie of cookies) c.header('set-cookie', cookie, { append: true })
           // A response that the handler makes itself, and the answer to an error, do not
           // take the headers of `c`. The plugin's middleware adds the cookies to those.
           if (cookies.length > 0) c.set(RENEWED, cookies)
           return response
         },
+        // Only where the cookies are left out, so that a session is one that a header named.
+        crossSiteSafe: (c) => c.get(FOREIGN) === true,
       }
-      return options.authenticator?.(sessions) ?? (sessions as unknown as Authenticator<T>)
+      const chosen = options.authenticator?.(sessions) ?? (sessions as unknown as Authenticator<T>)
+      const safe = (c: Context) => chosen.crossSiteSafe?.(c) === true
+      return {
+        ...(chosen.challenge === undefined ? {} : { challenge: chosen.challenge }),
+        crossSiteSafe: safe,
+        once: (c) => chosen.once?.(c) === true,
+        // Also where the request itself is let through: a controller may be under better-auth's path.
+        authenticate: (c) => (c.get(FOREIGN) === true && !safe(c) ? null : chosen.authenticate(c)),
+      }
     },
     ...(roles === false ? {} : { roles }),
     ...(options.permissions ? { permissions: options.permissions } : {}),
@@ -171,25 +285,19 @@ export function betterAuthPlugin<A extends BetterAuthInstance, T = SessionOf<A>>
   return {
     name: 'better-auth',
     providers: [{ provide: BetterAuth, useFactory: options.auth }, ...(base.providers ?? [])],
-    middleware: [sendRenewed],
+    middleware: [sendRenewed, ...(crossSite ? [OwnPagesOnly] : [])],
     async setup(app) {
       await base.setup?.(app)
       const instance = app.get(BetterAuth)
-      // The instance's own base path. The type knows only what was passed, the value is
-      // always there.
-      const { basePath = '/api/auth' } = (await instance.$context).options as { basePath?: string }
-      const path = `${basePath.replace(/\/+$/, '')}/*`
+      const place = baseOf((await instance.$context) as Trust)
+      const path = `${place}/*`
       // Outside the application's prefix, guards and route table: better-auth's client and
       // its callback URLs are built from this path, and its routes decide access themselves.
-      const handlers: MiddlewareHandler[] = app._stepsAt(basePath).map(inItsShape)
+      const handlers: MiddlewareHandler[] = app._stepsAt(place).map(inItsShape)
       if (maxBody !== false) {
-        const limit = bodyLimit({
-          maxSize: maxBody,
-          // In the shape of better-auth's own errors, which its client reads.
-          onError: (c) =>
-            c.json({ message: 'The request body is too large', code: 'PAYLOAD_TOO_LARGE' }, 413),
-        })
-        handlers.push(limit)
+        // In the shape of better-auth's own errors, which its client reads.
+        const answer = { message: 'The request body is too large', code: 'PAYLOAD_TOO_LARGE' }
+        handlers.push(bodyLimited(maxBody, (c) => c.json(answer, 413)))
       }
       app.hono.on(['GET', 'POST'], path, ...(handlers as [MiddlewareHandler]), (c: Context) =>
         instance.handler(c.req.raw),

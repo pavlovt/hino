@@ -3,7 +3,7 @@ import { matchedRoutes } from 'hono/route'
 import { Container, type Provider } from './di/container.js'
 import { type InjectionToken, Scope } from './di/tokens.js'
 import { forLog } from './error-for-log.js'
-import { checkBodyLimit, DEFAULT_BODY_LIMIT, overLimit } from './http/body-limit.js'
+import { checkBodyLimit, DEFAULT_BODY_LIMIT, knowRequest, overLimit } from './http/body-limit.js'
 import { arrive, compileTrust, type TrustProxy } from './http/client-address.js'
 import { CONTROLLER } from './http/decorators.js'
 import {
@@ -17,6 +17,7 @@ import {
 import type { GuardLike } from './http/guards.js'
 import { assertNotTakenOff, SENDER_GUARDS } from './http/guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './http/middleware.js'
+import { enter, versionOf } from './http/pinned.js'
 import { scopeFor, whenRequestEnds } from './http/request-scope.js'
 import {
   assertGuarded,
@@ -724,9 +725,10 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   }
   checkBodyLimit(options.bodyLimit, 'createApp({ bodyLimit })')
   const trust = compileTrust(options.trustProxy)
+  const foreign = hono.routes.length > 0
   // What is on the instance already runs in front of everything Hino adds, and would take the
   // proxy for the client.
-  if (trust && hono.routes.length > 0) {
+  if (trust && foreign) {
     throw new Error(
       'hino: `trustProxy` is set, and the Hono instance in `hono` already has routes or middleware ' +
         `(${hono.routes[0]!.method} ${hono.routes[0]!.path}). They would run before the app, where clientAddress() is the ` +
@@ -819,7 +821,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       views,
     )
     // With a version in a header, several routes share one path, and each runs only for its own.
-    const readVersion = versioning ? versionReader(versioning) : undefined
+    const reader = versioning ? versionReader(versioning) : undefined
+    const readVersion = reader && versionOf(app, reader)
     // An error on the way to a `@Render()` route is shown as a page. Which route a request was
     // on the way to is asked of Hono, since middleware in front of the route may have thrown:
     // it is the first of the app's routes among those that match, as that one answers. Any
@@ -905,8 +908,26 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
         return next()
       })
     }
+    // What is on the instance already ran before this, and may have put another request there.
+    if (foreign && middleware.length === 0) {
+      app._owning(() =>
+        hono.use((c, next) => {
+          knowRequest(c, true)
+          return next()
+        }),
+      )
+    }
     if (middleware.length > 0) {
-      app._owning(() => hono.use(...outside, endingRequest(middleware[0]!, logger), ...middleware.slice(1)))
+      const [first, ...rest] = [...outside, endingRequest(middleware[0]!, logger), ...middleware.slice(1)]
+      app._owning(() =>
+        hono.use(
+          (c, next) => {
+            knowRequest(c, foreign)
+            return first!(c, next)
+          },
+          ...rest,
+        ),
+      )
     }
 
     const addHealth = () => {
@@ -1004,6 +1025,11 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     const addRoutes = () => {
       for (const route of ordered) {
         const built = buildHandlers(route, deps, routeSteps.get(route))
+        const entry = built[0]!
+        built[0] = (c, next) => {
+          enter(app, route, c)
+          return entry(c, next)
+        }
         const handlers =
           readVersion && route.version !== undefined
             ? onlyForVersion(built, route.version, readVersion)

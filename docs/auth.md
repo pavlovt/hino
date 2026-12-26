@@ -161,6 +161,13 @@ const app = await createApp({
   not an error. The guard turns `null` into the `401`.
 - `authenticate` may be async, and the caller may be any value: a user row, a session, a
   token's claims.
+- **While a WebSocket or an `@Sse()` stream is open, `authenticate` runs again** with every
+  [`access.of(c)`](permissions.md#the-rule), to notice a session that has ended. It gets the headers of the
+  request that opened it, for as long as it is open, and a cookie that it sets then is lost.
+  - Extending a session in the database is fine there. **Giving a new token for the old one is not**: the
+    client never gets it, and the old one, which comes again with the next question, is worth nothing.
+  - For such credentials, and for those that are used up by asking, such as a ticket, add
+    `once: (c) => true`: the caller then stays the one who opened it.
 - An application has one authenticator. Two plugins that bring one stop the boot. For several
   kinds of credentials, make one of them with `firstOf()`.
 
@@ -209,9 +216,9 @@ const app = await createApp({
   JSON Web Token, so a session's bearer token goes on to the next.
 - An authenticator that throws is a `500`. The next is not asked.
 - **`crossSiteSafe(c)`**, which is optional, says that this request's credentials are in a header that no
-  browser adds by itself: `crossSiteSafe: () => true` for the `x-api-key` above. brace-auth's
-  [check of requests from other sites](brace-auth.md#requests-from-other-sites) refuses whoever does not
-  say it. Never say it for a cookie or for Basic: a browser sends both by itself, also when another
+  browser adds by itself: `crossSiteSafe: () => true` for the `x-api-key` above. The
+  checks of requests from other sites of [better-auth](better-auth.md#requests-from-other-sites) and
+  [brace-auth](brace-auth.md#requests-from-other-sites) refuse whoever does not say it. Never say it for a cookie or for Basic: a browser sends both by itself, also when another
   site started the request.
 - The caller is one of theirs, a union, and `roles` and `permissions` are one rule for all.
 - `WWW-Authenticate` has the challenge of each.

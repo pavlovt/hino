@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test, vi } from 'vitest'
 import { Env, options, Worker } from './app.js'
@@ -66,4 +66,26 @@ test('a push of GitHub is keyed by what it signed', async () => {
   expect((await app.request('/webhooks/github', request)).status).toBe(204)
   await vi.waitFor(() => expect([...app.get(Worker).done.values()]).toEqual(['refs/heads/main']))
   await app.close()
+})
+
+test('keepRawBody gives the bytes that were sent, beside the validated body', async () => {
+  const app = await createTestApp({
+    ...options(),
+    overrides: [
+      {
+        provide: Env,
+        useValue: { ORDERS_WEBHOOK_SECRET: secrets.orders, GITHUB_WEBHOOK_SECRET: secrets.github },
+      },
+    ],
+  })
+  const sent = '{ "text" : "hi" }'
+  const response = await app.request('/imports', {
+    method: 'POST',
+    headers: { authorization: 'Bearer staff-token', 'content-type': 'application/json' },
+    body: sent,
+  })
+  expect(await response.json()).toEqual({
+    length: 2,
+    checksum: createHash('sha256').update(sent).digest('hex'),
+  })
 })

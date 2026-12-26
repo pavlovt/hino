@@ -68,6 +68,10 @@ export type Api = { todos: typeof TodoController }
 //    it to a file, or serve it, when the client runs somewhere else.
 export const manifestOf = (app: App) => createClientManifest(app, { todos: TodoController })
 
-// 3. The client. In a browser: createClient<Api>(manifest, { baseUrl: 'https://api.example.com' }).
+// 3. The client. In a browser:
+// createClient<Api>(manifest, {
+//   baseUrl: 'https://api.example.com',
+//   headers: () => ({ authorization: `Bearer ${token()}` }), // asked again for every request
+// })
 export const clientFor = (app: App, clientOptions: ClientOptions = {}) =>
   createClient<Api>(manifestOf(app), clientOptions)

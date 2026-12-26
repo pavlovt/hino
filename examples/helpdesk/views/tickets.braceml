@@ -1,0 +1,51 @@
+Layout title={t("tickets." + status)} {
+  News
+  h1 '{t("tickets." + status)}'
+  if staff {
+    // Where the feed goes on from what is on this page.
+    div data-feed={lastEventId}
+  }
+  ul {
+    each items as ticket (ticket.id) {
+      li {
+        a href="/tickets/{ticket.id}" '#{ticket.id} {ticket.subject}'
+        ' '
+        small > time datetime={ticket.updatedAt.toISOString()} '{when(ticket.updatedAt)}'
+      }
+    } else {
+      li '{t("tickets.none")}'
+    }
+  }
+  if nextCursor {
+    p > a href="/?status={status}&cursor={nextCursor}" '{t("tickets.more")}'
+  }
+  p {
+    a href="/?status=open" '{t("tickets.open")}'
+    ' · '
+    a href="/?status=closed" '{t("tickets.closed")}'
+  }
+
+  h2 '{t("ticket.new")}'
+  form method=post action=/tickets enctype=multipart/form-data {
+    label {
+      '{t("subject")}'
+      input name=subject maxlength=200 required=true
+    }
+    label {
+      '{t("text")}'
+      textarea name=text rows=5 maxlength=10000 required=true
+    }
+    label {
+      '{t("files")}'
+      input name=files type=file multiple=true
+    }
+    button '{t("send")}'
+  }
+
+  form method=post action=/agent-tokens {
+    button '{t("token.new")}'
+  }
+  form method=post action=/agent-tokens/revoke {
+    button '{t("token.revoke")}'
+  }
+}

@@ -1,6 +1,6 @@
 /**
- * Validation: one set of schemas per route checks the request, types the handler and
- * filters the response.
+ * Validation: one set of schemas per route checks body, params, query and cookies, types the
+ * handler, filters the response, and limits the size.
  *
  * Guide: docs/validation.md
  *
@@ -112,6 +112,12 @@ export class TaskController {
 }
 
 // A body over 100 KB is a 413 before anything of the route runs.
-export const options = { controllers: [TaskController], bodyLimit: 100 * 1024 } satisfies AppOptions
+export const options = {
+  controllers: [TaskController],
+  bodyLimit: 100 * 1024,
+  // The default, written out: a result goes through the route's `response` schema, which drops
+  // the fields that are not in it. With `false` it goes out as the handler returned it.
+  validateResponses: true,
+} satisfies AppOptions
 
 export const buildApp = () => createApp(options)

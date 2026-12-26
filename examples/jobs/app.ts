@@ -1,6 +1,6 @@
 /**
- * Scheduled jobs: methods that run on a clock, with the same injected services as a
- * controller.
+ * Scheduled jobs: methods that run on a clock, as cron or at an interval, with the same
+ * injected services as a controller.
  *
  * Guide: docs/jobs.md
  *
@@ -39,13 +39,14 @@ export class Maintenance {
 
   // Five fields, or six with seconds first. A run that is still going when the next one is
   // due makes the next one skip; { overlap: true } allows both.
-  @Cron('0 3 * * *', { timezone: 'Europe/Sofia' })
+  // The name is what the lock and the logs call it: without one it is the class and the method.
+  @Cron('0 3 * * *', { timezone: 'Europe/Sofia', name: 'nightly-report' })
   purgeExpiredSessions() {
     this.sessions.purge()
   }
 
   // Every 30 seconds, first one 30 seconds after boot.
-  @Interval(30_000)
+  @Interval(30_000, { overlap: false })
   refreshRates() {
     this.rates.refreshed += 1
   }

@@ -1,6 +1,6 @@
 /**
- * Database: Drizzle on PostgreSQL. One provider holds the connection, the tables give the
- * routes their schemas, and Drizzle Kit writes the migrations from the same tables.
+ * Database: Drizzle on PostgreSQL without a repository layer: a provider for the connection,
+ * routes typed by the tables, a transaction, and migrations by Drizzle Kit.
  *
  * Guide: docs/database.md
  *
@@ -9,6 +9,7 @@
  * database.ts is an ordinary provider, a service takes `inject(Database).db`, and
  * `createInsertSchema(users)` is the DTO.
  */
+
 import { randomBytes, scryptSync } from 'node:crypto'
 import { createInsertSchema, createSelectSchema } from 'drizzle-orm/zod'
 import {
@@ -22,7 +23,10 @@ import {
   inject,
   NotFoundException,
   Post,
+  Public,
 } from 'hinojs'
+import { auth, callerKey, SignedIn } from 'hinojs/auth'
+import type { Context } from 'hono'
 import { z } from 'zod'
 import { Database } from './database.js'
 import { notes, users } from './schema.js'
@@ -81,25 +85,47 @@ export class UserService {
   }
 }
 
+// In place of a real sign-in, which the examples auth-jwt and better-auth have: a token names
+// the user. Every record below has an owner, and is looked up together with the caller.
+const tokens = new Map([
+  ['token-of-ada', 'ada@example.com'],
+  ['token-of-bob', 'bob@example.com'],
+])
+export const Caller = callerKey<string>()
+const signIn = () =>
+  auth<string>({
+    authenticator: () => ({
+      challenge: 'Bearer',
+      authenticate: (c) => tokens.get(c.req.header('authorization')?.replace(/^Bearer /, '') ?? ''),
+    }),
+  })
+
 @Controller('users')
 export class UserController {
   private users = inject(UserService)
 
+  @Public()
   @Post('', createUser)
   create({ body }: Input<typeof createUser>) {
     return this.users.create(body) // the row has passwordHash; the response schema removes it
   }
 
   @Get(':id', getUser)
-  async get({ params }: Input<typeof getUser>) {
-    const user = await this.users.find(params.id)
-    if (!user) throw new NotFoundException(`No user with id ${params.id}`)
-    return user
+  async get({ params }: Input<typeof getUser>, c: Context) {
+    return this.own(params.id, c)
   }
 
   @Post(':id/notes', addNote)
-  addNote({ params, body }: Input<typeof addNote>) {
+  async addNote({ params, body }: Input<typeof addNote>, c: Context) {
+    await this.own(params.id, c)
     return this.users.addNote(params.id, body.text)
+  }
+
+  // The caller's own record. Another user is a 404, as one that does not exist.
+  private async own(id: number, c: Context) {
+    const user = await this.users.find(id)
+    if (user?.email !== Caller.get(c)) throw new NotFoundException(`No user with id ${id}`)
+    return user
   }
 }
 
@@ -112,6 +138,9 @@ function postgresCode(error: unknown): string | undefined {
 
 export const options = {
   controllers: [UserController],
+  plugins: [signIn()],
+  guards: [SignedIn],
+  requireGuards: true,
   health: true,
   // What the database refuses becomes an HTTP error here, once, and not in a `try` in
   // every service.

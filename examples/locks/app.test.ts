@@ -1,12 +1,19 @@
+import { signedInAs } from 'hinojs/auth'
 import { memoryStore } from 'hinojs/lock'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 import { options, ReportService } from './app.js'
 
+// The tests are signed in as one user, unless they say otherwise.
+const ada = signedInAs('ada')
+
 /** Two apps with one store stand for two instances with one Redis. */
 async function twoInstances() {
   const store = memoryStore()
-  return [await createTestApp(options(store)), await createTestApp(options(store))] as const
+  return [
+    await createTestApp({ ...options(store), overrides: [ada] }),
+    await createTestApp({ ...options(store), overrides: [ada] }),
+  ] as const
 }
 
 test('a report is built by one instance at a time', async () => {
@@ -34,4 +41,40 @@ test('payments of one order wait for each other, and the data lets one of them p
   const pay = () => a.request('/orders/7/payment', { method: 'POST' })
   const responses = await Promise.all([pay(), pay(), pay()])
   expect(responses.map((response) => response.status).sort()).toEqual([201, 409, 409])
+})
+
+test('the nightly run skips what another is building', async () => {
+  const app = await createTestApp({ ...options(), overrides: [ada] })
+  const reports = app.get(ReportService)
+  const both = await Promise.all([reports.nightly('2026-01'), reports.nightly('2026-01')])
+  expect(both.sort()).toEqual(['built', 'skipped'])
+})
+
+test('an order of somebody else is not found', async () => {
+  const app = await createTestApp(options())
+  const response = await app.request('/orders/7/payment', {
+    method: 'POST',
+    headers: { authorization: 'Bearer token-of-bob' },
+  })
+  expect(response.status).toBe(404)
+})
+
+test('a store that does not answer means that the work did not run', async () => {
+  const down = () => Promise.reject(new Error('ECONNREFUSED'))
+  const app = await createTestApp({
+    ...options({ acquire: down, extend: down, release: down }),
+    logger: false,
+  })
+  const reports = app.get(ReportService)
+
+  expect(await reports.nightly('2026-01')).toBe('skipped')
+  expect(reports.builds).toBe(0)
+})
+
+test('a lock that is lost while the work runs asks for somebody to look', async () => {
+  // It grants the lock, and at the end it is not ours any more.
+  const lost = { acquire: () => 1, extend: () => false, release: () => false }
+  const app = await createTestApp({ ...options(lost), logger: false })
+
+  expect(await app.get(ReportService).nightly('2026-01')).toBe('check')
 })

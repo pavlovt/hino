@@ -210,13 +210,16 @@ Very deep or large fields and long texts are cut, and the line says so: `[Too de
 data. Where Hino logs an error that it was given, for any logger, it leaves that out: the
 parameters of Drizzle, PostgreSQL and postgres.js, the arguments of an ioredis command,
 PostgreSQL's `detail` and `where`, mysql2's `sql`, which has the values in it, and what MySQL quotes in a message (`Duplicate entry '…' for key 'users.email'`). There everything between the first quote and the last is cut, except the name of a key, a column or a table in the messages whose form is known: the part of a statement near a syntax error is lost too, and `code` and `errno` stay. The statement with its `$1`, the `code`, the `constraint`, the table and the
-stack stay. An error without such data is logged as it is, the same object. One that has it, or that has
-a driver's error as its cause, is logged as **a copy**: a plain `Error` with the name, the message, the
+stack stay. An error without such data is logged as it is, the same object. One that has it, or that holds
+a driver's error (as its cause, in `errors`, or in a field, a list, a `Map`, a `Set` or another object at any depth), is logged as **a copy**: a plain `Error` with the name, the message, the
 stack and the fields, and without the class, its getters and its methods. A logger that asks
 `error instanceof OrderError` does not know it; `error.name` does. When you need the values, log
-them where you catch the error, or use [`queryLogger({ params: true })`](repositories.md) on your machine. Two limits: a database may put a
-value in the message itself (`invalid input syntax for type integer: "abc"`), and what you log
-with a logger of your own is not changed.
+them where you catch the error, or use [`queryLogger({ params: true })`](repositories.md) on your machine. Limits: a database may put a
+value in the message itself (`invalid input syntax for type integer: "abc"`); what you log with a
+logger of your own is not changed; and what an object keeps in private fields or behind a getter of
+its class is not looked at, except `cause` and `errors` of an error. An object of a class that holds a
+driver's error is logged as a plain one with its fields. Beyond 50 levels or 5,000 objects in one error
+the rest is left out.
 
 To use pino or another library, pass an object with the four methods `debug`, `info`,
 `warn` and `error`, each taking a message and optional fields. A class that extends

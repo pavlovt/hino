@@ -17,7 +17,7 @@ import {
   memberLevels,
   ownLevel,
 } from '../metadata.js'
-import { checkBodyLimit, limitBody } from './body-limit.js'
+import { behindLimit, checkBodyLimit } from './body-limit.js'
 import {
   BODY_LIMIT,
   CONTROLLER,
@@ -402,16 +402,55 @@ const headersOf = (levels: readonly ReadonlyMap<symbol, unknown>[]): Array<[name
   levels.flatMap((level) => (level.get(HEADERS) as Array<[name: string, value: string]> | undefined) ?? [])
 
 /**
+ * Whether a method's own decorators decide who gets in, so that a base method's `@Public()` is not
+ * theirs: a guard, metadata, or a route, which is another door than the one that was opened.
+ */
+const saysAccess = (member: ReadonlyMap<symbol, unknown> | undefined): boolean =>
+  member !== undefined && (member.has(CUSTOM) || member.has(GUARDS) || member.has(ROUTES))
+
+/**
+ * Stops the boot for `@Public()` on a method or a class where `@Roles()` was said for the same place
+ * or for a part of it: nobody would be asked for the role. A method's `@Public()` in a controller
+ * with `@Roles()` is not one of these: it opens one door of a closed house, and is written there.
+ */
+function assertRolesNotTakenOff(
+  custom: ReadonlyMap<unknown, unknown>,
+  controller: Class,
+  method: string | symbol,
+): void {
+  const roles = custom.get(ROLES_KEY) as readonly string[] | undefined
+  if (roles === undefined) return
+  const [name, where] = [String(method), `${controller.name}.${String(method)}`]
+  const list = Array.isArray(roles) ? roles.map((role) => `'${role}'`).join(', ') : '…'
+  const saysRoles = (level: ReadonlyMap<symbol, unknown> | undefined) =>
+    (level?.get(CUSTOM) as Map<unknown, unknown> | undefined)?.has(ROLES_KEY) === true
+  // Whose they are: the method's or the class's, and if they are inherited, of which base class.
+  const classes: Class[] = []
+  for (let one = controller; one?.prototype; one = Object.getPrototypeOf(one)) classes.push(one)
+  const byMethod = classes.find((one) => saysRoles(ownLevel(one)?.members.get(method)))
+  const base = byMethod ?? classes.find((one) => saysRoles(ownLevel(one)?.own))
+  if (!byMethod && base && base !== controller) {
+    throw new Error(
+      `hino: ${where}: @Public() on the class takes off @Roles(${list}) of its base class ${base.name}: every ` +
+        'route would be open to everybody. Take @Public() off the class, and open only the methods that ' +
+        `everybody may call: \`@Public() override ${name}(…) { return super.${name}(…) }\`.`,
+    )
+  }
+  const whose = base && base !== controller ? ` of ${base.name}.${name}` : ''
+  throw new Error(
+    `hino: ${where}: @Public() takes off @Roles(${list})${whose}: the route would be open to everybody. Remove ` +
+      '@Public() if only these roles may call it, or @Roles() if everybody may.',
+  )
+}
+
+/**
  * Stops the boot for a method that a base class made `@Public()`, in a subclass that has guards or
  * roles of its own for the whole class: whoever wrote those means every route, and does not see
  * that one of them is open.
  */
 function assertOpenOnPurpose(controller: Class, name: string | symbol): void {
   const levels = classLevels(controller)
-  const said = levels.findLastIndex(({ members }) => {
-    const member = members.get(name)
-    return member?.has(CUSTOM) || member?.has(GUARDS)
-  })
+  const said = levels.findLastIndex(({ members }) => saysAccess(members.get(name)))
   const guardsOf = (some: typeof levels) => some.flatMap(({ own }) => (own.get(GUARDS) as GuardLike[]) ?? [])
   const known = guardsOf(levels.slice(0, said + 1))
   const later = levels.slice(said + 1)
@@ -441,13 +480,13 @@ function classCustomOf(controller: Class): Map<unknown, unknown> {
 
 /**
  * The same for a method, which a subclass may replace. One that is replaced without a decorator
- * is as open as it was; one that gets a guard or metadata of its own says `@Public()` itself.
+ * is as open as it was; one that gets a route, a guard or metadata of its own says `@Public()` itself.
  */
 function memberCustomOf(levels: readonly ReadonlyMap<symbol, unknown>[]): Map<unknown, unknown> {
   const mapOf = (level: ReadonlyMap<symbol, unknown> | undefined) =>
     level?.get(CUSTOM) as Map<unknown, unknown> | undefined
   const custom = new Map(levels.flatMap((level) => [...(mapOf(level) ?? [])]))
-  const last = levels.findLast((level) => level.has(CUSTOM) || level.has(GUARDS))
+  const last = levels.findLast(saysAccess)
   if (mapOf(last)?.get(IS_PUBLIC_KEY) !== true) custom.delete(IS_PUBLIC_KEY)
   return custom
 }
@@ -476,7 +515,8 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
         decorator,
         `${controller.name}.${String(name)}`,
       )
-    const metadata = new Map([...classCustom, ...memberCustomOf(levels)])
+    const memberCustom = memberCustomOf(levels)
+    const metadata = new Map([...classCustom, ...memberCustom])
     const isPublic = metadata.get(IS_PUBLIC_KEY) === true
     const explicitStatus = getMemberMeta(controller, name, HTTP_CODE)
     const view = getMemberMeta(controller, name, RENDER)
@@ -495,6 +535,7 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
       // A member's `@Public()` takes off the class's guards, as it is meant to; not its own.
       const wholeClass = classCustom.get(IS_PUBLIC_KEY) === true
       assertNotTakenOff(wholeClass ? own : memberGuards, '@Public()', `${controller.name}.${String(name)}`)
+      assertRolesNotTakenOff(wholeClass ? metadata : memberCustom, controller, name)
       if (!wholeClass) assertOpenOnPurpose(controller, name)
     }
     const guards = isPublic ? own.filter((guard) => SENDER_GUARDS.has(guard)) : [...settings.guards, ...own]
@@ -1030,12 +1071,13 @@ export function buildHandlers(
   const handlers: Handler[] = [...middleware, final]
   if (route.bodyLimit !== undefined) {
     // In front of the route's own middleware, which may read the body, and after what plugins
-    // run first, such as a rate limit. A part of that handler, not a handler more.
-    const limit = limitBody(route.bodyLimit)
-    const limited = handlers[before.length]!
-    handlers[before.length] = (c, next) => {
-      limit(c)
-      return limited(c, next)
+    // run first, such as a rate limit. A part of that handler, not a handler more. And behind each
+    // middleware of the route: one that unpacks the body puts a longer one in its place.
+    const own = route.middleware.length
+    for (let index = 0; index <= own; index++) {
+      const at = before.length + index
+      const place = own === 0 ? 'only' : index === 0 ? 'first' : 'again'
+      handlers[at] = behindLimit(route.bodyLimit, handlers[at]!, place)
     }
   }
   return handlers

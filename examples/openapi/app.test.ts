@@ -1,6 +1,6 @@
 import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
-import { options } from './app.js'
+import { document as buildDocument, options } from './app.js'
 
 test('the document describes the routes from their schemas', async () => {
   const app = await createTestApp(options)
@@ -28,4 +28,12 @@ test('the Swagger UI page is served', async () => {
   const page = await app.request('/docs')
   expect(page.status).toBe(200)
   expect(page.headers.get('content-type')).toContain('text/html')
+})
+
+test('the document can be built as a value, without the routes that are left out', async () => {
+  const app = await createTestApp(options)
+  const { paths } = buildDocument(app) as { paths: Record<string, Record<string, { security?: unknown }>> }
+  expect(Object.keys(paths)).toContain('/books/{id}')
+  expect(paths['/ops']).toBeUndefined()
+  expect(paths['/books/{id}']?.delete?.security).toEqual([{ apiKey: [] }])
 })

@@ -458,6 +458,73 @@ describe('braceAuthPlugin', () => {
     expect(await change(careless, { cookie: 'session=t-ada' })).toBe(403)
   })
 
+  test('from another site, an API key signs a request in and a cookie beside it does not', async () => {
+    const user = { id: '2', email: 'bob@example.com', role: 'member' }
+    const keyed = () => ({
+      ...makeAuth(inject(Database), { cookies: true }),
+      userForApiKey: async (key: unknown) => (key === 'k-bob' ? { user, key: {} } : undefined),
+    })
+    @Controller('notes')
+    class Who {
+      @Post()
+      who(_input: Input, c: Context) {
+        return { email: CurrentUser.get(c).email }
+      }
+    }
+    const build = (more: object) =>
+      createTestApp({
+        ...options(),
+        controllers: [Who],
+        plugins: [braceAuthPlugin({ auth: keyed, roles: () => ['member'], ...more })],
+      })
+    const change = async (app: App, headers: Record<string, string>) => {
+      const answer = await app.request('/api/notes', post({}, { 'sec-fetch-site': 'cross-site', ...headers }))
+      return answer.status === 201 ? ((await answer.json()) as { email: string }).email : answer.status
+    }
+    const cookie = { cookie: 'session=t-ada' }
+    const both = (own: Authenticator<User>) => firstOf(machines, own)
+    for (const more of [{ apiKeys: true }, { apiKeys: true, authenticator: both }]) {
+      const app = await build(more)
+      expect(await change(app, { 'x-api-key': 'k-bob' })).toBe('bob@example.com')
+      expect(await change(app, { 'x-api-key': 'k-bob', ...cookie })).toBe('bob@example.com')
+      expect(await change(app, { 'x-api-key': 'wrong', ...cookie })).toBe(403)
+      expect(await change(app, { 'x-api-key': '', ...cookie })).toBe(403)
+      expect(await change(app, cookie)).toBe(403)
+    }
+    // Without the option the header is nothing, and the cookie is what counts.
+    expect(await change(await build({}), { 'x-api-key': 'k-bob', ...cookie })).toBe(403)
+    for (const header of ['', 'x token', undefined]) {
+      expect(() => build({ apiKeys: { header } })).toThrow(/apiKeys: \{ header \}/)
+    }
+  })
+
+  test("a provider's own callback comes from another site, and brace-auth decides about it", async () => {
+    const routers = () => [
+      new Hono()
+        .post('/oauth/:provider/callback', (c) => c.json({ ok: true }))
+        .post('/oauth/:provider/link', (c) => c.json({ ok: true })),
+    ]
+    const app = await createTestApp(options({ cookies: true }, { routers }))
+    const change = async (path: string) =>
+      (await app.request(path, post({}, { 'sec-fetch-site': 'cross-site' }))).status
+    expect(await change('/api/auth/oauth/apple/callback')).toBe(200)
+    expect(await change('/api/auth/oauth/apple/link')).toBe(403)
+    expect(await change('/api/notes/callback')).toBe(403)
+  })
+
+  test('a body limit that is no number stops the boot, and a body without a length is counted', async () => {
+    expect(() => options({}, { bodyLimit: Number(undefined) })).toThrow(
+      /braceAuthPlugin\(\{ bodyLimit \}\).*not NaN/,
+    )
+    for (const problems of [false, true]) {
+      const app = await createTestApp(options({}, { bodyLimit: 20, problems }))
+      const body = new Blob([JSON.stringify({ token: 'x'.repeat(100) })]).stream()
+      const answer = await app.request('/api/auth/login', { ...post(), body, duplex: 'half' } as RequestInit)
+      expect(answer.status).toBe(413)
+      expect(await answer.json()).toMatchObject(problems ? { code: 'too_large' } : { error: 'too_large' })
+    }
+  })
+
   test('an instance that answers with promises fits, as brace-auth 0.5 does', async () => {
     let ready = false
     const later = (db: Database) => {

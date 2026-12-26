@@ -184,9 +184,7 @@ export function defineMessages<const S extends MessageSource, const L extends st
     request.language ??= (detectFromHeader(request.c, detect) as Language | undefined) ?? source
     if (!request.used) {
       request.used = true
-      // Set when the language is read, not only when the request is over, so that what keeps a
-      // handler's answer, as `@Idempotent()` does, keeps these with it.
-      mark(request.c, request.language)
+      markAnswers(request.c, request.language)
     }
     return request.language
   }
@@ -215,12 +213,74 @@ export function defineMessages<const S extends MessageSource, const L extends st
   })
 }
 
-const NAMED = /(^|,)\s*accept-language\s*(,|$)/i
+/** `*` says more than any name. */
+const NAMED = /(^|,)\s*(accept-language|\*)\s*(,|$)/i
 
-/** Says on the answer that it depends on the language, once. */
-function mark(c: Context, language: string): void {
-  if (!NAMED.test(c.res.headers.get('vary') ?? '')) c.header('Vary', 'Accept-Language', { append: true })
-  if (!c.res.headers.has('content-language')) c.header('Content-Language', language)
+/** Says on an answer that it depends on the language, once, beside what the answer says itself. */
+function mark(headers: Headers, language: string): void {
+  const vary = headers.get('vary')
+  if (!NAMED.test(vary ?? '')) headers.set('Vary', vary ? `${vary}, Accept-Language` : 'Accept-Language')
+  if (!headers.has('content-language')) headers.set('Content-Language', language)
+}
+
+/** The names in a `Vary`, by their lower case. */
+const namesOf = (headers: Headers): Map<string, string> =>
+  new Map(
+    (headers.get('vary') ?? '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter((name) => name !== '')
+      .map((name) => [name.toLowerCase(), name]),
+  )
+
+/** A response whose headers can be changed: those of `fetch()` cannot. */
+function changeable(response: Response): Response {
+  try {
+    response.headers.delete('x-hino-none')
+    return response
+  } catch {
+    return new Response(response.body, response)
+  }
+}
+
+/**
+ * Marks each answer the moment there is one, a rendered error too, so that middleware around the
+ * handler sees it marked: a cache reads the `Vary`. Not `c.res` before that: Hono puts the headers
+ * of a `c.res` that was looked at over those of the `Response` that the handler returns, so its
+ * own `Vary` would be lost.
+ */
+function markAnswers(c: Context, language: string): void {
+  // `@Idempotent()` may have a property of its own there.
+  const before = Object.getOwnPropertyDescriptor(c, 'res')
+  const hono = Object.getPrototypeOf(c) as object
+  const get = (): Response => (before?.get ? before.get.call(c) : Reflect.get(hono, 'res', c))
+  const set = (response: Response | undefined) =>
+    before?.set ? before.set.call(c, response) : Reflect.set(hono, 'res', response, c)
+  Object.defineProperty(c, 'res', {
+    configurable: true,
+    get,
+    set(response: Response | undefined) {
+      if (!response) return void set(response)
+      const vary = namesOf(response.headers)
+      const own = response.headers.get('content-language')
+      set(changeable(response))
+      const { headers } = get()
+      // Hono has put the headers of the answer before over those of this one, which with a marked
+      // answer is always so: what this one says itself counts as well.
+      const all = namesOf(headers)
+      const lost = [...vary].filter(([key]) => !all.has(key)).map(([, name]) => name)
+      if (lost.length > 0) headers.set('Vary', [...all.values(), ...lost].join(', '))
+      if (own !== null) headers.set('Content-Language', own)
+      markAnswer(get(), language)
+    },
+  })
+}
+
+function markAnswer({ headers, status }: Response, language: string): void {
+  const known = headers.has('content-language')
+  mark(headers, language)
+  // A `304` changes what a cache has stored, and that knows its language.
+  if (status === 304 && !known) headers.delete('content-language')
 }
 
 /** What zod's `z.locales.de()` returns. */
@@ -288,10 +348,17 @@ export function i18n<S extends MessageSource, L extends string>(
           }
         },
         message: (message) => messages._text(messages._of(request), message) ?? message,
+        mark(headers) {
+          if (request.used) mark(headers, request.language!)
+        },
       })
       await messages._requests.run(request, next)
-      // Again: a handler may have returned a Response of its own, without them.
-      if (request.used) mark(request.c, request.language!)
+      // Again, for what read the language after its answer was there, and for middleware that has
+      // changed the headers since.
+      if (!request.used || !c.finalized) return
+      const answer = changeable(c.res)
+      if (answer !== c.res) c.res = answer
+      markAnswer(c.res, request.language!)
     },
     // A job or a schedule started from a request keeps its async context: it has no caller.
     aroundWork: (work, run) => (work.detached ? messages._requests.exit(run) : run()),

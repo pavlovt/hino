@@ -2,6 +2,7 @@
 
 import { connect as connectHttp2, createServer as createHttp2Server } from 'node:http2'
 import { type AddressInfo, connect } from 'node:net'
+import { gzipSync } from 'node:zlib'
 import { serve } from '@hono/node-server'
 import {
   All,
@@ -13,7 +14,9 @@ import {
   Delete,
   Get,
   type Input,
+  keepRawBody,
   Post,
+  rawBody,
   Sse,
   Use,
   UseGuards,
@@ -21,7 +24,7 @@ import {
 import { listen } from 'hinojs/node'
 import { rateLimit } from 'hinojs/rate-limit'
 import { type Context, Hono } from 'hono'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
 type BodyInit = NonNullable<RequestInit['body']>
@@ -423,4 +426,203 @@ describe('over HTTP', () => {
     expect(await send(1000)).toBe(201)
     expect(await send(2 * MiB)).toBe(413)
   })
+})
+
+describe('a body that is not the one the length was said of', () => {
+  /** As an application writes it: the headers stay those of the request. */
+  const unzip = async (c: Context, next: () => Promise<void>) => {
+    if (c.req.header('content-encoding') === 'gzip') {
+      const body = c.req.raw.body!.pipeThrough(new DecompressionStream('gzip'))
+      c.req.raw = new Request(c.req.raw, { body, duplex: 'half' } as RequestInit)
+    }
+    await next()
+  }
+
+  test('one that a middleware unpacks is counted, over HTTP', async () => {
+    const server = await listen(await build({ middleware: [unzip] }), {
+      port: 0,
+      hostname: '127.0.0.1',
+      signals: false,
+    })
+    try {
+      const send = (size: number) =>
+        fetch(`http://127.0.0.1:${server.port}/raw`, {
+          method: 'POST',
+          body: gzipSync(Buffer.alloc(size)),
+          headers: { 'content-encoding': 'gzip' },
+        })
+      expect((await send(20 * MiB)).status).toBe(413)
+      expect(await (await send(1000)).json()).toEqual({ length: 1000 })
+    } finally {
+      await server.close()
+    }
+  })
+
+  test('one that a middleware has read already is refused by its size', async () => {
+    for (const read of ['text', 'json', 'arrayBuffer', 'blob'] as const) {
+      const app = await build({
+        middleware: [
+          async (c: Context, next: () => Promise<void>) => {
+            await c.req[read]()
+            await next()
+          },
+        ],
+      })
+      const send = (length: number) => app.request(post('/notes', new Blob([text(length)]).stream(), json))
+      expect([read, (await send(2 * MiB)).status]).toEqual([read, 413])
+      expect([read, (await send(1000)).status]).toEqual([read, 201])
+    }
+  })
+
+  test('one that a middleware of the route or the controller unpacks is counted, over HTTP', async () => {
+    let read = 0
+    const reads = async (c: Context, next: () => Promise<void>) => {
+      read = (await c.req.arrayBuffer()).byteLength
+      await next()
+    }
+    @Controller('zip')
+    @Use(unzip)
+    class ZipController {
+      @Post('class')
+      async whole(_input: Input, c: Context) {
+        return { length: (await c.req.arrayBuffer()).byteLength }
+      }
+      @Post('schema', note)
+      @BodyLimit(100_000)
+      schema({ body }: Input<typeof note>) {
+        return { length: body.text.length }
+      }
+      @Post('next')
+      @Use(reads)
+      next() {
+        return { length: read }
+      }
+      @Post('kept')
+      @Use(keepRawBody)
+      async kept(_input: Input, c: Context) {
+        return { length: (await rawBody(c)).byteLength }
+      }
+      @Post('open')
+      @BodyLimit(false)
+      async open(_input: Input, c: Context) {
+        return { length: (await c.req.arrayBuffer()).byteLength }
+      }
+    }
+    for (const middleware of [[], [(_c: Context, next: () => Promise<void>) => next()]]) {
+      const app = await build({ controllers: [ZipController], middleware })
+      const server = await listen(app, { port: 0, hostname: '127.0.0.1', signals: false })
+      try {
+        const send = (path: string, size: number) =>
+          fetch(`http://127.0.0.1:${server.port}/zip/${path}`, {
+            method: 'POST',
+            body: gzipSync(text(size)),
+            headers: { ...json, 'content-encoding': 'gzip' },
+          })
+        for (const path of ['class', 'schema', 'next']) {
+          read = 0
+          expect([path, (await send(path, 20 * MiB)).status]).toEqual([path, 413])
+          expect(read).toBe(0)
+          expect([path, (await send(path, 1000)).status]).toEqual([path, 201])
+        }
+        expect((await send('open', 2 * MiB)).status).toBe(201)
+        expect((await send('kept', 20 * MiB)).status).toBe(413)
+      } finally {
+        await server.close()
+      }
+    }
+  })
+
+  test('one that a middleware of the app puts there is counted, whatever its headers say', async () => {
+    const quiet = async (c: Context, next: () => Promise<void>) => {
+      const headers = new Headers(c.req.raw.headers)
+      headers.delete('content-encoding')
+      // Also when it has read the packed bytes through Hono, which keeps them.
+      if (c.req.query('read')) await c.req.arrayBuffer()
+      const packed = c.req.query('read') ? new Blob([await c.req.arrayBuffer()]).stream() : c.req.raw.body!
+      const body = packed.pipeThrough(new DecompressionStream('gzip'))
+      c.req.raw = new Request(c.req.raw.url, { method: 'POST', headers, body, duplex: 'half' } as RequestInit)
+      await next()
+    }
+    @Controller()
+    class RawController {
+      @Post('raw')
+      async raw(_input: Input, c: Context) {
+        return { length: (await c.req.raw.arrayBuffer()).byteLength }
+      }
+    }
+    const app = await build({ controllers: [RawController], middleware: [quiet] })
+    for (const path of ['/raw', '/raw?read=1']) {
+      const send = (size: number) => {
+        const packed = gzipSync(Buffer.alloc(size))
+        const length = { 'content-length': String(packed.length), 'content-encoding': 'gzip' }
+        return app.request(post(path, packed, length))
+      }
+      expect([path, (await send(20 * MiB)).status]).toEqual([path, 413])
+      expect([path, (await send(1000)).status]).toEqual([path, 201])
+    }
+  })
+
+  test("Hino's own steps that put a request there again do not make it be counted twice", async () => {
+    let made = 0
+    class Counting extends Request {
+      constructor(input: string | URL | Request, init?: RequestInit) {
+        super(input, init)
+        made++
+      }
+    }
+    @Controller()
+    class KeptController {
+      @Post('kept', note)
+      @Use(keepRawBody)
+      kept({ body }: Input<typeof note>) {
+        return { length: body.text.length }
+      }
+      @Post('plain', note)
+      @Use((_c, next) => next())
+      plain({ body }: Input<typeof note>) {
+        return { length: body.text.length }
+      }
+    }
+    const app = await build({
+      controllers: [KeptController],
+      middleware: [(_c: Context, next: () => Promise<void>) => next()],
+    })
+    const send = async (path: string) => {
+      const request = post(path, text(10), { ...json, 'content-length': String(text(10).length) })
+      made = 0
+      vi.stubGlobal('Request', Counting)
+      try {
+        expect((await app.fetch(request)).status).toBe(201)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+      return made
+    }
+    // The one that `rawBody()` makes, and none for a body that nobody touched.
+    expect([await send('/kept'), await send('/plain')]).toEqual([1, 0])
+  })
+})
+
+test('the limit counts a body that middleware of a given Hono instance has put there', async () => {
+  @Controller()
+  class Small {
+    @Post('small')
+    @BodyLimit(100)
+    async small(_input: Input, c: Context) {
+      return { length: (await c.req.arrayBuffer()).byteLength }
+    }
+  }
+  for (const middleware of [[], [async (_c: Context, next: () => Promise<void>) => next()]]) {
+    const hono = new Hono()
+    hono.use('*', async (c, next) => {
+      const size = Number(c.req.query('size'))
+      c.req.raw = new Request(c.req.raw, { body: 'x'.repeat(size) })
+      await next()
+    })
+    const app = await createApp({ controllers: [Small], hono, middleware, logger: false })
+    const send = (size: number) =>
+      app.request(`/small?size=${size}`, { method: 'POST', headers: { 'content-length': '2' }, body: 'ab' })
+    expect((await send(5_000)).status).toBe(413)
+    expect(await (await send(50)).json()).toEqual({ length: 50 })
+  }
 })

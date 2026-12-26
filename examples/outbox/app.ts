@@ -1,7 +1,6 @@
 /**
- * The outbox: `hinojs/outbox`. An order, the job that writes its receipt and the event that
- * tells of it are stored in one transaction, and sent after the commit. A crash in between loses
- * nothing, so a message may come twice, and the consumer does its work once.
+ * The outbox: store a job and an event in the same transaction as the data and send them after
+ * the commit, so a crash loses nothing, and do a message once though it comes twice.
  *
  * Guide: docs/outbox.md. The queue alone: examples/queues. The repositories: examples/repository.
  *

@@ -1,9 +1,14 @@
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { signedInAs } from 'hinojs/auth'
+import { memoryStorage } from 'hinojs/storage'
 import { createTestApp } from 'hinojs/testing'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { options } from './app.js'
+
+// The tests are signed in as one user, unless they say otherwise.
+const ada = signedInAs('ada')
 
 let folder: string
 beforeEach(async () => {
@@ -18,7 +23,7 @@ const form = (file: File) => {
 }
 
 test('a document is stored, comes back as a download and can be removed', async () => {
-  const app = await createTestApp(options(folder))
+  const app = await createTestApp({ ...options(folder), overrides: [ada] })
   const page = new File(['<script>alert(1)</script>'], '../../it’s.html', { type: 'text/html' })
   const created = await app.request('/documents', form(page))
   expect(created.status).toBe(201)
@@ -39,7 +44,7 @@ test('a document is stored, comes back as a download and can be removed', async 
 })
 
 test('a type that is no content type is kept as bytes, not answered with a 500', async () => {
-  const app = await createTestApp(options(folder))
+  const app = await createTestApp({ ...options(folder), overrides: [ada] })
   const body = [
     '--B',
     'content-disposition: form-data; name="file"; filename="a"',
@@ -59,8 +64,22 @@ test('a type that is no content type is kept as bytes, not answered with a 500',
 })
 
 test('a form without the file is refused', async () => {
-  const app = await createTestApp(options(folder))
+  const app = await createTestApp({ ...options(folder), overrides: [ada] })
   const body = new FormData()
   body.append('other', 'x')
   expect((await app.request('/documents', { method: 'POST', body })).status).toBe(400)
+})
+
+test('a test can keep the files in memory', async () => {
+  const app = await createTestApp({ ...options('unused', memoryStorage()), overrides: [ada] })
+  const form = new FormData()
+  form.set('file', new File(['hello'], 'note.txt', { type: 'text/plain' }))
+  const created = await app.request('/documents', { method: 'POST', body: form })
+  const { id } = (await created.json()) as { id: string }
+  expect(await (await app.request(`/documents/${id}`)).text()).toBe('hello')
+})
+
+test('somebody who is not signed in gets nothing', async () => {
+  const app = await createTestApp(options(folder))
+  expect((await app.request('/documents/00000000-0000-4000-8000-000000000000')).status).toBe(401)
 })

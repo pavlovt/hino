@@ -1,5 +1,6 @@
 /**
- * MCP: routes that an AI agent can call as tools, over the Model Context Protocol.
+ * MCP: let an AI agent call routes as tools, read them as resources and use prompts, over the
+ * Model Context Protocol, with the same guards.
  *
  * Guide: docs/mcp.md
  *
@@ -25,7 +26,7 @@ import {
   UnauthorizedException,
   UseGuards,
 } from 'hinojs'
-import { mcp, Tool } from 'hinojs/mcp'
+import { mcp, Prompt, Resource, Tool } from 'hinojs/mcp'
 import type { Context } from 'hono'
 import { z } from 'zod'
 
@@ -114,7 +115,15 @@ export class TicketController {
   }
 
   @Get(':id', byId)
-  @Tool({ name: 'get_ticket', description: 'One support ticket with its comments.' })
+  @Tool({
+    name: 'get_ticket',
+    title: 'Read a ticket',
+    description: 'One support ticket with its comments.',
+    // What a client may rely on before it calls: nothing is changed.
+    annotations: { readOnlyHint: true },
+  })
+  // The same route as something to read: a client attaches it to the conversation.
+  @Resource({ uri: 'desk://tickets/{id}', description: 'One support ticket', mimeType: 'application/json' })
   get({ params }: Input<typeof byId>) {
     return this.tickets.find(params.id)
   }
@@ -129,6 +138,14 @@ export class TicketController {
     return found
   }
 
+  // A ready question that a person picks in the client. Its arguments are strings in MCP.
+  @Post(':id/reply-draft', { params: byId.params })
+  @Prompt({ name: 'reply', description: 'Drafts a reply to a ticket' })
+  reply({ params }: Input<{ params: typeof byId.params }>) {
+    const { subject } = this.tickets.find(params.id)
+    return `Write a short, polite reply to ticket ${params.id}: ${subject}`
+  }
+
   // No @Tool(): a route is a tool only when it says so. An agent cannot delete a ticket.
   @Delete(':id', { params: byId.params })
   @UseGuards(StaffGuard)
@@ -141,6 +158,8 @@ export const options = {
   controllers: [TicketController],
   plugins: [
     mcp({
+      // Browsers may call from these pages only; a client outside a browser sends no Origin.
+      allowedOrigins: ['https://desk.example.com'],
       name: 'support-desk',
       version: '1.0.0',
       instructions: 'Tools for the support desk. Find a ticket number with ticket_search before the others.',

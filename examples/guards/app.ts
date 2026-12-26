@@ -1,5 +1,6 @@
 /**
- * Guards: who may call a route.
+ * Guards: who may call a route, with a guard of your own, @Public(), @Roles(), and the
+ * signed-in user passed from the guard to the handler.
  *
  * Guide: docs/guards.md
  *

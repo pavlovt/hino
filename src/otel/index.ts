@@ -33,6 +33,14 @@ export interface OtelOptions {
    * personal data. Behind a proxy it needs `createApp({ trustProxy })`.
    */
   clientAddress?: boolean
+  /**
+   * What a request may bring along in its headers: the trace it is a part of (`traceparent`), with
+   * whether that is recorded, and `baggage`, which goes on to every service that the app calls.
+   * By default the trace is taken over and the baggage dropped. `true` takes both, for an app that
+   * only services of your own can reach. `false` takes neither and begins a trace of its own, for
+   * one that anybody can call without a gateway in between. A function decides for each request.
+   */
+  trustCaller?: boolean | ((c: Context) => boolean)
 }
 
 const SCOPE = 'hinojs'
@@ -178,6 +186,20 @@ export function otel(options: OtelOptions = {}): Plugin {
   /** Without an SDK the work just runs. Asked each time, since one may start later. */
   const idle = (active: OtelContext) => !measuring && active === ROOT_CONTEXT && untraced()
 
+  const { trustCaller } = options
+  const trusts = (c: Context) => (typeof trustCaller === 'function' ? trustCaller(c) === true : trustCaller)
+
+  /** The context that a request goes on with, from its headers. */
+  const from = (c: Context, active: OtelContext): OtelContext => {
+    const trusted = trusts(c)
+    if (trusted === false) return active
+    const extracted = propagation.extract(active, c, REQUEST_HEADERS)
+    if (trusted) return extracted
+    // What the process itself has put there stays.
+    const own = propagation.getBaggage(active)
+    return own ? propagation.setBaggage(extracted, own) : propagation.deleteBaggage(extracted)
+  }
+
   /** Starts the span of a request. */
   const begin = (c: Context, app: App, active: OtelContext) => {
     // A request that the app makes to itself while it answers another, as for a tool call of
@@ -192,7 +214,7 @@ export function otel(options: OtelOptions = {}): Plugin {
     }
     const address = options.clientAddress ? clientAddress(c) : undefined
     const method = known ? c.req.method : 'HTTP'
-    const parent = (!nested && safely(() => propagation.extract(active, c, REQUEST_HEADERS))) || active
+    const parent = (!nested && safely(() => from(c, active))) || active
     const start = performance.now()
     const span = tracer.startSpan(
       route === undefined ? method : `${method} ${route}`,
@@ -272,7 +294,9 @@ export function otel(options: OtelOptions = {}): Plugin {
         outside.span?.setAttribute('http.route', route)
         outside.span?.updateName(`${METHODS.has(c.req.method) ? c.req.method : 'HTTP'} ${route}`)
       })
-      return context.with(active.setValue(IN_REQUEST, true), next)
+      // It has read the headers too, and the baggage in them is no more to be trusted here.
+      const kept = safely(() => trusts(c)) === true ? active : propagation.deleteBaggage(active)
+      return context.with(kept.setValue(IN_REQUEST, true), next)
     },
 
     async aroundWork(work, run) {

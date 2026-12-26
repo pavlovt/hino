@@ -103,6 +103,18 @@ function addressKey(address: string): string {
   return `${address.slice(0, at)}@${domainToASCII(domain) || domain}`.toLowerCase()
 }
 
+/**
+ * The type of a stored file for a mail. Often whoever uploaded the file has named it, and in a mail
+ * it is more than a name: a parameter can give the file another name, and a `multipart` or a
+ * `message` is taken apart by the mail program. Of the parameters only the charset stays.
+ */
+function attachedType(stored: string): string {
+  const [, type, charset] =
+    /^([\w.+-]+\/[\w.+-]+)\s*(?:;\s*charset="?([\w-]+)"?\s*)?(?:;|$)/i.exec(stored) ?? []
+  if (!type || /^(?:multipart|message)\//i.test(type)) return 'application/octet-stream'
+  return charset ? `${type}; charset=${charset}` : type
+}
+
 /** A transport's own bug: its class and where it was thrown, without what it says. */
 function fromBug(error: unknown): MailError {
   const thrown = error instanceof Error ? error : undefined
@@ -271,7 +283,7 @@ export class Mailer {
       found.map(async ({ file: { key, content, ...file }, stored }) => {
         if (!stored) return { ...file, content: content! }
         const bytes = new Uint8Array(await new Response(stored.stream).arrayBuffer())
-        return { contentType: stored.contentType, ...file, content: bytes }
+        return { contentType: attachedType(stored.contentType), ...file, content: bytes }
       }),
     )
   }

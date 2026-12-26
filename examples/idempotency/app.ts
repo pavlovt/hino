@@ -84,7 +84,14 @@ export const options = (store?: IdempotencyStore) =>
   ({
     controllers: [PaymentController],
     guards: [TokenGuard],
-    plugins: [idempotency({ caller: (c) => CurrentUser.find(c), ...(store ? { store } : {}) })],
+    plugins: [
+      idempotency({
+        caller: (c) => CurrentUser.find(c),
+        // How long an answer is kept for a retry, in milliseconds. A day is the default.
+        keep: 24 * 60 * 60 * 1000,
+        ...(store ? { store } : {}),
+      }),
+    ],
   }) satisfies AppOptions
 
 export const buildApp = (store?: IdempotencyStore) => createApp(options(store))

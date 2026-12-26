@@ -153,6 +153,11 @@ export const options = (): AppOptions => ({
       // origins: ['https://chat.example.com'],
       // One instance. For several: redisTransport(redis, { channel: 'chat:sockets' })
       transport: memoryTransport(),
+      // What one socket and one user may do: a message of 16 KiB, 20 messages in 10 seconds,
+      // and 5 sockets open. A socket that sends more is closed.
+      maxMessage: 16 * 1024,
+      rate: { limit: 20, window: 10_000 },
+      maxPerCaller: 5,
     }),
   ],
   guards: [SignedIn],

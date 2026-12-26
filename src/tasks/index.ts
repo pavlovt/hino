@@ -26,21 +26,22 @@ export interface CommandOption {
   short?: string
 }
 
-export interface CommandDefinition<Args> {
+export interface CommandDefinition<Args, Result = unknown> {
   description?: string
   /** The `--name`s it takes. Any other one is refused. */
   options?: Record<string, CommandOption>
   /** Names of the arguments without `--`, in order. A last `'files...'` takes all that are left. */
   positionals?: readonly string[]
-  run(args: Args, context: TaskContext): unknown
+  run(args: Args, context: TaskContext): Result
 }
 
-export interface Command {
+/** What `command()` makes. `Result` is what its `run` returns. */
+export interface Command<Result = unknown> {
   readonly description?: string | undefined
   readonly options?: Record<string, CommandOption> | undefined
   readonly positionals?: readonly string[] | undefined
   readonly args?: StandardSchemaV1 | undefined
-  run(args: any, context: TaskContext): unknown
+  run(args: any, context: TaskContext): Result
 }
 
 export type RawArgs = Record<string, string | boolean | (string | boolean)[] | undefined>
@@ -79,14 +80,17 @@ export function command<
   S extends StandardSchemaV1,
   const O extends Record<string, CommandOption> = Record<never, CommandOption>,
   const P extends readonly string[] = readonly [],
+  Result = unknown,
 >(
-  definition: CommandDefinition<StandardSchemaV1.InferOutput<S>> & {
+  definition: CommandDefinition<StandardSchemaV1.InferOutput<S>, Result> & {
     options?: O
     positionals?: P
     args: S & SameNames<StandardSchemaV1.InferInput<S>, Declared<O, P>>
   },
-): Command
-export function command(definition: CommandDefinition<RawArgs> & { args?: undefined }): Command
+): Command<Result>
+export function command<Result = unknown>(
+  definition: CommandDefinition<RawArgs, Result> & { args?: undefined },
+): Command<Result>
 export function command(definition: Command): Command {
   const { options = {}, positionals = [] } = definition
   const taken = new Set<string>()
@@ -372,15 +376,15 @@ export async function runCommands(
  * Runs one command in an app that you made, for a test: the same parsing and schema, no process.
  * Gives what `run` returns. A bad command line is a {@link UsageError}.
  */
-export async function runCommand(
+export async function runCommand<Result>(
   app: App,
-  definition: Command,
+  definition: Command<Result>,
   argv: readonly string[] = [],
   signal: AbortSignal = new AbortController().signal,
-): Promise<unknown> {
+): Promise<Awaited<Result>> {
   const input = await read(definition, argv)
   if (!input) throw new UsageError('--help asks for the usage, which runCommands() writes')
-  return injected(app, () => definition.run(input.args, { app, signal }))
+  return await injected(app, () => definition.run(input.args, { app, signal }))
 }
 
 /**

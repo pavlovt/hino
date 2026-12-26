@@ -1,0 +1,39 @@
+Layout title={ticket.subject} {
+  h1 '{t("ticket.title", { id: String(ticket.id), subject: ticket.subject })}'
+  News
+  div data-ticket={ticket.id} data-status={ticket.status} data-last={ticket.comments.at(-1).id}
+  ul data-comments=true {
+    each ticket.comments as comment (comment.id) {
+      li class=comment {
+        small {
+          '{comment.author ?? t("helpdesk")} · '
+          time datetime={comment.at} '{when(comment.at)}'
+        }
+        p '{comment.text}'
+        each comment.attachments as file (file.id) {
+          a href="/tickets/{ticket.id}/files/{file.id}" '{file.name}'
+          ' '
+        }
+      }
+    }
+  }
+  if ticket.status === "open" {
+    p data-typing=true hidden=true > small '{t("typing")}'
+    form method=post action="/tickets/{ticket.id}/comments" enctype=multipart/form-data {
+      label {
+        '{t("text")}'
+        textarea name=text rows=5 maxlength=10000 required=true
+      }
+      label {
+        '{t("files")}'
+        input name=files type=file multiple=true
+      }
+      button '{t("send")}'
+    }
+    form method=post action="/tickets/{ticket.id}/close" {
+      button '{t("ticket.close")}'
+    }
+  } else {
+    p '{t("ticket.is-closed")}'
+  }
+}

@@ -2,6 +2,70 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.42.0
+
+The serious findings of an audit, and examples for the whole framework.
+
+This version closes two holes of earlier versions. `deleteMany()` and `updateMany()` could
+change every row of a table when Drizzle dropped a condition, as it does for `{ isNull: false }`. And
+the arguments of a tool could lead a call of `hinojs/mcp` to a route that is no tool.
+
+Added:
+
+- `examples/`: 46 programs with tests, listed by task in `examples/README.md` and for AI agents in
+  `docs/llms.txt`. `shop` and `helpdesk` are whole applications. A test keeps every export of the
+  package in an example, or in a list with the reason why not.
+- `once(c)` of an authenticator: for a credential that counts once or is exchanged when it is read.
+- `crossSite` of `betterAuthPlugin()`, `trustCaller` of `otel()`, `uiAssets` of `openapi()` to serve
+  Swagger UI from the app, and a function for `allowedOrigins` of `mcp()`.
+- `databaseErrors()` answers `400`, with a warning in the log, for a parameter that PostgreSQL cannot
+  read as its type, such as a number that is too large, and takes check constraints by name.
+- `runCommand()` has the type of what the command returns.
+- `eval/`, in the repository only: 30 tasks that measure whether a model can write an app from the
+  documentation alone.
+
+Changed, breaking:
+
+- `updateMany()` and `deleteMany()` throw for a condition that Drizzle would drop, also inside `AND`,
+  `OR`, `NOT` and relations. Write `{ isNotNull: true }` for `{ isNull: false }` and `{ eq: value }`
+  for a bare date or list, and leave out empty objects. Reads still drop them, as the guide says.
+- A call of a tool, a resource or a prompt reaches its own route in its own version, or is a `404`.
+  So is an answer below 400 from anything in front of the route, such as a cache or a redirect of the
+  app's middleware: put it on the route with `@Use()`. App middleware that asks the app for
+  something else before `next()` gets a `404` during such a call: call the service directly, or do it
+  in a guard. When a timeout in front has answered the call, its route does not start any more.
+- `mcp()` answers `403` to a request with an `Origin` that `allowedOrigins` does not have. An empty
+  list for `allowedOrigins` or `allowedHosts` refuses all. `cors()` goes into the app's middleware.
+- `betterAuthPlugin()` answers `403 cross_site` to a `POST`, `PUT`, `PATCH` or `DELETE` from another
+  origin that carries a cookie, or an `Authorization` that is no bearer token. Add the origin to
+  better-auth's `trustedOrigins`, or set `crossSite: false` and check it yourself.
+- `@Public()` and `@Roles()` in the same place stop the boot, and so does `@Public()` on a class whose
+  base class or methods have `@Roles()`. A method that replaces a `@Public()` one of its base with a
+  route decorator of its own is no longer open: write `@Public()` on it again.
+- `Access.of(c)` on an open WebSocket or stream asks the authenticator again, so an ended session, an
+  expired token or a role that was taken away counts there. Ask once for many messages.
+- `Auth.find()` gives `undefined` when nobody is signed in, whatever middleware has set. The caller is
+  no longer in the variable `caller`: read it with `callerKey()`.
+- A body that middleware unpacks, or reads first without a length, is held to the limit, also with
+  middleware of `mcp()` and of an instance given as `createApp({ hono })`. A `bodyLimit`
+  that is no number stops the boot in `mcp()` and both auth plugins too, and so does an invalid
+  `apiKeys.header`.
+- `otel()` drops `baggage` from outside: set `trustCaller: true` if only your own services call the app.
+- `openapi({ apiVersion })` ignores `?version=`. Swagger UI is loaded in one version, with integrity.
+- An attachment given as `multipart/*` is refused. A stored file of a type `multipart/*` or `message/*`
+  is sent as `application/octet-stream`.
+- `forLog()` finds a driver's error at any depth, also in lists, plain objects, instances, `Map` and
+  `Set`. A logger then gets a plain copy: ask for `error.name`, not `instanceof`.
+
+Fixed:
+
+- API keys of `braceAuthPlugin()` and Apple's callback work from another site.
+- A session that better-auth renews no longer undoes a sign-out in the same answer.
+- `i18n()` keeps the `Vary` of the handler, and marks the answer before middleware sees it.
+- `paginate()` over `date` columns repeated rows, and `findById()` with an object found any row.
+- A tool with a slash in the pattern of a parameter, and a tool without a body behind `csrf()`.
+- Middleware of `mcp()` may read the body.
+
 ## 0.41.0
 
 Permissions, several kinds of credentials, and logs without secrets.

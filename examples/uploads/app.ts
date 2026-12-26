@@ -9,6 +9,7 @@
  * with `uploadParts(c, limits)`. What the client says about a file, its name and its type, is
  * a claim: the name is only ever shown, and the type is read from the content.
  */
+
 import { randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, open, rename, rm } from 'node:fs/promises'
@@ -28,6 +29,7 @@ import {
   NotFoundException,
   Post,
 } from 'hinojs'
+import { auth, callerKey, SignedIn } from 'hinojs/auth'
 import { ApiBody } from 'hinojs/openapi'
 import { uploadParts } from 'hinojs/upload'
 import type { Context } from 'hono'
@@ -54,14 +56,34 @@ export interface StoredFile {
   type: string
 }
 
+// In place of a real sign-in, which the examples auth-jwt and better-auth have: a token names
+// the user. Every record below has an owner, and is looked up together with the caller.
+const tokens = new Map([
+  ['token-of-ada', 'ada'],
+  ['token-of-bob', 'bob'],
+])
+export const Caller = callerKey<string>()
+const signIn = () =>
+  auth<string>({
+    authenticator: () => ({
+      challenge: 'Bearer',
+      authenticate: (c) => tokens.get(c.req.header('authorization')?.replace(/^Bearer /, '') ?? ''),
+    }),
+  })
+
 @Injectable()
 export class FileStore {
   readonly #folder = inject(UploadFolder)
   /** Stands for a table of the database. */
-  readonly #files = new Map<string, StoredFile>()
+  readonly #files = new Map<string, StoredFile & { owner: string }>()
 
   /** Writes the content, and keeps it only when all of it has come and it is what is allowed. */
-  async save(name: string, content: ReadableStream<Uint8Array>, allowed: string[]): Promise<StoredFile> {
+  async save(
+    owner: string,
+    name: string,
+    content: ReadableStream<Uint8Array>,
+    allowed: string[],
+  ): Promise<StoredFile> {
     const id = randomUUID()
     const part = join(this.#folder, `${id}.part`)
     await mkdir(this.#folder, { recursive: true })
@@ -74,7 +96,7 @@ export class FileStore {
       }
       await rename(part, join(this.#folder, id))
       const file = { id, name, type }
-      this.#files.set(id, file)
+      this.#files.set(id, { ...file, owner })
       return file
     } catch (error) {
       await rm(part, { force: true })
@@ -92,9 +114,10 @@ export class FileStore {
     }
   }
 
-  find(id: string): StoredFile {
+  /** A file of somebody else is not found. */
+  find(id: string, owner: string): StoredFile {
     const file = this.#files.get(id)
-    if (!file) throw new NotFoundException('No such file')
+    if (file?.owner !== owner) throw new NotFoundException('No such file')
     return file
   }
 
@@ -123,9 +146,12 @@ export class FileController {
   // A small file, held in memory: a field of the body like any other.
   @Post('pictures', picture)
   @BodyLimit(3 * MiB) // the whole form, so a little more than the file. The default is 1 MiB
-  async addPicture({ body }: Input<typeof picture>) {
+  async addPicture({ body }: Input<typeof picture>, c: Context) {
     const { picture: file, title } = body
-    return { title, ...(await this.#files.save(file.name, file.stream(), ['image/png', 'image/jpeg'])) }
+    return {
+      title,
+      ...(await this.#files.save(Caller.get(c), file.name, file.stream(), ['image/png', 'image/jpeg'])),
+    }
   }
 
   // A large file, written to disk as it arrives. No `body` schema: that would read it first.
@@ -136,7 +162,7 @@ export class FileController {
     for await (const part of uploadParts(c, { maxFileSize: 2000 * MiB, maxFiles: 1 })) {
       if (part.kind === 'file' && part.name === 'video') {
         // `return await`: leaving the loop closes the request, so the file has to be done by then.
-        return await this.#files.save(part.filename ?? 'video', part.stream, ['video/mp4'])
+        return await this.#files.save(Caller.get(c), part.filename ?? 'video', part.stream, ['video/mp4'])
       }
     }
     throw new BadRequestException('The form has no file in the field "video"')
@@ -144,7 +170,7 @@ export class FileController {
 
   @Get('files/:id', byId)
   download({ params }: Input<typeof byId>, c: Context) {
-    const file = this.#files.find(params.id)
+    const file = this.#files.find(params.id, Caller.get(c))
     return c.body(this.#files.content(file), 200, {
       // The type that the app found, and the browser is told not to look for another.
       'content-type': file.type,
@@ -159,4 +185,7 @@ export const options = (folder: string) =>
   ({
     controllers: [FileController],
     providers: [{ provide: UploadFolder, useValue: folder }],
+    plugins: [signIn()],
+    guards: [SignedIn],
+    requireGuards: true,
   }) satisfies AppOptions

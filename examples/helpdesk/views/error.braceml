@@ -1,0 +1,15 @@
+// The page for every other error. One of a form also has `errors`.
+Layout title={title} {
+  h1 '{status} {title}'
+  if detail {
+    p '{detail}'
+  }
+  if errors {
+    ul {
+      each errors as issue {
+        li '{issue.path}: {issue.message}'
+      }
+    }
+  }
+  p > a href=/ '{t("back")}'
+}

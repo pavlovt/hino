@@ -1,0 +1,5 @@
+Layout title={t("token.new")} {
+  p '{t("token.once", { days })}'
+  pre '{token}'
+  p > a href=/ '{t("back")}'
+}

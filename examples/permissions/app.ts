@@ -50,8 +50,11 @@ export const { Permission, Access, decide } = definePermissions<Can>()
 export const permits = (user: User) =>
   decide((need) => {
     if (user.role === 'admin') return true
-    if (need.resource !== 'order' || need.action === 'refund') return false
-    return need.subject === undefined || need.subject.owner === user.id
+    // What a user may do, by name. All else is refused, also an action that is added next year.
+    if (need.resource === 'order' && (need.action === 'read' || need.action === 'update')) {
+      return need.subject === undefined || need.subject.owner === user.id
+    }
+    return false
   })
 
 @Injectable()

@@ -91,7 +91,9 @@ of its place or gone without a word:
 - a subclass with guards or `@Roles()` of its own, and a method that the base made `@Public()`. Say it
   again when it is to be open: `@Public() override health() { return super.health() }`.
 
-`@Public()` on a base **class** does not open a subclass, which says it itself.
+`@Public()` on a base **class** does not open a subclass, which says it itself. Nor does it on a base
+method that the subclass replaces with a route of its own: `@Get('internal') override status()` has the
+guards of the app, and is open only with a `@Public()` there.
 
 **A guard is for a route.** It runs for a request, and not when code calls the method. So `@UseGuards()`,
 `@Permission()`, `@Roles()`, `@Public()`, `@Use()`, `@BodyLimit()`, `@RateLimit()` and `@Idempotent()` stop the
@@ -107,7 +109,9 @@ is a warning in the log.
 [`webhookSignature()`](webhooks.md), which proves who sent the request and is not about who is
 logged in: it runs on a public route too. A guard declared where the `@Public()` is, or below
 it, would never run, so the app does not start: a guard of a route with `@Public()`, or of a
-controller that is `@Public()`. The same holds for a mounted router with `public: true`.
+controller that is `@Public()`. The same holds for a mounted router with `public: true`, and for
+`@Roles()` in those places. `@Public()` on one method of a controller with `@Roles()` or guards is fine:
+that is how one route of it is opened.
 
 ```ts
 @Public()

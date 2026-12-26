@@ -16,6 +16,7 @@ import {
   Public,
   Redirect,
   UseGuards,
+  Version,
 } from '../../src/index.js'
 import {
   ApiExcludeController,
@@ -312,5 +313,52 @@ describe('openapi', () => {
     })
     expect((await secured.request('/internal/api.json')).status).toBe(401)
     expect((await secured.request('/docs')).status).toBe(404)
+  })
+
+  test('with `apiVersion`, a request cannot ask for the document of another version', async () => {
+    @Controller('/things')
+    class ThingController {
+      @Version('1')
+      @Get('/')
+      one() {}
+      @Version('2')
+      @Get('/unreleased')
+      two() {}
+    }
+    const paths = async (apiVersion: string | undefined, search: string) => {
+      const app = await createApp({
+        controllers: [ThingController],
+        versioning: { type: 'header', header: 'x-api-version' },
+        plugins: [openapi({ ...options, ...(apiVersion ? { apiVersion } : {}) })],
+        logger: false,
+      })
+      return Object.keys(((await (await app.request(`/openapi.json${search}`)).json()) as any).paths)
+    }
+    expect(await paths('1', '?version=2')).toEqual(['/things'])
+    expect(await paths('1', '')).toEqual(['/things'])
+    expect(await paths(undefined, '?version=2')).toEqual(['/things/unreleased'])
+  })
+
+  test('the page loads one fixed version that the browser checks, or what the app serves', async () => {
+    const page = async (extra: object) => {
+      const app = await createApp({
+        controllers: [UserController],
+        plugins: [openapi({ ...options, ui: 'docs', ...extra })],
+        logger: false,
+      })
+      return (await app.request('/docs')).text()
+    }
+    const loaded = (html: string) => html.match(/<(?:script src|link)[^>]*>/g)!
+    const usual = loaded(await page({}))
+    expect(usual).toHaveLength(2)
+    for (const tag of usual) {
+      expect(tag).toMatch(
+        /swagger-ui-dist@\d+\.\d+\.\d+\/swagger-ui[^"]*" integrity="sha384-[^"]{64}" crossorigin/,
+      )
+    }
+    const own = loaded(await page({ uiAssets: '/swagger/' }))
+    expect(own.join()).toContain('href="/swagger/swagger-ui.css"')
+    expect(own.join()).toContain('src="/swagger/swagger-ui-bundle.js"')
+    expect(own.join()).not.toMatch(/integrity|https:/)
   })
 })

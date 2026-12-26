@@ -64,6 +64,39 @@ applies to the tool, and nothing is written twice:
 - its **errors** are the same [problem documents](errors.md),
 - its [**rate limit**](rate-limiting.md) counts the call, for the client that sent it.
 
+### The call reaches that route or none
+
+The arguments are a part of the path, and the path may be that of something else. The caller then
+gets a `404`, and the log one warning for each tool and path. The version of the route is its own
+too, whatever version header the caller sends.
+
+- **Another route of a controller** never runs: `{ id: 'export' }` for `/users/:id` when there is a
+  route `/users/export`. Nor does it when middleware sends another request to the app, as
+  `methodOverride()` does.
+- **A plain Hono handler** that takes only `c`, also in a [mounted router](controllers.md), does
+  not run.
+- **A function that takes `next`** may be middleware or answer by itself, and Hono does not tell
+  which. So it runs, and when it answers with a status below 400 in the place of the route, the
+  caller does not get that answer. **What it did before it answered stays done.** This is so for a
+  router or `mount(other.fetch)` behind a wildcard such as `/users/*`: do not put a tool's route
+  under one that changes something.
+- **Middleware whose fixed path an argument names** runs for a `GET` only. With
+  `use('/api/*', cors())`, a tool for `POST /:slug` refuses the slug `api`. Middleware with a
+  narrower pattern, `/users/:id{[0-9]+}` or `/:lang{en|de}/*`, runs for every method.
+- **A response cache in front of the route**, in the app's `middleware`, answers without the route,
+  and its guards, so its answer is refused as well. Put it on the route: `@Use(cache(...))`.
+- **Middleware that asks the app for something else** before it calls `next()` gets a `404` there
+  during a call, from a route or a plain handler. Another app in the process may be asked, and a
+  handler, a guard and `@Use()` middleware of the route may ask for anything. A mounted router that
+  middleware calls by itself, `router.fetch(...)`, is not the app: what it does is not prevented.
+- **A call that was answered without its route**, by a timeout in front of it for example, is over.
+  What middleware does for it later reaches nothing at the path of the call, also not the route.
+- **What middleware refuses** with a status of 400 and above is the result of the call.
+
+A call to a `POST` without a body schema says `Content-Type: application/json` all the same.
+Without it Hono's `csrf()` would take the call for a browser's form and refuse it; a real form of
+another site stays refused.
+
 Nothing is a tool by default. A route without `@Tool()` is not listed and cannot be
 called.
 
@@ -157,8 +190,10 @@ import { mcp } from 'hinojs/mcp'
 mcp({ name: 'support-desk', version: '1.0.0', forward: ['authorization', 'x-api-key'] })
 ```
 
-The list of tools itself is open: anyone who reaches the endpoint can read the names and
-schemas. To close the endpoint, put middleware in front of it:
+The list of tools itself is open: anyone who reaches the endpoint can read the names,
+descriptions and schemas of all tools, resources and prompts, also of those whose guards would
+refuse the call. The `guards` of the app are not asked there, and `requireGuards` does not see the
+endpoint, as it is no route of a controller. To close it, put middleware in front of it:
 
 ```ts
 import { mcp } from 'hinojs/mcp'
@@ -242,14 +277,20 @@ with `middleware` if their names are not public. Reading one runs the route's gu
 | `path` | where the endpoint is. Default `/mcp` |
 | `instructions` | told to the model once, when a client connects: what the tools are for |
 | `forward` | request headers passed on to the route. Default `['authorization']` |
-| `middleware` | Hono middleware in front of the endpoint |
-| `allowedOrigins`, `allowedHosts` | the `Origin` and `Host` values the endpoint answers to |
+| `middleware` | Hono middleware in front of the endpoint. It runs after the origin and the size of the body are checked; the size is checked again when it has replaced the body |
+| `allowedOrigins` | the `Origin` values a page may call from, or a function `(origin, c) => boolean`. Default: none |
+| `allowedHosts` | the `Host` values the endpoint answers to, with the port. Default: any |
 | `toJsonSchema` | JSON Schema for a schema library that does not make it itself |
 | `apiVersion` | the version of the API that the tools call, for routes with several |
 | `bodyLimit` | the largest request body the endpoint reads, in bytes. Default 1 MB; `false` for none. The app's own `bodyLimit` does not cover the endpoint, and it does cover the tool call: arguments over the limit of the route, 1 MiB by default, are a `413` for the model |
 
-**An endpoint that a browser can reach**, on localhost too, should have `allowedOrigins`.
-Without it, a page of another site that is open in the same browser can call the endpoint.
+**A browser is refused** with a `403` unless `allowedOrigins` has the origin of its page. Otherwise
+any site that is open in a browser could call the endpoint, on localhost too. Agents and SDKs
+outside a browser send no `Origin` and are not affected; a web page, a browser extension and a
+webview, such as a panel of an editor, do send one. A page also needs CORS: put `cors()` in the
+`middleware` of `createApp`, not of `mcp()`. The origin is checked before the middleware of `mcp()`
+runs, so with `cors()` there a page that `allowedOrigins` does not have sees only a CORS error, and
+not the `403` that says why. An empty list allows none, of origins and of hosts.
 
 ## The same tools without MCP
 

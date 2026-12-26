@@ -1,6 +1,6 @@
 /**
- * Lifecycle: code that runs when the app starts and when it stops, health endpoints, a
- * graceful shutdown, and logs with the request id.
+ * Lifecycle: code that runs at startup and shutdown, health endpoints for liveness and
+ * readiness, a graceful shutdown, and logs with the request id.
  *
  * Guide: docs/lifecycle.md
  *

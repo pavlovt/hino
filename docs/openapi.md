@@ -61,6 +61,8 @@ extension `x-api-version`.
   `createOpenApiDocument(app, { info, apiVersion: '2' })`. It holds the routes of that
   version and the routes without a version. With header versioning the version header is a
   required parameter of each versioned operation.
+- With `apiVersion` in the options of the plugin there is only the document of that version, and
+  `?version=` is not read.
 
 ## Security schemes
 
@@ -128,7 +130,8 @@ A path parameter is always required in OpenAPI, so a route with an optional one,
 
 ## Protecting the document
 
-The document and the page are plain Hono routes, so guards do not apply to them. Put
+The document and the page are plain Hono routes, so guards do not apply to them and
+`requireGuards` does not see them. Put
 middleware in front when they should not be public:
 
 ```ts
@@ -137,7 +140,29 @@ import { basicAuth } from 'hono/basic-auth'
 openapi({ info, ui: 'docs', middleware: [basicAuth({ username, password })] })
 ```
 
-Options: `path` (default `openapi.json`), `ui`, `middleware`, `servers`, `tags`.
+Options: `path` (default `openapi.json`), `ui`, `uiAssets`, `middleware`, `servers`, `tags`,
+`apiVersion`.
+
+The page loads Swagger UI from jsDelivr: one fixed version, with an `integrity` that lets the
+browser run it only unchanged. To serve it yourself, for a network without internet or a strict
+`Content-Security-Policy`, install `swagger-ui-dist` and say where its files are:
+
+```ts
+import { serveStatic } from '@hono/node-server/serve-static'
+
+openapi({ info, ui: 'docs', uiAssets: '/swagger' })
+
+// After createApp:
+app.hono.use(
+  '/swagger/*',
+  serveStatic({
+    root: './node_modules/swagger-ui-dist',
+    rewriteRequestPath: (path) => path.replace('/swagger', ''),
+  }),
+)
+```
+
+The page has a small inline script of its own, which such a policy has to allow.
 
 ## Without the plugin
 

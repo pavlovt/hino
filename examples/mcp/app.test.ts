@@ -86,3 +86,12 @@ test('the same tools without MCP, for a model you call yourself', async () => {
     data: [{ id: 2, subject: 'Invoice is wrong', status: 'closed' }],
   })
 })
+
+test('a ticket is a resource, and a reply is a prompt', async () => {
+  const client = await connect(await createTestApp(options))
+
+  const { contents } = await client.readResource({ uri: 'desk://tickets/1' })
+  expect(contents[0]).toMatchObject({ uri: 'desk://tickets/1' })
+  const prompt = await client.getPrompt({ name: 'reply', arguments: { id: '1' } })
+  expect(prompt.messages[0]?.content).toMatchObject({ type: 'text' })
+})

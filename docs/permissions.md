@@ -18,8 +18,11 @@ export const { Permission, Access, decide } = definePermissions<Can>()
 export const permits = (user: User) =>
   decide((need) => {
     if (user.role === 'admin') return true
-    if (need.resource !== 'order' || need.action === 'refund') return false
-    return need.subject === undefined || need.subject.owner === user.id
+    // What a user may do, by name. All else is refused, also an action that is added next year.
+    if (need.resource === 'order' && (need.action === 'read' || need.action === 'update')) {
+      return need.subject === undefined || need.subject.owner === user.id
+    }
+    return false
   })
 
 // orders.ts
@@ -51,6 +54,10 @@ const app = await createApp({
   ],
 })
 ```
+
+> **Name what is allowed, and end with `false`.** A rule that ends with "or it is their own" allows the
+> owner every action, also a `refund` that you add later. [shop](../examples/shop/access.ts) has a
+> `switch` that does not compile until a new action has its line.
 
 > **The decorator has not checked the record.** It runs before anything is loaded, so it cannot know
 > which order it is. A route with `@Permission('order', 'update')` and nothing in its handler lets every
@@ -178,11 +185,20 @@ const plugin = auth<User>({
 - `need.resource === 'order'` tells the compiler which actions there are and that the subject is an
   `Order`. It may be `undefined`, so the rule has to say what it answers without a record: **`true` when
   the caller may do it to some**, or the decorator refuses those who own one.
-- While a WebSocket or an `@Sse()` stream is open, `await access.of(c)` asks the second function with every
-  call, so a permission that was taken away counts at once: call it again before what matters, and
-  do not keep `may`. For a stream that begins with its first event; one that you send as a `Response`
-  of your own keeps the first answer. The caller is still the one of the upgrade: read
-  what may change from a table, by the caller's id.
+- While a WebSocket or an `@Sse()` stream is open, `await access.of(c)` asks with every call who the caller
+  is now, with the headers that opened it, and then the second function. So a permission or a role that
+  was taken away, a session that has ended, a ban and an expired token count with the next call, as far as your
+  authenticator reads them from where they are kept: claims in a token stay as they were signed until
+  it expires. Call it again before what matters, and do not keep `may`. For a stream that begins with its first event; one that
+  you send as a `Response` of your own keeps the first answer.
+  - Each call costs what a request's does, often a query for the session and one for the rule. For
+    many messages at a time ask once.
+  - `Caller.get(c)` and `inject(Auth).caller(c)` stay the caller who opened it, and so does what a guard
+    has put on the request.
+  - Without a caller `can()` is `false` and `require()` a `401`. It closes nothing: that is
+    [`disconnect()`](websockets.md#signing-out) or your handler.
+  - An authenticator whose credentials count only once, such as a ticket, says so with
+    [`once`](auth.md#your-own-authenticator): then the caller stays the one who opened it.
 
 `permissions` is an option of `auth()`, `jwtAuth()`, [`betterAuthPlugin()`](better-auth.md) and
 [`braceAuthPlugin()`](brace-auth.md). With several kinds of credentials it is one rule for

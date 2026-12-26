@@ -24,7 +24,10 @@ export async function ownAnswer(c: Context, next: () => Promise<void>): Promise<
   // Hono gives a returned `Response` the headers of `c.header()` once there is a `c.res`.
   void own.res
   const hono = Object.getPrototypeOf(c) as object
-  const real = <K extends keyof Context>(name: K): Context[K] => Reflect.get(hono, name, c)
+  // `i18n()` may have a property of its own there, which marks each answer.
+  const before = Object.getOwnPropertyDescriptor(c, 'res')
+  const real = <K extends keyof Context>(name: K): Context[K] =>
+    name === 'res' && before?.get ? before.get.call(c) : Reflect.get(hono, name, c)
   let { finalized } = c
   let early = finalized
   let answer: Response | undefined
@@ -34,7 +37,7 @@ export async function ownAnswer(c: Context, next: () => Promise<void>): Promise<
   const apart = () => running && early && isInside()
 
   const put = (name: string, get: () => unknown, set?: (value: never) => void) =>
-    Object.defineProperty(c, name, { get, ...(set && { set }) })
+    Object.defineProperty(c, name, { configurable: true, get, ...(set && { set }) })
   for (const name of BUILDERS) put(name, () => (apart() ? own[name] : real(name)))
   for (const name of SETTERS) {
     put(name, () => (...args: [never]) => {
@@ -57,7 +60,8 @@ export async function ownAnswer(c: Context, next: () => Promise<void>): Promise<
         own.res = response
         return
       }
-      Reflect.set(hono, 'res', response, c)
+      if (before?.set) before.set.call(c, response)
+      else Reflect.set(hono, 'res', response, c)
       if (isInside()) answer = real('res')
       else early = true
     },

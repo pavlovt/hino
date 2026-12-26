@@ -8,14 +8,14 @@ test('a test runs a job by name instead of waiting for the clock', async () => {
   const scheduler = app.get(Scheduler)
 
   expect(app.get(Sessions).count()).toBe(2)
-  await scheduler.run('Maintenance.purgeExpiredSessions') // ClassName.method
+  await scheduler.run('nightly-report') // ClassName.method
   expect(app.get(Sessions).count()).toBe(1)
 
   await scheduler.run('warm-cache') // the name given in the decorator
   expect(app.get(Rates).warmed).toBe(true)
 
   expect(await (await app.request('/jobs')).json()).toEqual([
-    { name: 'Maintenance.purgeExpiredSessions', kind: 'cron', schedule: '0 3 * * *', runs: 1 },
+    { name: 'nightly-report', kind: 'cron', schedule: '0 3 * * *', runs: 1 },
     { name: 'Maintenance.refreshRates', kind: 'interval', schedule: 30_000, runs: 0 },
     { name: 'warm-cache', kind: 'timeout', schedule: 5_000, runs: 1 },
   ])

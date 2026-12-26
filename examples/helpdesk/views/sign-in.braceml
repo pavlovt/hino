@@ -1,0 +1,18 @@
+// Also the page for a 401, whatever page was asked for.
+Layout title={t("sign-in")} {
+  h1 '{t("sign-in")}'
+  if detail {
+    p class=notice role=alert '{detail}'
+  }
+  form method=post action=/sign-in {
+    label {
+      '{t("email")}'
+      input name=email type=email autocomplete=username required=true
+    }
+    label {
+      '{t("password")}'
+      input name=password type=password autocomplete=current-password required=true
+    }
+    button '{t("sign-in")}'
+  }
+}

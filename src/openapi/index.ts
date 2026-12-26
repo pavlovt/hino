@@ -584,8 +584,37 @@ export interface OpenApiPluginOptions extends OpenApiOptions {
   path?: string
   /** Path of a Swagger UI page, for example `docs`. Needs `@hono/swagger-ui`. Default: no page. */
   ui?: string | false
+  /**
+   * Where the page gets `swagger-ui.css` and `swagger-ui-bundle.js` from: a path or URL without
+   * the names, for example `/swagger`, where the app serves those of the package `swagger-ui-dist`.
+   * Default: one fixed version from jsDelivr, which the browser runs only when it is unchanged.
+   */
+  uiAssets?: string
   /** Hono middleware in front of the document and the page, for example basic auth. */
   middleware?: MiddlewareHandler[]
+}
+
+/** What the page loads when the app does not serve it: the version, and what its files must be. */
+const SWAGGER = {
+  base: 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0',
+  css: 'sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc',
+  js: 'sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+',
+}
+
+/** The body of the page. `@hono/swagger-ui` puts no `integrity` on what it loads. */
+function swaggerPage(document: string, assets: string | undefined): string {
+  const quoted = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+  const base = quoted((assets ?? SWAGGER.base).replace(/\/+$/, ''))
+  const checked = (hash: string) =>
+    assets === undefined ? ` integrity="${hash}" crossorigin="anonymous"` : ''
+  return `<div id="swagger-ui"></div>
+<link rel="stylesheet" href="${base}/swagger-ui.css"${checked(SWAGGER.css)} />
+<script src="${base}/swagger-ui-bundle.js"${checked(SWAGGER.js)}></script>
+<script>
+  window.onload = () => {
+    window.ui = SwaggerUIBundle({ dom_id: '#swagger-ui', url: ${JSON.stringify(document).replace(/</g, '\\u003c')} })
+  }
+</script>`
 }
 
 /**
@@ -622,8 +651,9 @@ export function openapi(options: OpenApiPluginOptions): Plugin {
       const middleware = options.middleware ?? []
       for (const handler of middleware) app.hono.use(documentPath, handler)
       app.hono.get(documentPath, (c) => {
-        // `?version=2`: the document of one API version. An unknown version gets the whole one.
-        const asked = c.req.query('version')
+        // `?version=2`: the document of one API version. An unknown version gets the whole one, and
+        // with `apiVersion` there is only that one: nobody is told of the others.
+        const asked = options.apiVersion === undefined ? c.req.query('version') : undefined
         const apiVersion = asked !== undefined && versions.has(asked) ? asked : undefined
         return c.json(documents.get(apiVersion) ?? build(apiVersion))
       })
@@ -641,7 +671,13 @@ export function openapi(options: OpenApiPluginOptions): Plugin {
           )
         }
         for (const handler of middleware) app.hono.use(uiPath, handler)
-        app.hono.get(uiPath, swaggerUI({ url: documentPath }))
+        app.hono.get(
+          uiPath,
+          swaggerUI({
+            url: documentPath,
+            manuallySwaggerUIHtml: () => swaggerPage(documentPath, options.uiAssets),
+          }),
+        )
       }
     },
   }

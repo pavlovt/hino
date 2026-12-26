@@ -80,7 +80,8 @@ export const options = {
   controllers: [OrderController],
   providers: [ReceiptSender],
   accessLog: true,
-  plugins: [otel(), queues()],
+  // `clientAddress` puts the caller's address on the span: personal data, so it is off by default.
+  plugins: [otel({ clientAddress: true }), queues()],
 } satisfies AppOptions
 
 export const buildApp = () => createApp(options)

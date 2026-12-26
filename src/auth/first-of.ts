@@ -37,6 +37,7 @@ export function firstOf<
   return {
     authenticate: (c) => chosen(c).authenticate(c),
     crossSiteSafe: (c) => chosen(c).crossSiteSafe?.(c) === true,
+    once: (c) => chosen(c).once?.(c) === true,
     ...(challenges.size > 0 ? { challenge: [...challenges].join(', ') } : {}),
   }
 }

@@ -1,6 +1,6 @@
 /**
- * Caching: single products and searches kept for a minute, and dropped by the write that
- * makes them old.
+ * Caching: keep what is costly to load for a minute with getOrSet, in memory or Redis, and
+ * drop it by tag when a write makes it old.
  *
  * Guide: docs/cache.md
  *

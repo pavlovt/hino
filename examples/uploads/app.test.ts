@@ -1,9 +1,13 @@
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { signedInAs } from 'hinojs/auth'
 import { createTestApp } from 'hinojs/testing'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { options } from './app.js'
+
+// The tests are signed in as one user, unless they say otherwise.
+const ada = signedInAs('ada')
 
 let folder: string
 beforeEach(async () => {
@@ -21,7 +25,7 @@ const form = (fields: Record<string, string | File>) => {
 }
 
 test('a picture is kept, and comes back as a download with the type of its content', async () => {
-  const app = await createTestApp(options(folder))
+  const app = await createTestApp({ ...options(folder), overrides: [ada] })
   const picture = new File([png], '../it’s me.png', { type: 'image/png' })
   const created = await app.request('/pictures', form({ title: 'Me', picture }))
   expect(created.status).toBe(201)
@@ -37,7 +41,7 @@ test('a picture is kept, and comes back as a download with the type of its conte
 })
 
 test('a file that only says it is a picture is refused, and nothing of it stays', async () => {
-  const app = await createTestApp(options(folder))
+  const app = await createTestApp({ ...options(folder), overrides: [ada] })
   const page = '<script>alert(1)</script>'
   const honest = new File([page], 'page.html', { type: 'text/html' })
   const refused = await app.request('/pictures', form({ title: 'Me', picture: honest }))
@@ -49,7 +53,7 @@ test('a file that only says it is a picture is refused, and nothing of it stays'
 })
 
 test('a video is streamed to disk, and a cut connection leaves nothing', async () => {
-  const app = await createTestApp(options(folder))
+  const app = await createTestApp({ ...options(folder), overrides: [ada] })
   const video = new File([mp4, new Uint8Array(3 * 1024 * 1024)], 'film.mp4', { type: 'video/mp4' })
   const created = await app.request('/videos', form({ video }))
   expect(await created.json()).toMatchObject({ name: 'film.mp4', type: 'video/mp4' })
@@ -60,4 +64,15 @@ test('a video is streamed to disk, and a cut connection leaves nothing', async (
   const cut = await app.request('/videos', { method: 'POST', headers: whole.headers, body: start })
   expect(cut.status).toBe(400)
   expect((await readdir(folder)).length).toBe(1)
+})
+
+test('a file of somebody else is not found', async () => {
+  const app = await createTestApp(options(folder))
+  const picture = new File([png], 'me.png', { type: 'image/png' })
+  const as = (name: string) => ({ authorization: `Bearer token-of-${name}` })
+  const created = await app.request('/pictures', { ...form({ title: 'Me', picture }), headers: as('ada') })
+  const { id } = (await created.json()) as { id: string }
+
+  expect((await app.request(`/files/${id}`, { headers: as('bob') })).status).toBe(404)
+  expect((await app.request(`/files/${id}`, { headers: as('ada') })).status).toBe(200)
 })

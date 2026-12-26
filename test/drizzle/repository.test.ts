@@ -682,6 +682,26 @@ describe('databaseErrors and the page schemas, in an app', () => {
       return this.users.db.execute(sql`select * from no_such_table`)
     }
 
+    @Get('named/:name')
+    named({ params }: { params: { name: string } }) {
+      return this.users.findMany({ where: { name: params.name } })
+    }
+
+    @Get('sum')
+    sum() {
+      return this.users.db.execute(sql`select 2147483647 + id from users`)
+    }
+
+    @Get('cast')
+    cast() {
+      return this.users.db.execute(sql`select name::int from users`)
+    }
+
+    @Get('no-name')
+    noName() {
+      return this.users.insert({ email: 'd@example.com', name: null as never, passwordHash: 'x' })
+    }
+
     @Get(':id', byId)
     get({ params }: Input<typeof byId>) {
       return this.users.getById(params.id)
@@ -741,6 +761,37 @@ describe('databaseErrors and the page schemas, in an app', () => {
     )
     // Any other error of the database stays a 500 without detail.
     expect(await json(app, '/users/broken')).toMatchObject({ status: 500 })
+    await app.close()
+  })
+
+  test('a parameter that cannot be read is a 400 and a warning, and a mistake in the SQL stays a 500', async () => {
+    const warnings: unknown[] = []
+    const failures: unknown[] = []
+    const app = await build({
+      controllers: [UserController],
+      mapError: databaseErrors(),
+      logger: {
+        debug() {},
+        info() {},
+        warn: (...line: unknown[]) => void warnings.push(line),
+        error: (...line: unknown[]) => void failures.push(line),
+      },
+    })
+    await app.get(UserService).insert({ email: 'a@example.com', name: 'a', passwordHash: 'x' })
+
+    for (const path of ['/users/99999999999', '/users/named/a%00b']) {
+      const { status, body } = await json(app, path)
+      expect([path, status]).toEqual([path, 400])
+      expect(JSON.stringify(body)).not.toMatch(/99999999999|integer|UTF8|select/)
+    }
+    expect(warnings).toHaveLength(2)
+    expect(failures).toHaveLength(0)
+
+    for (const path of ['/users/sum', '/users/cast', '/users/no-name']) {
+      expect([path, (await json(app, path)).status]).toEqual([path, 500])
+    }
+    expect(warnings).toHaveLength(2)
+    expect(failures).toHaveLength(3)
     await app.close()
   })
 

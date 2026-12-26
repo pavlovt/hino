@@ -1,5 +1,5 @@
 import type { Context } from 'hono'
-import { forLog } from './error-for-log.js'
+import { cleaned } from './error-for-log.js'
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 export type LogFields = Record<string, unknown>
@@ -126,6 +126,7 @@ function plain(root: LogFields, isSecret: IsSecret): unknown {
   let left = MOST
   let text = MOST_TEXT
   const above = new Set<object>()
+  const known = new WeakSet<object>()
 
   const cut = (value: string): string => {
     const length = Math.min(value.length, LONGEST)
@@ -148,10 +149,10 @@ function plain(root: LogFields, isSecret: IsSecret): unknown {
     return target
   }
 
-  const inside = (value: object, depth: number, inError: boolean): unknown => {
+  const inside = (value: object, depth: number): unknown => {
     if (value instanceof Error) {
       // Its own fields too: the `code` and `constraint` of a database error say what happened.
-      const clean: unknown = inError ? value : forLog(value)
+      const clean: unknown = known.has(value) ? value : cleaned(value, known)
       // One that cannot be read comes back as a text.
       if (!(clean instanceof Error)) return write(clean, '', depth)
       const error = clean
@@ -160,15 +161,16 @@ function plain(root: LogFields, isSecret: IsSecret): unknown {
       target.name = error.name
       target.message = cut(String(error.message))
       target.stack = cut(String(error.stack ?? ''))
-      if (error.cause !== undefined) target.cause = write(error.cause, 'cause', depth, true)
+      const { cause } = error
+      if (cause !== undefined) target.cause = write(cause, 'cause', depth)
       const { errors } = error as { errors?: unknown }
-      if (Array.isArray(errors)) target.errors = write(errors, 'errors', depth, true)
+      if (Array.isArray(errors)) target.errors = write(errors, 'errors', depth)
       return target
     }
     if (Array.isArray(value)) {
       // A header as a pair, as `[...headers]` gives them: the first says what the second is.
       if (value.length === 2 && typeof value[0] === 'string') {
-        return [write(value[0], '', depth), write(value[1], value[0], depth, inError)]
+        return [write(value[0], '', depth), write(value[1], value[0], depth)]
       }
       const items: unknown[] = []
       for (const item of value) {
@@ -176,14 +178,14 @@ function plain(root: LogFields, isSecret: IsSecret): unknown {
           items.push('[Too much]')
           break
         }
-        items.push(write(item, '', depth, inError))
+        items.push(write(item, '', depth))
       }
       return items
     }
     return fields(value, depth)
   }
 
-  const write = (given: unknown, key: string, depth: number, inError = false): unknown => {
+  const write = (given: unknown, key: string, depth: number): unknown => {
     left--
     let value = given
     const isNumber = typeof value === 'number' || typeof value === 'bigint'
@@ -208,7 +210,7 @@ function plain(root: LogFields, isSecret: IsSecret): unknown {
     if (depth >= DEEPEST) return '[Too deep]'
     above.add(value as object)
     try {
-      return inside(value as object, depth + 1, inError)
+      return inside(value as object, depth + 1)
     } finally {
       above.delete(value as object)
     }

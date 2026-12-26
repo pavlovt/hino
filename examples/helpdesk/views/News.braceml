@@ -1,0 +1,2 @@
+// Shown by live.js. A link, and no reload by itself: somebody may be writing an answer.
+p class=notice data-news=true hidden=true > a href='{path}' '{t("news")}'

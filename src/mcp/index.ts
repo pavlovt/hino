@@ -10,8 +10,8 @@ import {
   McpError,
 } from '@modelcontextprotocol/sdk/types.js'
 import type { Context, MiddlewareHandler } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import type { App, Plugin } from '../app.js'
+import { bodyLimited, checkBodyLimit } from '../http/body-limit.js'
 import type { MethodDecorator } from '../http/decorators.js'
 import type { RouteInfo } from '../http/router.js'
 import { createMetaKey, type MemberContext, setMemberMeta } from '../metadata.js'
@@ -169,13 +169,17 @@ export interface McpOptions extends ToolsOptions {
    */
   forward?: string[]
   /**
-   * The `Origin` values a browser may call the endpoint from. Give it for an endpoint that
-   * browsers can reach, on localhost too: it stops another site's page from calling it.
+   * The `Origin` values a browser may call the endpoint from, or a function that returns `true`
+   * for one. Default: none, so that no page can call it, also not one whose name was made to lead
+   * to localhost. A request without an `Origin` passes: it is not from a browser.
    */
-  allowedOrigins?: string[]
-  /** The `Host` values the endpoint answers to. With `allowedOrigins`, for the same protection. */
-  allowedHosts?: string[]
-  /** Hono middleware in front of the endpoint, for example `bearerAuth()`. The tools' own guards run either way. */
+  allowedOrigins?: readonly string[] | ((origin: string, c: Context) => boolean)
+  /** The `Host` values the endpoint answers to, with the port. Default: any. An empty list is none. */
+  allowedHosts?: readonly string[]
+  /**
+   * Hono middleware in front of the endpoint, for example `bearerAuth()`. The tools' own guards
+   * run either way; without it anyone can read the names and schemas of the tools.
+   */
   middleware?: MiddlewareHandler[]
   /**
    * The largest request body, in bytes, that the endpoint reads. The endpoint is not a route
@@ -194,8 +198,13 @@ export interface McpOptions extends ToolsOptions {
  */
 export function mcp(options: McpOptions): Plugin {
   const { path = '/mcp', name, version, instructions, forward = ['authorization'] } = options
-  const protect = options.allowedOrigins !== undefined || options.allowedHosts !== undefined
+  const { allowedOrigins = [], allowedHosts } = options
+  const mayCall =
+    typeof allowedOrigins === 'function'
+      ? allowedOrigins
+      : (origin: string) => allowedOrigins.includes(origin)
   const maxBody = options.bodyLimit ?? 1024 * 1024
+  checkBodyLimit(maxBody, 'mcp({ bodyLimit })')
   return {
     name: 'mcp',
     setup(app) {
@@ -211,24 +220,30 @@ export function mcp(options: McpOptions): Plugin {
         annotations: tool.annotations,
       }))
 
-      for (const handler of options.middleware ?? []) app.hono.use(path, handler)
-      if (maxBody !== false) {
-        app.hono.use(
-          path,
-          bodyLimit({
-            maxSize: maxBody,
-            // In the shape of the endpoint's other errors, which a client of MCP reads.
-            onError: (c) =>
-              c.json(
-                {
-                  jsonrpc: '2.0',
-                  error: { code: -32600, message: 'The request body is too large.' },
-                  id: null,
-                },
-                413,
-              ),
-          }),
+      // Here and not in the SDK, for which an empty list is no check at all.
+      app.hono.use(path, async (c, next) => {
+        const [origin, host] = [c.req.header('origin'), c.req.header('host')]
+        const wrong =
+          allowedHosts && (host === undefined || !allowedHosts.includes(host))
+            ? `Invalid Host header: ${host}`
+            : origin !== undefined && !mayCall(origin, c)
+              ? `Invalid Origin header: ${origin}. A page may call this when \`allowedOrigins\` of mcp() has its origin.`
+              : undefined
+        if (wrong === undefined) return next()
+        return c.json({ jsonrpc: '2.0', error: { code: -32000, message: wrong }, id: null }, 403)
+      })
+      // In the shape of the endpoint's other errors, which a client of MCP reads.
+      const tooLarge = (c: Context) =>
+        c.json(
+          { jsonrpc: '2.0', error: { code: -32600, message: 'The request body is too large.' }, id: null },
+          413,
         )
+      if (maxBody !== false) app.hono.use(path, bodyLimited(maxBody, tooLarge))
+      // After the limit: middleware may read the body. It may unpack it too, so the limit comes again.
+      const { middleware = [] } = options
+      for (const handler of middleware) app.hono.use(path, handler)
+      if (maxBody !== false && middleware.length > 0) {
+        app.hono.use(path, bodyLimited(maxBody, tooLarge, 'again'))
       }
       // The endpoint offers no stream of its own and keeps no session, so only POST is answered.
       app.hono.on(['GET', 'DELETE'], path, (c) =>
@@ -274,17 +289,16 @@ export function mcp(options: McpOptions): Plugin {
         })
         const transport = new WebStandardStreamableHTTPServerTransport({
           enableJsonResponse: true,
-          ...(protect
-            ? {
-                enableDnsRebindingProtection: true,
-                ...(options.allowedOrigins ? { allowedOrigins: options.allowedOrigins } : {}),
-                ...(options.allowedHosts ? { allowedHosts: options.allowedHosts } : {}),
-              }
-            : {}),
+          // The limit above is the one; the SDK has its own, of 4 MB.
+          maxRequestBodySize: Number.MAX_SAFE_INTEGER,
         })
         await server.connect(transport)
         try {
-          return await transport.handleRequest(c.req.raw)
+          const { raw, bodyCache } = c.req
+          // Middleware has read the body through `c.req`, which keeps it: the SDK reads the request.
+          const kept = raw.bodyUsed && Object.keys(bodyCache).length > 0
+          const request = kept ? new Request(raw, { body: await c.req.arrayBuffer() }) : raw
+          return await transport.handleRequest(request)
         } finally {
           await server.close()
         }

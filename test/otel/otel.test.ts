@@ -69,6 +69,69 @@ const step = <T>(name: string, run: () => Promise<T> | T) =>
     }
   })
 
+describe('what a request brings along', () => {
+  const TRACE = '0af7651916cd43dd8448eb211c80319c'
+  const headers = { traceparent: `00-${TRACE}-b7ad6b7169203331-01`, baggage: 'user=evil' }
+
+  @Controller()
+  class Out {
+    /** What a call of another service would send. */
+    @Get('/out') out() {
+      const sent: Record<string, string> = {}
+      propagation.inject(context.active(), sent)
+      return sent
+    }
+  }
+  const sentBy = async (options?: Parameters<typeof otel>[0], around = <T>(run: () => T) => run()) => {
+    propagation.disable()
+    propagation.setGlobalPropagator(
+      new CompositePropagator({ propagators: [new W3CTraceContextPropagator(), new W3CBaggagePropagator()] }),
+    )
+    const app = await createApp({ logger: false, controllers: [Out], plugins: [otel(options)] })
+    const answer = await around(() => app.request('/out', { headers }))
+    return (await answer.json()) as { traceparent: string; baggage?: string }
+  }
+
+  test('its trace and no baggage, unless the app says otherwise', async () => {
+    const usual = await sentBy()
+    expect(usual.traceparent).toContain(TRACE)
+    expect(usual.baggage).toBeUndefined()
+
+    for (const trustCaller of [true, () => true]) {
+      const all = await sentBy({ trustCaller })
+      expect(all.traceparent).toContain(TRACE)
+      expect(all.baggage).toBe('user=evil')
+    }
+    for (const trustCaller of [false, () => false]) {
+      const none = await sentBy({ trustCaller })
+      expect(none.traceparent).toMatch(/^00-/)
+      expect(none.traceparent).not.toContain(TRACE)
+      expect(none.baggage).toBeUndefined()
+    }
+  })
+
+  test('baggage of the process itself stays', async () => {
+    const own = propagation.setBaggage(
+      context.active(),
+      propagation.createBaggage({ app: { value: 'mine' } }),
+    )
+    expect((await sentBy({}, (run) => context.with(own, run))).baggage).toBe('app=mine')
+  })
+
+  test('nor baggage that an instrumentation in front of the app has read', async () => {
+    const span = trace.getTracer('http').startSpan('GET', { kind: SpanKind.SERVER })
+    const outside = propagation.setBaggage(
+      trace.setSpan(context.active(), span),
+      propagation.createBaggage({ user: { value: 'evil' } }),
+    )
+    expect((await sentBy({}, (run) => context.with(outside, run))).baggage).toBeUndefined()
+    expect((await sentBy({ trustCaller: true }, (run) => context.with(outside, run))).baggage).toBe(
+      'user=evil',
+    )
+    span.end()
+  })
+})
+
 describe('requests', () => {
   const byId = { params: z.object({ id: z.string() }) }
 
@@ -865,7 +928,11 @@ test('a job gets the trace of the request and not the baggage that its client se
     }
   }
   const adapter = memoryQueue()
-  const app = await start({ controllers: [Producer], plugins: [queues({ adapter })] })
+  const app = await createApp({
+    logger: false,
+    controllers: [Producer],
+    plugins: [otel({ trustCaller: true }), queues({ adapter })],
+  })
   await app.request('/tasks', { method: 'POST', headers: { baggage: 'user=ada' } })
   await adapter.idle()
   expect(seen).toEqual(['ada', undefined])

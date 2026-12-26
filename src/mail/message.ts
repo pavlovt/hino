@@ -52,7 +52,8 @@ export interface OutgoingMail {
 const CONTROL = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/
 const LOCAL = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/
 const LABEL = /^[\p{L}\p{M}\p{N}]([\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?$/u
-const CONTENT_TYPE = /^[\w.+-]+\/[\w.+-]+$/
+// A `multipart` is no file: a mail program takes it apart.
+const CONTENT_TYPE = /^(?!multipart\/)[\w.+-]+\/[\w.+-]+$/i
 const MESSAGE_ID = /^<[0-9a-f-]{36}@[A-Za-z0-9.-]+>$/
 
 // What is wrong is said without the value: errors end up in logs.

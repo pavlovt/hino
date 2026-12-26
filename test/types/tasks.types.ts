@@ -1,6 +1,7 @@
 // Compile-time checks. This file is type-checked by `pnpm typecheck` and never run.
 import { z } from 'zod'
-import { command } from '../../src/tasks/index.js'
+import type { App } from '../../src/index.js'
+import { type Command, command, consoleCommand, runCommand, runCommands } from '../../src/tasks/index.js'
 
 type Expect<T extends true> = T
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
@@ -75,3 +76,18 @@ command({
   args: z.object({}),
   run: () => {},
 })
+
+// `runCommand()` gives what `run` returns, awaited.
+export async function results(app: App) {
+  const counted = await runCommand(app, command({ run: async () => ({ count: 1 }) }))
+  const typed = await runCommand(app, command({ args: z.object({}), run: () => 'text' }))
+  const commands = { counted: command({ run: () => 1 }), console: consoleCommand }
+  const listed = await runCommand(app, commands.counted)
+  const loose: Command = commands.counted
+  await runCommands({}, commands)
+  type Counted = Expect<Equal<typeof counted, { count: number }>>
+  type Typed = Expect<Equal<typeof typed, string>>
+  type Listed = Expect<Equal<typeof listed, number>>
+  const used: [Counted, Typed, Listed, Command] = [true, true, true, loose]
+  return used
+}

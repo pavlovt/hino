@@ -1,12 +1,13 @@
 /**
- * Locks: a report that is slow to build is built by one caller at a time, over all instances,
- * and an order is paid once by a rule of the data and not by the lock.
+ * Locks: let one caller at a time do a slow piece of work over all instances, tell a held,
+ * lost or unavailable lock apart, and pay an order once by a rule of the data.
  *
  * Guide: docs/locks.md
  *
  * Not like Nest: no `redlock` module and no `acquire()` with a `release()` in a `finally`.
  * `locks.run(name, work)` takes the lock, extends it while the work runs, and gives it back.
  */
+
 import {
   type AppOptions,
   ConflictException,
@@ -15,9 +16,12 @@ import {
   Injectable,
   type Input,
   inject,
+  NotFoundException,
   Post,
 } from 'hinojs'
-import { type LockStore, Locks, locks } from 'hinojs/lock'
+import { auth, callerKey, SignedIn } from 'hinojs/auth'
+import { LockHeldError, LockLostError, type LockStore, Locks, LockUnavailableError, locks } from 'hinojs/lock'
+import type { Context } from 'hono'
 import { z } from 'zod'
 
 @Injectable()
@@ -38,15 +42,50 @@ export class ReportService {
     })
   }
 
+  /**
+   * For a timer that every instance has: what another does is not an error. The errors of a
+   * lock say whether the work ran, which is what decides whether to try again.
+   */
+  async nightly(month: string): Promise<'built' | 'skipped' | 'check'> {
+    try {
+      await this.build(month)
+      return 'built'
+    } catch (error) {
+      // Another has the lock, or the store did not answer: the work did not run.
+      if (error instanceof LockHeldError || error instanceof LockUnavailableError) return 'skipped'
+      // Lost while it ran: it ran, perhaps beside another, so somebody should look.
+      if (error instanceof LockLostError) return 'check'
+      throw error
+    }
+  }
+
   protected async buildPage(_month: string, _page: number) {
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
 }
 
+// In place of a real sign-in, which the examples auth-jwt and better-auth have: a token names
+// the user. Every record below has an owner, and is looked up together with the caller.
+const tokens = new Map([
+  ['token-of-ada', 'ada'],
+  ['token-of-bob', 'bob'],
+])
+export const Caller = callerKey<string>()
+const signIn = () =>
+  auth<string>({
+    authenticator: () => ({
+      challenge: 'Bearer',
+      authenticate: (c) => tokens.get(c.req.header('authorization')?.replace(/^Bearer /, '') ?? ''),
+    }),
+  })
+
 /** Stands for a table: `UPDATE orders SET paid = true WHERE id = $1 AND NOT paid`. */
 @Injectable()
 export class Orders {
   private paid = new Set<string>()
+  private owners = new Map([['7', 'ada']])
+
+  ownedBy = (id: string, user: string) => this.owners.get(id) === user
 
   /** Whether this call is the one that paid it. */
   markPaid(id: string): boolean {
@@ -62,7 +101,8 @@ export class PaymentService {
   private orders = inject(Orders)
 
   /** Waits for its turn. The lock saves work; that an order is paid once, the data says. */
-  pay(orderId: string) {
+  pay(orderId: string, user: string) {
+    if (!this.orders.ownedBy(orderId, user)) throw new NotFoundException('No such order')
     return this.locks.run(
       `order:${orderId}`,
       () => {
@@ -91,8 +131,8 @@ export class OrderController {
   private payments = inject(PaymentService)
 
   @Post(':id/payment')
-  pay({ params }: Input) {
-    return this.payments.pay(params.id!)
+  pay({ params }: Input, c: Context) {
+    return this.payments.pay(params.id!, Caller.get(c))
   }
 }
 
@@ -100,7 +140,9 @@ export class OrderController {
 export const options = (store?: LockStore) =>
   ({
     controllers: [ReportController, OrderController],
-    plugins: [locks(store ? { store } : {})],
+    plugins: [signIn(), locks(store ? { store } : {})],
+    guards: [SignedIn],
+    requireGuards: true,
   }) satisfies AppOptions
 
 export const buildApp = (store?: LockStore) => createApp(options(store))

@@ -1,12 +1,17 @@
-import { memoryQueue, queues } from 'hinojs/queue'
+import { events } from 'hinojs/events'
+import { memoryQueue, QueuePayloadError, Queues, queues } from 'hinojs/queue'
+import { rateLimit } from 'hinojs/rate-limit'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
-import { options, Smtp } from './app.js'
+import { Alerts, Emails, options, Smtp } from './app.js'
 
 // A test keeps the adapter, so that it can wait until every job has run.
 async function build() {
   const adapter = memoryQueue()
-  const app = await createTestApp({ ...options, plugins: [queues({ adapter })] })
+  const app = await createTestApp({
+    ...options,
+    plugins: [events(), queues({ adapter }), rateLimit({ limit: 100, window: 60_000 })],
+  })
   return { app, adapter, smtp: app.get(Smtp) }
 }
 
@@ -40,4 +45,22 @@ test('a failed attempt is tried again, and an unrecoverable job is not', async (
     { to: 'eve@blocked.example', template: 'invite' },
   ])
   await app.close()
+})
+
+test('a job that cannot succeed is reported, and a bad payload is not added', async () => {
+  const { app, adapter } = await build()
+  await app.request('/invites', invite('ada@blocked.example'))
+  await adapter.idle()
+  expect(app.get(Alerts).failed).toEqual([expect.stringContaining('emails job')])
+
+  // The producer is told: that is where the bug is.
+  const added = app.get(Queues).add(Emails, { to: 'not an address', template: 'invite' })
+  await expect(added).rejects.toThrow(QueuePayloadError)
+})
+
+test('one address cannot make the app send mail without end', async () => {
+  const { app } = await build()
+  const statuses = []
+  for (let i = 0; i < 6; i++) statuses.push((await app.request('/invites', invite('ada@example.com'))).status)
+  expect(statuses).toEqual([202, 202, 202, 202, 202, 429])
 })

@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import type { Context } from 'hono'
 import { forLog } from '../error-for-log.js'
-import { keepAddress } from '../http/client-address.js'
+import { putRequest } from '../http/body-limit.js'
 import {
   BadRequestException,
   ConflictException,
@@ -9,6 +9,7 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '../http/exceptions.js'
+import { localizerFor } from '../http/localize.js'
 import { alreadyLogged } from '../http/logged.js'
 import { ownAnswer } from '../http/own-answer.js'
 import { setRequestSignal } from '../http/request-scope.js'
@@ -118,8 +119,7 @@ async function bodyOf(c: Context): Promise<Uint8Array<ArrayBuffer>> {
   if (!raw.body) return new Uint8Array()
   const body = await raw.arrayBuffer()
   const request = new Request(raw, { body })
-  keepAddress(c, request)
-  c.req.raw = request
+  putRequest(c, request)
   return new Uint8Array(body)
 }
 
@@ -233,7 +233,9 @@ async function keptOf(c: Context, res: Response, before: Headers): Promise<Kept>
   const body = await takeBody(c, res)
   if (!body) return { status, headers: {}, body: null }
   const headers: Record<string, string> = {}
-  for (const [name, value] of res.headers) {
+  const all = new Headers(res.headers)
+  localizerFor(c)?.mark?.(all)
+  for (const [name, value] of all) {
     if (NOT_KEPT.has(name) || before.get(name) === value) continue
     // Built in a callback that has lost the async context, it began with the headers of the early
     // answer. Of those this one would make the body unreadable.

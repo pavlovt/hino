@@ -1,6 +1,6 @@
 {
   "name": "hinojs",
-  "version": "0.41.0",
+  "version": "0.42.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -191,7 +191,8 @@
     "test:e2e": "tsx test/e2e/smoke.ts",
     "bench": "tsx bench/run.ts",
     "example": "tsx examples/basic-api/main.ts",
-    "website": "node scripts/website.mjs"
+    "website": "node scripts/website.mjs",
+    "eval": "tsx eval/src/main.ts"
   },
   "peerDependencies": {
     "@braceml/html": ">=0.8.0",
@@ -213,6 +214,7 @@
     "zod": ">=4.0.0"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "@better-auth/drizzle-adapter": "1.7.31",
     "@biomejs/biome": "^2.6.11",
     "@braceml/html": "^0.8.1",
@@ -236,6 +238,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "aws4fetch": "^1.0.20",
     "better-auth": "1.7.31",
+    "brace-auth": "0.6.0",
     "bullmq": "^6.9.0",
     "croner": "^11.2.0",
     "drizzle-kit": "1.0.0-rc.6",

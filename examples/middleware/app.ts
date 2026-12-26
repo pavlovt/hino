@@ -1,6 +1,6 @@
 /**
- * Middleware: Hono's own for CORS, security headers, request ids and ETags, and a class of
- * your own where middleware needs a service.
+ * Middleware: CORS, security headers, request ids and ETags from Hono, a middleware class that
+ * uses a service, and secrets kept out of the log.
  *
  * Guide: docs/middleware.md
  *
@@ -12,12 +12,14 @@
 import {
   type AppOptions,
   BodyLimit,
+  ConsoleLogger,
   Controller,
   createApp,
   Get,
   Injectable,
   type Input,
   inject,
+  Logger,
   type Middleware,
   Post,
   Use,
@@ -37,10 +39,13 @@ export class AuditLog {
 @Injectable()
 export class Audit implements Middleware {
   private log = inject(AuditLog)
+  private logger = inject(Logger)
 
   async use(c: Context, next: Next) {
     await next()
     this.log.lines.push(`${c.req.method} ${c.req.path} ${c.res.status} ${c.get('requestId')}`)
+    // Fields with a name that says secret are written as `[redacted]`, at any depth.
+    this.logger.info('upload', { from: c.req.header('x-user-email'), status: c.res.status })
   }
 }
 
@@ -63,6 +68,8 @@ export class UploadController {
 
 export const options = {
   controllers: [UploadController],
+  // A list of names of your own takes the place of the default one, so it names secrets too.
+  logger: new ConsoleLogger({ redact: /password|secret|token|authorization|cookie|from|email/i }),
   // Every request the app answers, also a 404. CORS belongs here and not on a controller:
   // the browser's preflight is an OPTIONS request, which matches no controller route.
   middleware: [requestId(), secureHeaders(), cors({ origin: 'https://app.example.com' })],

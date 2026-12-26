@@ -97,6 +97,24 @@ reaches Hino. Hino then starts none: it gives that span the route's name and `ht
 leaves its end, its status and the metric to the instrumentation. You do not need it for the
 requests that Hino answers. It also records the path and the query string, which Hino does not.
 
+### What a request brings along
+
+`traceparent` and `baggage` are headers, and anyone can send them. `trustCaller` says what is taken:
+
+| `otel({ trustCaller })` | the trace and whether it is recorded | `baggage` |
+|---|---|---|
+| not given | taken | dropped |
+| `true` | taken | taken, and sent on to every service the app calls |
+| `false` | a trace of its own; your sampler decides | dropped |
+
+The default keeps one trace over your services and the gateway in front of them. An app that
+clients reach directly should have `false`: they could otherwise have every request recorded, or
+none of theirs, and choose the `trace_id` in your log. A function decides for each request:
+`trustCaller: (c) => c.req.header('x-gateway-key') === key`. Where
+`@opentelemetry/instrumentation-http` starts the span, it has taken the trace before the app is
+asked, so only the baggage is decided here. Baggage that the app sets itself while it answers is
+kept.
+
 ### A span of your own
 
 ```ts

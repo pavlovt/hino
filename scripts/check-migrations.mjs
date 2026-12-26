@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const kit = join(root, 'node_modules/drizzle-kit/bin.js')
 
-// The schema of examples/outbox imports `hinojs/outbox`, and Drizzle Kit looks for the package as it
+// The schemas of examples/outbox and examples/shop import `hinojs/outbox`, and Drizzle Kit looks for the package as it
 // is installed: here that is `dist`, which must be the source of now.
 const tsc = join(root, 'node_modules/typescript/bin/tsc')
 const built = spawnSync(process.execPath, [tsc, '-p', join(root, 'tsconfig.build.json')], { cwd: root, encoding: 'utf8' })
@@ -20,7 +20,8 @@ if (built.status !== 0) {
   process.exit(1)
 }
 
-for (const name of ['examples/drizzle', 'examples/repository', 'examples/outbox', 'examples/better-auth']) {
+const examples = ['drizzle', 'repository', 'outbox', 'better-auth', 'shop', 'helpdesk'].map((name) => `examples/${name}`)
+for (const name of examples) {
   const example = join(root, name)
   const run = (...args) => {
     const result = spawnSync(process.execPath, [kit, ...args], { cwd: example, encoding: 'utf8' })

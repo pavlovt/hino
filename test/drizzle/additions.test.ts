@@ -410,9 +410,9 @@ describe('writes by filter', () => {
       { OR: [{ id: 1 }, { text: {} }] },
       { author: { email: {} } },
     ]) {
-      expect((await thrown(() => loose.deleteMany(where))).message).toMatch(/an empty object in it/)
+      expect((await thrown(() => loose.deleteMany(where))).message).toMatch(/is an empty object/)
       expect((await thrown(() => loose.updateMany(where, { text: 'x' }))).message).toMatch(
-        /an empty object in it/,
+        /is an empty object/,
       )
     }
     expect(await notes.count()).toBe(3)

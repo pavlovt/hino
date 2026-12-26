@@ -2,6 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from 'hono'
+import { csrf } from 'hono/csrf'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import {
@@ -287,6 +288,83 @@ describe('mcp()', () => {
     expect([get.status, get.headers.get('allow')]).toEqual([405, 'POST'])
   })
 
+  describe('who may call the endpoint', () => {
+    const list = (headers: Record<string, string> = {}, extra = {}) =>
+      new Request('http://localhost/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          ...headers,
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', ...extra }),
+      })
+    const statuses = async (
+      options: Partial<Parameters<typeof mcp>[0]>,
+      headers: Record<string, string>[],
+    ) => {
+      const app = await makeApp({}, options)
+      return Promise.all(headers.map(async (one) => (await app.fetch(list(one))).status))
+    }
+    const page = { origin: 'https://evil.example', host: 'localhost' }
+
+    test('no page by default or with an empty list, and whoever is no browser', async () => {
+      expect(await statuses({}, [page, { origin: 'null' }, {}])).toEqual([403, 403, 200])
+      expect(await statuses({ allowedOrigins: [] }, [page, {}])).toEqual([403, 200])
+      expect(await statuses({ allowedOrigins: () => true }, [page])).toEqual([200])
+    })
+
+    test('no host with an empty list', async () => {
+      expect(await statuses({ allowedHosts: [] }, [{ host: 'a.example' }, {}])).toEqual([403, 403])
+      expect(await statuses({ allowedHosts: ['a.example'] }, [{ host: 'a.example' }, { host: 'b' }])).toEqual(
+        [200, 403],
+      )
+    })
+
+    test('the limit holds for what middleware unpacks', async () => {
+      const unpack = async (c: Context, next: () => Promise<void>) => {
+        const body = c.req.raw.body!.pipeThrough(new DecompressionStream('gzip'))
+        c.req.raw = new Request(c.req.raw, { body, duplex: 'half' } as RequestInit)
+        await next()
+      }
+      const app = await makeApp({}, { middleware: [unpack], bodyLimit: 10_000 })
+      const packed = async (size: number) => {
+        const request = list({}, { params: { text: 'x'.repeat(size) } })
+        const body = await new Response(
+          request.body!.pipeThrough(new CompressionStream('gzip')),
+        ).arrayBuffer()
+        const headers = { ...Object.fromEntries(request.headers), 'content-length': String(body.byteLength) }
+        return (await app.fetch(new Request(request.url, { method: 'POST', headers, body }))).status
+      }
+      expect(await packed(100)).toBe(200)
+      expect(await packed(1_000_000)).toBe(413)
+    })
+
+    test('the limit is the one of the option, and holds before the middleware', async () => {
+      let ran = 0
+      let read = 0
+      const middleware = [
+        async (c: Context, next: () => Promise<void>) => {
+          ran++
+          read = (await c.req.text()).length
+          await next()
+        },
+      ]
+      const large = { params: { text: 'x'.repeat(5 * 1024 * 1024) } }
+      const small = await makeApp({}, { middleware })
+      const length = String(5 * 1024 * 1024 + 100)
+      expect((await small.fetch(list({ 'content-length': length }, large))).status).toBe(413)
+      expect(ran).toBe(0)
+      // Without a length it is counted while it is read, so the middleware runs and gets no more of it.
+      expect((await small.fetch(list({}, large))).status).toBe(413)
+      expect([ran, read]).toEqual([1, 0])
+      for (const bodyLimit of [false, 6 * 1024 * 1024] as const) {
+        const app = await makeApp({}, { middleware, bodyLimit })
+        expect((await app.fetch(list({}, large))).status).toBe(200)
+      }
+    })
+  })
+
   test('middleware in front of the endpoint', async () => {
     const app = await makeApp(
       {},
@@ -304,6 +382,12 @@ describe('mcp()', () => {
     expect((await client.listTools()).tools).toHaveLength(5)
     await client.close()
   })
+})
+
+test('a limit that is not a number stops the boot instead of being no limit', () => {
+  const plugin = (bodyLimit: number) => mcp({ name: 'x', version: '1', bodyLimit })
+  expect(() => plugin(Number.NaN)).toThrow('mcp({ bodyLimit })')
+  expect(() => plugin(-1)).toThrow('mcp({ bodyLimit })')
 })
 
 describe('tools()', () => {
@@ -328,6 +412,60 @@ describe('tools()', () => {
       isError: false,
       data: undefined,
     })
+  })
+
+  test('a call without a body passes csrf(), and a form of another site does not', async () => {
+    const seen: (string | undefined)[] = []
+
+    @Controller('jobs')
+    class JobController {
+      @Tool({ name: 'close_job', description: 'Closes a job' })
+      @Post(':id/close', { params: z.object({ id: z.coerce.number() }) })
+      closeJob({ params }: { params: { id: number } }, c: Context) {
+        seen.push(c.req.header('content-type'))
+        return { closed: params.id }
+      }
+
+      @Tool({ name: 'remove_job', description: 'Removes a job' })
+      @Delete(':id')
+      removeJob() {}
+    }
+    const app = await createApp({
+      controllers: [JobController],
+      plugins: [mcp({ name: 'jobs', version: '1.0.0' })],
+      middleware: [csrf()],
+      logger: false,
+    })
+    const named = (name: string) => tools(app).find((tool) => tool.name === name)!
+    expect(await named('close_job').execute({ id: 1 })).toEqual({
+      status: 201,
+      isError: false,
+      data: { closed: 1 },
+    })
+    expect(seen).toEqual(['application/json'])
+    expect(await named('remove_job').execute({ id: 1 })).toMatchObject({ isError: false })
+
+    const client = await connect(app)
+    expect(await client.callTool({ name: 'close_job', arguments: { id: 2 } })).toMatchObject({
+      content: [{ type: 'text', text: '{"closed":2}' }],
+    })
+    await client.close()
+
+    // What a page of another site can send without asking first: these types, or none.
+    for (const type of [
+      undefined,
+      'text/plain',
+      'application/x-www-form-urlencoded',
+      'multipart/form-data',
+    ]) {
+      const headers = { origin: 'https://other.example', ...(type && { 'content-type': type }) }
+      for (const path of ['/jobs/1/close', '/mcp']) {
+        const response = await app.request(path, { method: 'POST', headers })
+        expect([type, path, response.status]).toEqual([type, path, 403])
+      }
+    }
+    expect(seen).toHaveLength(2)
+    await app.close()
   })
 
   test('a tool of a versioned route calls its version', async () => {

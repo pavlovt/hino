@@ -12,11 +12,14 @@ import {
   type AppOptions,
   type CanActivate,
   Controller,
+  clientAddress,
   createApp,
   createContextKey,
   type ExecutionContext,
   Get,
+  Injectable,
   type Input,
+  inject,
   Post,
   Public,
   type TrustProxy,
@@ -40,14 +43,31 @@ export class TokenGuard implements CanActivate {
 
 const login = { body: z.object({ user: z.string(), password: z.string() }) }
 
+/** For a person to look at after an attack. In memory and bounded here. */
+@Injectable()
+export class FailedLogins {
+  readonly addresses: string[] = []
+
+  add(address: string) {
+    if (this.addresses.push(address) > 100) this.addresses.shift()
+  }
+}
+
 @Controller('session')
 export class SessionController {
+  private failed = inject(FailedLogins)
+
   // Five attempts a minute from one address, whichever users they are for.
   @Post('', login)
   @Public()
   @RateLimit({ limit: 5, window: 60_000, key: 'address' })
-  login({ body }: Input<typeof login>) {
-    if (body.password !== 'correct') throw new UnauthorizedException('Wrong user or password')
+  login({ body }: Input<typeof login>, c: Context) {
+    if (body.password !== 'correct') {
+      // The address of the client, past the proxies of `trustProxy`: never read the header
+      // yourself. Nothing without a server, as in a test that does not say one.
+      this.failed.add(clientAddress(c) ?? 'unknown')
+      throw new UnauthorizedException('Wrong user or password')
+    }
     return { token: `${body.user}-token` }
   }
 }

@@ -112,6 +112,20 @@ describe('a mail that is queued', () => {
     expect(new TextDecoder().decode(file!.content as Uint8Array)).toBe('the invoice')
   })
 
+  it.each([
+    ['text/csv; charset=utf-8', 'text/csv; charset=utf-8'],
+    ['text/plain; name="spoofed.exe"', 'text/plain'],
+    ['multipart/mixed; boundary=x', 'application/octet-stream'],
+    ['message/rfc822', 'application/octet-stream'],
+    ['no type', 'application/octet-stream'],
+  ])('the type of a stored file, %s, is sent as %s', async (stored, sent) => {
+    const transport = memoryMail()
+    const { app: made, mailer } = await app(transport)
+    await made.get(Storage).put('k', 'x', { contentType: stored })
+    await mailer.sendNow({ ...hello, attachments: [{ filename: 'a.txt', key: 'k' }] })
+    expect(transport.sent[0]!.attachments![0]!.contentType).toBe(sent)
+  })
+
   it('fails for a key that has no file, and for a key without storage()', async () => {
     const { mailer, adapter } = await app(memoryMail())
     await expect(
@@ -263,6 +277,10 @@ describe('what a mail is made of', () => {
     [
       'CRLF in a content type',
       { attachments: [{ filename: 'a', content: 'x', contentType: 'a/b\r\nX: y' }] },
+    ],
+    [
+      'an attachment that is a multipart',
+      { attachments: [{ filename: 'a', content: 'x', contentType: 'multipart/mixed' }] },
     ],
     ['attachments that are not a list', { attachments: 'x' }],
     ['an attachment that is null', { attachments: [null] }],

@@ -51,7 +51,26 @@ const withoutValue = (message: string, isMysql: boolean): string =>
     ? withoutQuoted(message)
     : message.replace(/Duplicate entry '[\s\S]*' for key/, "Duplicate entry '…' for key")
 
-const isMysql = (error: Error): boolean => typeof (error as { sqlMessage?: unknown }).sqlMessage === 'string'
+/**
+ * A field of the object itself. A getter is called only when it is enumerable, as a logger would
+ * call it too: another one may do work, or have an effect. One that throws gives nothing.
+ */
+function own(object: object, key: PropertyKey): unknown {
+  const found = Object.getOwnPropertyDescriptor(object, key)
+  if (!found || (found.get && !found.enumerable)) return undefined
+  return found.get ? read(object, key) : found.value
+}
+
+function read(object: object, key: PropertyKey): unknown {
+  try {
+    return (object as Record<PropertyKey, unknown>)[key]
+  } catch {
+    // Whoever logs must not fail for it.
+    return undefined
+  }
+}
+
+const isMysql = (error: Error): boolean => typeof own(error, 'sqlMessage') === 'string'
 
 /** The error's message and stack without the data that a driver put into the message. */
 function textOf(error: Error): { message: string; stack: string } {
@@ -88,91 +107,158 @@ export function bare(error: unknown, depth = 0): ForLog {
   return copy as unknown as ForLog
 }
 
-type Fields = Record<PropertyKey, unknown>
-
 /**
  * The fields of an error that hold what a statement was given, found by the shape that a
  * driver's error has, so that a field of the same name in an application's error stays.
  */
-function dataFields(error: Fields): string[] {
+function dataFields(error: Error): string[] {
   const found: string[] = []
-  const command = error.command as { args?: unknown } | null | undefined
+  const has = (name: string) => typeof own(error, name) === 'string'
+  const command = own(error, 'command') as { args?: unknown } | null | undefined
   // ioredis
   if (typeof command === 'object' && Array.isArray(command?.args)) found.push('command')
   // Drizzle and PGlite have `params`, postgres.js `parameters` and `args`.
-  if (typeof error.query === 'string') found.push('params', 'parameters', 'args')
+  if (has('query')) found.push('params', 'parameters', 'args')
   // PostgreSQL, through any driver: `Key (email)=(ada@example.com) already exists.`
-  if (typeof error.severity === 'string' && typeof error.code === 'string') found.push('detail', 'where')
+  if (has('severity') && has('code')) found.push('detail', 'where')
   // mysql2 writes the values into the statement.
-  if (typeof error.sqlMessage === 'string') found.push('sql')
-  return found.filter((name) => error[name] !== undefined)
+  if (isMysql(error)) found.push('sql')
+  return found.filter((name) => own(error, name) !== undefined)
 }
 
-/** How many errors inside each other are looked at. */
+/** How deep inside each other things are looked at, and how many of them. */
 const DEEPEST = 50
+const MOST = 5_000
 
-const errorsIn = (value: unknown): Error[] =>
-  value instanceof Error
-    ? [value]
-    : Array.isArray(value)
-      ? value.filter((one): one is Error => one instanceof Error)
-      : []
+type Holder = object
 
-/** The errors that an error holds: its cause, those of an AggregateError, and in fields of its own. */
-const held = (error: Error): Error[] => Reflect.ownKeys(error).flatMap((key) => errorsIn(read(error, key)))
+/** Where another error may be: all that has fields. Not bytes, of which each would be one. */
+const isHolder = (value: unknown): value is Holder =>
+  typeof value === 'object' && value !== null && !ArrayBuffer.isView(value)
 
-function read(error: Error, key: PropertyKey): unknown {
+function isPlain(value: object): boolean {
+  const prototype: unknown = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+/** The fields a logger would write of it. None of an object that cannot be read. */
+function fieldsOf(holder: object): Array<[key: PropertyKey, value: unknown]> {
   try {
-    return (error as unknown as Fields)[key]
+    return Object.keys(holder).map((key) => [key, read(holder, key)])
   } catch {
-    // A getter that throws: whoever logs must not fail for it.
-    return undefined
+    return []
   }
 }
 
-function hasData(error: Error, seen: Set<Error>, depth: number): boolean {
-  if (seen.has(error)) return false
-  seen.add(error)
-  return (
-    depth > DEEPEST ||
-    dataFields(error as unknown as Fields).length > 0 ||
-    textOf(error).message !== String(error.message) ||
-    held(error).some((inner) => hasData(inner, seen, depth + 1))
-  )
+const TEXTS = new Set<PropertyKey>(['message', 'stack', 'name'])
+/** The two that loggers read by their names, so also when a class has a getter for them. */
+const BY_NAME = ['cause', 'errors'] as const
+
+/** What is in it besides an error's texts. */
+function partsOf(holder: Holder): Array<[key: PropertyKey, value: unknown]> {
+  if (Array.isArray(holder)) return holder.map((item, index) => [index, item])
+  if (holder instanceof Map) return [...holder].map((entry, index) => [index, entry])
+  if (holder instanceof Set) return [...holder].map((item, index) => [index, item])
+  if (!(holder instanceof Error)) return fieldsOf(holder)
+  const keys = Reflect.ownKeys(holder).filter((key) => !TEXTS.has(key))
+  const parts = keys.map((key): [PropertyKey, unknown] => [key, own(holder, key)])
+  for (const key of BY_NAME) {
+    const known = parts.find(([name]) => name === key)
+    if (!known) parts.push([key, read(holder, key)])
+    else if (known[1] === undefined) known[1] = read(holder, key)
+  }
+  return parts
 }
 
-function withoutData(error: Error, copies: Map<Error, Error>, depth: number): Error | string {
-  const made = copies.get(error)
-  if (made) return made
+/** One look at an error and all in it: what was seen, and how much more may be. */
+interface Walk {
+  readonly seen: Map<Holder, unknown>
+  left: number
+  /** The same for looking whether an object of a class can stay as it is. */
+  checks: number
+}
+const walk = (): Walk => ({ seen: new Map(), left: MOST, checks: MOST })
+
+function hasData(value: unknown, { seen, left }: Walk): boolean {
+  const inside = (one: unknown, depth: number): boolean => {
+    if (!isHolder(one) || seen.has(one)) return false
+    seen.set(one, one)
+    // What is not looked at counts as data, and is then not in the copy.
+    if (depth > DEEPEST || left-- <= 0) return true
+    if (one instanceof Error) {
+      if (dataFields(one).length > 0 || textOf(one).message !== String(one.message)) return true
+      if (isMysql(one)) {
+        const text = String(own(one, 'sqlMessage'))
+        if (withoutValue(text, true) !== text) return true
+      }
+    }
+    return partsOf(one).some(([, part]) => inside(part, depth + 1))
+  }
+  return inside(value, 0)
+}
+
+function withoutData(value: unknown, at: Walk, depth = 0): unknown {
+  if (!isHolder(value)) return value
+  // Before what it holds is looked at, which may be the thing itself.
+  if (at.seen.has(value)) return at.seen.get(value)
   if (depth > DEEPEST) return 'An error that is too deep inside others'
-  // A plain error, with values only: a getter or a method of the error's class may need what a copy
-  // cannot have, its private fields.
-  const copy = new Error()
-  // Before what it holds, which may be the error itself.
-  copies.set(error, copy)
-  const left = new Set<PropertyKey>(dataFields(error as unknown as Fields))
-  const clean = (value: unknown): unknown =>
-    value instanceof Error
-      ? withoutData(value, copies, depth + 1)
-      : Array.isArray(value) && errorsIn(value).length > 0
-        ? value.map(clean)
-        : value
-  const define = (key: PropertyKey, value: unknown, enumerable: boolean) =>
-    Object.defineProperty(copy, key, { value, enumerable, configurable: true, writable: true })
-  for (const key of Reflect.ownKeys(error)) {
-    if (key === 'message' || key === 'stack' || key === 'name') continue
-    if (typeof read(error, key) === 'function') continue
-    const enumerable = Object.getOwnPropertyDescriptor(error, key)?.enumerable === true
-    if (key === 'sqlMessage' && isMysql(error)) {
-      define(key, withoutValue(String(read(error, key)), true), enumerable)
-    } else if (!left.has(key)) define(key, clean(read(error, key)), enumerable)
-    // Of a Redis command its name says what failed.
-    else if (key === 'command') define(key, (read(error, key) as { name?: unknown }).name, enumerable)
+  if (at.left-- <= 0) return '[Too much]'
+  if (Array.isArray(value)) {
+    const copy: unknown[] = []
+    at.seen.set(value, copy)
+    for (const item of value) copy.push(withoutData(item, at, depth + 1))
+    return copy
   }
-  const { message, stack } = textOf(error)
-  define('name', String(error.name), false)
-  define('message', message, false)
-  define('stack', stack, false)
+  if (!(value instanceof Error) && !isPlain(value)) {
+    // A date, a URL or anything else of a class is itself, unless there is data in it.
+    const look: Walk = { seen: new Map(), left: at.checks, checks: 0 }
+    const dirty = hasData(value, look)
+    at.checks -= look.seen.size
+    if (!dirty) {
+      for (const one of look.seen.keys()) at.seen.set(one, one)
+      return value
+    }
+    if (value instanceof Map) {
+      const copy = new Map<unknown, unknown>()
+      at.seen.set(value, copy)
+      for (const [key, one] of value) {
+        copy.set(withoutData(key, at, depth + 1), withoutData(one, at, depth + 1))
+      }
+      return copy
+    }
+    if (value instanceof Set) {
+      const copy = new Set<unknown>()
+      at.seen.set(value, copy)
+      for (const one of value) copy.add(withoutData(one, at, depth + 1))
+      return copy
+    }
+  }
+  // Of an error a plain one, with values only: a getter or a method of the error's class may need
+  // what a copy cannot have, its private fields.
+  const copy: object =
+    value instanceof Error
+      ? new Error()
+      : Object.create(isPlain(value) ? Object.getPrototypeOf(value) : Object.prototype)
+  at.seen.set(value, copy)
+  const define = (key: PropertyKey, one: unknown, enumerable: boolean) =>
+    Object.defineProperty(copy, key, { value: one, enumerable, configurable: true, writable: true })
+  const error = value instanceof Error ? value : undefined
+  const left = new Set<PropertyKey>(error && dataFields(error))
+  for (const [key, part] of partsOf(value)) {
+    if (error && (typeof part === 'function' || (part === undefined && !Object.hasOwn(error, key)))) continue
+    const enumerable = Object.getOwnPropertyDescriptor(value, key)?.enumerable === true
+    if (error && key === 'sqlMessage' && isMysql(error)) {
+      define(key, withoutValue(String(part), true), enumerable)
+    } else if (!left.has(key)) define(key, withoutData(part, at, depth + 1), enumerable)
+    // Of a Redis command its name says what failed.
+    else if (key === 'command') define(key, (part as { name?: unknown }).name, enumerable)
+  }
+  if (error) {
+    const { message, stack } = textOf(error)
+    define('name', String(error.name), false)
+    define('message', message, false)
+    define('stack', stack, false)
+  }
   return copy
 }
 
@@ -181,14 +267,28 @@ function withoutData(error: Error, copies: Map<Error, Error>, depth: number): Er
  * the statement was given, which is the application's data and does not belong in a log. What
  * comes back is a plain `Error` without it, with the name, the statement, the code, the constraint
  * and the stack; and the error itself, the same object, when neither it nor an error inside it
- * has such data.
+ * has such data. Inside it is a cause, one of `errors`, and what is in a field, a list, a `Map`, a
+ * `Set` or another object, at any depth. An object of a class that has such data in it becomes a
+ * plain one with its fields.
  */
 export function forLog(error: unknown): ForLog {
-  if (!(error instanceof Error)) return error as ForLog
+  return cleaned(error, new WeakSet()) as ForLog
+}
+
+/** @internal `forLog` for a line that has several: `known` gets all that need not go through it again. */
+export function cleaned(error: unknown, known: WeakSet<object>): unknown {
   try {
-    return (hasData(error, new Set(), 0) ? withoutData(error, new Map(), 0) : error) as unknown as ForLog
+    const looked = walk()
+    if (!hasData(error, looked)) {
+      for (const one of looked.seen.keys()) known.add(one)
+      return error
+    }
+    const made = walk()
+    const copy = withoutData(error, made)
+    for (const one of made.seen.values()) known.add(one as object)
+    return copy
   } catch {
     // An error whose own getters throw. A log line must not become an error itself.
-    return 'An error that cannot be read' as unknown as ForLog
+    return 'An error that cannot be read'
   }
 }

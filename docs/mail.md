@@ -84,6 +84,10 @@ has gone. `sendNow()` takes content too.
 Attachments are read into memory to be sent. Those from storage may be 25 MB together, by their
 stored size; more fails the job for good.
 
+An attachment from storage has the type it was stored with, without its parameters except the
+`charset`. A stored `multipart/*` or `message/*` is sent as `application/octet-stream`: a mail
+program would take it apart and show what is in it.
+
 Neither errors nor logs name an address or repeat what the mail server answered. A `MailError`
 has a `code`, such as `EAUTH`, the `responseCode`, and for a failed connection a `reason`, such
 as `ECONNREFUSED` or `DEPTH_ZERO_SELF_SIGNED_CERT`. For a bug in a transport of your own, `code`

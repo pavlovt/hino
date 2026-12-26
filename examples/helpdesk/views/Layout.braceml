@@ -1,0 +1,24 @@
+// The frame of every page. `t`, `language` and `user` are globals: see app.ts.
+doctype html
+html lang={language} {
+  head {
+    meta charset=utf-8
+    meta name=viewport content="width=device-width, initial-scale=1"
+    title '{title} · {t("helpdesk")}'
+    link rel=stylesheet href=/assets/style.css
+    script type=module src=/assets/live.js
+  }
+  body {
+    header {
+      a href=/ '{t("nav.tickets")}'
+      if user {
+        form method=post action=/sign-out {
+          button '{t("sign-out")} ({user.name})'
+        }
+      }
+    }
+    main {
+      @render children()
+    }
+  }
+}

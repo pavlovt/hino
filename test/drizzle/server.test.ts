@@ -2,7 +2,7 @@
 // connection, so two transactions never run at the same time in it, and it has no statement
 // timeout.
 // Needs a server: POSTGRES_URL=postgres://postgres:hino@127.0.0.1:5432/postgres pnpm test
-import { eq, sql } from 'drizzle-orm'
+import { eq, type SQL, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { databaseErrors, defineDatabase } from '../../src/drizzle/index.js'
@@ -217,5 +217,54 @@ describe.skipIf(!url)('hinojs/drizzle on a PostgreSQL server', () => {
     expect(codeOf(refused)).toBe('55P03')
     expect(statusOf(refused)).toBe(503)
     expect(free.map((account) => account.id)).toEqual([bob])
+  })
+
+  test('what a parameter cannot be is a 400; what the SQL or the table refuses is the application’s', async () => {
+    const { db } = accounts
+    const refusal = (query: SQL) =>
+      db
+        .transaction((tx) => tx.execute(query))
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        )
+    await db.execute(sql`drop table if exists hino_values`)
+    await db.execute(sql`create table hino_values (
+      small smallint, amount numeric(5, 2), short varchar(3), day date, uid uuid, data jsonb,
+      needed text not null default '', stock int constraint hino_stock check (stock >= 0)
+    )`)
+    await db.execute(sql`insert into hino_values (stock) values (2147483647)`)
+    try {
+      const set = (column: string, value: unknown) =>
+        refusal(sql`update hino_values set ${sql.identifier(column)} = ${value}`)
+      const clients: [string, unknown, string][] = [
+        ['small', 40_000, '22003'],
+        ['small', 'abc', '22P02'],
+        ['uid', 'abc', '22P02'],
+        ['day', 'abc', '22007'],
+        ['day', '2024-02-31', '22008'],
+        ['needed', 'a\0b', '22021'],
+        ['data', JSON.stringify('a\0b'), '22P05'],
+      ]
+      for (const [column, value, code] of clients) {
+        const error = await set(column, value)
+        expect([column, value, codeOf(error), statusOf(error)]).toEqual([column, value, code, 400])
+      }
+      const applications: [unknown, string][] = [
+        [await refusal(sql`update hino_values set stock = stock + ${1}`), '22003'],
+        [await refusal(sql`select 'abc $1'::int`), '22P02'],
+        [await set('amount', '12345'), '22003'],
+        [await set('short', 'too long'), '22001'],
+        [await set('needed', null), '23502'],
+        [await set('stock', -1), '23514'],
+      ]
+      for (const [error, code] of applications) {
+        expect([codeOf(error), statusOf(error)]).toEqual([code, undefined])
+      }
+      const named = databaseErrors({ hino_stock: 'Not enough' })(await set('stock', -1), undefined as never)
+      expect(named).toMatchObject({ status: 409, message: 'Not enough' })
+    } finally {
+      await db.execute(sql`drop table hino_values`)
+    }
   })
 })

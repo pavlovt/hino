@@ -1,6 +1,5 @@
 import type { Context, MiddlewareHandler } from 'hono'
-import { keptBytes, limitIfUnlimited } from './body-limit.js'
-import { keepAddress } from './client-address.js'
+import { keptBytes, limitIfUnlimited, putRequest } from './body-limit.js'
 
 const KEPT = new WeakMap<Context, Promise<Uint8Array>>()
 
@@ -36,7 +35,8 @@ export const keepRawBody: MiddlewareHandler = async (c, next) => {
 }
 
 async function read(c: Context): Promise<Uint8Array> {
-  limitIfUnlimited(c)
+  const measuring = limitIfUnlimited(c)
+  if (measuring) await measuring
   const { raw, bodyCache } = c.req
   // Hono keeps what was read. A text may have been made from the body without its bytes, and then
   // the bytes would be made from the text: a byte order mark and what is not UTF-8 would be lost.
@@ -57,7 +57,6 @@ async function read(c: Context): Promise<Uint8Array> {
   }
   // As if nobody had read it: for whatever reads `c.req.raw` afterwards.
   const request = new Request(c.req.raw, { body: bytes })
-  keepAddress(c, request)
-  c.req.raw = request
+  putRequest(c, request)
   return bytes
 }

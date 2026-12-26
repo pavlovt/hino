@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "8f933dd3-218e-4b5d-aa4f-cbe003ffb460",
+  "prevIds": ["cb4d648e-448b-431e-ab46-b4af46474510"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "payments", "created_at"],
+      "writes": [
+        "s|col|public.payments.created_at",
+        "n|col|public.payments.created_at",
+        "e|col|public.payments.created_at"
+      ],
+      "reads": ["n|tbl|public.payments", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "payments",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

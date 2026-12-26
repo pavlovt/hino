@@ -1,10 +1,26 @@
 import { fileURLToPath } from 'node:url'
+import type { Context, MiddlewareHandler } from 'hono'
+import { cors } from 'hono/cors'
+import { etag } from 'hono/etag'
 import { afterAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { braceml } from '../../src/braceml/index.js'
 import { defineMessages, i18n } from '../../src/i18n/index.js'
 import { Idempotent, idempotency } from '../../src/idempotency/index.js'
-import { Controller, createApp, Get, type Input, inject, Post, Render, Sse } from '../../src/index.js'
+import {
+  Controller,
+  createApp,
+  ForbiddenException,
+  Get,
+  type Input,
+  inject,
+  NotFoundException,
+  Post,
+  Render,
+  Sse,
+  Use,
+  UseGuards,
+} from '../../src/index.js'
 import { Mailer, mail, memoryMail } from '../../src/mail/index.js'
 import { Consume, createQueue, memoryQueue, Queues, queues } from '../../src/queue/index.js'
 
@@ -282,6 +298,201 @@ describe('a view', () => {
   })
 })
 
+describe('beside what the answer says itself', () => {
+  @Controller('/own')
+  class Own {
+    @Get('/response') response() {
+      const text = messages.current().language
+      return new Response(text, { headers: { vary: 'Origin', 'content-language': 'fr', 'x-own': '1' } })
+    }
+    @Get('/after') after(_input: unknown, c: Context) {
+      c.header('Content-Language', 'fr')
+      messages.current()
+      return c.json({}, 200, { vary: 'Origin' })
+    }
+    @Get('/any') any() {
+      messages.current()
+      return new Response('x', { headers: { vary: '*' } })
+    }
+    @Post('/once')
+    @Idempotent()
+    once() {
+      messages.current()
+      return new Response('x', { headers: { vary: 'Origin' } })
+    }
+  }
+  const make = (middleware: MiddlewareHandler[] = []) =>
+    createApp({
+      logger: false,
+      controllers: [Own],
+      middleware,
+      plugins: [idempotency({ caller: () => 'ann' }), i18n(messages)],
+    })
+  const headers = { 'accept-language': 'de', origin: 'https://a.example' }
+  const read = (response: Response) => ['vary', 'content-language'].map((name) => response.headers.get(name))
+
+  it('keeps the Vary and the language of the answer', async () => {
+    const app = await make()
+    expect(read(await app.request('/own/response', { headers }))).toEqual(['Origin, Accept-Language', 'fr'])
+    expect(read(await app.request('/own/after', { headers }))).toEqual(['Origin, Accept-Language', 'fr'])
+    expect(read(await app.request('/own/any', { headers }))).toEqual(['*', 'de'])
+    await app.close()
+  })
+
+  it('with CORS, an ETag and an answer that is repeated', async () => {
+    const app = await make([cors({ origin: ['https://a.example'] }), etag()])
+    const first = await app.request('/own/response', { headers })
+    // Hono's cors() adds an `Origin` of its own to that of the answer.
+    expect(read(first)).toEqual(['Origin, Accept-Language, Origin', 'fr'])
+    const match = { ...headers, 'if-none-match': first.headers.get('etag')! }
+    const same = await app.request('/own/response', { headers: match })
+    expect([same.status, ...read(same)]).toEqual([304, 'Origin, Accept-Language, Origin', null])
+    for (let n = 0; n < 2; n++) {
+      const once = await app.request('/own/once', {
+        method: 'POST',
+        headers: { ...headers, 'idempotency-key': 'k' },
+      })
+      expect(read(once)[0]!.split(', ').sort()).toEqual(expect.arrayContaining(['Accept-Language', 'Origin']))
+      expect(read(once)[1]).toBe('de')
+    }
+    await app.close()
+  })
+})
+
+describe('middleware around the handler', () => {
+  /** A small cache that keeps an answer for the values of the headers in its `Vary`. */
+  const cached = (): MiddlewareHandler => {
+    const kept: Array<{ url: string; vary: string[]; asked: Headers; answer: Response }> = []
+    return async (c, next) => {
+      const { url, headers } = c.req.raw
+      const found = kept.find(
+        (one) => one.url === url && one.vary.every((name) => one.asked.get(name) === headers.get(name)),
+      )
+      if (found) return found.answer.clone()
+      await next()
+      const vary = c.res.headers.get('vary')?.split(/, */) ?? []
+      kept.push({ url, vary, asked: headers, answer: c.res.clone() })
+    }
+  }
+  let seen: Array<string | null> = []
+  const look: MiddlewareHandler = async (c, next) => {
+    await next()
+    seen = ['vary', 'content-language'].map((name) => c.res.headers.get(name))
+  }
+
+  @Controller('/inner')
+  class Inner {
+    @Get('/cached')
+    @Use(cached())
+    cached() {
+      return { language: messages.current().language }
+    }
+    @Get('/own')
+    @Use(look)
+    own() {
+      return new Response(messages.current().language, { headers: { vary: 'Origin' } })
+    }
+    @Get('/error')
+    @Use(look)
+    error() {
+      throw new NotFoundException(messages.current().language)
+    }
+    @Get('/guard')
+    @Use(look)
+    @UseGuards(() => {
+      throw new ForbiddenException(messages.current().language)
+    })
+    guard() {}
+    @Get('/fetched')
+    @Use(look)
+    async fetched() {
+      messages.current()
+      return fetch('data:text/plain,x')
+    }
+    @Post('/once')
+    @Use(look)
+    @Idempotent()
+    once() {
+      return new Response(messages.current().language, { headers: { vary: 'Origin' } })
+    }
+  }
+  const start = (middleware: MiddlewareHandler[] = []) =>
+    createApp({
+      logger: false,
+      controllers: [Inner],
+      middleware,
+      plugins: [idempotency({ caller: () => 'ann' }), i18n(messages)],
+    })
+
+  it('a cache keeps an answer for each language', async () => {
+    const app = await start()
+    for (const language of ['de', 'en', 'de']) {
+      const answer = await app.request('/inner/cached', { headers: { 'accept-language': language } })
+      expect(await answer.json()).toEqual({ language })
+      expect(answer.headers.get('content-language')).toBe(language)
+    }
+    await app.close()
+  })
+
+  it('keeps what middleware says on an answer that it puts in the place of the first', async () => {
+    const put =
+      (change: (c: Context) => Response): MiddlewareHandler =>
+      async (c, next) => {
+        await next()
+        c.res = change(c)
+      }
+    const copied = put((c) => {
+      const copy = new Response(c.res.body, c.res)
+      copy.headers.append('Vary', 'Origin')
+      copy.headers.set('Content-Language', 'fr')
+      return copy
+    })
+    const fresh = put(
+      () => new Response('x', { headers: { vary: 'origin, Cookie', 'content-language': 'fr' } }),
+    )
+    for (const [middleware, vary] of [
+      [copied, 'Accept-Language, Origin'],
+      [fresh, 'Accept-Language, origin, Cookie'],
+    ] as const) {
+      const app = await start([middleware])
+      for (const [path, first] of [
+        ['cached', ''],
+        ['own', 'Origin, '],
+      ] as const) {
+        const answer = await app.request(`/inner/${path}?${vary}`, { headers: { 'accept-language': 'de' } })
+        const names = (text: string) => [...new Set(text.toLowerCase().split(', '))].sort()
+        expect(names(answer.headers.get('vary')!)).toEqual(names(first + vary))
+        expect(answer.headers.get('content-language')).toBe('fr')
+      }
+      await app.close()
+    }
+  })
+
+  it.each([
+    ['own', 'Origin, Accept-Language'],
+    ['error', 'Accept-Language'],
+    ['guard', 'Accept-Language'],
+    ['fetched', 'Accept-Language'],
+    ['once', 'Origin, Accept-Language'],
+  ])('sees the marks: %s', async (path, vary) => {
+    for (const middleware of [[], [look]]) {
+      const app = await start(middleware)
+      for (let n = 0; n < 2; n++) {
+        const answer = await app.request(`/inner/${path}`, {
+          method: path === 'once' ? 'POST' : 'GET',
+          headers: { 'accept-language': 'de', 'idempotency-key': 'k' },
+        })
+        expect(seen).toEqual([vary, 'de'])
+        expect(answer.status).toBe({ error: 404, guard: 403 }[path] ?? answer.status)
+        expect(answer.status).toBeLessThan(500)
+        expect(answer.headers.get('vary')).toBe(vary)
+        expect(await answer.text()).toMatch(path === 'fetched' ? 'x' : 'de')
+      }
+      await app.close()
+    }
+  })
+})
+
 describe('a stream', () => {
   it('can read the language inside its generator', async () => {
     @Controller('/stream')
@@ -355,6 +566,7 @@ describe('a route with a schema', () => {
     const again = await send(app, '/checked/once', { name: 'a' })
     expect(runs).toBe(1)
     for (const response of [first, again]) {
+      expect(response.status).toBe(201)
       expect(response.headers.get('vary')).toBe('Accept-Language')
       expect(response.headers.get('content-language')).toBe('de')
     }

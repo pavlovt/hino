@@ -1,7 +1,6 @@
 /**
- * Testing: the test file next to this one is the example. This file is an ordinary small
- * app with the things a test wants to replace: a service that talks to the outside, a
- * value behind a token, and the configuration.
+ * Testing: routes called without a server with createTestApp(), with fakes for a service, for
+ * a value behind a token and for the configuration.
  *
  * Guide: docs/testing.md
  *

@@ -34,9 +34,34 @@ The guides and the examples are in the installed package, so they match the vers
 use:
 
 - `node_modules/hinojs/docs/`: one guide per feature. `llms.txt` there lists them.
-- `node_modules/hinojs/examples/`: one small app per feature, each with a test.
-  `examples/README.md` is an index by task. Copy from an example before writing from
+- `node_modules/hinojs/examples/`: small apps for one feature each, and a few whole
+  projects, all with tests. `examples/README.md` is an index by task, and each line under
+  Examples in `llms.txt` names what the app uses. Copy from an example before writing from
   memory.
+
+Where to go for common tasks:
+
+| Task | Guide | Example |
+| --- | --- | --- |
+| Controller, status codes, redirects | [controllers](controllers.md) | `examples/controllers` |
+| Validate the request and filter the response | [validation](validation.md) | `examples/validation` |
+| Services, tokens, scopes | [dependency-injection](dependency-injection.md) | `examples/dependency-injection` |
+| Sign in with a JWT | [auth](auth.md) | `examples/auth-jwt` |
+| Sessions, API keys, two-factor | [brace-auth](brace-auth.md) | `examples/brace-auth` |
+| Only the owner may see a record | [permissions](permissions.md) | `examples/permissions` |
+| Database, transactions, pages | [repositories](repositories.md) | `examples/repository` |
+| Errors of your own services | [errors](errors.md) | `examples/errors` |
+| Work after the response, retries | [queues](queues.md) | `examples/queues` |
+| Job and data stored together | [outbox](outbox.md) | `examples/outbox` |
+| Upload and download files | [uploads](uploads.md) | `examples/uploads` |
+| Live updates to a browser | [streaming](streaming.md) | `examples/streaming` |
+| Rate limit | [rate-limiting](rate-limiting.md) | `examples/rate-limiting` |
+| Payment made once | [idempotency](idempotency.md) | `examples/idempotency` |
+| Receive a webhook | [webhooks](webhooks.md) | `examples/webhooks` |
+| Tools for an AI agent | [mcp](mcp.md) | `examples/mcp` |
+| Test without a server | [testing](testing.md) | `examples/testing` |
+| A whole API project | [getting-started](getting-started.md) | `examples/shop` |
+| A whole project with pages | [views](views.md) | `examples/helpdesk` |
 
 ## Request data: `@Body()`, `@Param()`, `@Query()`
 
@@ -312,7 +337,9 @@ definePermissions<{ order: { actions: 'read' | 'update'; subject: Order } }>()` 
 this one.** A route that takes the id of a record also asks in the handler, after loading it: `const may
 = await this.access.of(c)`, then `may.require('order', 'update', order)`, with `private access =
 inject(Access)`. Both ask the `permissions` option of the auth plugin: `permissions: () => (user) =>
-decide((need) => user.role === 'admin' || need.subject === undefined || need.subject.owner === user.id)`. See [Permissions](permissions.md) and `examples/permissions`.
+decide((need) => user.role === 'admin' || ((need.action === 'read' || need.action === 'update') &&
+(need.subject === undefined || need.subject.owner === user.id)))`. Name the actions that are allowed: without
+them the owner may do every one that is added later. See [Permissions](permissions.md) and `examples/permissions`.
 
 For two kinds of credentials, `firstOf(apiKeys, jwtAuthenticator({ … }))` is the
 `authenticator` of `auth()`; `betterAuthPlugin()` and `braceAuthPlugin()` take

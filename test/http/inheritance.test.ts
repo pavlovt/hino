@@ -410,3 +410,119 @@ test('the order error names a permission as it is written', async () => {
     /Sub: @Permission\('post', 'read'\) is there again, and would now run after @Permission\('post', 'write'\)/,
   )
 })
+
+test('@Public() over the @Roles() of the same place does not start: the roles would never be asked', async () => {
+  @Controller('x')
+  class Method {
+    @Public()
+    @Roles('admin')
+    @Get()
+    list() {}
+  }
+  await expect(start(Method, { guards: [roles] })).rejects.toThrow(
+    /Method\.list: @Public\(\) takes off @Roles\('admin'\)/,
+  )
+  @Public()
+  @Controller('x')
+  class Whole {
+    @Roles('admin', 'owner')
+    @Get()
+    list() {}
+  }
+  await expect(start(Whole, { guards: [roles] })).rejects.toThrow(/@Roles\('admin', 'owner'\)/)
+  @Public()
+  @Roles('admin')
+  @Controller('x')
+  class Both {
+    @Get()
+    list() {}
+  }
+  await expect(start(Both, { guards: [roles] })).rejects.toThrow(/Both\.list/)
+  abstract class Base {
+    @Roles('admin')
+    @Get()
+    list(): unknown {
+      return {}
+    }
+  }
+  @Controller('x')
+  class Opened extends Base {
+    @Public()
+    override list() {
+      return {}
+    }
+  }
+  await expect(start(Opened, { guards: [roles] })).rejects.toThrow(
+    /Opened\.list: @Public\(\) takes off @Roles\('admin'\) of Base\.list/,
+  )
+  @Roles('admin')
+  abstract class Staff {
+    @Get('one')
+    one(): unknown {
+      return { ok: true }
+    }
+    @Get('two')
+    two() {}
+  }
+  @Public()
+  @Controller('x')
+  class Everyone extends Staff {}
+  // The roles are the base's to keep: what helps is to open the methods.
+  await expect(start(Everyone, { guards: [roles] })).rejects.toThrow(
+    /Everyone\.one: @Public\(\) on the class takes off @Roles\('admin'\) of its base class Staff.*`@Public\(\) override one\(…\)/,
+  )
+  @Controller('x')
+  class Single extends Staff {
+    @Public()
+    override one() {
+      return super.one()
+    }
+  }
+  const single = await start(Single, { guards: [roles] })
+  expect([await status(single, '/x/one'), await status(single, '/x/two')]).toEqual([200, 403])
+
+  // One method that is open in a controller with roles is what @Public() is for.
+  @Roles('admin')
+  @Controller('x')
+  class Door {
+    @Public()
+    @Get('door')
+    door() {
+      return { ok: true }
+    }
+    @Get('room')
+    room() {}
+  }
+  const app = await start(Door, { guards: [roles] })
+  expect([await status(app, '/x/door'), await status(app, '/x/room')]).toEqual([200, 403])
+})
+
+test('a method that the subclass makes another route of is not open because the base method was', async () => {
+  abstract class Base {
+    @Public()
+    @Get('ping')
+    status(): unknown {
+      return { ok: true }
+    }
+  }
+  @Controller('x')
+  class Inside extends Base {
+    @Get('internal')
+    override status() {
+      return { secret: true }
+    }
+  }
+  @Controller('x')
+  class Open extends Base {
+    @Public()
+    @Get('internal')
+    override status() {
+      return { ok: true }
+    }
+  }
+  const app = await start(Inside, { guards: [A] })
+  expect(await status(app, '/x/internal')).toBe(403)
+  expect(await status(app, '/x/internal', { a: 'yes' })).toBe(200)
+  await expect(start(Inside, { requireGuards: true })).rejects.toThrow(/neither a guard nor @Public/)
+  expect(await status(await start(Open, { guards: [A] }), '/x/internal')).toBe(200)
+})

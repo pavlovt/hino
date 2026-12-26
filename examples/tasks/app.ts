@@ -1,6 +1,6 @@
 /**
- * Tasks from the command line: a seed and a console that run with the app's services, without a
- * server and without its consumers or schedules.
+ * Tasks from the command line: a seed, a one-off script and a console that run with the app's
+ * services, without a server, consumers or schedules.
  *
  * Guide: docs/tasks.md
  *

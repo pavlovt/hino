@@ -40,7 +40,7 @@ const missing = needed.filter((path) => !files.has(path))
 
 const unwanted = [...files].filter(
   (path) =>
-    /^(src|test|scripts|bench|packages|coverage|node_modules|\.github|\.tmp)\//.test(path) ||
+    /^(src|test|scripts|bench|eval|packages|coverage|node_modules|\.github|\.tmp)\//.test(path) ||
     /(^|\/)\.env/.test(path) ||
     /\.tsbuildinfo$/.test(path) ||
     /\.test\.(js|d\.ts)$/.test(path.replace(/^examples\//, 'kept/')),

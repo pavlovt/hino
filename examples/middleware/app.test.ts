@@ -1,5 +1,5 @@
 import { createTestApp } from 'hinojs/testing'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { AuditLog, options } from './app.js'
 
 const upload = (text: string) => ({
@@ -37,4 +37,14 @@ test('a body over the limit is a 413 problem document', async () => {
   expect(response.status).toBe(413)
   expect(response.headers.get('content-type')).toBe('application/problem+json')
   expect(await response.json()).toMatchObject({ detail: 'The request body may be 1024 bytes at most' })
+})
+
+test('a field on the list is not written to the log', async () => {
+  const write = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const app = await createTestApp(options)
+  await app.request('/uploads', { method: 'POST', body: 'x', headers: { 'x-user-email': 'ada@example.com' } })
+  const written = write.mock.calls.map(([line]) => String(line)).join('')
+  write.mockRestore()
+  expect(written).toContain('[redacted]')
+  expect(written).not.toContain('ada@example.com')
 })

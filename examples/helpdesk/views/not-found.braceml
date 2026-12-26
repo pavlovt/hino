@@ -1,0 +1,4 @@
+Layout title={t("not-found")} {
+  h1 '{t("not-found")}'
+  p > a href=/ '{t("back")}'
+}

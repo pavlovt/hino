@@ -28,7 +28,7 @@ const plain = (markdown) => markdown.replaceAll('`', '');
 
 const highlighter = await createHighlighter({
   themes: ['github-light', 'github-dark'],
-  langs: ['ts', 'json', 'powershell', 'markdown', 'sql'],
+  langs: ['ts', 'json', 'powershell', 'bash', 'markdown', 'sql'],
 });
 
 function highlight(code, info) {

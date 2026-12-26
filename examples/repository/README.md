@@ -5,15 +5,15 @@ without a `tx` argument, and a contract for pages and for the database's errors.
 is [docs/repositories.md](../../docs/repositories.md). The same app without the layer is
 [examples/drizzle](../drizzle/README.md), and Drizzle Kit is explained there.
 
-| File                | What it is                                                                     |
-| ------------------- | ------------------------------------------------------------------------------ |
-| `schema.ts`         | the tables. The unique constraint has a name, and a note has a version         |
-| `drizzle.config.ts` | for Drizzle Kit only                                                           |
-| `migrations/`       | written by `drizzle-kit generate`, committed, never edited by hand             |
-| `database.ts`       | `defineDatabase()`: the `Database` provider and the `Repository` base class    |
-| `app.ts`            | two services that extend `Repository`, an event after commit, a versioned edit |
-| `app.test.ts`       | the same app on PGlite through `testDatabase()`, with the migrations           |
-| `main.ts`           | starts the app                                                                 |
+| File                | What it is                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `schema.ts`         | the tables. The unique constraint has a name, and a note has a version                                             |
+| `drizzle.config.ts` | for Drizzle Kit only                                                                                               |
+| `migrations/`       | written by `drizzle-kit generate`, committed, never edited by hand                                                 |
+| `database.ts`       | `defineDatabase()`: the `Database` provider and the `Repository` base class                                        |
+| `app.ts`            | two services that extend `Repository`, sign-in, notes of their owner only, an event after commit, a versioned edit |
+| `app.test.ts`       | the same app on PGlite through `testDatabase()`, with the migrations                                               |
+| `main.ts`           | starts the app                                                                                                     |
 
 The tests need no database:
 
@@ -26,6 +26,8 @@ folder:
 
 ```powershell
 $env:DATABASE_URL = 'postgres://postgres:postgres@localhost:5432/hino_example'
+# Signs the tokens of the sign-in. At least 32 characters, and your own.
+$env:JWT_SECRET = node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 pnpm exec drizzle-kit migrate
 npx tsx main.ts
 ```

@@ -204,6 +204,6 @@ await app.close()
 ```
 
 It parses and checks as the command line does, throws `UsageError` where the command line would
-refuse, and returns what `run` returns.
+refuse, and returns what `run` returns, with its type.
 
 The whole of it is in [examples/tasks](../examples/tasks/app.ts).

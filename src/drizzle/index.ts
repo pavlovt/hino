@@ -36,9 +36,11 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '../http/exceptions.js'
+import { suspicious } from '../http/suspicious.js'
 import { type LogFields, Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
 import { type Enlist, enlisting } from './enlist.js'
+import { completeFilter } from './filter.js'
 
 /**
  * A Drizzle database on PostgreSQL, whatever the driver: `drizzle-orm/node-postgres`,
@@ -405,6 +407,22 @@ export class StaleRowError extends Error {
 /** PostgreSQL refused the transaction for a concurrent one: 40001 serialization_failure, 40P01 deadlock_detected. */
 const REFUSED = new Set(['40001', '40P01'])
 
+/**
+ * A text that is not a value of the type: 22003 numeric_value_out_of_range, 22P02
+ * invalid_text_representation, 22007 and 22008 for dates, 22021 (NUL) and 22P05 (NUL in JSON).
+ */
+const UNREADABLE = new Set(['22003', '22P02', '22007', '22008', '22021', '22P05'])
+
+/**
+ * Whether PostgreSQL refused a parameter while it read it, before the statement ran. The same codes
+ * come from a calculation or a cast in the SQL, which no client wrote. The words of `where` are in
+ * the server's language, but its last line names the parameter: "unnamed portal parameter $1 = '...'".
+ */
+const inParameter = (error: { code: string; where?: unknown }) =>
+  UNREADABLE.has(error.code) &&
+  typeof error.where === 'string' &&
+  /\$\d+/.test(error.where.slice(error.where.lastIndexOf('\n') + 1))
+
 /** Whether a filter has `undefined` somewhere in it. Drizzle leaves such a condition out. */
 function hasUndefined(value: unknown): boolean {
   if (value === undefined) return true
@@ -414,16 +432,6 @@ function hasUndefined(value: unknown): boolean {
   // A `Date`, a piece of SQL and a column are values, not parts of the filter.
   if (prototype !== Object.prototype && prototype !== null) return false
   return Object.values(value).some(hasUndefined)
-}
-
-/** Whether a filter has an object with nothing in it. Drizzle leaves such a condition out too. */
-function hasEmptyObject(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(hasEmptyObject)
-  if (typeof value !== 'object' || value === null) return false
-  const prototype: unknown = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) return false
-  const values = Object.values(value)
-  return values.length === 0 || values.some(hasEmptyObject)
 }
 
 /**
@@ -697,15 +705,17 @@ export function defineDatabase<R extends AnyRelations>(
       const parts = keys.map((key) => eq(columns[key]!, part(id, key)))
       return parts.length === 1 ? parts[0]! : and(...parts)!
     }
+    // With its operator: an id that is an object, as unchecked input may be, would be read as a filter,
+    // and `{}` as none.
     const idFilter = (id: unknown): Record<string, unknown> =>
-      Object.fromEntries(keys.map((key) => [key, part(id, key)]))
+      Object.fromEntries(keys.map((key) => [key, { eq: part(id, key) }]))
     const missing = (what: string) => new NotFoundException(`No row in ${tableName} ${what}`)
     // Drizzle throws on `where: undefined`, so the property is left out.
     const filtered = (where: unknown) => (where === undefined ? {} : { where })
     const one = sql<number>`1`
 
     type AnyQuery = {
-      findMany(config?: object): Promise<any[]> & SQLWrapper
+      findMany(config?: object): Promise<any[]> & SQLWrapper & { toSQL(): { sql: string } }
       findFirst(config?: object): Promise<any>
     }
 
@@ -838,18 +848,18 @@ export function defineDatabase<R extends AnyRelations>(
               'left out and match more rows than meant. Leave the property out, or use null.',
           )
         }
-        // The same for `{ status: {} }`, which is what a filter built from optional input
-        // comes to when none of it was given.
-        if (hasEmptyObject(where)) {
+        const complete = completeFilter(relations, name, where, (reason) => {
           throw new Error(
-            `hino: ${method}() on ${tableName}: the filter has an empty object in it, which would be ` +
-              'left out and match more rows than meant. Leave the property out.',
+            `hino: ${method}() on ${tableName}: ${reason}, which would be left out and match more rows ` +
+              'than meant.',
           )
-        }
-        const found = this.query.findMany({
-          where,
-          columns: Object.fromEntries(keys.map((key) => [key, true])),
         })
+        const only = Object.fromEntries(keys.map((key) => [key, true]))
+        const found = this.query.findMany({ where: complete, columns: only })
+        // Whatever another version of Drizzle leaves out: a write to every row is never meant here.
+        if (found.toSQL().sql === this.query.findMany({ columns: only }).toSQL().sql) {
+          throw new Error(`hino: ${method}() on ${tableName}: the filter came to no condition at all.`)
+        }
         const own = sql.join(
           keys.map((key) => sql`${columns[key]!}`),
           sql`, `,
@@ -945,7 +955,7 @@ export function defineDatabase<R extends AnyRelations>(
                 RAW: (aliased: Record<string, Column>) =>
                   sql`${aliased[order]} ${sql.raw(signs[operator])} ${value}::${sql.raw(sqlType)}`,
               }
-            : { [order]: operator === 'eq' ? value : { [operator]: value } }
+            : { [order]: { [operator]: value } }
         const filters: unknown[] = page.where === undefined ? [] : [page.where]
         if (page.cursor !== undefined) {
           const values = decodeCursor(page.cursor, order === key ? 1 : 2)
@@ -1061,7 +1071,7 @@ export function defineDatabase<R extends AnyRelations>(
 }
 
 /** Finds the driver's error under Drizzle's wrapper: the first error in the chain with a `code`. */
-function driverError(error: unknown): { code: string; constraint?: string } | undefined {
+function driverError(error: unknown): { code: string; constraint?: string; where?: unknown } | undefined {
   for (let current = error, depth = 0; current instanceof Error && depth < 5; depth++) {
     if (typeof (current as { code?: unknown }).code === 'string') return current as never
     current = current.cause
@@ -1080,7 +1090,9 @@ export type ConstraintErrors = Record<string, string | ((error: unknown) => Http
  * violation become a `409` whose detail names no constraint and no SQL, and a cursor that
  * `paginate` cannot use becomes a `400`. A stale row (`update` with a `version`) and a
  * transaction that PostgreSQL refused for a concurrent one become a `409`, and a query that
- * a timeout stopped a `503`. Give a constraint its own error by name:
+ * a timeout stopped a `503`. A parameter that is not a value of its type (an id that is too large,
+ * the character NUL) becomes a `400`, with a warning in the log, because the application can have made
+ * it too. A check constraint is a `409` only when it is named. Give a constraint its own error by name:
  * `databaseErrors({ users_email_unique: 'That email is already registered' })`.
  */
 export function databaseErrors(constraints: ConstraintErrors = {}): ErrorMapper {
@@ -1098,11 +1110,18 @@ export function databaseErrors(constraints: ConstraintErrors = {}): ErrorMapper 
     if (cause?.code === '57014' || cause?.code === '55P03') {
       return new ServiceUnavailableException('The database is busy. Try again.')
     }
-    // PostgreSQL: 23505 unique_violation, 23503 foreign_key_violation.
-    if (cause?.code !== '23505' && cause?.code !== '23503') return undefined
+    if (cause && inParameter(cause)) {
+      const refused = new BadRequestException('A value is too large, or not of the form that is needed')
+      suspicious.add(refused)
+      return refused
+    }
+    // PostgreSQL: 23505 unique_violation, 23503 foreign_key_violation, 23514 check_violation.
+    if (cause?.code !== '23505' && cause?.code !== '23503' && cause?.code !== '23514') return undefined
     const own = cause.constraint === undefined ? undefined : constraints[cause.constraint]
     if (typeof own === 'function') return own(error)
     if (typeof own === 'string') return new ConflictException(own)
+    // A check that nobody named here is one that the application should have made itself.
+    if (cause.code === '23514') return undefined
     return new ConflictException(
       cause.code === '23505'
         ? 'A row with these values already exists'

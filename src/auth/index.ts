@@ -9,6 +9,7 @@ import { ROLES_KEY } from '../http/decorators.js'
 import { UnauthorizedException } from '../http/exceptions.js'
 import { type CanActivate, type ExecutionContext, READS_NO_ROLES } from '../http/guards.js'
 import type { RouteInfo } from '../http/router.js'
+import { isUpgraded } from '../http/socket.js'
 import { PERMISSIONS, type PermissionRule } from './permissions.js'
 
 export { type CallerOf, firstOf, type SelectiveAuthenticator } from './first-of.js'
@@ -26,7 +27,7 @@ export {
 } from './permissions.js'
 
 /** The Hono variable that holds the caller. Every key from `callerKey()` reads it. */
-const CALLER = 'caller'
+const CALLER = 'hino.auth.caller'
 /** The Hono variable that holds the pending or finished read, so a request asks once. */
 const READ = 'hino.auth.read'
 
@@ -39,6 +40,11 @@ export interface Authenticator<T = unknown> {
    * The caller of this request, or `null` when there is none: no credentials, or credentials
    * that are wrong or expired. Do not throw for those, because a public route asks too, and
    * there a bad token is an anonymous request.
+   *
+   * It is asked once for a request, and again with each `Access.of(c)` while a WebSocket or an
+   * `@Sse()` stream is open. That is with the headers of the request that opened it, for as long as
+   * it is open, and a cookie set then goes nowhere. So one that gives a new credential for the old
+   * one needs {@link once}, or must not do that there: the client would never get the new one.
    */
   authenticate(c: Context): T | null | undefined | Promise<T | null | undefined>
   /** The `WWW-Authenticate` header of the 401, for example `Bearer`. */
@@ -52,9 +58,16 @@ export interface Authenticator<T = unknown> {
    * `true` when the credentials of this request are in a header that a browser never adds by
    * itself, such as `x-api-key` or `Authorization: Bearer`; not a cookie, and not Basic, which a
    * browser remembers. Only then may another site have started a request that this authenticator
-   * answers, where a plugin checks that: `braceAuthPlugin()` with cookie sessions. Without it, no.
+   * answers, where a plugin checks that: `betterAuthPlugin()`, and `braceAuthPlugin()` with cookie
+   * sessions. Without it, no.
    */
   crossSiteSafe?(c: Context): boolean
+  /**
+   * `true` when the credentials of this request count only once, such as a ticket that is used up:
+   * asking again would find nobody. `Access` of {@link definePermissions} asks again who the caller
+   * is while a WebSocket or an `@Sse()` stream is open; with this it stays the one who opened it.
+   */
+  once?(c: Context): boolean
 }
 
 /** The application's authenticator. `auth()` provides it, and a test replaces it with `signedInAs()`. */
@@ -83,6 +96,9 @@ const NO_AUTHENTICATOR =
   'hinojs/auth: there is no authenticator. Add `auth({ authenticator })` from hinojs/auth, or ' +
   '`jwtAuth()` from hinojs/auth/jwt, to `plugins`.'
 
+/** The cookies that an answer was sent with, for those that live on. */
+const COOKIES = new WeakMap<Context, readonly string[]>()
+
 /** Asks the authenticator who the caller is: once for a request, and only when something asks. */
 @Injectable()
 export class Auth {
@@ -106,8 +122,8 @@ export class Auth {
 
   /** The caller with the key's type, or `undefined`: `await this.auth.find(c, Caller)`. */
   async find<T>(c: Context, key: CallerKey<T>): Promise<T | undefined> {
-    await this.caller(c)
-    return key.find(c)
+    // Not the variable alone: with nobody signed in, what it holds is not from here.
+    return (await this.caller(c)) === null ? undefined : key.find(c)
   }
 
   /** The caller, or a 401 with the authenticator's challenge. */
@@ -115,6 +131,28 @@ export class Auth {
     const caller = await this.caller(c)
     if (caller !== null) return caller
     throw this._refusal()
+  }
+
+  /**
+   * @internal Who sends now, for a request that lives on as a socket or a stream: the session may
+   * have ended since, or the user has another role. `caller()` and the key stay as they were.
+   */
+  async _callerNow(c: Context): Promise<unknown> {
+    if (this.#authenticator.once?.(c) === true) return this.caller(c)
+    // The headers of the answer have gone. A cookie that is set now is not sent, only kept: one more
+    // with each question, for as long as the stream is open.
+    const sent = isUpgraded(c) || c.res.bodyUsed
+    if (sent && !COOKIES.has(c)) COOKIES.set(c, c.res.headers.getSetCookie())
+    try {
+      return (await this.#authenticator.authenticate(c)) ?? null
+    } finally {
+      const cookies = COOKIES.get(c)
+      const { headers } = c.res
+      if (cookies && headers.getSetCookie().length > cookies.length) {
+        headers.delete('set-cookie')
+        for (const cookie of cookies) headers.append('set-cookie', cookie)
+      }
+    }
   }
 
   /** @internal The 401 for a request without a caller. */

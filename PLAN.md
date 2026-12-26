@@ -8,7 +8,7 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-26, at 0.41.0: every milestone from M0 to M26 is done except M18 (other
+Status on 2026-12-26, at 0.42.0: every milestone from M0 to M26 is done except M18 (other
 runtimes), which is not started and comes after v1. M27 to M36 are done:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
@@ -72,6 +72,7 @@ The version follows the milestones:
 | 0.39.0 | Mail and translations of M36 |
 | 0.40.0 | Streams, MCP, test rows and the audit in CI, of M36 |
 | 0.41.0 | Permissions, authenticators, inherited guards and log redaction, the end of M36 |
+| 0.42.0 | Step 1 of M37, the serious findings of the audit, and the examples |
 
 M21 has no version of its own.
 
@@ -2274,6 +2275,16 @@ Decided on 2026-12-26: `hinojs` stays one package, also at 1.0, with the adapter
 BullMQ, Drizzle and the others in it (section 5, 7 proposed to split them). It is simpler to install
 and to keep in step. The price: when such a library breaks its interface, `hinojs` may need a major
 version for it.
+
+Step 1 done, 0.42.0. All of H1 to H7, C1, C2, H11, H14, H19, H22, H23 and H24 held at least in part.
+Not taken over, with the reason: counting every body although its length is known (it halves the speed
+of a small `POST`), forms only where a route asks for them, guards in front of the lists of tools and
+of the OpenAPI document (the guides say that they are open), refusing the trace id from outside, and
+refusing dropped conditions in reads (honest optional filters use them).
+
+Found on the way: an `@Sse()` stream sends no headers before its first event and looks like one that
+hangs (step 2a); a plugin has no public way to the validated body (step 4); and `memoryDatabase()` as
+a better name for the in-memory database outside tests (step 4).
 
 **M38. Performance, measured on real applications.** Added on 2026-12-26. Hino adds about 0.14 µs
 to a plain request and 0.48 µs to one with a validated body (`docs/performance.md`, measured at

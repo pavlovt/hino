@@ -24,5 +24,5 @@
       "hinojs/*": ["./src/*/index.ts"]
     }
   },
-  "include": ["src", "test", "examples", "bench", "packages/create-hinojs/template"]
+  "include": ["src", "test", "examples", "bench", "eval", "packages/create-hinojs/template"]
 }

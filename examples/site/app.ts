@@ -1,5 +1,6 @@
 /**
- * Pages: server-rendered HTML with BraceML views, beside a JSON API in the same app.
+ * Pages: server-rendered HTML with BraceML views (a layout, a form, error pages) beside a JSON
+ * API in the same app.
  *
  * Guide: docs/views.md
  *

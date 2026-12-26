@@ -1,6 +1,6 @@
 /**
- * Events: one provider says that something happened, others react, and neither imports
- * the other. In one process only.
+ * Events: one provider says that something happened and others react with @OnEvent(), without
+ * importing each other. In one process only.
  *
  * Guide: docs/events.md
  *

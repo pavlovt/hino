@@ -28,6 +28,8 @@ export default defineConfig({
     include: [
       'test/**/*.test.ts',
       'examples/**/*.test.ts',
+      // Not the hidden tests of the tasks, which eval/test/ runs.
+      'eval/test/**/*.test.ts',
       'packages/create-hinojs/template/src/**/*.test.ts',
     ],
     // `pnpm test:coverage`. Only the library is measured, not the tests and the examples.

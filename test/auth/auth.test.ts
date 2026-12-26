@@ -367,3 +367,40 @@ test('@Roles() that no guard reads stops the boot, also without the auth plugin'
   }
   expect((await (await start({ controllers: [Open] })).request('/open')).status).toBe(200)
 })
+
+test('a variable of a middleware is nobody: a public route finds only who the authenticator found', async () => {
+  @Controller('door')
+  class Door {
+    private auth = inject(Auth)
+
+    @Public()
+    @Get()
+    async door(_input: Input, c: Context) {
+      return { found: (await this.auth.find(c, Caller))?.name ?? null, there: Caller.find(c)?.name ?? null }
+    }
+
+    /** A guard may put more into the caller than the authenticator knows. */
+    @Public()
+    @Get('more')
+    async more(_input: Input, c: Context) {
+      if (await this.auth.find(c, Caller)) Caller.set(c, { name: 'ada of accounts', roles: [] })
+      return { found: (await this.auth.find(c, Caller))?.name ?? null }
+    }
+  }
+  const app = await build({
+    controllers: [Door],
+    middleware: [
+      async (c: Context, next: () => Promise<void>) => {
+        // Who called the support line, say. It is not who is signed in.
+        c.set('caller', { name: c.req.header('x-phone'), roles: ['admin'] })
+        await next()
+      },
+    ],
+  })
+  const ask = async (path: string, headers: Record<string, string>) =>
+    (await app.request(path, { headers: { 'x-phone': 'mallory', ...headers } })).json()
+  expect(await ask('/door', {})).toEqual({ found: null, there: null })
+  expect(await ask('/door', { 'x-token': 'forged' })).toEqual({ found: null, there: null })
+  expect(await ask('/door', { 'x-token': 'ada' })).toEqual({ found: 'ada', there: 'ada' })
+  expect(await ask('/door/more', { 'x-token': 'ada' })).toEqual({ found: 'ada of accounts' })
+})

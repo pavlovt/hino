@@ -6,7 +6,15 @@ import type { Context } from 'hono'
 import { cors } from 'hono/cors'
 import { sign } from 'hono/jwt'
 import { expect, test, vi } from 'vitest'
-import { Auth, definePermissions, firstOf, RolesGuard, SignedIn, signedInAs } from '../../src/auth/index.js'
+import {
+  Auth,
+  type Authenticator,
+  definePermissions,
+  firstOf,
+  RolesGuard,
+  SignedIn,
+  signedInAs,
+} from '../../src/auth/index.js'
 import { jwtAuthenticator } from '../../src/auth/jwt.js'
 import { betterAuthPlugin, betterAuthToken, sessionKey } from '../../src/better-auth/index.js'
 import {
@@ -24,6 +32,7 @@ import {
   Public,
   ROLES_KEY,
   Roles,
+  Sse,
 } from '../../src/index.js'
 import { createTestApp } from '../../src/testing/index.js'
 
@@ -466,4 +475,292 @@ test('permissions of a session, and other credentials beside it', async () => {
   expect(await status({ authorization: `Bearer ${await sign({ sub: 'service' }, secret, 'HS256')}` })).toBe(
     200,
   )
+})
+
+@Controller('notes')
+class Notes {
+  private auth = inject(Auth)
+
+  @Post()
+  async add(_input: Input, c: Context) {
+    return { email: (await this.auth.find(c, Session))?.user?.email }
+  }
+
+  @Public()
+  @Post('open')
+  open() {
+    return { ok: true }
+  }
+}
+
+const foreign = { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' }
+
+test("a request that another site started does not count with the browser's cookie", async () => {
+  const app = await build({ controllers: [Notes] })
+  const ana = await signUp(app, 'ana')
+  const add = async (headers: Record<string, string>, path = '/notes', on = app) => {
+    // A form of another site: no CORS preflight comes before it.
+    const type = { 'content-type': 'application/x-www-form-urlencoded' }
+    return (await on.request(path, { method: 'POST', body: 'a=1', headers: { ...type, ...headers } })).status
+  }
+  expect(await add(ana.cookie)).toBe(201) // no browser
+  expect(await add({ ...ana.cookie, origin: url, 'sec-fetch-site': 'same-origin' })).toBe(201)
+  expect(await add({ ...ana.cookie, origin: url })).toBe(201)
+  expect(await add({ ...ana.cookie, origin: 'http://localhost', host: 'localhost' })).toBe(201)
+
+  expect(await add({ ...ana.cookie, ...foreign })).toBe(403)
+  expect(await add({ ...ana.cookie, ...foreign }, '/notes/open')).toBe(403)
+  expect(await add({ ...ana.cookie, origin: foreign.origin, host: 'localhost' })).toBe(403)
+  expect(await add({ ...ana.cookie, origin: 'null', host: 'localhost' })).toBe(403)
+  // A subdomain is the same site, to which a `Lax` cookie goes too.
+  const sub = { origin: 'http://blog.localhost:3000', 'sec-fetch-site': 'same-site' }
+  expect(await add({ ...ana.cookie, ...sub })).toBe(403)
+  const answer = await app.request('/notes', { method: 'POST', headers: { ...ana.cookie, ...foreign } })
+  expect(await answer.json()).toMatchObject({ status: 403, code: 'cross_site' })
+  // Reading is never refused.
+  expect((await app.request('/notes', { headers: { ...ana.cookie, ...foreign } })).status).toBe(404)
+
+  // A token that a script put into a header counts, and the cookie beside it does not.
+  expect(await add({ ...ana.bearer, ...foreign })).toBe(201)
+  expect(await add({ ...ana.bearer, ...ana.cookie, ...foreign })).toBe(201)
+  expect(await add({ authorization: 'Bearer made-up', ...ana.cookie, ...foreign })).toBe(403)
+  // Nothing that a browser adds by itself: a public route answers whoever asks.
+  expect(await add(foreign, '/notes/open')).toBe(201)
+  expect(await add(foreign)).toBe(401)
+
+  const off = await build({ controllers: [Notes] }, { crossSite: false })
+  const bo = await signUp(off, 'bo')
+  expect(await add({ ...bo.cookie, ...foreign }, '/notes', off)).toBe(201)
+})
+
+test("a front end on another origin is one of better-auth's trustedOrigins, as for signing in", async () => {
+  const origin = 'https://app.example.com'
+  const lists = [
+    [origin],
+    ['https://*.example.com'],
+    async (request?: Request) => (request?.headers.get('origin') === origin ? [origin] : []),
+  ]
+  for (const trustedOrigins of lists) {
+    const app = await build(
+      { controllers: [Notes] },
+      { auth: () => makeAuth(inject(STORE), { trustedOrigins } as object) },
+    )
+    const ana = await signUp(app, 'ana')
+    const add = async (from: string) =>
+      (await app.request('/notes', post({}, { ...ana.cookie, ...foreign, origin: from }))).status
+    expect(await add(origin)).toBe(201)
+    expect(await add('https://evil.example')).toBe(403)
+  }
+})
+
+test("better-auth's own routes answer for themselves, and other credentials say what they are", async () => {
+  const machine = {
+    has: (c: Context) => c.req.header('x-api-key') !== undefined,
+    crossSiteSafe: () => true,
+    authenticate: (c: Context) => (c.req.header('x-api-key') === 'k-1' ? { machine: 'printer' } : null),
+  }
+  const basic = {
+    has: (c: Context) => c.req.header('authorization')?.startsWith('Basic ') === true,
+    authenticate: () => ({ machine: 'ada' }),
+  }
+  const app = await build(
+    { controllers: [Notes] },
+    {
+      // better-auth leaves its own check out in a test, unless it is told not to.
+      auth: () => makeAuth(inject(STORE), { advanced: { disableOriginCheck: false } } as object),
+      authenticator: (own: Authenticator) => firstOf(machine, basic, own),
+      roles: () => [],
+    },
+  )
+  const ana = await signUp(app, 'ana')
+  const add = async (headers: Record<string, string>) =>
+    (await app.request('/notes', post({}, { ...foreign, ...headers }))).status
+  expect(await add({ 'x-api-key': 'k-1', ...ana.cookie })).toBe(201)
+  expect(await add({ 'x-api-key': 'k-2', ...ana.cookie })).toBe(403)
+  expect(await add({ authorization: 'Basic eA==' })).toBe(403)
+  expect(await add(ana.cookie)).toBe(403)
+
+  // In its own shape, not as a problem; and Apple posts to the callback from its own site.
+  const out = await app.request('/api/auth/sign-out', post({}, { ...ana.cookie, ...foreign }))
+  expect([out.status, await out.json()]).toMatchObject([403, { code: 'INVALID_ORIGIN' }])
+  const callback = await app.request('/api/auth/callback/apple', post({}, { ...ana.cookie, ...foreign }))
+  expect(((await callback.json().catch(() => ({}))) as { code?: string }).code).not.toBe('cross_site')
+})
+
+test('a renewed session does not undo what the handler said of the same cookie', async () => {
+  @Controller()
+  class Leave {
+    private betterAuth = inject(BetterAuth)
+
+    @Post('leave')
+    async leave(_input: Input, c: Context) {
+      // The answer of better-auth, given on as it is, with the cookies that end the session.
+      return this.betterAuth.api.signOut({ headers: c.req.raw.headers, asResponse: true })
+    }
+
+    @Post('other')
+    other() {
+      return new Response('ok', { headers: { 'set-cookie': 'theme=dark' } })
+    }
+
+    /** What a server for the edge answers an upgrade with; Node cannot make one. */
+    @Get('upgrade')
+    upgrade() {
+      return Object.defineProperty(new Response(null), 'status', { value: 101 })
+    }
+  }
+  const app = await build({ controllers: [Leave] })
+  const ana = await signUp(app, 'ana')
+  const due = () => {
+    app.get(STORE).session![0]!.expiresAt = new Date(Date.now() + 60 * 60 * 1000)
+  }
+  const token = (response: Response) =>
+    response.headers.getSetCookie().filter((cookie) => cookie.startsWith('better-auth.session_token='))
+
+  due()
+  const other = await app.request('/other', post({}, ana.cookie))
+  expect(token(other)).toHaveLength(1)
+  expect(other.headers.getSetCookie()).toContain('theme=dark')
+  due()
+  expect((await app.request('/upgrade', { headers: ana.cookie })).status).toBe(101)
+  due()
+  const left = await app.request('/leave', post({}, ana.cookie))
+  expect(left.status).toBe(200)
+  expect(token(left)).toHaveLength(1)
+  expect(token(left)[0]).toMatch(/Max-Age=0/)
+})
+
+test('on an open stream a ban counts, and the session is not renewed where no cookie can be sent', async () => {
+  type Can = { report: { actions: 'read' } }
+  const { Access, decide } = definePermissions<Can>()
+  const store = newStore()
+  @Controller()
+  class Feed {
+    private access = inject(Access)
+
+    @Get('feed')
+    @Sse()
+    async *feed(_input: Input, c: Context) {
+      const now = async () => (await this.access.of(c)).can('report', 'read')
+      yield await now()
+      const soon = new Date(Date.now() + 60 * 60 * 1000)
+      store.session![0]!.expiresAt = soon
+      yield await now()
+      yield store.session![0]!.expiresAt === soon
+      store.session!.length = 0
+      yield await now()
+    }
+  }
+  const app = await build(
+    { controllers: [Feed] },
+    { auth: () => makeAuth(store), permissions: () => () => decide(() => true) },
+  )
+  const ana = await signUp(app, 'ana')
+  const text = await (await app.request('/feed', { headers: ana.cookie })).text()
+  expect(text.match(/data: \w+/g)).toEqual(['data: true', 'data: true', 'data: true', 'data: false'])
+})
+
+test("the body limit of better-auth's routes: no number stops the boot, and what has no length is counted", async () => {
+  expect(() => build({}, { bodyLimit: Number(undefined) })).toThrow(
+    /betterAuthPlugin\(\{ bodyLimit \}\).*not NaN/,
+  )
+  const app = await build({}, { bodyLimit: 200 })
+  const send = (size: number, headers: Record<string, string> = {}) => {
+    const body = new Blob([JSON.stringify({ email: 'a@example.com', password: 'x'.repeat(size) })]).stream()
+    const init = post({}, headers)
+    return app.request('/api/auth/sign-in/email', { ...init, body, duplex: 'half' } as RequestInit)
+  }
+  const large = await send(300)
+  expect(large.status).toBe(413)
+  expect(await large.json()).toEqual({ message: 'The request body is too large', code: 'PAYLOAD_TOO_LARGE' })
+  expect((await send(300, { 'content-length': '-1' })).status).toBe(413)
+  expect((await send(20)).status).toBe(401)
+})
+
+test('a controller under the base path takes no cookie of another site, whoever reads it', async () => {
+  const legacy = {
+    has: (c: Context) => c.req.header('cookie')?.includes('legacy=') === true,
+    authenticate: () => ({ legacy: 'ada' }),
+  }
+  const machine = {
+    has: (c: Context) => c.req.header('x-api-key') !== undefined,
+    crossSiteSafe: () => true,
+    authenticate: () => ({ machine: 'printer' }),
+  }
+  @Controller('api/auth/extra')
+  class Extra {
+    @Post()
+    add() {
+      return { ok: true }
+    }
+  }
+  for (const basePath of ['/api/auth', '/']) {
+    const app = await build(
+      { controllers: [Extra] },
+      {
+        auth: () => makeAuth(inject(STORE), { basePath }),
+        authenticator: (own: Authenticator) => firstOf(machine, legacy, own),
+        roles: () => [],
+      },
+    )
+    const base = basePath === '/' ? '' : basePath
+    const ana = await signUp(app, 'ana', base)
+    const add = async (headers: Record<string, string>) =>
+      (await app.request('/api/auth/extra', post({}, headers))).status
+    expect(await add({ cookie: 'legacy=1' })).toBe(201)
+    expect(await add(ana.cookie)).toBe(201)
+    expect(await add({ cookie: 'legacy=1', ...foreign })).toBe(401)
+    expect(await add({ ...ana.cookie, ...foreign })).toBe(401)
+    expect(await add({ 'x-api-key': 'k', cookie: 'legacy=1', ...foreign })).toBe(201)
+    expect(await add({ ...ana.bearer, ...foreign })).toBe(201)
+    const callback = await app.request(`${base}/callback/apple`, post({}, { ...ana.cookie, ...foreign }))
+    expect([401, 403]).not.toContain(callback.status)
+  }
+})
+
+test('with the cookie cache an open stream reads the session itself, unless the cookie is all there is', async () => {
+  type Can = { report: { actions: 'read' } }
+  const { Access, decide } = definePermissions<Can>()
+  const store = newStore()
+  @Controller()
+  class Feed {
+    private access = inject(Access)
+
+    @Get('feed')
+    @Sse()
+    async *feed(_input: Input, c: Context) {
+      const now = async () => (await this.access.of(c)).can('report', 'read')
+      yield await now()
+      yield await now()
+      store.user![0]!.role = 'banned'
+      yield await now()
+      store.user![0]!.role = 'user'
+      store.session!.length = 0
+      yield await now()
+    }
+  }
+  const session = { cookieCache: { enabled: true, maxAge: 300 } }
+  const run = async (auth: () => Instance) => {
+    const app = await build(
+      { controllers: [Feed] },
+      {
+        auth,
+        permissions: () => (caller: { user: { role?: string | null } }) =>
+          decide(() => caller.user.role === 'user'),
+      },
+    )
+    const ana = await signUp(app, 'ana')
+    expect(ana.cookie.cookie).toContain('session_data')
+    const text = await (await app.request('/feed', { headers: ana.cookie })).text()
+    return text.match(/data: \w+/g)?.map((line) => line.slice(6))
+  }
+  expect(await run(() => makeAuth(store, { session } as object))).toEqual(['true', 'true', 'false', 'false'])
+  // Without a database the session is in the cookie and nowhere else.
+  store.user!.push({ role: 'user' })
+  expect(await run(() => makeAuth(store, { database: undefined } as object))).toEqual([
+    'true',
+    'true',
+    'true',
+    'true',
+  ])
 })

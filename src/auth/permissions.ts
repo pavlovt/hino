@@ -5,8 +5,7 @@ import { createToken, type InjectionToken } from '../di/tokens.js'
 import { type ClassOrMethodDecorator, UseGuards } from '../http/decorators.js'
 import { ForbiddenException } from '../http/exceptions.js'
 import { type CanActivate, type ExecutionContext, READS_NO_ROLES, WRITTEN_AS } from '../http/guards.js'
-import { isHeld } from '../http/request-scope.js'
-import { isUpgraded } from '../http/socket.js'
+import { livesOn } from '../http/socket.js'
 import { Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
 import { Auth } from './index.js'
@@ -50,7 +49,8 @@ type ActionOfOne<P, R extends keyof P> =
 /**
  * One question to the application's rule, with the types of {@link definePermissions}:
  * `need.resource === 'order'` says what the action and the subject can be. Without a `subject` the
- * question is whether the caller may do this to some record at all.
+ * question is whether the caller may do this to some record at all. Name the actions that are allowed
+ * and end with `false`: a rule that ends with "or it is their own" allows every action added later.
  */
 export type PermissionNeed<P> = {
   [R in Resource<P>]: {
@@ -87,8 +87,8 @@ const NO_PERMISSIONS =
 export interface PermissionChecks<P> {
   /**
    * What the request's caller may do, to ask without waiting. The rule is asked once for a request.
-   * While a WebSocket or an `@Sse()` stream is open, which may be for days, it is asked with every
-   * call.
+   * While a WebSocket or an `@Sse()` stream is open, which may be for days, every call asks the
+   * authenticator who the caller is now, and then the rule.
    */
   of(c: Context): Promise<CallerPermissions<P>>
 }
@@ -138,17 +138,17 @@ class Checks {
 
   /** Asked once for a request. A rule that fails has failed for the whole request. */
   of(c: Context): Promise<Answers> {
-    if (isUpgraded(c) || isHeld(c)) return this.#read(c)
+    if (livesOn(c)) return this.#read(c, this.#auth._callerNow(c))
     let held = c.get(HELD) as Promise<Answers> | undefined
     if (!held) {
-      held = this.#read(c)
+      held = this.#read(c, this.#auth.caller(c))
       c.set(HELD, held)
     }
     return held
   }
 
-  async #read(c: Context): Promise<Answers> {
-    const caller = await this.#auth.caller(c)
+  async #read(c: Context, asked: Promise<unknown>): Promise<Answers> {
+    const caller = await asked
     const decide =
       caller === null ? () => false : ((await this.#rule(caller, c)) as unknown as (need: Need) => unknown)
     if (typeof decide !== 'function') {
