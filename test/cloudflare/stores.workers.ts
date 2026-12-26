@@ -488,7 +488,12 @@ describe('an application', () => {
     const headers = { 'cf-connecting-ip': '203.0.113.9', 'idempotency-key': randomUUID() }
     expect(statuses(await both('/limited', 8, { headers }))).toEqual([200, 200, 200, ...Array(5).fill(429)])
 
-    expect(statuses(await both('/pay', 6, { method: 'POST', headers }))).toEqual([201, ...Array(5).fill(409)])
+    // 409 while the first one runs, and its answer from then on: on a slow machine that is all of them.
+    const paid = await both('/pay', 6, { method: 'POST', headers })
+    expect(statuses(paid).every((status) => status === 201 || status === 409)).toBe(true)
+    const kept = paid.filter(({ status }) => status === 201)
+    expect(kept.length).toBeGreaterThan(0)
+    for (const response of kept) expect(await response.json()).toEqual({ run: 1 })
     const again = await both('/pay', 2, { method: 'POST', headers })
     expect(await Promise.all(again.map((response) => response.json()))).toEqual([{ run: 1 }, { run: 1 }])
 

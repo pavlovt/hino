@@ -48,7 +48,7 @@ class Shop {
   @Get('lock')
   lock() {
     return this.locks.run('shop', async ({ fence }) => {
-      await sleep(300)
+      await sleep(1500)
       return { fence }
     })
   }

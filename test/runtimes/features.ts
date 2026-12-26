@@ -42,6 +42,8 @@ const off = { logger: false as const }
 
 const manifest = JSON.parse(readFileSync('node_modules/hinojs/package.json', 'utf8'))
 for (const key of Object.keys(manifest.exports)) {
+  // It imports `cloudflare:workers`, which exists on Cloudflare alone: `pnpm test:workers`.
+  if (key === './cloudflare/objects') continue
   const name = `hinojs${key.slice(1)}`
   await check(`import ${name}`, () => import(name))
 }
