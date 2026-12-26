@@ -1,5 +1,5 @@
 import type { Context } from 'hono'
-import { streamSSE } from 'hono/streaming'
+import { type SSEStreamingApi, streamSSE } from 'hono/streaming'
 import type { Logger } from '../logger.js'
 import { InternalServerErrorException, ServiceUnavailableException } from './exceptions.js'
 import { holdRequest, releaseRequest, requestSignal, setRequestSignal } from './request-scope.js'
@@ -28,6 +28,21 @@ export function sse<T>(message: {
 }): SseMessage<T> {
   const id = message.id === undefined ? undefined : String(message.id)
   return new SseMessage(message.data, message.event, id, message.retry)
+}
+
+/**
+ * A message that only moves the client's `Last-Event-ID`: an id and no data, so a client
+ * fires no event for it. Only `EventLog` makes them. No response schema applies to one.
+ */
+export class SseId {
+  // Private, so that no object a handler writes is one of these by its shape.
+  readonly #id: string
+  constructor(id: string) {
+    this.#id = id
+  }
+  get id(): string {
+    return this.#id
+  }
 }
 
 interface OpenStream {
@@ -130,6 +145,7 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
   const { headers } = route
 
   const encode = async (value: unknown) => {
+    if (value instanceof SseId) return `id: ${value.id}\n\n`
     const message = value instanceof SseMessage ? value : undefined
     let data = message ? message.data : value
     if (schema) {
@@ -158,6 +174,10 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
     const type = response.headers.get('content-type') ?? ''
     return type.startsWith('application/problem+json') ? response.text() : PROBLEM_500
   }
+
+  /** `writeSSE` always writes a `data:` line, which an id without an event must not have. */
+  const send = (stream: SSEStreamingApi, message: Awaited<ReturnType<typeof encode>>): Promise<unknown> =>
+    typeof message === 'string' ? stream.write(message) : stream.writeSSE(message)
 
   return async (c: Context, value: unknown): Promise<Response> => {
     if (value instanceof Response) return value
@@ -229,11 +249,11 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
       })
       let failure: unknown
       try {
-        if (opening) await stream.writeSSE(opening)
+        if (opening) await send(stream, opening)
         while (!first.done && !stopped) {
           const step = await orStopped(iterator.next())
           if (step === STOPPED || step.done) break
-          const sent = await orStopped(stream.writeSSE(await encode(step.value)))
+          const sent = await orStopped(send(stream, await encode(step.value)))
           if (sent === STOPPED) {
             // The client is not reading. Closing would wait for it; this drops what is queued.
             stream.abort()

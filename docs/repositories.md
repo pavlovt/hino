@@ -286,7 +286,12 @@ class UserController {
 one `orderBy`. One that cannot be read, or whose values are not of the columns' types,
 throws an `InvalidCursorError`, which `databaseErrors()` turns into a `400`. A cursor is
 not signed: one that a client made by hand with values of the right types is a place to go
-on from like any other, and it shows no row that `where` leaves out. The table needs a primary key of one column. A column
+on from like any other, and it shows no row that `where` leaves out.
+
+A cursor is not secret either. It holds the `orderBy` value and the key of the last row of
+the page, as base64 that anyone can read, and a client can make cursors to learn by trial
+where rows lie. So do not order by, or page on behalf of a client by, a column that the
+client may not see, whether or not the response schema leaves it out. The table needs a primary key of one column. A column
 that can be `NULL` cannot order a page: `paginate()` throws for it, because its rows without
 a value would be on no page.
 

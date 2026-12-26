@@ -98,6 +98,43 @@ const app = await createTestApp({
 const users = app.get(UserService)
 ```
 
+## Rows for a test
+
+`hinojs/drizzle/factory` makes rows from a Drizzle table and looks them up. It is a module of
+its own, so `hinojs/testing` needs no Drizzle.
+
+```ts no-check
+import { assertNoRow, assertRow, factory } from 'hinojs/drizzle/factory'
+import { Database } from '../src/database.js'
+import { users } from '../src/schema.js'
+
+const userFactory = factory(users, (n) => ({
+  email: `user${n}@example.com`,
+  name: `User ${n}`,
+}))
+
+const { db } = app.get(Database)
+const ana = await userFactory.create(db, { name: 'Ana' }) // the row, with its id
+userFactory.make() // an object to send as a body: nothing is written
+
+await app.request(`/users/${ana.id}`, { method: 'DELETE' })
+await assertNoRow(db, users, { id: ana.id })
+const bo = await assertRow(db, users, { email: 'bo@example.com' }) // exactly one, returned
+```
+
+- The table types all of it: a column that `defaults` must give, a name that is not a
+  column, a wrong type.
+- `n` counts what this factory has made, from 1, so unique columns are unique without
+  randomness. It is unique in the test file, not beyond: test files run in parallel and each
+  starts at 1, which suits [a database per app](repositories.md#testing). On a database that
+  the files share, or that stays between runs, put something of the file and the run in the
+  value.
+- A row of another table is made first and its id passed: `postFactory.create(db, { authorId: ana.id })`.
+  Factories do not follow relations.
+- A `match` compares columns for equality, `null` meaning no value (SQL `NULL`). A `json` or
+  `jsonb` column is compared by what the document holds, whatever the order of its keys. A time that the database
+  wrote itself has microseconds, which a `Date` does not: do not match on it.
+
 ## A typed client in tests
 
 [`hinojs/client`](client.md) can call the app in-process, so requests and results in a test are

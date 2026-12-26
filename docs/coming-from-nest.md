@@ -19,6 +19,7 @@ the code to write.
 | `HttpException`, `NotFoundException`, `BadRequestException`, ... | the same |
 | `OnApplicationBootstrap`, `OnApplicationShutdown` | the same |
 | `@Sse()` | the same name; the handler returns an async iterable, not an Observable |
+| a replay of missed events by `Last-Event-ID`, written by hand | `EventLog` ([Streaming](streaming.md#resuming-after-a-lost-connection)) |
 | `@Version()`, `@Controller({ path, version })` | the same; `createApp({ versioning })` instead of `app.enableVersioning()` |
 
 ## Different

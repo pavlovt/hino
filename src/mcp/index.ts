@@ -1,4 +1,5 @@
-// MCP (Model Context Protocol): the routes marked with `@Tool()` as tools, for an agent that
+// MCP (Model Context Protocol): the routes marked with `@Tool()` as tools, with `@Resource()` and
+// `@Prompt()` as resources and prompts, for an agent that
 // connects to the app over HTTP (`mcp()`), or for an LLM SDK in the same process (`tools()`).
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
@@ -8,16 +9,31 @@ import {
   ListToolsRequestSchema,
   McpError,
 } from '@modelcontextprotocol/sdk/types.js'
-import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context, MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { App, Plugin } from '../app.js'
-import { madeFor } from '../http/client-address.js'
 import type { MethodDecorator } from '../http/decorators.js'
 import type { RouteInfo } from '../http/router.js'
-import { createMetaKey, getMemberMeta, type MemberContext, setMemberMeta } from '../metadata.js'
+import { createMetaKey, type MemberContext, setMemberMeta } from '../metadata.js'
+import {
+  describe,
+  isObject,
+  type JsonSchema,
+  marked,
+  nameOf,
+  operationOf,
+  type ToolsOptions,
+} from './operation.js'
+import { offerResourcesAndPrompts } from './resources.js'
 
-type JsonSchema = Record<string, unknown>
+export type { ToolsOptions } from './operation.js'
+export {
+  Prompt,
+  type PromptMessage,
+  type PromptOptions,
+  Resource,
+  type ResourceOptions,
+} from './resources.js'
 
 /** What a client may assume about a tool. Hints, not promises. */
 export interface ToolAnnotations {
@@ -93,69 +109,12 @@ export interface ToolInfo {
   execute(input?: Record<string, unknown>, options?: ToolCallOptions): Promise<ToolResult>
 }
 
-export interface ToolsOptions {
-  /**
-   * JSON Schema for a schema whose library does not make it itself. Zod 4, Valibot and
-   * ArkType do. Called with the schema and `'input'` or `'output'`.
-   */
-  toJsonSchema?: (schema: StandardSchemaV1, direction: 'input' | 'output') => JsonSchema | undefined
-  /**
-   * The version that a tool of a handler with several versions calls: its route of this
-   * version. Routes without a version are tools either way. Without it, the first version
-   * listed. As `apiVersion` of `createOpenApiDocument()`.
-   */
-  apiVersion?: string
-}
-
-const describe = (route: RouteInfo) => `${route.controller.name}.${String(route.handlerName)}`
-
-function jsonSchemaOf(
-  schema: StandardSchemaV1,
-  direction: 'input' | 'output',
-  options: ToolsOptions,
-  where: string,
-): JsonSchema {
-  const converter = (schema['~standard'] as { jsonSchema?: Record<string, (o: object) => JsonSchema> })
-    .jsonSchema
-  let json: JsonSchema | undefined
-  let cause: unknown
-  try {
-    json = converter?.[direction]?.({ target: 'draft-2020-12' })
-  } catch (error) {
-    cause = error
-  }
-  json ??= options.toJsonSchema?.(schema, direction)
-  if (!json) {
-    // With a reason, the library can make JSON Schema and this schema is what it cannot do.
-    throw new Error(
-      `hino: @Tool() on ${where} cannot be turned into JSON Schema` +
-        (cause instanceof Error
-          ? `: ${cause.message}. Change that part of the schema, or pass \`toJsonSchema\`.`
-          : '. Use a schema library that makes JSON Schema, as Zod 4 does, or pass `toJsonSchema`.'),
-      { cause },
-    )
-  }
-  const { $schema: _dialect, ...rest } = json
-  return rest
-}
-
-/** The names of the parameters in a Hono path: `/users/:id/files/:name?`. */
-function pathParameters(path: string): Array<{ name: string; optional: boolean }> {
-  return [...path.matchAll(/:([\w-]+)(?:\{[^/]*\})?(\?)?/g)].map((match) => ({
-    name: match[1]!,
-    optional: match[2] === '?',
-  }))
-}
-
 const DEFAULT_ANNOTATIONS: Record<string, ToolAnnotations> = {
   GET: { readOnlyHint: true },
   HEAD: { readOnlyHint: true },
   PUT: { readOnlyHint: false, idempotentHint: true },
   DELETE: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * The app's tools: every route with `@Tool()`, with its JSON Schema and an `execute` that
@@ -165,191 +124,31 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 export function tools(app: App, options: ToolsOptions = {}): ToolInfo[] {
   const list: ToolInfo[] = []
   const taken = new Map<string, RouteInfo>()
-  // By the class itself: two controllers may have the same name.
-  const seen = new Map<unknown, Set<string | symbol>>()
 
-  for (const route of app.routes()) {
-    const tool = getMemberMeta(route.controller, route.handlerName, TOOL)
-    // A handler with several versions, or several paths, has several rows. The first one is the tool.
-    const handlers = seen.get(route.controller) ?? new Set()
-    if (!tool || handlers.has(route.handlerName)) continue
-    const { apiVersion } = options
-    if (apiVersion !== undefined && route.version !== undefined && route.version !== apiVersion) continue
-    seen.set(route.controller, handlers.add(route.handlerName))
-    const where = describe(route)
-
-    if (route.kind !== 'json') {
-      const kinds = {
-        sse: 'a stream (@Sse())',
-        view: 'a page (@Render())',
-        socket: 'a WebSocket (@Socket())',
-      }
-      throw new Error(
-        `hino: @Tool() on ${where}: a tool answers with JSON, and this route is ${kinds[route.kind]}.`,
-      )
-    }
-    if (route.method === 'ALL' || route.path.includes('*')) {
-      throw new Error(`hino: @Tool() on ${where}: a tool needs one method and a path without \`*\`.`)
-    }
-    const name =
-      tool.name ??
-      `${route.controller.name.replace(/Controller$/, '').replace(/^./, (c) => c.toLowerCase())}_${String(route.handlerName)}`
-    if (!/^[\w.-]{1,128}$/.test(name)) {
-      throw new Error(
-        `hino: @Tool() on ${where}: the name "${name}" may have letters, digits, "_", "-" and "." only.`,
-      )
-    }
+  for (const { route, marker: tool, where } of marked(app, TOOL, '@Tool()', options)) {
+    const name = nameOf(route, tool.name, where)
     const first = taken.get(name)
     if (first) {
       throw new Error(
-        `hino: two tools are named "${name}": ${describe(first)} and ${where}. Give one a \`name\`.`,
+        `hino: two tools are named "${name}": ${describe(first)} and ${describe(route)}. Give one a \`name\`.`,
       )
     }
     taken.set(name, route)
-
-    // The input: path parameters, query and body as one object. Each name belongs to one of them.
-    const properties: Record<string, JsonSchema> = {}
-    const required = new Set<string>()
-    const defs: Record<string, JsonSchema> = {}
-    const source = new Map<string, 'params' | 'query' | 'body'>()
-    const add = (part: 'params' | 'query' | 'body', json: JsonSchema) => {
-      if (json.type !== 'object' && !json.properties) {
-        throw new Error(
-          `hino: @Tool() on ${where}: the \`${part}\` schema must be an object with named fields, ` +
-            'so that each field can be an argument of the tool.',
-        )
-      }
-      for (const [key, value] of Object.entries((json.$defs ?? {}) as Record<string, JsonSchema>)) {
-        if (defs[key] && JSON.stringify(defs[key]) !== JSON.stringify(value)) {
-          throw new Error(`hino: @Tool() on ${where}: two schemas define "${key}" differently.`)
-        }
-        defs[key] = value
-      }
-      for (const [key, value] of Object.entries((json.properties ?? {}) as Record<string, JsonSchema>)) {
-        const other = source.get(key)
-        if (other && other !== part) {
-          throw new Error(
-            `hino: @Tool() on ${where}: "${key}" is in both \`${other}\` and \`${part}\`. ` +
-              'A tool has one object of arguments, so each name can be used once. Rename one.',
-          )
-        }
-        source.set(key, part)
-        properties[key] = value
-      }
-      for (const key of (json.required ?? []) as string[]) required.add(key)
-    }
-
-    const { params, query, body, response } = route.schemas
-    const inPath = pathParameters(route.path)
-    if (params) add('params', jsonSchemaOf(params, 'input', options, `${where} (params)`))
-    for (const parameter of inPath) {
-      if (!source.has(parameter.name)) {
-        source.set(parameter.name, 'params')
-        properties[parameter.name] = { type: 'string' }
-      } else if (source.get(parameter.name) !== 'params') {
-        throw new Error(
-          `hino: @Tool() on ${where}: "${parameter.name}" is a path parameter and a field of another schema.`,
-        )
-      }
-      if (!parameter.optional) required.add(parameter.name)
-    }
-    if (query) add('query', jsonSchemaOf(query, 'input', options, `${where} (query)`))
-    if (body) add('body', jsonSchemaOf(body, 'input', options, `${where} (body)`))
-
-    const inputSchema: JsonSchema = {
-      type: 'object',
-      properties,
-      ...(required.size > 0 ? { required: [...required] } : {}),
-      ...(Object.keys(defs).length > 0 ? { $defs: defs } : {}),
-    }
-    const output = response ? jsonSchemaOf(response, 'output', options, `${where} (response)`) : undefined
-    const hasBody = body !== undefined
-    const versioning = app.versioning
-    const versionHeaders: Record<string, string> =
-      route.version === undefined || !versioning
-        ? {}
-        : versioning.type === 'header'
-          ? { [versioning.header]: route.version }
-          : versioning.type === 'media-type'
-            ? { accept: `application/json;${versioning.key ?? 'v='}${route.version}` }
-            : {}
+    const operation = operationOf(app, route, where, options)
+    const output = operation.outputSchema
 
     list.push({
       name,
       ...(tool.title ? { title: tool.title } : {}),
       description: tool.description,
-      inputSchema,
+      inputSchema: operation.inputSchema,
       // A result that is not an object, a list for example, is sent as text only.
       ...(output && output.type === 'object' ? { outputSchema: output } : {}),
       annotations: tool.annotations ?? DEFAULT_ANNOTATIONS[route.method] ?? { readOnlyHint: false },
       route,
-      async execute(input = {}, call = {}) {
-        const search = new URLSearchParams()
-        const payload: Record<string, unknown> = {}
-        const inParams: Record<string, unknown> = {}
-        for (const [key, value] of Object.entries(input)) {
-          // A name the schemas do not know goes where a strict schema would refuse it.
-          const part = source.get(key) ?? (hasBody ? 'body' : 'query')
-          if (part === 'params') inParams[key] = value
-          else if (part === 'body') payload[key] = value
-          else if (value !== undefined && value !== null) {
-            for (const item of Array.isArray(value) ? value : [value]) {
-              search.append(
-                key,
-                typeof item === 'object' && item !== null ? JSON.stringify(item) : String(item),
-              )
-            }
-          }
-        }
-        // A URL drops "." and takes ".." as "one segment up", so such an argument would send
-        // the request to another route: one that may not be a tool at all.
-        const refused = (detail: string): ToolResult => ({
-          status: 400,
-          isError: true,
-          data: { type: 'about:blank', title: 'Bad Request', status: 400, detail },
-        })
-        const absent = (value: unknown) => value === undefined || value === null || String(value) === ''
-        const dots = Object.entries(inParams).find(([, value]) => ['.', '..'].includes(String(value)))
-        if (dots) return refused(`The argument "${dots[0]}" cannot be "." or "..": it is a part of the path`)
-        // Without its segment the path is the path of another route, and so is a path with an
-        // empty one. Only a parameter that the route marks with `?` may be left out.
-        const missing = inPath.find((parameter) => !parameter.optional && absent(inParams[parameter.name]))
-        if (missing) return refused(`The argument "${missing.name}" is required: it is a part of the path`)
-        const path = route.path.replace(/\/:([\w-]+)(?:\{[^/]*\})?(\?)?/g, (_match, key: string) => {
-          const value = inParams[key]
-          return absent(value) ? '' : `/${encodeURIComponent(String(value))}`
-        })
-        const queryString = search.toString()
-        const sent = hasBody ? JSON.stringify(payload) : undefined
-        const request = new Request(`http://localhost${path || '/'}${queryString ? `?${queryString}` : ''}`, {
-          method: route.method,
-          headers: {
-            ...versionHeaders,
-            ...call.headers,
-            ...(sent === undefined
-              ? {}
-              : {
-                  'content-type': 'application/json',
-                  // With its length known, a body limit reads the header and not the body, which
-                  // would put another request in the place of this one.
-                  'content-length': String(new TextEncoder().encode(sent).length),
-                }),
-          },
-          ...(sent === undefined ? {} : { body: sent }),
-          ...(call.signal ? { signal: call.signal } : {}),
-        })
-        if (call.from) madeFor(request, call.from)
-        const response = await app.fetch(request, call.env)
-        const text = await response.text()
-        let data: unknown
-        if (text !== '') {
-          try {
-            data = /json/i.test(response.headers.get('content-type') ?? '') ? JSON.parse(text) : text
-          } catch {
-            data = text
-          }
-        }
-        return { status: response.status, isError: response.status >= 400, data }
+      async execute(input, call) {
+        const { contentType: _type, text: _text, ...result } = await operation.send(input, call)
+        return result
       },
     })
   }
@@ -402,6 +201,7 @@ export function mcp(options: McpOptions): Plugin {
     setup(app) {
       const list = tools(app, options)
       const byName = new Map(list.map((tool) => [tool.name, tool]))
+      const offered = offerResourcesAndPrompts(app, options)
       const listed = list.map((tool) => ({
         name: tool.name,
         ...(tool.title ? { title: tool.title } : {}),
@@ -440,23 +240,23 @@ export function mcp(options: McpOptions): Plugin {
         // No session: a server and a transport for this request, as the SDK asks of a stateless endpoint.
         const server = new Server(
           { name, version },
-          { capabilities: { tools: {} }, ...(instructions ? { instructions } : {}) },
+          { capabilities: { tools: {}, ...offered.capabilities }, ...(instructions ? { instructions } : {}) },
         )
-        server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listed }))
-        server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-          const tool = byName.get(request.params.name)
-          if (!tool) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${request.params.name}`)
+        /** What a call of a route takes from the client's request. */
+        const callOf = (signal: AbortSignal): ToolCallOptions => {
           const headers: Record<string, string> = {}
           for (const header of forward) {
             const value = c.req.header(header)
             if (value !== undefined) headers[header] = value
           }
-          const result = await tool.execute(request.params.arguments ?? {}, {
-            headers,
-            signal: extra.signal,
-            env: c.env,
-            from: c,
-          })
+          return { headers, signal, env: c.env, from: c }
+        }
+        offered.register(server, callOf)
+        server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listed }))
+        server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+          const tool = byName.get(request.params.name)
+          if (!tool) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${request.params.name}`)
+          const result = await tool.execute(request.params.arguments ?? {}, callOf(extra.signal))
           const text =
             result.data === undefined
               ? ''

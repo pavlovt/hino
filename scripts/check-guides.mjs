@@ -51,6 +51,7 @@ const MODULES = [
   { from: 'hinojs/client' },
   { from: 'hinojs/drizzle' },
   { from: 'hinojs/drizzle/zod' },
+  { from: 'hinojs/drizzle/factory' },
   { from: 'hinojs/auth' },
   { from: 'hinojs/auth/jwt' },
   { from: 'hinojs/better-auth' },

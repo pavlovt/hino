@@ -59,6 +59,138 @@ class ChatController {
 }
 ```
 
+## Resuming after a lost connection
+
+A client that reconnects sends the id of the last thing it got as `Last-Event-ID`;
+`EventSource` does that by itself. An `EventLog` keeps the last events of a feed and gives
+each one an id, so a route can send what was missed and then carry on:
+
+```ts
+import { Controller, EventLog, Get, type Input, Sse } from 'hinojs'
+import { z } from 'zod'
+
+const orders = new EventLog<{ orderId: number; userId: string }>({ size: 500 })
+// Where an order changes: orders.add({ orderId: 7, userId: 'ana' })
+
+const resume = {
+  headers: z.object({ 'last-event-id': z.string().optional() }),
+  // For the first connection of an EventSource, which cannot set a header.
+  query: z.object({ lastEventId: z.string().optional() }),
+}
+
+@Controller('orders')
+class OrderFeed {
+  private list = inject(OrderList)
+
+  /** The current state, and where the stream goes on from it. */
+  @Get('')
+  async state() {
+    // Taken before the state is read: a change in between comes twice, never not at all.
+    const lastId = orders.lastId
+    return { lastId, list: await this.list.all() }
+  }
+
+  @Get('events', resume)
+  @Sse()
+  async *events({ headers, query, signal }: Input<typeof resume>) {
+    // The header wins: it is what a reconnecting EventSource knows, the URL is from the start.
+    yield* orders.read(headers['last-event-id'] || query.lastEventId, signal, {
+      filter: (order) => order.userId === 'ana',
+    })
+  }
+}
+```
+
+- **Nothing is lost or sent twice** between the replay and the live events: both are read
+  from the same list, in order. Without an id the stream starts with the next event.
+- **Say what a caller may not see with `filter`**, not with an `if` around the events. The log
+  then knows that a reader is past an event that was left out.
+- **Ids without data.** `read()` sends an id at once when a client connects, and one every
+  `heartbeat` milliseconds (15000 by default) with the id of the newest event it has dealt
+  with. A client takes such an id and gets no event for it. So a client that has seen
+  nothing can still resume, a quiet one is not left behind by events for others, the
+  response headers go out at once on a quiet feed, and a proxy does not close the idle
+  connection. They are `SseId` objects among the events: yield them as they are. A handler
+  that changes the events does that for the `SseMessage` ones only.
+- **What cannot be resumed is a `410 Gone`**: an id older than the log keeps, an id that the
+  log never gave, or one from before a restart or from another instance. A reader so slow
+  that the log drops what it was to get next gets the same, as the `error` event. The client
+  has then missed events: it loads the state again and connects with the `lastId` of that.
+  A burst of more than `size` events within one heartbeat can do this to a client that was
+  to get none of them.
+- **Guards run on every connection.** The log knows nothing of callers. The ids say how many
+  events the log has had, so a shared log tells a caller how busy the others are: keep a log
+  for each user or room where that matters.
+- `event.data` is kept as it was given. Do not change it after `add()`.
+
+In a browser with `EventSource`, which reconnects by itself and gives up after a refusal
+such as the `410`:
+
+```ts
+async function follow() {
+  try {
+    const answer = await fetch('/orders')
+    const { lastId, list } = (await answer.json()) as { lastId: string; list: string[] }
+    show(list)
+    const source = new EventSource(`/orders/events?lastEventId=${encodeURIComponent(lastId)}`)
+    source.onmessage = (message) => apply(JSON.parse(message.data))
+    source.onerror = () => {
+      // While it is CONNECTING the browser retries by itself, with the last id as a header.
+      // CLOSED is a refusal: load the state again and start over.
+      if (source.readyState === EventSource.CLOSED) setTimeout(follow, 1000)
+    }
+  } catch {
+    setTimeout(follow, 1000)
+  }
+}
+```
+
+With the [typed client](client.md#streams), which does not reconnect by itself:
+
+```ts
+import { ClientError, type ClientManifest, createClient } from 'hinojs/client'
+
+// The controller's type, which an application takes with `import type` from its server.
+declare class OrderFeed {
+  state(): Promise<{ lastId: string; list: string[] }>
+  events(): AsyncGenerator<{ orderId: number }>
+}
+declare const manifest: ClientManifest
+
+const client = createClient<{ orders: typeof OrderFeed }>(manifest, { baseUrl: '/' })
+
+async function follow() {
+  let last: string | undefined
+  while (true) {
+    try {
+      if (last === undefined) {
+        const state = await client.orders.state()
+        show(state.list)
+        last = state.lastId
+      }
+      const events = await client.orders.events(
+        {},
+        { headers: { 'last-event-id': last }, onEventId: (id) => (last = id) },
+      )
+      for await (const order of events) apply(order.orderId)
+    } catch (error) {
+      // Events were missed: forget the id, and the state is loaded again.
+      if (error instanceof ClientError && error.status === 410) last = undefined
+      else if (error instanceof ClientError && error.status < 500) throw error
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+}
+```
+
+**With several instances** a client may reconnect to another process, and every `410` would
+send it to load again. Keep the events in your database with an ascending number as their
+id, and read them with "greater than the last one sent" in a loop, for the replay and the
+live events alike. Subscribe to the wake-up (Redis, `LISTEN`) before the first query, and
+refuse an id that is older than the oldest row you keep. Numbers that a database gives out
+can be committed out of order, so give them out under a lock for each feed, or a reader
+may step over an event.
+
 ## The response schema
 
 A `response` schema describes one event. Every event's data is passed through it, as a
@@ -120,8 +252,9 @@ See [Dependency injection](dependency-injection.md#the-end-of-a-request).
 
 ## Reading a stream
 
-The [typed client](client.md#streams) returns an async iterable of the events' data. In a
-browser without it, `EventSource` reads a `GET` stream, and `fetch` reads any.
+The [typed client](client.md#streams) returns an async iterable of the events' data, and
+reports the ids with `onEventId`. In a browser without it, `EventSource` reads a `GET`
+stream, and `fetch` reads any. [Resuming](#resuming-after-a-lost-connection) shows both.
 
 In a test, read the body:
 
@@ -138,10 +271,10 @@ handler may return a `Response` too, and it is sent as it is.
 
 ## What it does not do
 
-- No heartbeat. A proxy that closes idle connections needs an event now and then; yield
-  one from the handler.
-- No replay. `Last-Event-ID` is a request header like any other: read it from
-  `input.headers` and decide what to send.
+- No heartbeat of its own, except with `EventLog`. A proxy that closes idle connections
+  needs something now and then; yield it from the handler.
+- No replay across instances or restarts: `EventLog` is in memory, as said above. The
+  typed client does not reconnect by itself.
 
 ## Example
 

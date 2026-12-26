@@ -171,6 +171,69 @@ mcp({
 })
 ```
 
+## Resources
+
+A resource is something an application reads to give to a model: a document, a record.
+`@Resource()` marks a `GET` route, with a fixed URI or a template:
+
+```ts
+import { Controller, Get, type Input } from 'hinojs'
+import { Resource } from 'hinojs/mcp'
+import { z } from 'zod'
+
+const byId = { params: z.object({ id: z.coerce.number().int() }) }
+
+@Controller('tickets')
+export class TicketController {
+  private tickets = inject(Tickets)
+
+  @Get(':id', byId)
+  @Resource({ uri: 'desk://tickets/{id}', description: 'One support ticket' })
+  one({ params }: Input<typeof byId>) {
+    return this.tickets.find(params.id)
+  }
+}
+```
+
+Reading it is a request to the route, so guards, validation, the response schema and the
+caller's headers apply as for a tool. The content is the route's JSON or text; its type is
+`mimeType`, or the response's. Binary content is refused. A route's `404` is "resource not
+found", a `400` is "invalid params", and the problem document is in the error's `data`.
+
+In a template, `{name}` stands for a path parameter or a query field of the route, and every
+required one must be there. Two of them need text between. A value is one part of a path: an
+empty one, `.`, `..`, and one with `/`, `\` or a NUL byte, encoded or not, are refused
+before the route is called. A URI has at most 2048 characters.
+
+## Prompts
+
+A prompt is a ready question that a person picks in the client. `@Prompt()` marks a route:
+its arguments are the route's `params`, `query` and `body`, as for a tool, and it returns
+one text of the user, or a list of `{ role, text }` with the roles `user` and `assistant`.
+
+```ts
+import { Controller, type Input, Post } from 'hinojs'
+import { Prompt } from 'hinojs/mcp'
+import { z } from 'zod'
+
+const about = { body: z.object({ id: z.coerce.number().int().describe('The ticket number') }) }
+
+@Controller('prompts')
+export class PromptController {
+  @Post('reply', about)
+  @Prompt({ name: 'reply', description: 'Drafts a reply to a ticket' })
+  reply({ body }: Input<typeof about>) {
+    return `Write a polite reply to ticket ${body.id}.`
+  }
+}
+```
+
+The arguments of a prompt are strings in MCP, so use `z.coerce` for a number. An argument that
+is an object or a list stops the boot.
+
+Resources and prompts are listed to anyone who reaches the endpoint, as tools are: close it
+with `middleware` if their names are not public. Reading one runs the route's guards.
+
 ## Options
 
 | Option | What it is |
@@ -252,7 +315,8 @@ const message = await client.beta.messages.toolRunner({
 
 ## Limits
 
-- **Tools only.** MCP also has resources and prompts; `mcp()` does not serve them.
+- **No subscriptions** to resources, no completion of arguments, and only text content.
+  `tools(app)` gives tools only.
 - **No files.** The arguments are JSON, so a route with a file in its `body` schema refuses
   every call of its tool.
 - **No session and no stream.** Each request to the endpoint is answered by itself, with

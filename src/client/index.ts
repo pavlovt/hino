@@ -1,6 +1,6 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { TypedResponse } from 'hono'
-import type { SseMessage } from '../http/sse.js'
+import type { SseId, SseMessage } from '../http/sse.js'
 import type { SocketSchemas } from '../ws/index.js'
 import { type ClientSocket, openSocket, type WebSocketClass } from './socket.js'
 
@@ -111,7 +111,7 @@ export type ClientResult<R> =
       [A] extends [undefined | void]
       ? undefined
       : A extends AsyncIterable<infer E>
-        ? AsyncIterable<Jsonify<E extends SseMessage<infer D> ? D : E>>
+        ? AsyncIterable<Jsonify<E extends SseId ? never : E extends SseMessage<infer D> ? D : E>>
         : A extends Response
           ? A extends TypedResponse<infer T>
             ? T
@@ -122,6 +122,11 @@ export type ClientResult<R> =
 export interface CallOptions {
   signal?: AbortSignal
   headers?: Record<string, string>
+  /**
+   * For a stream: called with each id the server sends, that of an event right before the
+   * event is yielded. Keep the last one and send it as the `last-event-id` header to carry on there.
+   */
+  onEventId?: (id: string) => void
 }
 
 /**
@@ -262,8 +267,9 @@ function buildQuery(query: Record<string, unknown> = {}): string {
 /**
  * Reads a `text/event-stream` body: yields the JSON data of each event, and throws a
  * `ClientError` for the `error` event that ends a stream which failed on the server.
+ * `onEventId` hears each id: that of an event right before the event is yielded.
  */
-async function* readEvents(response: Response): AsyncGenerator<unknown> {
+async function* readEvents(response: Response, onEventId: CallOptions['onEventId']): AsyncGenerator<unknown> {
   if (!response.body) return
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
@@ -281,12 +287,18 @@ async function* readEvents(response: Response): AsyncGenerator<unknown> {
         buffer = buffer.slice(end + 2)
         end = buffer.indexOf('\n\n')
         let event = ''
+        let id: string | undefined
         const data: string[] = []
         for (const line of block.split('\n')) {
           if (line.startsWith('data:')) data.push(line.slice(line.charAt(5) === ' ' ? 6 : 5))
           else if (line.startsWith('event:')) event = line.slice(6).trim()
+          else if (line.startsWith('id:')) id = line.slice(line.charAt(3) === ' ' ? 4 : 3)
         }
-        if (data.length === 0) continue
+        // An id without data is no event, and still the position to resume from.
+        if (data.length === 0) {
+          if (id !== undefined) onEventId?.(id)
+          continue
+        }
         let parsed: unknown = data.join('\n')
         try {
           parsed = JSON.parse(parsed as string)
@@ -295,6 +307,7 @@ async function* readEvents(response: Response): AsyncGenerator<unknown> {
           const problem = (typeof parsed === 'object' ? parsed : undefined) as ClientError['problem']
           throw new ClientError(problem?.status ?? 500, problem, response)
         }
+        if (id !== undefined) onEventId?.(id)
         yield parsed
       }
       buffer += held
@@ -409,7 +422,7 @@ export function createClient<Api extends Record<string, ControllerClass>>(
         : undefined
       throw new ClientError(response.status, body as ClientError['problem'], response)
     }
-    if (type.startsWith('text/event-stream')) return readEvents(response)
+    if (type.startsWith('text/event-stream')) return readEvents(response, callOptions.onEventId)
     const empty = response.status === 204 || response.status === 205 || (route.withStatus && !type)
     const data: unknown = empty ? undefined : await (isJson ? response.json() : response.text())
     return route.withStatus ? { status: response.status, data } : data

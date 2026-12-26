@@ -31,6 +31,7 @@ export {
   UseGuards,
   Version,
 } from './decorators.js'
+export { EventLog, type EventLogReadOptions } from './event-log.js'
 export * from './exceptions.js'
 export { type CanActivate, ExecutionContext, type GuardFunction, type GuardLike } from './guards.js'
 export type { Middleware, MiddlewareLike } from './middleware.js'
@@ -38,5 +39,5 @@ export { keepRawBody, rawBody } from './raw-body.js'
 export type { OnRequestEnd } from './request-scope.js'
 export { type RouteInfo, type RouteSteps, routeOf, type Versioning } from './router.js'
 export { type Input, Reply, type RouteSchemas, reply } from './schema.js'
-export { SseMessage, sse } from './sse.js'
+export { type SseId, SseMessage, sse } from './sse.js'
 export { VIEW_RENDERER, type ViewRenderer } from './view.js'

@@ -13,6 +13,7 @@ export default defineConfig({
       { find: /^hinojs\/client\/manifest$/, replacement: src('client/manifest.ts') },
       { find: /^hinojs\/queue\/bullmq$/, replacement: src('queue/bullmq.ts') },
       { find: /^hinojs\/drizzle\/zod$/, replacement: src('drizzle/zod.ts') },
+      { find: /^hinojs\/drizzle\/factory$/, replacement: src('drizzle/factory.ts') },
       { find: /^hinojs\/auth\/jwt$/, replacement: src('auth/jwt.ts') },
       { find: /^hinojs\/storage\/s3$/, replacement: src('storage/s3.ts') },
       { find: /^hinojs\/mail\/smtp$/, replacement: src('mail/smtp.ts') },

@@ -1,0 +1,275 @@
+// What `@Tool()`, `@Resource()` and `@Prompt()` share: a marked route, the JSON Schema of its
+// input as one object, and a call of it with that object, as a request through the app.
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+import type { App } from '../app.js'
+import { madeFor } from '../http/client-address.js'
+import type { RouteInfo } from '../http/router.js'
+import { getMemberMeta, type MetaKey } from '../metadata.js'
+import type { ToolCallOptions, ToolResult } from './index.js'
+
+export type JsonSchema = Record<string, unknown>
+
+export interface ToolsOptions {
+  /**
+   * JSON Schema for a schema whose library does not make it itself. Zod 4, Valibot and
+   * ArkType do. Called with the schema and `'input'` or `'output'`.
+   */
+  toJsonSchema?: (schema: StandardSchemaV1, direction: 'input' | 'output') => JsonSchema | undefined
+  /**
+   * The version that a tool of a handler with several versions calls: its route of this
+   * version. Routes without a version are tools either way. Without it, the first version
+   * listed. As `apiVersion` of `createOpenApiDocument()`.
+   */
+  apiVersion?: string
+}
+
+export const describe = (route: RouteInfo) => `${route.controller.name}.${String(route.handlerName)}`
+
+function jsonSchemaOf(
+  schema: StandardSchemaV1,
+  direction: 'input' | 'output',
+  options: ToolsOptions,
+  where: string,
+): JsonSchema {
+  const converter = (schema['~standard'] as { jsonSchema?: Record<string, (o: object) => JsonSchema> })
+    .jsonSchema
+  let json: JsonSchema | undefined
+  let cause: unknown
+  try {
+    json = converter?.[direction]?.({ target: 'draft-2020-12' })
+  } catch (error) {
+    cause = error
+  }
+  json ??= options.toJsonSchema?.(schema, direction)
+  if (!json) {
+    // With a reason, the library can make JSON Schema and this schema is what it cannot do.
+    throw new Error(
+      `hino: ${where} cannot be turned into JSON Schema` +
+        (cause instanceof Error
+          ? `: ${cause.message}. Change that part of the schema, or pass \`toJsonSchema\`.`
+          : '. Use a schema library that makes JSON Schema, as Zod 4 does, or pass `toJsonSchema`.'),
+      { cause },
+    )
+  }
+  const { $schema: _dialect, ...rest } = json
+  return rest
+}
+
+/** The names of the parameters in a Hono path: `/users/:id/files/:name?`. */
+function pathParameters(path: string): Array<{ name: string; optional: boolean }> {
+  return [...path.matchAll(/:([\w-]+)(?:\{[^/]*\})?(\?)?/g)].map((match) => ({
+    name: match[1]!,
+    optional: match[2] === '?',
+  }))
+}
+
+export const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** What a request to the route came to, with the type of what it sent. */
+export interface Sent extends ToolResult {
+  contentType: string
+  /** The body as the route wrote it. */
+  text: string
+}
+
+export interface Operation {
+  inputSchema: JsonSchema
+  outputSchema: JsonSchema | undefined
+  /** The route's path parameters. */
+  inPath: ReturnType<typeof pathParameters>
+  send(input?: Record<string, unknown>, call?: ToolCallOptions): Promise<Sent>
+}
+
+/**
+ * The routes that carry the decorator of `key`, one for each handler, in the version that
+ * `apiVersion` asks for. `where` names the decorator and the handler in a boot error.
+ */
+export function marked<T>(app: App, key: MetaKey<T>, decorator: string, options: ToolsOptions) {
+  const list: Array<{ route: RouteInfo; marker: T; where: string }> = []
+  // By the class itself: two controllers may have the same name.
+  const seen = new Map<unknown, Set<string | symbol>>()
+  const noun = decorator.slice(1, -2).toLowerCase()
+  for (const route of app.routes()) {
+    const marker = getMemberMeta(route.controller, route.handlerName, key) as T | undefined
+    // A handler with several versions, or several paths, has several rows. The first one is taken.
+    const handlers = seen.get(route.controller) ?? new Set()
+    if (!marker || handlers.has(route.handlerName)) continue
+    const { apiVersion } = options
+    if (apiVersion !== undefined && route.version !== undefined && route.version !== apiVersion) continue
+    seen.set(route.controller, handlers.add(route.handlerName))
+    const where = `${decorator} on ${describe(route)}`
+
+    if (route.kind !== 'json') {
+      const kinds = {
+        sse: 'a stream (@Sse())',
+        view: 'a page (@Render())',
+        socket: 'a WebSocket (@Socket())',
+      }
+      throw new Error(`hino: ${where}: a ${noun} answers with JSON, and this route is ${kinds[route.kind]}.`)
+    }
+    if (route.method === 'ALL' || route.path.includes('*')) {
+      throw new Error(`hino: ${where}: a ${noun} needs one method and a path without \`*\`.`)
+    }
+    list.push({ route, marker, where })
+  }
+  return list
+}
+
+/** The name of a tool or a prompt: the one given, or the controller's and the method's. */
+export function nameOf(route: RouteInfo, given: string | undefined, where: string): string {
+  const name =
+    given ??
+    `${route.controller.name.replace(/Controller$/, '').replace(/^./, (c) => c.toLowerCase())}_${String(route.handlerName)}`
+  if (!/^[\w.-]{1,128}$/.test(name)) {
+    throw new Error(`hino: ${where}: the name "${name}" may have letters, digits, "_", "-" and "." only.`)
+  }
+  return name
+}
+
+export function operationOf(app: App, route: RouteInfo, where: string, options: ToolsOptions): Operation {
+  const noun = where.slice(1, where.indexOf('(')).toLowerCase()
+  // The input: path parameters, query and body as one object. Each name belongs to one of them.
+  const properties: Record<string, JsonSchema> = {}
+  const required = new Set<string>()
+  const defs: Record<string, JsonSchema> = {}
+  const source = new Map<string, 'params' | 'query' | 'body'>()
+  const add = (part: 'params' | 'query' | 'body', json: JsonSchema) => {
+    if (json.type !== 'object' && !json.properties) {
+      throw new Error(
+        `hino: ${where}: the \`${part}\` schema must be an object with named fields, ` +
+          'so that each field can be an argument of the tool.',
+      )
+    }
+    for (const [key, value] of Object.entries((json.$defs ?? {}) as Record<string, JsonSchema>)) {
+      if (defs[key] && JSON.stringify(defs[key]) !== JSON.stringify(value)) {
+        throw new Error(`hino: ${where}: two schemas define "${key}" differently.`)
+      }
+      defs[key] = value
+    }
+    for (const [key, value] of Object.entries((json.properties ?? {}) as Record<string, JsonSchema>)) {
+      const other = source.get(key)
+      if (other && other !== part) {
+        throw new Error(
+          `hino: ${where}: "${key}" is in both \`${other}\` and \`${part}\`. ` +
+            `A ${noun} has one object of arguments, so each name can be used once. Rename one.`,
+        )
+      }
+      source.set(key, part)
+      properties[key] = value
+    }
+    for (const key of (json.required ?? []) as string[]) required.add(key)
+  }
+
+  const { params, query, body, response } = route.schemas
+  const inPath = pathParameters(route.path)
+  if (params) add('params', jsonSchemaOf(params, 'input', options, `${where} (params)`))
+  for (const parameter of inPath) {
+    if (!source.has(parameter.name)) {
+      source.set(parameter.name, 'params')
+      properties[parameter.name] = { type: 'string' }
+    } else if (source.get(parameter.name) !== 'params') {
+      throw new Error(
+        `hino: ${where}: "${parameter.name}" is a path parameter and a field of another schema.`,
+      )
+    }
+    if (!parameter.optional) required.add(parameter.name)
+  }
+  if (query) add('query', jsonSchemaOf(query, 'input', options, `${where} (query)`))
+  if (body) add('body', jsonSchemaOf(body, 'input', options, `${where} (body)`))
+
+  const inputSchema: JsonSchema = {
+    type: 'object',
+    properties,
+    ...(required.size > 0 ? { required: [...required] } : {}),
+    ...(Object.keys(defs).length > 0 ? { $defs: defs } : {}),
+  }
+  const output = response ? jsonSchemaOf(response, 'output', options, `${where} (response)`) : undefined
+  const hasBody = body !== undefined
+  const versioning = app.versioning
+  const versionHeaders: Record<string, string> =
+    route.version === undefined || !versioning
+      ? {}
+      : versioning.type === 'header'
+        ? { [versioning.header]: route.version }
+        : versioning.type === 'media-type'
+          ? { accept: `application/json;${versioning.key ?? 'v='}${route.version}` }
+          : {}
+
+  return {
+    inputSchema,
+    outputSchema: output,
+    inPath,
+    async send(input = {}, call = {}) {
+      const search = new URLSearchParams()
+      const payload: Record<string, unknown> = {}
+      const inParams: Record<string, unknown> = {}
+      for (const [key, value] of Object.entries(input)) {
+        // A name the schemas do not know goes where a strict schema would refuse it.
+        const part = source.get(key) ?? (hasBody ? 'body' : 'query')
+        if (part === 'params') inParams[key] = value
+        else if (part === 'body') payload[key] = value
+        else if (value !== undefined && value !== null) {
+          for (const item of Array.isArray(value) ? value : [value]) {
+            search.append(
+              key,
+              typeof item === 'object' && item !== null ? JSON.stringify(item) : String(item),
+            )
+          }
+        }
+      }
+      // A URL drops "." and takes ".." as "one segment up", so such an argument would send
+      // the request to another route: one that may not be a tool at all.
+      const refused = (detail: string): Sent => ({
+        status: 400,
+        isError: true,
+        contentType: 'application/problem+json',
+        text: '',
+        data: { type: 'about:blank', title: 'Bad Request', status: 400, detail },
+      })
+      const absent = (value: unknown) => value === undefined || value === null || String(value) === ''
+      const dots = Object.entries(inParams).find(([, value]) => ['.', '..'].includes(String(value)))
+      if (dots) return refused(`The argument "${dots[0]}" cannot be "." or "..": it is a part of the path`)
+      // Without its segment the path is the path of another route, and so is a path with an
+      // empty one. Only a parameter that the route marks with `?` may be left out.
+      const missing = inPath.find((parameter) => !parameter.optional && absent(inParams[parameter.name]))
+      if (missing) return refused(`The argument "${missing.name}" is required: it is a part of the path`)
+      const path = route.path.replace(/\/:([\w-]+)(?:\{[^/]*\})?(\?)?/g, (_match, key: string) => {
+        const value = inParams[key]
+        return absent(value) ? '' : `/${encodeURIComponent(String(value))}`
+      })
+      const queryString = search.toString()
+      const sent = hasBody ? JSON.stringify(payload) : undefined
+      const request = new Request(`http://localhost${path || '/'}${queryString ? `?${queryString}` : ''}`, {
+        method: route.method,
+        headers: {
+          ...versionHeaders,
+          ...call.headers,
+          ...(sent === undefined
+            ? {}
+            : {
+                'content-type': 'application/json',
+                // With its length known, a body limit reads the header and not the body, which
+                // would put another request in the place of this one.
+                'content-length': String(new TextEncoder().encode(sent).length),
+              }),
+        },
+        ...(sent === undefined ? {} : { body: sent }),
+        ...(call.signal ? { signal: call.signal } : {}),
+      })
+      if (call.from) madeFor(request, call.from)
+      const response = await app.fetch(request, call.env)
+      const text = await response.text()
+      let data: unknown
+      if (text !== '') {
+        try {
+          data = /json/i.test(response.headers.get('content-type') ?? '') ? JSON.parse(text) : text
+        } catch {
+          data = text
+        }
+      }
+      const contentType = response.headers.get('content-type') ?? ''
+      return { status: response.status, isError: response.status >= 400, data, contentType, text }
+    },
+  }
+}

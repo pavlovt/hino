@@ -2,6 +2,28 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.40.0
+
+Streams that resume, MCP resources and prompts, and rows for tests.
+
+Added:
+
+- `EventLog` keeps the last events of a feed in memory. An `@Sse()` route yields
+  `log.read(lastEventId, signal, { filter })`: a client that comes back gets what it missed, then
+  goes on live, and a `410` when that is no longer there. Ids without data, one on connecting and
+  one every 15 seconds, keep the connection open and move the client past what `filter` left out.
+  The typed client reports ids with `onEventId`. For one process; the guide `docs/streaming.md`
+  has the way with a database for several.
+- `hinojs/mcp`: `@Resource()` serves a GET route as a resource, also with a template such as
+  `shop://orders/{id}`, and `@Prompt()` serves a route as a prompt, behind the same guards and
+  validation as tools.
+- `hinojs/drizzle/factory`: `factory()` makes rows with defaults, `assertRow()` and
+  `assertNoRow()` look for them.
+- The repository has Dependabot and an audit of the dependencies in CI.
+
+Changed: the guide on repositories warns against ordering a page by a column that the caller may
+not see, because the cursor holds its value.
+
 ## 0.39.0
 
 Mail and translations.

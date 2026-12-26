@@ -1,0 +1,19 @@
+# Updates once a week, in as few pull requests as is safe: one for the minor and patch releases
+# of npm, one for the actions. A major release comes by itself, to be read.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

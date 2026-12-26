@@ -509,7 +509,9 @@ See [WebSockets](websockets.md) and `examples/websockets`.
 | `new Logger(MyService.name)`, `nestjs-pino` | `inject(Logger).child({ part: 'my-service' })`, `logger.forRequest(c)`, `createApp({ accessLog: true })` ([Lifecycle](lifecycle.md#logging)) |
 | `nestjs-otel`, `@Span()`, `@opentelemetry/instrumentation-nestjs-core` | the `otel()` plugin from `hinojs/otel`, and `tracer.startActiveSpan()` of `@opentelemetry/api` for a span of your own ([OpenTelemetry](opentelemetry.md)) |
 | `@Render('index')` with `app.setViewEngine('hbs')` and `app.setBaseViewsDir()` | `@Render('index')` and the `braceml({ views })` plugin from `hinojs/braceml`; the views are BraceML files ([Views](views.md)) |
-| an MCP server module, or a second set of handlers for an agent | `@Tool()` on the route and the `mcp()` plugin from `hinojs/mcp` ([MCP](mcp.md)) |
+| an MCP server module, or a second set of handlers for an agent | `@Tool()`, `@Resource()` or `@Prompt()` on the route and the `mcp()` plugin from `hinojs/mcp` ([MCP](mcp.md)) |
+| a list of recent events in the service, to send again after a reconnect | `EventLog`: `yield*` of `log.read(headers['last-event-id'], signal)` in an `@Sse()` route ([Streaming](streaming.md#resuming-after-a-lost-connection)) |
+| `typeorm-extension` factories, or `insert` helpers written for each test | `factory()`, `assertRow()` and `assertNoRow()` from `hinojs/drizzle/factory` ([Testing](testing.md#rows-for-a-test)) |
 | `@Sse()` that returns an Observable | `@Sse()` on an async generator ([Streaming](streaming.md)) |
 | `@nestjs/websockets`, `@nestjs/platform-ws`, `@nestjs/platform-socket.io`, `RedisIoAdapter` | `@Socket()` and the `sockets({ caller, transport: redisTransport(redis, { channel: 'shop:sockets' }) })` plugin from `hinojs/ws` ([WebSockets](websockets.md)) |
 | `NestFactory.create(AppModule)`, `app.listen(3000)` | `createApp({ controllers })`, `listen(app, { port: 3000 })` from `hinojs/node` |

@@ -8,8 +8,8 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-25, at 0.39.0: every milestone from M0 to M26 is done except M18 (other
-runtimes), which is not started and comes after v1. M27 to M35 are done, and of M36 mail and translations:
+Status on 2026-12-25, at 0.40.0: every milestone from M0 to M26 is done except M18 (other
+runtimes), which is not started and comes after v1. M27 to M35 are done, and of M36 all but the permissions, authenticators and log redaction:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
@@ -67,6 +67,7 @@ The version follows the milestones:
 | 0.37.0 | M33 |
 | 0.38.0 | M35 |
 | 0.39.0 | Mail and translations of M36 |
+| 0.40.0 | Streams, MCP, test rows and the audit in CI, of M36 |
 
 M21 has no version of its own.
 
@@ -588,7 +589,7 @@ Done, 0.19.0. What was decided while building it:
   wraps the same thing and adds peers (`hono-rate-limiter`) that an app does not need.
 - **Stateless.** A server and a transport are made for each request, as the SDK asks of
   an endpoint without sessions, and the answer is JSON, not a stream. So several
-  instances need no shared state. `GET` and `DELETE` are a 405. Not served: resources,
+  instances need no shared state. `GET` and `DELETE` are a 405. Not served then (resources and prompts came in 0.40.0): resources,
   prompts, progress, the notice that the list of tools changed.
 - **Default name:** the controller without `Controller`, and the method:
   `TicketController.search` is `ticket_search`. Two tools with one name fail boot.
@@ -2225,10 +2226,15 @@ Decided while building it:
   titles and exception messages are not translated.
 - **Permissions:** `@Permission()` for rules finer than roles (named in M24).
 - **Authenticators:** `firstOf(a, b)` and keys from a JWKS URL (named in M24).
-- **Log redaction**, signed cursors, and Dependabot with `pnpm audit` in CI (from the audit).
-- **MCP resources and prompts**; `hinojs/mcp` serves tools only.
-- **Streams:** a replay of missed events by `Last-Event-ID`.
-- **Tests with a database:** factories, and assertions on rows.
+- **Log redaction** (from the audit).
+- **Dependabot and `pnpm audit` in CI. Done, 0.40.0.**
+- **Signed cursors: not built.** A forged cursor only moves the start inside `where`, which two
+  reviews tried to refute. What a cursor gives away is the value of a hidden column that the page
+  is ordered by; signing leaves that readable, and only encryption would hide it.
+- **MCP resources and prompts. Done, 0.40.0.** Texts only, and no subscriptions.
+- **Streams. Done, 0.40.0:** a replay of missed events by `Last-Event-ID`, for one process. Tried
+  in Edge, not in Firefox or Safari.
+- **Tests with a database. Done, 0.40.0:** factories, and assertions on rows.
 - **The repository layer on MySQL and SQLite**, not before Drizzle 1.0 is released.
 
 Still not planned after this comparison: GraphQL, transports for microservices (Kafka, NATS,

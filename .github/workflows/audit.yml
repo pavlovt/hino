@@ -1,0 +1,38 @@
+name: Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Mondays: a new advisory is found when nothing has been pushed too.
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+# The job reads the repository and nothing more.
+permissions:
+  contents: read
+
+# Actions are pinned to a commit: a tag such as v4 can be moved to other code.
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      # What an application installs with the package: an advisory here always fails.
+      # A registry that cannot be reached is not an advisory: on a push or a pull request it is
+      # written to the log and passes, and the weekly run fails on it.
+      - run: pnpm audit --prod ${{ github.event_name != 'schedule' && '--ignore-registry-errors' || '' }}
+      # The development tools too. On a push or a pull request this only reports, so that a new
+      # advisory does not turn an unrelated change red; the weekly run fails.
+      # Both report, also when the first one has failed.
+      - run: pnpm audit
+        if: always()
+        continue-on-error: ${{ github.event_name != 'schedule' }}
