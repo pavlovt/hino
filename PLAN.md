@@ -39,7 +39,7 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
   building: retries, timeouts and a circuit breaker, and the repository layer and the outbox on SQLite.
 - M44, on 2026-12-26: the core of `hinojs/graphql`, after `@hono/graphql-server` was tried for
   `docs/graphql.md`.
-- M45, on 2026-12-26: what M44 left out, each part a release of its own.
+- M45, on 2026-12-26: what M44 left out, and types for the front end, each part a release of its own.
 
 The version follows the milestones:
 
@@ -2813,7 +2813,8 @@ made from Hino's contracts.
 limits, the two faults above have a test each, and the guide shows `hinojs/graphql` first and
 `@hono/graphql-server` as the other way.
 
-**M45. `hinojs/graphql` past its core.** Added on 2026-12-26: the six things that M44 left out. Each
+**M45. `hinojs/graphql` past its core.** Added on 2026-12-26: the six things that M44 left out, and a
+seventh, types for the front end, added later on the same day. Each
 part is a release of its own and none holds up another, except where the order below says so. All of
 it is after M44, and what M44 settles in its step 1 (a plugin or a router for `mount`) decides how
 much of part 4 needs the core. Nothing here was tried: what is said about `graphql`, GraphiQL and the
@@ -2828,10 +2829,12 @@ first.
 | 4 | resolvers as decorated classes, and guards on a field | Design: Fable. Build: Opus, high | Fable, high |
 | 5 | subscriptions | Design: Fable. Build: Opus, high | Fable, high |
 | 6 | a schema made from Hino's contracts | Trial: Fable, high | Fable, high |
+| 7 | types for the front end: a file from the schema, and typed queries in `hinojs/client` | Design: Fable. Build: Opus, high | Fable, high |
 
 *Order.* 1, 2 and 3 are small and separate, and come in that order of size. 4 before 5: a
-subscription is a field, so it gets its guards the way part 4 decides. 6 is last and starts with a
-trial that may end it.
+subscription is a field, so it gets its guards the way part 4 decides. 6 starts with a trial that may
+end it. 7 is after 4, when the shape of the schema and the codes of the errors are settled, and does
+not wait for 5 or 6; subscriptions get their types when both are there.
 
 *Part 1, GraphiQL.* An option that answers a `GET` of a browser with the page, as `ui` of
 `hinojs/openapi` does for Swagger UI, and by the same rules: one fixed version from jsDelivr with an
@@ -2915,12 +2918,68 @@ If the trial shows that an application writes nearly as much as with a schema of
 dropped and the reason is written here. That is the likely end, and the part is in the plan so that
 it is tried once and not asked again.
 
+*Part 7, types for the front end.* The tools that give a front end the types of its queries (GraphQL
+Code Generator, `gql.tada`) are a burden to set up: a configuration, plugins and a watcher, or a
+parser of query text inside the type checker with a plugin for the editor. Hino bundles neither and
+writes no copy of them. It solves the two halves apart, and the front end installs and runs nothing.
+
+The first half is how the types of the schema reach the front end. The server writes one file from
+the schema, `graphql-types.d.ts`, whose name is open, with a type for each type, input, enum and
+union of the schema, and the schema's own text beside it. Text to TypeScript is small and always
+gives the same file for the same schema, so Hino owns it. It reaches the front end the way the
+manifest of `hinojs/client` does:
+
+- in one repository, a function writes the file at boot in development, and a task (M35) writes it
+  in CI, where a test fails when the file that is checked in is not the one the schema gives;
+- in two repositories, the server in development answers with the file at a path of its own, never
+  in production, and one command on the front end fetches it; or the server's CI publishes it as a
+  small package. The guide shows both, and the first is the one to recommend.
+
+The second half is the type of each query. A query is an object, and plain TypeScript infers what it
+answers, with no build step and no plugin:
+
+```ts no-check
+const { book } = await client.graphql.query({
+  book: { $: { id: '7' }, title: true, author: { name: true } },
+})
+// book: { title: string; author: { name: string } } | null
+```
+
+A field that the schema does not have, or an argument that is missing or of another type, is a
+compile error. The arguments are sent as variables, so nothing is put into the text of the query.
+An error has the codes of M44 (`NOT_FOUND`, `FORBIDDEN`) as a type, so a front end tests them
+without strings of its own.
+
+To settle in the design, before any code:
+
+- the spelling of what is not a plain field: arguments (`$` above), an alias, the cases of a union or
+  an interface, a fragment that several queries share, `@include` and `@skip`. Each gets one, or is
+  left out with the reason. The spellings of the libraries that do this already (genql, Zeus) are
+  read first, and so is how long the type checker takes on a schema of some hundred types;
+- scalars of the application's own (`DateTime`, `Money`): the type each has on the client, and who
+  turns the text of the answer into it;
+- an answer with `data` and `errors` together: whether the call returns both or throws, and what a
+  field that was refused is in the type. Part 4 makes this common;
+- the other clients. The object can be made into a document with its types (`TypedDocumentNode`),
+  which Apollo, urql and TanStack Query are said to take. Not checked; it is tried with one of them
+  before the guide says so;
+- subscriptions (part 5): the same object, answered as an async iterator, like `@Sse()` in
+  `hinojs/client`;
+- a query as text stays possible: the schema's text is written too, so GraphQL Code Generator and
+  `gql.tada` work with their own setup, and the guide has a short section for each.
+
+What it costs, and the guide says: a query is no longer GraphQL's own text, so one cannot be pasted
+from GraphiQL. If the design finds that this weighs more than the setup it saves, the other way is to
+write the file that `gql.tada` reads and keep the text; that file's form is another project's, so it
+is the second choice.
+
 Not planned in any part: federation and stitching of several services, persisted queries, `@defer`
 and `@stream`, uploads through GraphQL (a route with `hinojs/upload` does that), and a generator of
-types for clients, for which there are tools that read the schema.
+types from the text of queries, which is what the tools named in part 7 are for.
 
-*Done when* parts 1 to 5 are each released with a section in the guide, an example or a part of
-`examples/graphql`, and tests; part 6 is released or dropped with its reason; and
+*Done when* parts 1 to 5 and 7 are each released with a section in the guide, an example or a part of
+`examples/graphql`, and tests; part 6 is released or dropped with its reason; the types that part 7
+infers are tested as types; and
 `docs/comparison.md` says for each what Hino has.
 
 **M36, permissions. Done, 0.41.0.** Added on 2026-12-25, after a look at CASL
@@ -3228,7 +3287,8 @@ index and the changelog.
 - **GraphQL past the core (M45):** 50 books with their authors are two queries to the database; a
   flat query over the cost limit is refused before it runs; a field without a guard stops the boot
   under `requireGuards`, and a refused field leaves the others answered; a subscription gets its
-  events in order and ends at shutdown.
+  events in order and ends at shutdown; a query for a field that the schema does not have fails
+  the type check, and the file of types that is checked in is the one the schema gives.
 - **Starter (M19):** a project made by `create-hino` installs, type-checks and passes its
   own test in CI.
 - **Examples for agents (M20):** every example type-checks and passes its own test in CI;
