@@ -28,7 +28,7 @@ const plain = (markdown) => markdown.replaceAll('`', '');
 
 const highlighter = await createHighlighter({
   themes: ['github-light', 'github-dark'],
-  langs: ['ts', 'json', 'powershell', 'bash', 'markdown', 'sql'],
+  langs: ['ts', 'json', 'jsonc', 'yaml', 'dockerfile', 'powershell', 'bash', 'markdown', 'sql'],
 });
 
 function highlight(code, info) {
@@ -48,12 +48,16 @@ const anchor = (title) => title.toLowerCase().replace(/[^\w\- ]/g, '').replaceAl
 /** A link from a guide to a file of an example, as it is written in docs/. */
 const EXAMPLE_FILE = /^\.\.\/examples\/([\w-]+)\/(?:app(?:\.test)?\.ts|README\.md)$/;
 
+/** A link to another file of an example, which is published as it is. */
+const EXAMPLE_OTHER = /^\.\.\/(examples\/[\w-]+\/[\w.-]+\.jsonc?)$/;
+
 /** Where a link written in a docs page leads on the site, seen from that page. */
 function rewrite(href, page) {
   const up = page === 'README' ? '' : '../';
   // A file of an example: on the site an example is one markdown page with its files.
   const example = EXAMPLE_FILE.exec(href);
   if (example) return `${up}../examples/${example[1]}.md`;
+  if (EXAMPLE_OTHER.test(href)) return `${up}${href}`;
   if (href === '../examples/README.md') return `${up}${href}`;
   const found = /^([\w-]+)\.md(#.*)?$/i.exec(href);
   if (!found) return href;
@@ -237,7 +241,7 @@ function landing() {
   <div class="hero">
     <div>
     <h1>Hino</h1>
-    <p class="lead"><strong>An application layer for Hono.</strong> Controllers, dependency injection, validation, guards and lifecycle, with Nest's decorator names on standard decorators. No <code>reflect-metadata</code>, and the result is still a plain Hono app. MIT licensed. In development, not on npm yet.</p>
+    <p class="lead"><strong>An application layer for Hono.</strong> Controllers, dependency injection, validation, guards and lifecycle, with Nest's decorator names on standard decorators. No <code>reflect-metadata</code>, and the result is still a plain Hono app. MIT licensed. On npm, before 1.0; these pages describe version ${JSON.parse(read('package.json')).version}.</p>
     <div class="actions">
       <a class="button" href="docs/">Documentation</a>
       <a class="button secondary" href="docs/getting-started/">Getting started</a>
@@ -247,6 +251,10 @@ function landing() {
     <img class="hero-cover" src="../../covers/${COVER}" width="300" height="450" alt="">
   </div>
 
+  <h2>Install</h2>
+  <p>A small working project to start from:</p>
+${highlight('pnpm create hinojs my-app\n', 'powershell')}  <p>Or add it to a project of yours:</p>
+${highlight('pnpm add hinojs hono\n', 'powershell')}
   <h2>One declaration per route</h2>
   <p>A route's schemas validate the request, give the handler its types and filter the response. A handler whose types disagree with its schemas does not compile.</p>
 ${sample('users.controller.ts')}
@@ -267,7 +275,11 @@ ${sample('users.test.ts')}
     <li><strong><a href="docs/queues/">Queues</a></strong> with typed payloads and retries, in memory or in Redis through BullMQ.</li>
     <li><strong><a href="docs/openapi/">OpenAPI 3.1</a></strong> generated from the same route schemas, with a Swagger UI page.</li>
     <li><strong><a href="docs/client/">A typed client</a></strong> whose calls are checked against the controllers.</li>
-    <li><strong><a href="docs/performance/">Close to plain Hono:</a></strong> 93% to 100% of its speed in the repository's benchmark, because the work is done at boot.</li>
+    <li><strong><a href="docs/performance/">Close to plain Hono:</a></strong> 91% of its speed or more in the repository's in-process benchmark, because the work is done at boot.</li>
+    <li><strong><a href="docs/graphql/">GraphQL</a></strong> next to the routes, with <code>@hono/graphql-server</code>.</li>
+    <li><strong><a href="docs/deployment/">Behind a load balancer</a></strong>, on Kubernetes and on a <a href="docs/instances/#redis-cluster">Redis Cluster</a>.</li>
+    <li><strong><a href="docs/runtimes/">Bun, Deno, AWS Lambda and Azure Functions</a></strong> besides Node, with limits that the guide lists. The Azure Functions handler was called on Node, not on an Azure host.</li>
+    <li><strong><a href="docs/cloudflare/">Cloudflare Workers:</a></strong> tried on Cloudflare's runtime on a developer's machine, not on a real account.</li>
   </ul>
   <p>Hino uses standard decorators, which build tools support unevenly. Check <a href="docs/build-tools/">Build tools</a> before you start; Vitest 5 and Vite 8 need a one-line plugin.</p>
 </main>`,
@@ -316,16 +328,25 @@ write('index.html', landing());
 write('docs/index.html', docsPage('README'));
 for (const { name } of pages) write(`docs/${name}/index.html`, docsPage(name));
 
+for (const { name } of pages) {
+  if (name === 'changelog') continue;
+  for (const [, file] of read(`docs/${name}.md`).matchAll(/\]\(\.\.\/(examples\/[\w-]+\/[\w.-]+\.jsonc?)\)/g)) {
+    write(file, read(file));
+  }
+}
+
 // The markdown of each page, next to its folder, and llms.txt and llms-full.txt for AI assistants.
 const SITE_DOCS = `${ORIGIN}projects/hino/docs/`;
 const SITE_EXAMPLES = `${ORIGIN}projects/hino/examples/`;
 const markdownOf = (name) =>
   name === 'changelog'
     ? changelogMarkdown()
-    : read(`docs/${name}.md`).replace(
-        /\]\(\.\.\/examples\/([\w-]+)\/(?:app(?:\.test)?\.ts|README\.md)\)/g,
-        `](${SITE_EXAMPLES}$1.md)`,
-      );
+    : read(`docs/${name}.md`)
+        .replace(
+          /\]\(\.\.\/examples\/([\w-]+)\/(?:app(?:\.test)?\.ts|README\.md)\)/g,
+          `](${SITE_EXAMPLES}$1.md)`,
+        )
+        .replace(/\]\(\.\.\/examples\/([\w-]+\/[\w.-]+\.jsonc?)\)/g, `](${SITE_EXAMPLES}$1)`);
 // A link to the index of the examples stays relative: docs/ and examples/ are side by side on the site too.
 write('docs/README.md', markdownOf('README'));
 for (const { name } of pages) write(`docs/${name}.md`, markdownOf(name));
