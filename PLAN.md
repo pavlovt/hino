@@ -13,8 +13,8 @@ runtimes), which is not started and comes after v1. M27 to M36 are done:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
-0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18, M37 (the audit of 0.41.0)
-and M38 (performance):
+0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18, M37 (the audit of 0.41.0),
+M38 (performance) and M39 (running in the cloud):
 publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
 against Nest. The list is under "Open items from finished milestones".
 
@@ -31,6 +31,7 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
 - M27 to M36, on 2026-12-25: gaps found in a comparison with other frameworks.
 - M37, on 2026-12-26: the audit of 0.41.0.
 - M38, on 2026-12-26: performance, measured on Brace CMS and on an example application.
+- M39, on 2026-12-26: what is missing for several pods on AWS, Azure or Kubernetes.
 
 The version follows the milestones:
 
@@ -836,6 +837,9 @@ Deno and Cloudflare Workers, but nothing tests it.
   and a guarded route.
 - A `ScheduleAdapter` for Workers Cron Triggers.
 - A page that lists what is Node-only: `hino/node`, `hino/braceml`, `hino/queue/bullmq`.
+- AWS Lambda and Azure Functions, added on 2026-12-26 from the check behind M39: a smoke test of
+  `app.fetch` behind an adapter of each, and on the page what does not fit there: schedules,
+  consumers, WebSockets, and stores in memory.
 
 **M19. Starter.** `create-hino`, so `pnpm create hino` copies a working project: a
 `tsconfig.json` set up for standard decorators, Vitest with `hino/vite`, one controller,
@@ -2379,6 +2383,96 @@ is the same on every machine; it does not check times, which are not.
 examples and passes in CI, and each idea of steps 3 and 4 is either released with its numbers
 before and after, or dropped with the numbers that say why.
 
+**M39. Running in the cloud.** Added on 2026-12-26, from a check of 0.42.0 against what an
+application needs as several pods on AWS, Azure or Kubernetes. Health endpoints, graceful shutdown,
+JSON logs, traces and metrics, and stores in Redis for what the pods share are there
+(`docs/instances.md`, `docs/lifecycle.md`, `docs/opentelemetry.md`). The check read the code and the
+guides; nothing was run in a cloud. This milestone is what was missing.
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | `keepAliveTimeout` of `listen()` | Sonnet, medium | Opus, medium |
+| 2 | a deployment guide, with a `Dockerfile` and Kubernetes manifests that are tried | Opus, medium | Opus, medium |
+| 3 | the number of waiting jobs as a metric | Opus, medium | Opus, medium |
+| 4 | Redis Cluster | Opus, high | Fable, high |
+| 5 | Azure Blob Storage, then SQS and Service Bus, each only when an application asks | Opus, medium | Fable, high |
+
+*Order.* Step 1 comes before 2, whose guide names the option. Both are small and come first. Steps
+3 and 4 come after M37's 2b and 2c, which change the same files. Steps 1, 3 and 4 are each a
+release.
+
+The open findings of the audit that matter most with several pods stay in M37 and are not repeated
+here: H16 and H18 (refused logins counted by each pod, locks lost early) in its step 2b, H26 and H27
+(shutdown of the outbox and of events) in its step 2c. The guide does not call a setup with several
+pods ready for production before they are settled.
+
+*Step 1, keep-alive.* Node closes an idle connection after 5 seconds, and an AWS Application Load
+Balancer keeps one for 60 by default. The balancer can then send a request on a connection that the
+server is just closing, and its client gets a `502`. Today the way out is
+`server.server.keepAliveTimeout = 65_000` on what `listen()` returns.
+
+- `keepAliveTimeout` in `ListenOptions`, in milliseconds, given to the server beside
+  `requestTimeout`, with and without WebSockets. Not in `ShutdownOptions`: a server of one's own has
+  the setting itself.
+- The default stays Node's, unless the step finds a reason to change it; it then says so in the
+  changelog.
+- Check how it works together with Node's `headersTimeout`, and that a shutdown still closes idle
+  connections at once and does not wait for the longer time.
+- Tests: an idle connection is still open after Node's default time when the option is longer, and
+  `close()` ends it. `docs/lifecycle.md` gets the reason and the rule: longer than the idle time of
+  the balancer.
+
+*Step 2, the guide.* `docs/deployment.md`, in the guides' index and in `llms.txt`, for an
+application on Node:
+
+- a `Dockerfile` in stages, without root, in which `node` gets the `SIGTERM` itself and not a
+  package manager in front of it;
+- Kubernetes: a deployment, a service, the probes on `live` and `ready`, and a grace period longer
+  than `shutdownDelay`, `shutdownTimeout` and `closeTimeout` together, plus the time of the
+  telemetry's shutdown;
+- what readiness means for a shared database: when it is down, every pod leaves the balancer at
+  once. When to leave a check out;
+- migrations as a job before the new version starts, and workers as a deployment of their own;
+- a checklist of the stores to move to Redis, with a link to `docs/instances.md`;
+- AWS and Azure: the idle time of the balancer against `keepAliveTimeout`, `trustProxy`, a Redis that
+  is no cluster until step 4, secrets from the platform as environment variables, and metrics
+  through a collector, also for Prometheus.
+
+The files are in an example, so that CI builds the image and runs it: probes answer, and a `SIGTERM`
+during a request loses nothing. The manifests are tried on a local cluster, and the guide says what
+was not tried on a real cloud. What it says about AWS and Azure is taken from their documentation
+at that time.
+
+*Step 3, waiting jobs.* `hinojs/otel` measures how long a job takes and not how many wait, which is
+what one scales workers by. An optional function of `QueueAdapter` gives the numbers of a queue,
+`bullmq()` and the queue in memory have it, and `otel()` reports them as a gauge. To decide: which
+process reports, since every pod sees the same number in Redis and a sum over the pods would be
+wrong; and the same for the rows that wait in the outbox. An adapter without the function works as
+before, and without `otel()` nothing is asked.
+
+*Step 4, Redis Cluster.* The cache does not work on one, because its scripts reach keys that are not
+given by name; locks need a prefix with a hash tag; the rest is not tried. First run every store,
+the transports and `bullmq()` against a real cluster in CI, and write down what fails. Then decide
+for the cache between one hash tag for all its keys, which puts it on one node, and scripts that
+each touch one slot. What an invalidation promises today must still hold. If neither is worth it, the
+result is a table of what works on a cluster, and a clear error at boot for what does not.
+
+*Step 5, adapters.* Storage has the disk and S3, and queues have memory and BullMQ. Each of these is
+an entry of its own with an optional dependency, as `hinojs/storage/s3` is, and is built only when an
+application needs it: until then one can write it against the interface.
+
+- **Azure Blob Storage** passes the tests that every storage adapter passes, signed URLs included.
+- **SQS and Service Bus** first need a table of what `QueueAdapter` promises against what each has:
+  delays, retries with backoff, job ids that are unique, and headers. What a service cannot do is
+  refused at boot or by `check`, and not ignored.
+
+Not planned: a Prometheus endpoint in Hino, since the OpenTelemetry SDK and a collector have one; a
+client for secret stores, since the platform gives secrets as environment variables or files; a Helm
+chart. Lambda and Azure Functions are in M18.
+
+*Done when* steps 1 to 4 are released or, for step 4, dropped with the reason, the guide is on the
+site, and its image and its shutdown are tested in CI. Step 5 does not hold it up.
+
 **M36, permissions. Done, 0.41.0.** Added on 2026-12-25, after a look at CASL
 (`@casl/ability` 7.1) and accesscontrol (3.1). `@Roles()` asks which role a caller has. A
 permission asks what a caller may do: an action on a kind of thing (`update` an `order`), and
@@ -2568,7 +2662,9 @@ tested on the version applications use.
 14. **M35** (tasks), done. **M36** (smaller additions, permissions), done.
 15. **M37** (the audit of 0.41.0), then **M38** (performance), whose measuring can start once
     step 1 of M37 is released.
-16. **M18** after v1.
+16. **M39** (running in the cloud): its steps 1 and 2 need nothing that is open and can come at
+    any time, the others after step 2 of M37.
+17. **M18** after v1.
 
 ### Models for the open milestones
 
@@ -2593,7 +2689,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
-| M37, M38 | see their tables | | | a model for each step |
+| M37, M38, M39 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
