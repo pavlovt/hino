@@ -13,7 +13,8 @@ runtimes), which is not started and comes after v1. M27 to M36 are done:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
-0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18 and M37 (the audit of 0.41.0):
+0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18, M37 (the audit of 0.41.0)
+and M38 (performance):
 publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
 against Nest. The list is under "Open items from finished milestones".
 
@@ -28,6 +29,8 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
 - M24 and M25: `hino/auth` (who the caller is) and `hino/better-auth`.
 - M26: database additions (concurrency, writes by filter, batches).
 - M27 to M36, on 2026-12-25: gaps found in a comparison with other frameworks.
+- M37, on 2026-12-26: the audit of 0.41.0.
+- M38, on 2026-12-26: performance, measured on Brace CMS and on an example application.
 
 The version follows the milestones:
 
@@ -2272,6 +2275,99 @@ BullMQ, Drizzle and the others in it (section 5, 7 proposed to split them). It i
 and to keep in step. The price: when such a library breaks its interface, `hinojs` may need a major
 version for it.
 
+**M38. Performance, measured on real applications.** Added on 2026-12-26. Hino adds about 0.14 µs
+to a plain request and 0.48 µs to one with a validated body (`docs/performance.md`, measured at
+0.22), so the core has little left to win, and Rust modules were considered and rejected: the
+call into native code costs about as much as it could save, for binaries per platform. What
+is left is body limits, the database work, and what only a whole application shows.
+Measure first: a step changes code only where a profile shows the cost, and an idea below that
+the numbers do not support is dropped, with the numbers written down.
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | the example application `examples/orders`, its data and its load script | Opus, medium | Opus, medium |
+| 2 | Brace CMS: more data, load over HTTP, plain Hono against Hino | Opus, medium | Opus, medium |
+| 3 | body limits for a body without `Content-Length` | Opus, high | Fable, high |
+| 4 | database work: `hinojs/drizzle`, outbox, queues | Opus, high | Fable, high |
+| 5 | results in `docs/performance.md`, and a check against regressions | Sonnet, medium | Opus, medium |
+
+*Order.* Steps 1 and 2 are in different repositories and can run at the same time, once step 1 of
+M37 is released. Step 3 comes after M37's 1a and step 4 after its 2c, because they change the same
+files and correctness goes first. Each of 3 and 4 is a release of its own.
+
+*Step 1, the application.* Brace CMS imports only the core of Hino and has its own layer over
+`node:sqlite`, so it says nothing about `hinojs/drizzle`, the outbox or the queues. A second
+application does: products, customers, orders with lines, on PostgreSQL. It has a list with filters
+and a cursor, a read with relations, an order placed in a transaction that writes to the outbox, a
+job that handles it, a guard, a cached read and a rate limit.
+
+- It becomes an example, `examples/orders`, with the usual `app.ts`, `main.ts` and `app.test.ts`
+  (PGlite in the test), a schema and migrations. It also goes into `examples/README.md` and
+  `scripts/check-migrations.mjs`. It stays small enough to read: `llms-full.txt` holds every example.
+- The data and the load stay out of the example, in `bench/orders/`: a seed with a fixed random
+  start value, in three sizes (10,000, 100,000 and 1,000,000 orders), made in batches, and the
+  load script. PostgreSQL 17 and Redis run in Docker, as in CI.
+
+*Step 2, Brace CMS.* On its branch `hino`, in a worktree of its own, first moved from the vendored
+0.29.0 to the current Hino. `apps/api/bench/bench.ts` already times about 20 requests on 1,000 to
+100,000 posts, in-process, and checks the query plans. To add:
+
+- load over HTTP with many connections; `node:sqlite` is synchronous, so a slow query holds up
+  every other request, and only this shows it;
+- more and more varied test data: 1,000,000 posts, long bodies, many relations, revisions, media
+  records, locales, webhooks and automations. All of it generated, in a temporary folder;
+- the same runs on plain Hono, on Hino 0.29.0 and on the current Hino. `main` and `hino` have
+  moved apart (4 and 26 commits), so plain Hono is measured on `main` only for requests
+  whose code is otherwise the same, and the report says which those are.
+
+What is slow in the CMS itself is fixed in its own repository, and what is slow in Hino in step 3
+or 4. The report keeps the two apart.
+
+*How to measure, both applications.* Median, p95 and p99 latency, requests per second, CPU time,
+memory, event-loop delay, and the number of statements per request. A warm-up, at least five
+rounds, the variants in alternating order, and the spread next to each result: a difference
+smaller than the spread is no difference. The load comes from a process of its own. A CPU profile
+(`node --cpu-prof`) of each slow route says how much is Hino, Hono, the driver and the
+application. `pnpm bench` is run again too, since its published numbers are from 0.22.
+
+*Step 3, body limits.* A body without `Content-Length` is counted through a second
+`ReadableStream` (`count()` in `src/http/body-limit.ts`), which costs about half of the requests
+per second of a route that does nothing else. Most clients send the length, so first find
+out who pays: chunked HTTP/1, HTTP/2, and requests made in-process. Ideas, in this order:
+
+1. Where Hino reads the whole body itself (a `body` schema, `rawBody()`), count the chunks
+   while they are read, with no stream in between.
+2. Put the counting stream in place only when a handler or a middleware asks for the stream.
+3. On Node, count on the incoming message.
+
+The limit is a protection, so its behaviour stays as it is: `413`, nothing over the limit held in
+memory, a wrong length or `Transfer-Encoding` not trusted, streaming still possible, and a body
+read by a middleware first. Those tests come before the change. Target: within 15% of the same
+request with a length.
+
+*Step 4, the database.* First the number of statements per operation, as tests, so that it cannot
+grow unnoticed. Then what the profiles name. To look at:
+
+- the time Drizzle takes to build the SQL of `findById`, `findMany` and `paginate`, and whether
+  prepared statements in the repository are worth it;
+- `count()`, which counts the rows of a subquery, and whether a page needs a total at all;
+- the size of the batches in `batches()`, `insertMany()` and the outbox;
+- the outbox: `#claim` with 1,000,000 waiting rows, the poll when nothing waits, the time from
+  commit to delivery, and several relays at once;
+- the queue: one `add()` for each message against adding many at once;
+- indexes, with `explain (analyze, buffers)` on the largest data, also for the tables Hino defines.
+
+No change may weaken a transaction, a lock, the order of messages or the promise that each is
+delivered at least once.
+
+*Step 5.* `docs/performance.md` gets the results of both applications with the machine, the versions
+and the commands, and the numbers of `pnpm bench` anew. CI checks the number of statements, which
+is the same on every machine; it does not check times, which are not.
+
+*Done when* both applications can be measured with one command each, `examples/orders` is in the
+examples and passes in CI, and each idea of steps 3 and 4 is either released with its numbers
+before and after, or dropped with the numbers that say why.
+
 **M36, permissions. Done, 0.41.0.** Added on 2026-12-25, after a look at CASL
 (`@casl/ability` 7.1) and accesscontrol (3.1). `@Roles()` asks which role a caller has. A
 permission asks what a caller may do: an action on a kind of thing (`update` an `order`), and
@@ -2459,7 +2555,9 @@ tested on the version applications use.
 12. **M31** (locks, idempotency), done, before **M32** (outbox, webhooks), done, whose consumers need it.
 13. **M33** (WebSockets), done. **M34** (storage), done.
 14. **M35** (tasks), done. **M36** (smaller additions, permissions), done.
-15. **M18** after v1.
+15. **M37** (the audit of 0.41.0), then **M38** (performance), whose measuring can start once
+    step 1 of M37 is released.
+16. **M18** after v1.
 
 ### Models for the open milestones
 
@@ -2484,6 +2582,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
+| M37, M38 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
