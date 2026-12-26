@@ -39,7 +39,8 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
   building: retries, timeouts and a circuit breaker, and the repository layer and the outbox on SQLite.
 - M44, on 2026-12-26: the core of `hinojs/graphql`, after `@hono/graphql-server` was tried for
   `docs/graphql.md`.
-- M45, on 2026-12-26: what M44 left out, and types for the front end, each part a release of its own.
+- M45, on 2026-12-26: what M44 left out, types for the front end and a whole project as an example,
+  each part a release of its own.
 
 The version follows the milestones:
 
@@ -2813,8 +2814,8 @@ made from Hino's contracts.
 limits, the two faults above have a test each, and the guide shows `hinojs/graphql` first and
 `@hono/graphql-server` as the other way.
 
-**M45. `hinojs/graphql` past its core.** Added on 2026-12-26: the six things that M44 left out, and a
-seventh, types for the front end, added later on the same day. Each
+**M45. `hinojs/graphql` past its core.** Added on 2026-12-26: the six things that M44 left out, and
+two added later on the same day: types for the front end, and a whole project as an example. Each
 part is a release of its own and none holds up another, except where the order below says so. All of
 it is after M44, and what M44 settles in its step 1 (a plugin or a router for `mount`) decides how
 much of part 4 needs the core. Nothing here was tried: what is said about `graphql`, GraphiQL and the
@@ -2830,11 +2831,14 @@ first.
 | 5 | subscriptions | Design: Fable. Build: Opus, high | Fable, high |
 | 6 | a schema made from Hino's contracts | Trial: Fable, high | Fable, high |
 | 7 | types for the front end: a file from the schema, and typed queries in `hinojs/client` | Design: Fable. Build: Opus, high | Fable, high |
+| 8 | a whole project as an example, with a front end, that uses every part | Opus, medium | Fable, high |
 
 *Order.* 1, 2 and 3 are small and separate, and come in that order of size. 4 before 5: a
 subscription is a field, so it gets its guards the way part 4 decides. 6 starts with a trial that may
 end it. 7 is after 4, when the shape of the schema and the codes of the errors are settled, and does
-not wait for 5 or 6; subscriptions get their types when both are there.
+not wait for 5 or 6; subscriptions get their types when both are there. 8 grows with the
+parts: it is begun with M44 and each part adds its piece to it, so that no part is released without
+an application that uses it.
 
 *Part 1, GraphiQL.* An option that answers a `GET` of a browser with the page, as `ui` of
 `hinojs/openapi` does for Swagger UI, and by the same rules: one fixed version from jsDelivr with an
@@ -2973,13 +2977,44 @@ from GraphiQL. If the design finds that this weighs more than the setup it saves
 write the file that `gql.tada` reads and keep the text; that file's form is another project's, so it
 is the second choice.
 
+*Part 8, a whole project.* `examples/graphql` stays the small one: an endpoint, a guard and a test,
+to copy from. This is a project beside `shop` and `helpdesk`, with its own README, whose name is
+open (`examples/library` fits the books of the small one). It is a server and a front end in one
+folder, because parts 1 and 7 can only be shown with a page that uses them. What is in it, and which
+part each piece shows:
+
+| Piece | Shows |
+| --- | --- |
+| books, authors, loans and reviews in a database, through `hinojs/drizzle` in memory | M44, and resolvers that are services |
+| sign-in with a cookie, and readers, librarians and an admin | part 4: guards and roles on single fields, and `requireGuards` over the fields |
+| a list of books with the author and the last reviews of each | part 2: the number of queries to the database, before and after, in a test |
+| lists by cursor with a largest `first`, and a limit of cost for the endpoint | part 3: a query that is refused, with its cost in the answer |
+| a book's page that shows a new review or a returned copy as it happens | part 5: a subscription, with a guard at its start |
+| GraphiQL in development, signed in as the user of the page | part 1 |
+| a front end of a few pages that asks through `hinojs/client` with the file of types | part 7: a compile error for a wrong field, in a test of the types |
+| a mutation that fails for one field of two | the errors of M44 and part 4, and what the front end does with `data` and `errors` together |
+
+The front end is as small as it can be and still be real: pages that list, show, change and listen,
+built with Vite, which the repository has already, and with no framework for the pages unless the
+design of part 7 needs one to show the other clients. It starts with one command, as the other
+projects do, and needs no server beside it.
+
+What it is for besides showing: it is the application that M45 lacks. Each part is first used here,
+and what is awkward here is changed before the part is released. Its tests run in CI with the other
+examples, and its README says for each feature where it is, in the form of `examples/README.md`
+("I want to ...").
+
+If part 6 is built, the project gets a route whose contract also gives a field; if it is dropped,
+nothing here changes.
+
 Not planned in any part: federation and stitching of several services, persisted queries, `@defer`
 and `@stream`, uploads through GraphQL (a route with `hinojs/upload` does that), and a generator of
 types from the text of queries, which is what the tools named in part 7 are for.
 
 *Done when* parts 1 to 5 and 7 are each released with a section in the guide, an example or a part of
 `examples/graphql`, and tests; part 6 is released or dropped with its reason; the types that part 7
-infers are tested as types; and
+infers are tested as types; the project of part 8 uses every part that was released, starts with one
+command and passes its tests in CI; and
 `docs/comparison.md` says for each what Hino has.
 
 **M36, permissions. Done, 0.41.0.** Added on 2026-12-25, after a look at CASL
