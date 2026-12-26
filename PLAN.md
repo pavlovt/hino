@@ -13,7 +13,7 @@ runtimes), which is not started and comes after v1. M27 to M36 are done:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
-0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18:
+0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18 and M37 (the audit of 0.41.0):
 publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
 against Nest. The list is under "Open items from finished milestones".
 
@@ -2245,6 +2245,28 @@ Decided while building it:
 Still not planned after this comparison: GraphQL, transports for microservices (Kafka, NATS,
 gRPC), CQRS, durable workflows, modules, pipes and parameter decorators. Each is large, or
 Hino has another way for it, and none was needed by an application so far.
+
+**M37. The audit of 0.41.0.** Added on 2026-12-26, from `AUDIT-0.41.0.md` (2 critical, 28 high,
+21 groups of medium findings, a list of low ones). The findings are claims until they are tried:
+each step first reproduces its findings on 0.41.0, then fixes those that hold with a test that
+fails without the fix, and names those that do not hold with the reason.
+
+| Step | Findings | Where | Builds | Reviews |
+| --- | --- | --- | --- | --- |
+| 1a | H1 to H7 | auth, permissions, `@Public()`, both auth plugins, body limits | Opus, high | Fable, high |
+| 1b | C1, C2, H11, H14, H19, H22, H23, H24 | MCP, `deleteMany`, i18n, mail, logs, OpenAPI, OTel | Opus, high | Fable, high |
+| 2a | H8, H9, H10, H12, H13, M10 to M13 | SSE, WebSockets, `EventLog`, client | Opus, medium | Fable, high |
+| 2b | H15 to H18, M19 | idempotency, rate limit, cache, locks, i18n | Opus, medium | Opus, high |
+| 2c | H25 to H28, M20, dead letters of the outbox | Drizzle, outbox, queue, schedule, events, tasks | Opus, medium | Fable, high |
+| 2d | H20, H21, M14 to M18 | uploads, storage, mail, webhooks | Opus, medium | Opus, high |
+| 3a | M1 to M9 | JWT, routing, headers, health | Opus, medium | Opus, high |
+| 3b | M21, all low ones, the tools and the starter | the rest | Sonnet, medium | Opus, medium |
+| 4 | what section 5 proposes: replay protection for webhooks, a helper to test one service, an `EventLog` for each tenant, `lock: 'exclusive'`, an abort signal for locks | new | Opus, medium | Opus, medium |
+
+Steps with the same number touch different files and can run at the same time. Each number is a
+release: 1 first and alone, before anything is published to npm. When Fable is out of its limit,
+Opus does its reviews. Whether fast-moving adapters leave the package before 1.0 (section 5, 7) is
+a decision for the user, and nothing here waits for it.
 
 **M36, permissions. Done, 0.41.0.** Added on 2026-12-25, after a look at CASL
 (`@casl/ability` 7.1) and accesscontrol (3.1). `@Roles()` asks which role a caller has. A
