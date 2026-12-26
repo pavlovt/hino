@@ -1,0 +1,19 @@
+{
+  // What every part has in common. Each variant has a tsconfig.json of its own that extends this one: Nest
+  // needs `experimentalDecorators` and `emitDecoratorMetadata`, and Hino the standard decorators.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2023", "ESNext.Decorators"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noEmitOnError": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    // `bench`, because the probe of bench/load is compiled into every variant.
+    "rootDir": ".."
+  },
+  "files": []
+}

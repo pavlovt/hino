@@ -1,0 +1,14 @@
+{
+  "label": "Express without ETag",
+  "short": "Express, no ETag",
+  "order": 8,
+  "table": "part",
+  "packages": ["express", "multer"],
+  "notes": [
+    {
+      "text": "With the setting etag off. The difference is what Express takes for the hash of each answer."
+    }
+  ],
+  "groups": ["equal"],
+  "requests": ["no I/O", "output"]
+}

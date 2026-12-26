@@ -98,6 +98,19 @@ test('a server that closes after each answer is no error', async () => {
   expect(result.total.count).toBeGreaterThan(2)
 })
 
+test('what is sent in the lead-in is in no time and no count', async () => {
+  let asked = 0
+  const url = await serve((_request, response) => {
+    // Slow at first, as a new process is.
+    setTimeout(() => response.end('ok'), asked++ < 10 ? 60 : 0)
+  })
+  const load = { url, connections: 20, duration: 200, rate: 100, requests: [get('/')] }
+  const result = await generate({ ...load, leadIn: 100 })
+  expect(result).toMatchObject({ errors: 0, uncounted: 10, total: { count: 20 } })
+  expect(result.generator.schedule?.due).toBe(20)
+  expect(result.total.latency.max).toBeLessThan(60)
+})
+
 test('with a rate, the requests that still wait at the end are sent, and their wait is in the latency', async () => {
   // Nothing is answered for the first 500 ms, with 4 connections and 20,000 requests a second.
   const begin = Date.now()

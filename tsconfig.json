@@ -33,5 +33,7 @@
     "eval",
     "packages/create-hinojs/template",
     "vitest.config.ts"
-  ]
+  ],
+  // A project of its own, with its own packages. `pnpm bench:frameworks` compiles and checks it.
+  "exclude": ["**/node_modules", "bench/frameworks"]
 }

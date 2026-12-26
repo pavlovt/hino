@@ -1,0 +1,14 @@
+{
+  "label": "NestJS on Fastify",
+  "short": "Nest (Fastify)",
+  "order": 10,
+  "table": "main",
+  "packages": [
+    "@nestjs/common",
+    "@nestjs/core",
+    "@nestjs/platform-fastify",
+    "@fastify/multipart",
+    "reflect-metadata",
+    "rxjs"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "label": "Fastify, JSON Schema",
+  "short": "Fastify, JSON Schema",
+  "order": 6,
+  "table": "usual",
+  "groups": ["equal"],
+  "requests": ["no I/O", "input", "output", "around the handler", "database"],
+  "ownSchemas": true,
+  "packages": ["fastify", "@fastify/multipart", "@fastify/sse"],
+  "notes": [
+    {
+      "text": "Stops at the first mistake of an invalid body, where the others find both. Both are the defaults.",
+      "requests": ["body-invalid"]
+    },
+    {
+      "text": "Has a schema for each answer, and a serializer that Fastify makes of it."
+    }
+  ]
+}

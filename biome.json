@@ -11,7 +11,7 @@
       "*.ts",
       "*.json",
       "!dist",
-      "!.tmp",
+      "!!**/.tmp",
       "!**/.wrangler",
       "!bench/results",
       "!!**/.claude",
@@ -28,5 +28,12 @@
       "style": { "noNonNullAssertion": "off" },
       "complexity": { "noBannedTypes": "off" }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["bench/frameworks/variants/nest*/**"],
+      "javascript": { "parser": { "unsafeParameterDecoratorsEnabled": true } },
+      "linter": { "rules": { "style": { "useImportType": "off" } } }
+    }
+  ]
 }

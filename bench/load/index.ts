@@ -24,22 +24,62 @@ export { type MeasuredServer, startServer } from './server.js'
 /** This file runs as TypeScript through tsx, or compiled. */
 const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js'
 
-/** Sends the load from a process of its own, so that it takes no time from the server's. */
-export async function runLoad(options: LoadOptions): Promise<LoadResult> {
+export interface ReadyLoad {
+  go(): Promise<LoadResult>
+  /** For a load that is not wanted any more. */
+  stop(): void
+}
+
+interface Message {
+  ready?: true
+  result?: LoadResult
+  error?: string
+}
+
+/**
+ * Starts a process and opens the connections, and sends nothing until `go()`. So several of them can start at
+ * the same time, and the server's cost has nothing of their start in it.
+ */
+export async function startLoad(options: LoadOptions): Promise<ReadyLoad> {
   const child = fork(new URL(`./child.${extension}`, import.meta.url), {
     stdio: 'inherit',
     execArgv: extension === 'ts' ? ['--import', 'tsx'] : [],
   })
-  try {
-    return await new Promise((resolve, reject) => {
-      child.once('error', reject)
-      child.once('exit', (code) => reject(new Error(`The load generator ended with code ${code}`)))
-      child.once('message', ({ result, error }: { result?: LoadResult; error?: string }) =>
-        result ? resolve(result) : reject(new Error(error)),
-      )
-      child.send(options)
+  const next = () =>
+    new Promise<Message>((resolve, reject) => {
+      const ended = (code: number | null) => reject(new Error(`The load generator ended with code ${code}`))
+      child.once('exit', ended)
+      child.once('message', (message: Message) => {
+        child.off('exit', ended)
+        if (message.error === undefined) resolve(message)
+        else reject(new Error(message.error))
+      })
     })
-  } finally {
+  try {
+    const ready = next()
+    const failed = new Promise<never>((_, reject) => child.on('error', reject))
+    failed.catch(() => {})
+    child.send(options, () => {})
+    await Promise.race([ready, failed])
+    return {
+      async go() {
+        try {
+          const answer = next()
+          child.send({ go: true }, () => {})
+          return (await Promise.race([answer, failed])).result!
+        } finally {
+          child.kill()
+        }
+      },
+      stop: () => void child.kill(),
+    }
+  } catch (error) {
     child.kill()
+    throw error
   }
+}
+
+/** Sends the load from a process of its own, so that it takes no time from the server's. */
+export async function runLoad(options: LoadOptions): Promise<LoadResult> {
+  return (await startLoad(options)).go()
 }

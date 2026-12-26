@@ -1,0 +1,7 @@
+# With this file pnpm takes the folder for a project of its own, with its own lockfile, and not for a
+# part of Hino's workspace.
+packages:
+  - .
+
+# A new version is taken a day after it came out, as everywhere in this repository.
+minimumReleaseAge: 1440

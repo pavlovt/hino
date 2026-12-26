@@ -43,6 +43,11 @@ export interface LoadOptions {
    * by the clock, and one that had to wait for a connection has waited, which is in its latency.
    */
   rate?: number
+  /**
+   * With a rate: milliseconds before `duration` in which requests are sent and not counted, while this new
+   * process gets fast. Default 0.
+   */
+  leadIn?: number
   /** The start value for the order of the requests. Default 1. */
   seed?: number
   /** Milliseconds until a request without an answer is an error. Default 30000. */
@@ -70,6 +75,8 @@ export interface LoadResult {
   duration: number
   total: RequestResult
   requests: Record<string, RequestResult>
+  /** Answered in `leadIn`: in the cost of the server, and in no other number here. */
+  uncounted?: number
   /** A run with errors says nothing about speed. */
   errors: number
   /** The first few. */
@@ -253,6 +260,7 @@ interface Ticket {
   start: number
   /** With a rate: how late the generator noticed that it was due, with a connection free. */
   late: number
+  counted: boolean
 }
 
 /** A server closes a connection that was idle for some seconds: Node after five. */
@@ -291,6 +299,11 @@ class Connection {
     this.#used = now
     const { bytes } = ticket.kind
     this.#socket!.write(bytes[ticket.kind.next++ % bytes.length]!)
+  }
+
+  reset(): void {
+    this.#socket?.resetAndDestroy()
+    this.close()
   }
 
   close(): void {
@@ -358,9 +371,14 @@ export function summary(latencies: number[], duration: number): RequestResult {
 }
 
 /** Runs the load in this process. `runLoad()` runs it in one of its own, which is what a measurement needs. */
-export async function generate(options: LoadOptions): Promise<LoadResult> {
+export async function generate(
+  options: LoadOptions,
+  /** Called with all connections open. The load starts when it is done. */
+  ready: () => Promise<void> = async () => {},
+): Promise<LoadResult> {
   const { requests, connections: size, duration, rate, seed = 1, timeout = 30_000 } = options
   const { drain = 10_000 } = options
+  const leadIn = rate === undefined ? 0 : (options.leadIn ?? 0)
   const url = new URL(options.url)
   if (url.protocol !== 'http:') throw new Error('The load goes over plain HTTP only')
   if (requests.length === 0) throw new Error('There is no request to send')
@@ -378,6 +396,7 @@ export async function generate(options: LoadOptions): Promise<LoadResult> {
   }
 
   let errors = 0
+  let uncounted = 0
   const errorSamples: string[] = []
   let running = 0
   let over = false
@@ -395,20 +414,23 @@ export async function generate(options: LoadOptions): Promise<LoadResult> {
   const send = (connection: Connection, ticket: Ticket, now: number) => {
     running++
     active = true
-    if (rate !== undefined) lates.push(ticket.late)
+    if (rate !== undefined && ticket.counted) lates.push(ticket.late)
     connection.send(ticket, now)
   }
-  const ended = (connection: Connection, { kind, start }: Ticket, outcome: number | string) => {
+  const ended = (connection: Connection, { kind, start, counted }: Ticket, outcome: number | string) => {
     const now = performance.now()
     running--
-    if (outcome === kind.status) kind.latencies.push(now - start)
-    else {
+    if (outcome === kind.status) {
+      if (counted) kind.latencies.push(now - start)
+      else uncounted++
+    } else {
       errors++
       if (errorSamples.length < 5) errorSamples.push(`${kind.name}: ${outcome}`)
     }
     if (rate === undefined) {
       // After a hundred errors there is nothing left to measure, and a dead server ends the run.
-      if (!over && errors < 100) return send(connection, { kind: choose(), start: now, late: 0 }, now)
+      if (!over && errors < 100)
+        return send(connection, { kind: choose(), start: now, late: 0, counted: true }, now)
     } else {
       const next = waiting.shift()
       if (next) {
@@ -428,13 +450,15 @@ export async function generate(options: LoadOptions): Promise<LoadResult> {
   const to = { host: url.hostname, port: Number(url.port || 80), timeout }
   const connections = Array.from({ length: size }, () => new Connection(to, ended, worked))
   await Promise.all(connections.map((connection) => connection.open()))
+  await ready()
 
   const begin = performance.now()
   const before = performance.eventLoopUtilization()
   let busy = 0
   let schedule: Schedule | undefined
   if (rate === undefined) {
-    for (const connection of connections) send(connection, { kind: choose(), start: begin, late: 0 }, begin)
+    for (const connection of connections)
+      send(connection, { kind: choose(), start: begin, late: 0, counted: true }, begin)
     const timer = setTimeout(() => {
       over = true
     }, duration)
@@ -443,7 +467,8 @@ export async function generate(options: LoadOptions): Promise<LoadResult> {
     busy = performance.eventLoopUtilization(before).utilization
   } else {
     for (const connection of connections) free.push(connection)
-    const due = Math.floor((duration / 1000) * rate)
+    const early = Math.floor((leadIn / 1000) * rate)
+    const due = early + Math.floor((duration / 1000) * rate)
     let made = 0
     let behind = 0
     let unsent = 0
@@ -459,18 +484,18 @@ export async function generate(options: LoadOptions): Promise<LoadResult> {
       for (; made < due; made++) {
         const start = begin + (made / rate) * 1000
         if (start > now) break
-        const ticket = { kind: choose(), start, late: wasFree ? now - start : 0 }
+        const ticket = { kind: choose(), start, late: wasFree ? now - start : 0, counted: made >= early }
         const connection = free.shift()
         if (connection) send(connection, ticket, now)
         else waiting.push(ticket)
       }
       lastPass = now
-      if (!over && made === due && now >= begin + duration) {
+      if (!over && made === due && now >= begin + leadIn + duration) {
         over = true
         behind = waiting.length
       }
       // A dead server ends the run too.
-      if (errors >= 100 || (over && now > begin + duration + drain)) {
+      if (errors >= 100 || (over && now > begin + leadIn + duration + drain)) {
         over = true
         made = due
         unsent += waiting.length
@@ -483,10 +508,11 @@ export async function generate(options: LoadOptions): Promise<LoadResult> {
     await finished
     busy /= performance.now() - begin
     const { p99, max } = summary(lates, 0).latency
-    schedule = { due, behind, unsent, late: { p99, max } }
+    schedule = { due: due - early, behind, unsent, late: { p99, max } }
   }
-  const elapsed = performance.now() - begin
-  for (const connection of connections) connection.close()
+  const elapsed = performance.now() - begin - leadIn
+  // Reset, because a connection that ends in the usual way keeps its port for minutes, and Windows has 16,384.
+  for (const connection of connections) connection.reset()
 
   return {
     duration: elapsed,
@@ -495,6 +521,7 @@ export async function generate(options: LoadOptions): Promise<LoadResult> {
       elapsed,
     ),
     requests: Object.fromEntries(kinds.map(({ name, latencies }) => [name, summary(latencies, elapsed)])),
+    ...(leadIn > 0 && { uncounted }),
     errors,
     errorSamples,
     generator: { busy, ...(schedule && { schedule }) },

@@ -1,0 +1,12 @@
+{
+  "label": "Express",
+  "short": "Express",
+  "order": 7,
+  "table": "main",
+  "packages": ["express", "multer"],
+  "notes": [
+    {
+      "text": "Makes an ETag, a hash, of every answer that it sends as a whole. That is its default, and only a stream has none. The others make none."
+    }
+  ]
+}

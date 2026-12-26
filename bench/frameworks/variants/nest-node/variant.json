@@ -1,0 +1,13 @@
+{
+  "label": "NestJS on its Node adapter",
+  "short": "Nest (Node)",
+  "order": 9,
+  "table": "main",
+  "recommended": true,
+  "packages": ["@nestjs/common", "@nestjs/core", "@nestjs/platform-node", "reflect-metadata", "rxjs"],
+  "notes": [
+    {
+      "text": "The adapter that Nest recommends since 12.3."
+    }
+  ]
+}

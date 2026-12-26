@@ -1,0 +1,21 @@
+{
+  "label": "Fastify",
+  "short": "Fastify",
+  "order": 5,
+  "table": "main",
+  "packages": ["fastify", "fastify-type-provider-zod", "@fastify/multipart", "@fastify/sse"],
+  "notes": [
+    {
+      "text": "Without a schema for its answers, since no variant of the main table checks them. Fastify recommends one for speed: see the second table.",
+      "requests": ["rows", "json", "row", "page", "order"]
+    },
+    {
+      "text": "Five hooks in the place of middleware, as Fastify recommends.",
+      "requests": ["middleware"]
+    },
+    {
+      "text": "Its size has @fastify/swagger and openapi-types in it: fastify-type-provider-zod names them as peers that are not optional, so npm and pnpm install them. Only its types need them.",
+      "requests": ["size"]
+    }
+  ]
+}

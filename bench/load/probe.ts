@@ -41,26 +41,34 @@ export function serveProbe({ url, stop, counters = () => ({}), answers = {} }: P
   let start = { cpu: process.cpuUsage(), loop: performance.eventLoopUtilization(), counters: counters() }
   let session: Session | undefined
 
+  const read = (): Cost => {
+    const cpu = process.cpuUsage(start.cpu)
+    const { rss, heapUsed } = process.memoryUsage()
+    const late = (nanoseconds: number) => Math.max(0, (nanoseconds || 0) / 1e6 - RESOLUTION)
+    return {
+      cpu: (cpu.user + cpu.system) / 1000,
+      rss,
+      heapUsed,
+      eventLoopDelay: { mean: late(delay.mean), p99: late(delay.percentile(99)), max: late(delay.max) },
+      utilization: performance.eventLoopUtilization(start.loop).utilization,
+      counters: Object.fromEntries(
+        Object.entries(counters()).map(([name, value]) => [name, value - (start.counters[name] ?? 0)]),
+      ),
+    }
+  }
+
   const known: Record<string, () => unknown> = {
     begin() {
       delay.reset()
       delay.enable()
       start = { cpu: process.cpuUsage(), loop: performance.eventLoopUtilization(), counters: counters() }
     },
-    read(): Cost {
-      const cpu = process.cpuUsage(start.cpu)
-      const { rss, heapUsed } = process.memoryUsage()
-      const late = (nanoseconds: number) => Math.max(0, (nanoseconds || 0) / 1e6 - RESOLUTION)
-      return {
-        cpu: (cpu.user + cpu.system) / 1000,
-        rss,
-        heapUsed,
-        eventLoopDelay: { mean: late(delay.mean), p99: late(delay.percentile(99)), max: late(delay.max) },
-        utilization: performance.eventLoopUtilization(start.loop).utilization,
-        counters: Object.fromEntries(
-          Object.entries(counters()).map(([name, value]) => [name, value - (start.counters[name] ?? 0)]),
-        ),
-      }
+    read,
+    /** Reads for the last time. The timer of the delays would go on in a server that has nothing to do. */
+    end(): Cost {
+      const cost = read()
+      delay.disable()
+      return cost
     },
     async startProfile() {
       session = new Session()

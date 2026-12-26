@@ -1,0 +1,27 @@
+{
+  "label": "Hono",
+  "short": "Hono",
+  "order": 2,
+  "table": "main",
+  "without": ["upload-stream"],
+  "packages": ["hono", "@hono/node-server", "@hono/zod-validator"],
+  "notes": [
+    {
+      "text": "Its bodyLimit() makes the adapter for Node build a whole Request, and zValidator() runs Zod asynchronously. Both are as documented. The table of the ways to use Hono shows what each of them costs.",
+      "requests": [
+        "query",
+        "body-small",
+        "body-large",
+        "body-invalid",
+        "upload",
+        "row",
+        "page",
+        "order",
+        "insert",
+        "transaction",
+        "mixed"
+      ],
+      "groups": ["equal"]
+    }
+  ]
+}

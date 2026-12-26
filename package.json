@@ -202,6 +202,7 @@
     "test:e2e": "tsx test/e2e/smoke.ts",
     "bench": "tsx bench/run.ts",
     "bench:orders": "node bench/orders/start.mjs",
+    "bench:frameworks": "node bench/frameworks/start.mjs",
     "example": "tsx examples/basic-api/main.ts",
     "website": "node scripts/website.mjs",
     "eval": "tsx eval/src/main.ts"

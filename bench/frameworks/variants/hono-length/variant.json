@@ -1,0 +1,15 @@
+{
+  "label": "Hono, body limit by Content-Length",
+  "short": "Hono, other limit",
+  "order": 3,
+  "table": "part",
+  "groups": ["equal"],
+  "requests": ["input"],
+  "without": ["upload-stream"],
+  "packages": ["hono", "@hono/node-server", "@hono/zod-validator"],
+  "notes": [
+    {
+      "text": "The size of a body is read from Content-Length and not by bodyLimit()."
+    }
+  ]
+}

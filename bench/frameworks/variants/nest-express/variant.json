@@ -1,0 +1,15 @@
+{
+  "label": "NestJS on Express",
+  "short": "Nest (Express)",
+  "order": 11,
+  "table": "main",
+  "packages": ["@nestjs/common", "@nestjs/core", "@nestjs/platform-express", "reflect-metadata", "rxjs"],
+  "notes": [
+    {
+      "text": "Nest's default adapter."
+    },
+    {
+      "text": "Makes an ETag, a hash, of every answer that it sends as a whole. That is its default, and only a stream has none. The others make none."
+    }
+  ]
+}

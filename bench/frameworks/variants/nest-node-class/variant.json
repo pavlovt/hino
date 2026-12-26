@@ -1,0 +1,23 @@
+{
+  "label": "NestJS on its Node adapter, class-validator",
+  "short": "Nest (Node), classes",
+  "order": 12,
+  "table": "usual",
+  "groups": ["equal"],
+  "requests": ["input", "output"],
+  "ownSchemas": true,
+  "packages": [
+    "@nestjs/common",
+    "@nestjs/core",
+    "@nestjs/platform-node",
+    "reflect-metadata",
+    "rxjs",
+    "class-validator",
+    "class-transformer"
+  ],
+  "notes": [
+    {
+      "text": "class-validator. Answers are plain objects, as by default."
+    }
+  ]
+}

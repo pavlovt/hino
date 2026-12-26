@@ -1,0 +1,15 @@
+{
+  "label": "Hono, body limit by Content-Length and synchronous Zod",
+  "short": "Hono, fast",
+  "order": 4,
+  "table": "part",
+  "groups": ["equal"],
+  "requests": ["input", "files", "database", "mixed"],
+  "without": ["upload-stream"],
+  "packages": ["hono", "@hono/node-server", "@hono/zod-validator"],
+  "notes": [
+    {
+      "text": "The limit is the same, and Zod runs with safeParse(), as in all other variants: the fastest ordinary Hono."
+    }
+  ]
+}

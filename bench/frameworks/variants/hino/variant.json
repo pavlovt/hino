@@ -1,0 +1,14 @@
+{
+  "label": "Hino",
+  "short": "Hino",
+  "order": 1,
+  "table": "main",
+  "packages": ["hinojs", "@standard-schema/spec", "hono", "@hono/node-server", "@fastify/busboy"],
+  "notes": [
+    {
+      "text": "Its error format is Hino's own, so no code of the application makes it.",
+      "requests": ["body-invalid", "not-found", "error"],
+      "groups": ["equal"]
+    }
+  ]
+}
