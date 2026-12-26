@@ -14,7 +14,7 @@ what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
 0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18, M37 (the audit of 0.41.0),
-M38 (performance) and M39 (running in the cloud):
+M38 (performance), M39 (running in the cloud) and M40 (Cloudflare):
 publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
 against Nest. The list is under "Open items from finished milestones".
 
@@ -32,6 +32,7 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
 - M37, on 2026-12-26: the audit of 0.41.0.
 - M38, on 2026-12-26: performance, measured on Brace CMS and on an example application.
 - M39, on 2026-12-26: what is missing for several pods on AWS, Azure or Kubernetes.
+- M40, on 2026-12-26: Cloudflare Workers, and Cloudflare's own services as adapters.
 
 The version follows the milestones:
 
@@ -835,7 +836,7 @@ Deno and Cloudflare Workers, but nothing tests it.
 
 - A smoke test under each runtime in CI: build the app, call a route, a validated route
   and a guarded route.
-- A `ScheduleAdapter` for Workers Cron Triggers.
+- The smoke test on Workers is the start of M40, which has the rest of Cloudflare, Cron Triggers included.
 - A page that lists what is Node-only: `hino/node`, `hino/braceml`, `hino/queue/bullmq`.
 - AWS Lambda and Azure Functions, added on 2026-12-26 from the check behind M39: a smoke test of
   `app.fetch` behind an adapter of each, and on the page what does not fit there: schedules,
@@ -2473,6 +2474,75 @@ chart. Lambda and Azure Functions are in M18.
 *Done when* steps 1 to 4 are released or, for step 4, dropped with the reason, the guide is on the
 site, and its image and its shutdown are tested in CI. Step 5 does not hold it up.
 
+**M40. Cloudflare. After v1.** Added on 2026-12-26. The goal: a Hino application runs on Cloudflare
+Workers, and uses Cloudflare's own services where the ones for Node do not fit. Nothing was tried
+yet. What is said here about Cloudflare is from memory and is checked against its documentation
+first; what is said about Hino is from the code at 0.42.0.
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | the core on Workers: boot, a request, the end of a request | Opus, high | Fable, high |
+| 2 | Cron Triggers and Cloudflare Queues | Opus, high | Fable, high |
+| 3 | shared state on Durable Objects: locks, rate limits, idempotency, cache | Opus, high | Fable, high |
+| 4 | WebSockets and events on Durable Objects | Design: Fable. Build: Opus, high | Fable, high |
+| 5 | the database, and files in R2 | Opus, medium | Opus, medium |
+| 6 | the guide, an example and CI | Sonnet, medium | Opus, medium |
+
+*Order.* Step 1 first: if it needs a change of `createApp` or of an adapter interface, that is known
+before anything is built on it. Because such a change breaks applications once 1.0 is out, a short
+trial of step 1 is done before v1, on a branch, and only its findings are kept. Steps 2, 3 and 5 can
+then run at the same time, and 4 comes after 3.
+
+*Step 1, the core.* An entry `hinojs/cloudflare`, whose name is open, makes from an application what
+a Worker exports. To find out and settle:
+
+- `createApp` is asynchronous and starts timers and connections, and a Worker may do neither outside
+  a request. So the application is probably made at the first request, once for each isolate;
+- a connection that one request opened may not be used by another. Singletons that hold one, as a
+  database pool does, are the hardest point: a service in request scope, or a binding instead;
+- bindings and secrets come with `env`: how `inject()` and `createConfig()` get them, with types;
+- what goes on after the answer needs `waitUntil`: logs, the outbox, idempotent requests;
+- there is no `SIGTERM`, so shutdown hooks are not called. The guide says so, and boot warns where a
+  plugin counts on them;
+- which entries load with `nodejs_compat`. The core, `drizzle`, `i18n`, `mcp` and `outbox` use
+  `node:async_hooks`, and several use `node:crypto`. `hinojs/braceml` reads files at boot, so its
+  views would have to be compiled at build time. `hinojs/node`, `hinojs/tasks` and the disk storage
+  stay for Node;
+- the size of the bundle and the time of a cold start, measured and written down.
+
+*Step 2, schedules and queues.* Both are turned around on Cloudflare: the platform calls the Worker
+and nothing in it waits.
+
+- `@Cron()` through the `scheduled` handler. The expressions are also in the Worker's configuration, so
+  a command writes them there or a test compares the two. `@Interval()` and `@Timeout()` have no
+  counterpart and are refused at boot.
+- A `QueueAdapter` for Cloudflare Queues through the `queue` handler. First the table of M39's step 5:
+  delays, retries, unique job ids and headers against what `QueueAdapter` promises. What the service
+  cannot do is refused, and not ignored.
+
+*Step 3, shared state.* Isolates share no memory, so the stores in memory protect nothing there, and
+boot says so. Durable Objects give one place for each key, which locks, rate limits and idempotency
+keys need. Workers KV does not: a write is seen late elsewhere. It is a candidate for the cache alone,
+with that limit in the guide. Each store passes the tests that the Redis one passes. To check as well:
+Redis over HTTP, for an application that already has one.
+
+*Step 4, WebSockets and events.* `@Socket()` is built on `ws` and a Node server. On Cloudflare a room
+lives in a Durable Object, which may sleep while its sockets stay open, so what a connection keeps in
+memory must survive that. `broadcast` goes through one as well. An `@Sse()` stream is tried in step 1.
+
+*Step 5, data.* `hinojs/drizzle` on PostgreSQL through Hyperdrive, with transactions. D1 is SQLite,
+and the repository layer for SQLite waits for Drizzle 1.0, so until then D1 is used with Drizzle
+itself. R2 already has an address that `s3Storage` can use, not tried; an adapter for the binding is
+built only if that shows a need.
+
+*Step 6.* `docs/cloudflare.md` with a table of every entry: works, works with a limit, does not work.
+An example with a route, a schedule, a queue and a lock, tested in CI on `workerd`, which needs no
+account. A deployment to a real account is tried by hand before the release.
+
+*Done when* the example passes on `workerd` in CI and was deployed once, each entry has its line in
+the table, and an application on Node is neither slower nor larger for it. Cloudflare Containers run
+an ordinary image, so they belong to the guide of M39 and need nothing here.
+
 **M36, permissions. Done, 0.41.0.** Added on 2026-12-25, after a look at CASL
 (`@casl/ability` 7.1) and accesscontrol (3.1). `@Roles()` asks which role a caller has. A
 permission asks what a caller may do: an action on a kind of thing (`update` an `order`), and
@@ -2664,7 +2734,7 @@ tested on the version applications use.
     step 1 of M37 is released.
 16. **M39** (running in the cloud): its steps 1 and 2 need nothing that is open and can come at
     any time, the others after step 2 of M37.
-17. **M18** after v1.
+17. **M18** after v1, then **M40** (Cloudflare), which starts from M18's smoke test on Workers.
 
 ### Models for the open milestones
 
@@ -2689,7 +2759,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
-| M37, M38, M39 | see their tables | | | a model for each step |
+| M37, M38, M39, M40 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
@@ -2751,6 +2821,8 @@ index and the changelog.
   two services that reach each other through `inject.lazy` boot and work.
 - **More than one instance (M17):** two apps sharing one lock adapter run a cron job once.
 - **Other runtimes (M18):** the smoke test passes under Bun, Deno and workerd in CI.
+- **Cloudflare (M40):** the example runs on workerd in CI; each store passes the tests of the
+  Redis one.
 - **Starter (M19):** a project made by `create-hino` installs, type-checks and passes its
   own test in CI.
 - **Examples for agents (M20):** every example type-checks and passes its own test in CI;
