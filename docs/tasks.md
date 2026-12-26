@@ -115,6 +115,8 @@ a `--dry-run` is never dropped in silence. Neither sees these, so check them you
 
 ## What does not start
 
+A task is a Node process. For an app on Cloudflare Workers, run it with Node too: see [Cloudflare Workers](cloudflare.md#every-module).
+
 A task runs beside the app in production, so the app is made with `serve: false`: no plugin's
 `start` is called.
 

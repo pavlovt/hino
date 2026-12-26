@@ -9,3 +9,5 @@ allowBuilds:
   "@swc/core": false
   msgpackr-extract: false
   protobufjs: false
+  sharp: false
+  workerd: false

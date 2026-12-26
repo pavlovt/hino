@@ -54,6 +54,8 @@ interface Link extends OutboxOptions {
   around: AroundWork | undefined
   logger: Logger
   relay: Relay
+  newRelay: () => Relay
+  onDemand: boolean
   enlist: Enlist
   /** Writes the messages of one transaction, right before it commits. */
   write: (tx: Db<any>, rows: NewMessage[]) => Promise<void>
@@ -190,7 +192,8 @@ export class Outbox {
 
   /**
    * Sends what is due now, and resolves when each message has been tried and the listeners of
-   * each `emit` have run. For tests: the app does it by itself. Rejects inside `transaction()`,
+   * each `emit` have run. For tests, and for a `@Cron()` job in an app of `createWorker()`: an app that
+   * serves with `listen()` does it by itself. Rejects inside `transaction()`,
    * whose messages are not written yet.
    */
   async flush(): Promise<void> {
@@ -200,7 +203,9 @@ export class Outbox {
         'hino: flush() inside transaction(): nothing of it is sent before the commit. Call it after.',
       )
     }
-    await relay.flush()
+    // What runs on demand may be ended in the middle, and a relay would wait for that for ever. So each time
+    // is a relay of its own, and what the last one had taken is due again after a while.
+    await (this.#link!.onDemand ? this.#link!.newRelay() : relay).flush()
   }
 
   #event(kind: 'emit' | 'broadcast', event: string | EventType<any>, payload: unknown): Promise<void> {
@@ -289,7 +294,8 @@ export class Outbox {
         },
       }),
     }
-    const relay = new Relay(service.root, table, app.logger, deliver, maxAttempts)
+    const newRelay = () => new Relay(service.root, table, app.logger, deliver, maxAttempts)
+    const relay = newRelay()
     const write = async (tx: Db<any>, rows: NewMessage[]) => {
       try {
         for (let at = 0; at < rows.length; at += BATCH) {
@@ -301,7 +307,9 @@ export class Outbox {
       }
     }
     const { logger, _aroundWork: around } = app
-    const { serving, _backlogs: backlogs } = app
+    const { _backlogs: backlogs } = app
+    // On demand nothing goes on after the commit that could try again.
+    const serving = app.serving && !app.onDemand
     const backlog: Backlog = { kind: 'outbox', read: () => relay.counts() }
     this.#link = {
       database,
@@ -312,6 +320,8 @@ export class Outbox {
       around,
       logger,
       relay,
+      newRelay,
+      onDemand: app.onDemand,
       enlist,
       write,
       serving,
@@ -359,6 +369,13 @@ export function outbox(options: OutboxOptions): Plugin {
       instance._link(app, options)
     },
     start: (app) => outboxes.get(app)?._start(),
+    startOnDemand(app) {
+      app.logger.warn(
+        'This app runs only while the platform calls it, so outbox() writes its messages and does not send ' +
+          'them by itself. An app that serves with listen() on the same database has to, or a scheduled ' +
+          'job that calls `flush()` of Outbox.',
+      )
+    },
     stop: (app) => outboxes.get(app)?._stop(),
   }
 }

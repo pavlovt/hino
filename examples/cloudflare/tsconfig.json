@@ -1,0 +1,15 @@
+{
+  // wrangler bundles the Worker with this: standard decorators are compiled away for ES2022.
+  // `tsc` uses the rest, once `wrangler types` has written worker-configuration.d.ts.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["app.ts", "main.ts", "worker-configuration.d.ts"]
+}

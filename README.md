@@ -7,7 +7,8 @@ validation, guards, lifecycle and jobs, with Nest's decorator names on standard 
 decorators. No `reflect-metadata`, no `experimentalDecorators`, and the result is still a
 plain Hono app.
 
-> Status: in development, not on npm yet. Everything on this page is implemented and tested.
+> Status: before 1.0, so a minor version may break something; the changelog says what. Everything on this
+> page is implemented and tested.
 
 ```ts file=users.controller.ts
 import { Controller, Get, Injectable, type Input, inject, NotFoundException, Post } from 'hinojs'
@@ -117,6 +118,9 @@ const response = await app.request('/users/1') // no server needed
 - **WebSockets.** `@Socket()` is a route of a controller, behind the same guards, with a schema
   for each event of each direction. Rooms over several instances through Redis, limits that are
   on by default, a check of the origin, and a typed client that connects again.
+- **Cloudflare Workers.** `createWorker()` runs the same app on Workers, with Cron Triggers,
+  Cloudflare Queues, Durable Objects for shared state and sockets, Hyperdrive and R2
+  ([guide](docs/cloudflare.md)). Tried on `workerd` on one machine, not deployed to an account.
 - **Pages.** `@Render('home')` makes a route a server-rendered page from a
   [BraceML](https://github.com/pavlovt/braceml) view, with error pages, beside the API
   routes of the same app. Every view is compiled at boot.

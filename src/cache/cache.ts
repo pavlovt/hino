@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
+import { invocation, onePerInvocation } from '../background.js'
 import type { Jsonify } from '../client/index.js'
 import { forLog } from '../error-for-log.js'
 import { createEvent, type EventBus } from '../events/index.js'
 import type { Logger } from '../logger.js'
+import { Probe } from '../store-call.js'
 import type { CacheStore } from './store.js'
 
 export interface EntryOptions {
@@ -33,11 +35,14 @@ const CHANGED = createEvent<Change>('hino.cache.changed')
 
 /** A load that is running, which callers of the same key wait for. */
 interface Flight {
+  readonly key: string
   readonly tags: readonly string[]
   /** Something was changed while it ran: what it loads may be old, and is not stored. */
   stale: boolean
-  json?: Promise<string | undefined>
 }
+
+/** So many loads are marked by a change, at most, where a request can be ended in the middle of its own. */
+const MOST_LOADING = 1_000
 
 function checkOptions(key: string, { ttl, tags = [] }: EntryOptions): [number, string[]] {
   if (!Number.isSafeInteger(ttl) || ttl < 1) {
@@ -85,14 +90,25 @@ const decode = (json: string | undefined): any => (json === undefined ? undefine
 export class Cache {
   readonly #store: CacheStore
   readonly #logger: Logger
-  readonly #flights = new Map<string, Flight>()
+  /**
+   * The loads that callers wait for, by key. For each invocation its own where there are such: Cloudflare
+   * may end a request in the middle of its load, and whoever waited for that would wait for ever.
+   */
+  readonly #flights = onePerInvocation(
+    () => new Map<string, { flight: Flight; json: Promise<string | undefined> }>(),
+  )
+  /**
+   * All that run, for a change makes them old whoever began them. Not their promises: a load that was ended
+   * together with its request never leaves this set by itself.
+   */
+  readonly #loading = new Set<Flight>()
   /** Names this instance in what it broadcasts. */
   readonly #id = randomUUID()
   #bus: EventBus | undefined
   /** Until when a store that did not answer is not read from. */
   #restsUntil = 0
   /** Whether a caller is trying a store that has rested. The others do not wait for it. */
-  #probing = false
+  readonly #probe = new Probe()
   #loggedAt = 0
   #failures = 0
 
@@ -147,21 +163,36 @@ export class Cache {
    * Callers that ask for the same key while it loads wait for that one load. When `load`
    * throws, they all get the error and nothing is stored. When the store fails, `load` still
    * runs and answers. A value that was deleted while it loaded is not stored.
+   *
+   * On Cloudflare Workers only the callers of one request share a load, for a request can be ended
+   * in the middle of its own: requests at the same time each load a value that is not there yet.
    */
   async getOrSet<T>(key: string, load: () => T | PromiseLike<T>, options: EntryOptions): Promise<Cached<T>> {
     const [ttl, tags] = checkOptions(key, options)
-    let flight = this.#flights.get(key)
-    if (!flight) {
-      const started: Flight = { tags, stale: false }
-      started.json = this.#load(key, load, ttl, started).finally(() => {
+    const flights = this.#flights.get()
+    let running = flights.get(key)
+    // One that a change has made old takes no more callers.
+    if (!running || running.flight.stale) {
+      const flight: Flight = { key, tags, stale: false }
+      const json = this.#load(key, load, ttl, flight).finally(() => {
         // A change may have put another load in its place.
-        if (this.#flights.get(key) === started) this.#flights.delete(key)
+        if (flights.get(key) === started) flights.delete(key)
+        this.#loading.delete(flight)
       })
       // In the map before anything is waited for, so that the next caller finds it.
-      this.#flights.set(key, started)
-      flight = started
+      const started = { flight, json }
+      flights.set(key, started)
+      this.#loading.add(flight)
+      // The oldest goes. The claim in the store keeps its value out after a change all the same.
+      if (this.#loading.size > MOST_LOADING && invocation()) {
+        for (const oldest of this.#loading) {
+          this.#loading.delete(oldest)
+          break
+        }
+      }
+      running = started
     }
-    return decode(await flight.json)
+    return decode(await running.json)
   }
 
   /** @internal Hears what the other instances change, and tells them what this one does. */
@@ -203,10 +234,10 @@ export class Cache {
 
   /** Marks the loads that a change has made old, which take no more callers. */
   #abandon(keys: readonly string[], tags: readonly string[] = []): void {
-    for (const [key, flight] of this.#flights) {
-      if (!keys.includes(key) && !flight.tags.some((tag) => tags.includes(tag))) continue
+    for (const flight of this.#loading) {
+      if (!keys.includes(flight.key) && !flight.tags.some((tag) => tags.includes(tag))) continue
       flight.stale = true
-      this.#flights.delete(key)
+      this.#loading.delete(flight)
     }
   }
 
@@ -223,8 +254,8 @@ export class Cache {
   /** Asks the store for what a caller can do without: `undefined` when it fails. */
   async #read<T>(ask: () => T | PromiseLike<T>): Promise<T | undefined> {
     const until = this.#restsUntil
-    if (until > 0 && (this.#probing || Date.now() < until)) return undefined
-    if (until > 0) this.#probing = true
+    if (until > 0 && (this.#probe.runs || Date.now() < until)) return undefined
+    const end = until > 0 ? this.#probe.begin() : undefined
     try {
       return await this.#bounded(ask)
     } catch (error) {
@@ -232,7 +263,7 @@ export class Cache {
       return undefined
     } finally {
       if (until > 0) {
-        this.#probing = false
+        end?.()
         // It has answered, if only with an error: unless it was left to rest again.
         if (this.#restsUntil === until) this.#restsUntil = 0
       }

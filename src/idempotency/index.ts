@@ -3,6 +3,7 @@ import type { App, Plugin } from '../app.js'
 import { type MethodDecorator, needsPlugin } from '../http/decorators.js'
 import type { RouteInfo } from '../http/router.js'
 import { createMetaKey, getMemberMeta, type MemberContext, setMemberMeta } from '../metadata.js'
+import { memoryOnDemand } from '../on-demand.js'
 import { Keeper, RELEASED } from './keeper.js'
 import { type IdempotencyStore, memoryStore } from './store.js'
 
@@ -132,6 +133,10 @@ export function idempotency(options: IdempotencyOptions): Plugin {
         app._beforeStop(() => keeper!.drain())
       }
       return keeper.steps(route, own.required ?? true)
+    },
+    startOnDemand(app) {
+      if (options.store || !keepers.has(app)) return
+      throw new Error(`hino: ${memoryOnDemand('the keys of idempotency() are', 'idempotency({ store })')}`)
     },
     start(app) {
       if (options.store || !keepers.has(app)) return

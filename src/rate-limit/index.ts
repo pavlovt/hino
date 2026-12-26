@@ -144,5 +144,6 @@ export function rateLimit(options: RateLimitOptions): Plugin {
       return limiter.steps(route)
     },
     start: (app) => limiters.get(app)?.warnAboutMemory(),
+    startOnDemand: (app) => limiters.get(app)?.warnAboutMemory(),
   }
 }

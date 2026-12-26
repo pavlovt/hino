@@ -260,7 +260,8 @@ Set `maxmemory-policy noeviction` on that Redis: jobs, locks and keys must not b
 
 ## AWS and Azure
 
-This is for containers. For AWS Lambda and Azure Functions see [runtimes](runtimes.md).
+This is for containers. For AWS Lambda and Azure Functions see [runtimes](runtimes.md), and for
+Cloudflare Workers see [Cloudflare Workers](cloudflare.md).
 
 ### The idle time of the balancer
 

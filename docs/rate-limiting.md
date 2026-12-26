@@ -218,6 +218,8 @@ The key is part of the name in the store, so return an id and not a token.
 
 ## More than one instance
 
+On Cloudflare Workers the store is `durableStores(env.HINO).rateLimit`: see [Cloudflare Workers](cloudflare.md#shared-state).
+
 By default each process counts in its own memory, so two instances allow twice the limit,
 and the app logs a warning at boot. Give them a store they share:
 

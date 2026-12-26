@@ -201,6 +201,8 @@ export const app = await createApp({
 needs to read, write and delete objects and to abort multipart uploads. With `s3:ListBucket`
 too, AWS answers `404` for a file that is not there; without it `403`, and `get` then throws.
 
+On Cloudflare Workers, `r2Storage()` uses the bucket's binding without keys: see [Cloudflare Workers](cloudflare.md#files).
+
 - A stream of more than 8 MiB is sent as a multipart upload, one part at a time from one
   buffer, so what an upload holds does not grow with the file. The largest file is 78 GiB.
 - **Limit how many large uploads run at once.** Each adds about 30 MiB to the process: in a test

@@ -1,5 +1,6 @@
 import { Redis } from 'ioredis'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { keepBackground } from '../../src/background.js'
 import { Cache, type CacheStore, cache, memoryStore, redisStore } from '../../src/cache/index.js'
 import { events, memoryTransport } from '../../src/events/index.js'
 import { createApp, Injectable, inject, type LogFields, Logger, type Plugin } from '../../src/index.js'
@@ -251,6 +252,51 @@ describe('a store that fails', () => {
     vi.mocked(store.get).mockImplementation(async () => '1')
     await vi.advanceTimersByTimeAsync(2000)
     expect(await Promise.all([values.get('a')])).toEqual([1])
+    expect(await Promise.all([values.get('a'), values.get('b')])).toEqual([1, 1])
+  })
+
+  test('of the loads whose request was ended in the middle no more than 1000 are remembered', async () => {
+    for (const isWorker of [true, false]) {
+      let now: object | undefined
+      keepBackground(
+        () => {},
+        () => now,
+      )
+      const fill = vi.fn(async () => {})
+      const { values } = await failing({ ...memoryStore(), delete: down, claim: async () => fill })
+      const first = held<string>()
+      if (isWorker) now = {}
+      const loaded = values.getOrSet('first', first.load, long)
+      await first.running
+      for (let i = 0; i < 1000; i++) {
+        if (isWorker) now = {}
+        void values.getOrSet(`${i}`, () => new Promise(() => {}), long)
+      }
+      await expect(values.delete('first')).rejects.toThrow('down')
+      first.finish('old')
+      expect(await loaded).toBe('old')
+      // What was forgotten is not marked, and its claim is left to refuse it. On Node nothing is forgotten.
+      expect(fill).toHaveBeenCalledTimes(isWorker ? 1 : 0)
+      keepBackground(() => {})
+    }
+  })
+
+  test('a try that never comes to its end does not keep the store away for good', async () => {
+    vi.useFakeTimers()
+    const store = storeThat(hangs)
+    const { values } = await failing(store)
+    const first = values.get('k')
+    await vi.advanceTimersByTimeAsync(1000)
+    await first
+    await vi.advanceTimersByTimeAsync(2000)
+    // As when Cloudflare ends the request: its time limit goes with it.
+    vi.spyOn(globalThis, 'setTimeout').mockReturnValueOnce(0 as never)
+    void values.get('k')
+    vi.mocked(store.get).mockImplementation(async () => '1')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await values.get('a')).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await values.get('a')).toBe(1)
     expect(await Promise.all([values.get('a'), values.get('b')])).toEqual([1, 1])
   })
 

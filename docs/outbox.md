@@ -104,6 +104,8 @@ export class UserService extends Repository('users') {
 
 ## What happens then
 
+On Cloudflare Workers nothing sends by itself; a `@Cron()` job does: see [Cloudflare Workers](cloudflare.md#outbox).
+
 After the commit the message is sent at once, by this process. `transaction()` does not wait for it, so
 a queue that is down makes no request slow. Every instance also looks into the table every five
 seconds and sends what is left there: by a process that died, or while the queue was down.

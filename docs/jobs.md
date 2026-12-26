@@ -8,6 +8,8 @@ services as your controllers.
 pnpm add croner
 ```
 
+(Not on [Cloudflare Workers](cloudflare.md#schedules), where Cloudflare is the clock.)
+
 ```ts
 import { createApp, Injectable, inject } from 'hinojs'
 import { Cron, Interval, schedule, Timeout } from 'hinojs/schedule'
@@ -133,6 +135,8 @@ Timers are behind a small `ScheduleAdapter` interface (`cron`, `interval`, `time
 `schedule({ adapter })` replaces the default, which uses croner and Node timers. An
 adapter's `cron` can pass its `tick` the moment the schedule named; a job with `lock`
 names the tick by it.
+
+On Cloudflare Workers, `@Cron()` runs from Cron Triggers: see [Cloudflare Workers](cloudflare.md#schedules).
 
 ## Example
 

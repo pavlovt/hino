@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Context, MiddlewareHandler } from 'hono'
+import { background } from '../background.js'
 import type { Container } from '../di/container.js'
 import { forLog } from '../error-for-log.js'
 import { ConflictException, ServiceUnavailableException, UnauthorizedException } from '../http/exceptions.js'
@@ -469,7 +470,7 @@ class Deliveries {
       return (await this.#gate.ask(() => this.#store.claim(key, owner, begun, CLAIM))) ?? undefined
     } catch (cause) {
       // It may be taken all the same, or once the store is back, and nobody would work on it.
-      if (!(cause instanceof StoreRestsError)) void this.#release(key, owner).catch(() => {})
+      if (!(cause instanceof StoreRestsError)) void background(this.#release(key, owner)).catch(() => {})
       throw new ServiceUnavailableException(UNKNOWN, { cause })
     }
   }

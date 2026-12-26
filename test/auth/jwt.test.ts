@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import type { Context } from 'hono'
 import { sign } from 'hono/jwt'
 import { describe, expect, test, vi } from 'vitest'
@@ -499,8 +501,27 @@ describe('keys from a JWKS', () => {
     })
     const pair = await keyPair('k1')
     expect((await app.request('/me', bearer(await signed(pair.private)))).status).toBe(401)
-    expect(inits[0]!.redirect).toBe('error')
+    expect(inits[0]!.redirect).toBe('manual')
     expect(inits[0]!.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  test('the global fetch does not follow a redirect to keys either', async () => {
+    const pair = await keyPair('k1')
+    const server = createServer((request, response) => {
+      if (request.url === '/keys') response.end(JSON.stringify({ keys: [pair.public] }))
+      else response.writeHead(302, { location: '/keys' }).end()
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const { port } = server.address() as AddressInfo
+      const init = bearer(await signed(pair.private))
+      const there = await boot({ url: `http://127.0.0.1:${port}/keys` })
+      expect((await there.request('/me', init)).status).toBe(200)
+      const moved = await boot({ url: `http://127.0.0.1:${port}/moved` })
+      expect((await moved.request('/me', init)).status).toBe(503)
+    } finally {
+      server.close()
+    }
   })
 
   test('the algorithm is one of the application and of the key, and never what the token says', async () => {

@@ -179,8 +179,18 @@ export function originOf(c: Context): Context | undefined {
   return MADE_FOR.get(c.req.raw)
 }
 
+/** Who sent a request, where the platform says it beside the connection. */
+const SENDERS = new WeakMap<Request, string>()
+
+/** @internal For the entry of such a platform, before the app gets the request. */
+export function cameFrom(request: Request, address: string | null): void {
+  if (address) SENDERS.set(request, address)
+}
+
 /** The other end of the connection, as the runtime's server passes it in `c.env`. */
 function peerOf(c: Context): string | undefined {
+  const sender = SENDERS.get(c.req.raw)
+  if (sender !== undefined) return sender
   type Incoming = { socket?: { remoteAddress?: unknown } }
   type Server = { incoming?: Incoming; requestIP?: (request: Request) => { address?: unknown } | null }
   const env = c.env as (Server & { server?: Server; remoteAddr?: { hostname?: unknown } }) | undefined | null

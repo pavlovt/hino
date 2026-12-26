@@ -1,4 +1,5 @@
 import { createTransport, type Transporter } from 'nodemailer'
+import { onePerInvocation } from '../background.js'
 import { MailError, type MailTransport } from './index.js'
 
 // Codes of Node and OpenSSL that say what went wrong and name nothing: only these are passed on.
@@ -75,9 +76,8 @@ export function smtp({ url, plaintext = false }: SmtpOptions): MailTransport {
   if (plaintext && server.auth) {
     throw new Error('hino: smtp(): a password is not sent without TLS. Remove plaintext, or the password.')
   }
-  // Made with the first mail: a server that is down does not stop the boot.
-  let transporter: Transporter | undefined
-  const open = () =>
+  // Made with the first mail: a server that is down does not stop the boot. It keeps connections.
+  const open = (): Transporter =>
     createTransport({
       ...server,
       pool: true,
@@ -96,11 +96,11 @@ export function smtp({ url, plaintext = false }: SmtpOptions): MailTransport {
       disableUrlAccess: true,
     })
 
+  let transporter = onePerInvocation(open)
   return {
     async send({ messageId, from, to, replyTo, envelope, subject, text, html, attachments }) {
-      transporter ??= open()
       try {
-        const info = await transporter.sendMail({
+        const info = await transporter.get().sendMail({
           messageId,
           from: { name: from.name ?? '', address: from.address },
           to: to.map(({ name, address }) => ({ name: name ?? '', address })),
@@ -144,8 +144,8 @@ export function smtp({ url, plaintext = false }: SmtpOptions): MailTransport {
       }
     },
     close() {
-      transporter?.close()
-      transporter = undefined
+      transporter.made()?.close()
+      transporter = onePerInvocation(open)
     },
   }
 }

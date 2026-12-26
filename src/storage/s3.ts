@@ -2,7 +2,7 @@
 // few calls that are needed: put, get, delete, and the four of a multipart upload.
 import { createHash } from 'node:crypto'
 import { AwsClient, AwsV4Signer } from 'aws4fetch'
-import { checkKey, chunksOf, DIRECTION, type StorageAdapter } from './storage.js'
+import { checkKey, DIRECTION, partsOf, type StorageAdapter } from './storage.js'
 
 /**
  * A stream longer than this is sent in parts of this size, one at a time, from one buffer that is
@@ -351,7 +351,7 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
   return {
     async put(key, body, { contentType }) {
       if (body instanceof Uint8Array) return await putOnce(key, body, contentType)
-      const parts = partsOf(body)
+      const parts = partsOf(body, PART)
       try {
         const { bytes, last } = (await parts.next()).value!
         if (last) await putOnce(key, bytes, contentType)
@@ -409,27 +409,4 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
       return { url, method: 'PUT', headers: { 'content-type': contentType } }
     },
   }
-}
-
-/**
- * The body in pieces of `PART` bytes, and the last one, which is shorter or equal and empty only
- * for no bytes. There is one buffer: a piece is good until the next one is asked for.
- */
-async function* partsOf(body: ReadableStream<Uint8Array>) {
-  // Only what was written into it is ever read.
-  const buffer = Buffer.allocUnsafe(PART)
-  let length = 0
-  for await (let chunk of chunksOf(body)) {
-    while (chunk.length > 0) {
-      if (length === PART) {
-        yield { bytes: buffer as Uint8Array, last: false }
-        length = 0
-      }
-      const take = Math.min(PART - length, chunk.length)
-      buffer.set(chunk.subarray(0, take), length)
-      length += take
-      chunk = chunk.subarray(take)
-    }
-  }
-  yield { bytes: buffer.subarray(0, length) as Uint8Array, last: true }
 }

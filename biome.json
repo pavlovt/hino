@@ -12,6 +12,7 @@
       "*.json",
       "!dist",
       "!.tmp",
+      "!**/.wrangler",
       "!bench/results",
       "!!**/.claude",
       "!examples/*/migrations",

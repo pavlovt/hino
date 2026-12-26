@@ -67,10 +67,10 @@ export function storeContract(name: string, makeStore: () => CacheStore): void {
 
     test('an entry ends with its lifetime', async () => {
       const { a } = await instances()
-      await a.set('short', 1, { ttl: 200 })
+      await a.set('short', 1, { ttl: 600 })
       await a.set('long', 2, long)
       expect(await a.get('short')).toBe(1)
-      await sleep(300)
+      await sleep(800)
       expect(await a.get('short')).toBeUndefined()
       expect(await a.get('long')).toBe(2)
     })
@@ -103,9 +103,9 @@ export function storeContract(name: string, makeStore: () => CacheStore): void {
     test('a tag lasts as long as the longest entry that has it', async () => {
       const { a } = await instances()
       await a.set('long-first', 1, tagged('t'))
-      await a.set('short', 2, { ttl: 200, tags: ['t', 'u'] })
+      await a.set('short', 2, { ttl: 600, tags: ['t', 'u'] })
       await a.set('long-after', 3, tagged('u'))
-      await sleep(300)
+      await sleep(800)
       expect([await a.get('long-first'), await a.get('long-after')]).toEqual([1, 3])
       await a.deleteTags('t', 'u')
       expect([await a.get('long-first'), await a.get('long-after')]).toEqual([undefined, undefined])
@@ -169,6 +169,18 @@ export function storeContract(name: string, makeStore: () => CacheStore): void {
         expect(await first).toBe('old')
         expect(await a.get('k')).toBe('written')
       }
+    })
+
+    test('a load from before a dropped tag does not replace what was loaded after it', async () => {
+      const { a, b } = await instances()
+      const old = held<string>()
+      const first = a.getOrSet('k', old.load, tagged('t', 'u'))
+      await old.running
+      await b.deleteTags('t')
+      expect(await b.getOrSet('k', () => 'new', tagged('t', 'u'))).toBe('new')
+      old.finish('old')
+      expect(await first).toBe('old')
+      expect(await b.get('k')).toBe('new')
     })
 
     test('a delete before the load begins does not keep the value out', async () => {

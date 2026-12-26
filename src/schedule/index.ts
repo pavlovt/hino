@@ -10,6 +10,7 @@ import {
   type MemberContext,
   updateMemberMeta,
 } from '../metadata.js'
+import { memoryOnDemand, needsProcess, type Platform } from '../on-demand.js'
 import type { AroundWork } from '../work.js'
 
 export interface JobOptions {
@@ -121,7 +122,10 @@ export interface ScheduleAdapter {
 
 /** The default adapter: croner for cron expressions, timers for the rest. */
 export async function nodeScheduleAdapter(): Promise<ScheduleAdapter> {
-  const { Cron: Croner } = await import('croner')
+  // With the `catch`, a bundler lets a Worker pass that has no croner: Cloudflare calls the jobs there.
+  const { Cron: Croner } = await import('croner').catch((cause: unknown) => {
+    throw new Error('hino: schedule() needs the package `croner`. Install it: npm install croner', { cause })
+  })
   return {
     cron(expression, options, tick) {
       // The moment that is due next. When the timer fires, that is the tick it fires for,
@@ -205,6 +209,12 @@ function lockTtl(expression: string): number {
   return fields.length > 5 && !/^\d+$/.test(fields[0]!) ? DAY : 7 * DAY
 }
 
+/**
+ * The longest run on a platform that calls the app: Cloudflare ends one after 15 minutes, and what it ends
+ * never says so. Without this, `overlap: false` would skip the job for as long as the instance lives.
+ */
+const MOST_ON_DEMAND = 900_000
+
 /** Of that time, what is left for clocks that differ: later than this nobody knows whether another ran it. */
 const SPARE = 600_000
 
@@ -236,7 +246,10 @@ interface JobState {
   runs: number
   skipped: number
   elsewhere: number
-  active: Set<Promise<void>>
+  /** The runs that go on, each with the time it began. */
+  active: Map<Promise<void>, number>
+  /** Runs that failed, and ticks that could not take their lock. */
+  failures: number
   lastError: unknown
 }
 
@@ -248,6 +261,8 @@ export class Scheduler {
   #lock: LockAdapter | undefined
   #locks: Locks | undefined
   #around: AroundWork | undefined
+  /** After this time a run is over, whether it has said so or not. */
+  #mostTime = Number.POSITIVE_INFINITY
 
   /** Every job with its counters. */
   jobs(): JobInfo[] {
@@ -275,6 +290,65 @@ export class Scheduler {
         `hino: no scheduled job named ${name}. Known jobs: ${[...this.#jobs.keys()].join(', ')}`,
       )
     return this.#execute(state, true, undefined)
+  }
+
+  /** @internal */
+  _crons(): Array<{ name: string; expression: string; timezone: string | undefined }> {
+    return [...this.#jobs.values()].flatMap(({ name, definition }) =>
+      definition.kind === 'cron'
+        ? [{ name, expression: definition.expression, timezone: definition.options.timezone }]
+        : [],
+    )
+  }
+
+  /** @internal In the place of `_start`, where the platform calls the app at the times of its jobs. */
+  _startOnDemand(platform: Platform | undefined, lock: LockAdapter | undefined): void {
+    const refused = [...this.#jobs.values()].filter(
+      ({ definition }) => !platform || definition.kind !== 'cron',
+    )
+    if (refused.length > 0) {
+      throw needsProcess(
+        `${platform ? 'jobs with @Interval or @Timeout' : 'scheduled jobs (@Cron, @Interval, @Timeout)'}: ` +
+          refused.map((state) => state.name).join(', '),
+        `They would never run. ${platform ? 'Use @Cron(), or run' : 'Run'} them in a process that serves ` +
+          'with listen().',
+      )
+    }
+    if (!platform || this.#jobs.size === 0) return
+    for (const { name, expression, timezone } of this._crons()) {
+      platform.checkCron(name, expression, timezone)
+    }
+    this.#lock = lock ?? memoryLock()
+    this.#mostTime = MOST_ON_DEMAND
+    const locked = [...this.#jobs.values()].filter((state) => wantsLock(state.definition))
+    // The app with the sockets runs no job: the others do, and say so.
+    if (!lock && locked.length > 0 && platform.sockets !== 'here') {
+      this.#logger?.warn(memoryOnDemand('The lock of scheduled jobs is', 'schedule({ lock })'), {
+        jobs: locked.map((state) => state.name),
+      })
+    }
+    platform.scheduled = async (expression, scheduledFor) => {
+      const asked = platform.normalCron(expression)
+      const due = [...this.#jobs.values()].filter(
+        ({ definition }) => platform.normalCron((definition as { expression: string }).expression) === asked,
+      )
+      if (due.length === 0) {
+        throw new Error(
+          `hino: no @Cron() has the expression '${expression}', which the platform is configured to call. The ` +
+            `jobs have: ${[...new Set(this._crons().map((job) => `'${job.expression}'`))].join(', ')}`,
+        )
+      }
+      const failed: string[] = []
+      await Promise.all(
+        due.map(async (state) => {
+          const before = state.failures
+          await this.#execute(state, false, scheduledFor)
+          if (state.failures > before) failed.push(state.name)
+        }),
+      )
+      // Each is in the log. Thrown so that the platform counts the event as failed too.
+      if (failed.length > 0) throw new Error(`hino: scheduled jobs failed: ${failed.join(', ')}`)
+    }
   }
 
   /** @internal */
@@ -308,7 +382,8 @@ export class Scheduler {
             runs: 0,
             skipped: 0,
             elsewhere: 0,
-            active: new Set(),
+            active: new Map(),
+            failures: 0,
             lastError: undefined,
           })
         }
@@ -351,7 +426,7 @@ export class Scheduler {
     for (const stop of this.#stops) stop()
     this.#stops = []
     // A run that was asked for by hand may reject. That is for its caller.
-    await Promise.allSettled([...this.#jobs.values()].flatMap((state) => [...state.active]))
+    await Promise.allSettled([...this.#jobs.values()].flatMap((state) => [...state.active.keys()]))
   }
 
   /** Whether this instance runs the tick: `true` when it took the tick's lock. */
@@ -386,6 +461,7 @@ export class Scheduler {
     } catch (error) {
       // Not run: a second run is what the lock is there to prevent.
       state.lastError = error
+      state.failures++
       this.#logger?.error('Scheduled job not run: the lock could not be taken', {
         job: state.name,
         error: forLog(error),
@@ -397,6 +473,9 @@ export class Scheduler {
   }
 
   #execute(state: JobState, manual: boolean, scheduledFor: Date | undefined): Promise<void> {
+    for (const [run, since] of state.active) {
+      if (Date.now() - since > this.#mostTime) state.active.delete(run)
+    }
     if (!manual && !state.definition.options.overlap && state.active.size > 0) {
       state.skipped++
       this.#logger?.warn('Scheduled job skipped: the previous run is still going', { job: state.name })
@@ -407,7 +486,7 @@ export class Scheduler {
       if (isExclusive(state.definition)) await this.#alone(state, manual)
       else await this.#perform(state, manual, undefined)
     })()
-    state.active.add(run)
+    state.active.set(run, Date.now())
     return run.finally(() => state.active.delete(run))
   }
 
@@ -425,6 +504,7 @@ export class Scheduler {
         // is in the log.
         const { lastError } = state
         state.lastError = error
+        if (lastError === undefined) state.failures++
         if (lastError === error || (lastError instanceof LockAbortedError && lastError.cause === error))
           return
         this.#logger?.error('Scheduled job lost its lock: another run may have gone on beside it', {
@@ -444,6 +524,7 @@ export class Scheduler {
         return
       }
       state.lastError = error
+      state.failures++
       this.#logger?.error('Scheduled job not run: the lock could not be taken', {
         job: state.name,
         error: forLog(error),
@@ -459,6 +540,7 @@ export class Scheduler {
         state.lastError = undefined
       } catch (error) {
         state.lastError = error
+        state.failures++
         this.#logger?.error('Scheduled job failed', { job: state.name, error: forLog(error) })
         throw error
       }
@@ -483,6 +565,7 @@ const wantsLock = (definition: JobDefinition) =>
   definition.kind === 'cron' && (definition.options.lock === true || definition.options.lock === 'exclusive')
 
 export interface ScheduleOptions {
+  /** What starts the timers. Not used by `createWorker()`, where Cloudflare calls the app at the times. */
   adapter?: ScheduleAdapter
   /**
    * The lock of a tick, for `@Cron()` jobs with `lock`. Default: `memoryLock()`, which one process
@@ -506,9 +589,13 @@ export function schedule(options: ScheduleOptions = {}): Plugin {
       const scheduler = app.get(Scheduler)
       schedulers.set(app, scheduler)
       scheduler._collect(app)
+      app._crons = () => scheduler._crons()
     },
     start: async (app) =>
       schedulers.get(app)?._start(options.adapter ?? (await nodeScheduleAdapter()), options.lock),
+    startOnDemand(app) {
+      schedulers.get(app)!._startOnDemand(app._platform, options.lock)
+    },
     stop: (app) => schedulers.get(app)?._stop(),
   }
 }

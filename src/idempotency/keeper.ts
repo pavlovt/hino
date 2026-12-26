@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer'
 import type { Context } from 'hono'
+import { background } from '../background.js'
 import { forLog } from '../error-for-log.js'
 import { putRequest } from '../http/body-limit.js'
 import {
@@ -342,7 +343,7 @@ export class Keeper {
       return (await this.#gate.ask(() => this.#store.claim(key, owner, request, this.#claim))) ?? undefined
     } catch (cause) {
       // It may be taken all the same, or once the store is back, and nobody would work on it.
-      if (!(cause instanceof StoreRestsError)) void this.#release(key, owner).catch(() => {})
+      if (!(cause instanceof StoreRestsError)) void background(this.#release(key, owner)).catch(() => {})
       throw new ServiceUnavailableException(`The ${HEADER} could not be checked, and nothing was done`, {
         cause,
       })

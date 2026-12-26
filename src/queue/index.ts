@@ -12,6 +12,7 @@ import {
   type MemberContext,
   updateMemberMeta,
 } from '../metadata.js'
+import { needsProcess, type Platform } from '../on-demand.js'
 import type { AroundWork } from '../work.js'
 import { checkJobId } from './ids.js'
 
@@ -136,11 +137,11 @@ export interface QueueAdapter {
   /**
    * Starts giving jobs of `queue` to `handler`. A rejected handler means the attempt failed;
    * `UnrecoverableJobError` means do not retry. Resolves to a function that stops taking jobs
-   * and waits for the running ones.
+   * and waits for the running ones. `defaults` are those of `createQueue()`.
    */
   consume(
     queue: string,
-    options: Required<ConsumeOptions>,
+    options: Required<ConsumeOptions> & { defaults?: QueueDefaults },
     handler: (job: AdapterJob) => Promise<void>,
   ): Promise<() => Promise<void>>
   /**
@@ -149,6 +150,12 @@ export interface QueueAdapter {
    * take long: the gauge is then out of date. Without it there is no gauge for the queue.
    */
   counts?(queue: string): Promise<QueueCounts>
+  /**
+   * For a service that calls the app with its jobs, in an app with `serve: 'on-demand'`: gets what the
+   * platform's event has. `consume` then opens nothing and only notes the handler. An adapter without it
+   * cannot have consumers there. What it returns goes to the platform, such as the messages that failed.
+   */
+  receive?(batch: unknown): Promise<unknown>
   /** Releases connections. Called after every consumer has stopped, also when one failed to. */
   close?(): Promise<void>
   /**
@@ -369,13 +376,39 @@ export class Queues {
   async _start(): Promise<void> {
     for (const [name, { consumer, run }] of this.#handlers) {
       this.#stops.push(
-        await this.#adapter.consume(name, { concurrency: consumer.options.concurrency ?? 1 }, run),
+        await this.#adapter.consume(
+          name,
+          { concurrency: consumer.options.concurrency ?? 1, defaults: consumer.queue.defaults },
+          run,
+        ),
       )
       if (!this.#adapter.counts) continue
       const read = async () => this.#adapter.counts!(name)
       const backlog: Backlog = { kind: 'queue', name, system: this.#system, read }
       this.#backlogs.push(backlog)
       this.#listed?.add(backlog)
+    }
+  }
+
+  /** @internal In the place of `_start`, where nothing waits for a job. */
+  async _startOnDemand(platform: Platform | undefined): Promise<void> {
+    if (this.#adapter.receive && platform) {
+      platform.queue = (batch) => this.#adapter.receive!(batch)
+      await this._start()
+      return
+    }
+    if (this.#handlers.size > 0) {
+      throw needsProcess(
+        `consumers (@Consume) of: ${[...this.#handlers.keys()].join(', ')}`,
+        'Their jobs would wait for ever. Give queues() an adapter that the platform calls, such as ' +
+          'cloudflareQueues() of hinojs/cloudflare, or consume them in a process that serves with listen().',
+      )
+    }
+    if (this.#adapter instanceof MemoryQueueAdapter) {
+      this.#logger?.warn(
+        'Jobs that are added here are lost: the queue is in memory, and nothing in this app consumes it. Give ' +
+          'queues() an adapter that the app with the consumers shares.',
+      )
     }
   }
 
@@ -621,6 +654,7 @@ export function queues(options: QueuesOptions = {}): Plugin {
       service._collect(app)
     },
     start: (app) => services.get(app)?._start(),
+    startOnDemand: (app) => services.get(app)?._startOnDemand(app._platform),
     stop: (app) => services.get(app)?._stop(app.serving ? undefined : app.logger),
   }
 }

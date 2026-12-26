@@ -1,0 +1,29 @@
+{
+  "name": "hino-notice-board",
+  "main": "main.ts",
+  // From 2026-11-17 on, or with the flag enable_request_signal.
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Without it Cloudflare keeps no logs.
+  "observability": { "enabled": true },
+  "vars": { "BOARD_TITLE": "Notices" },
+  "durable_objects": {
+    "bindings": [
+      { "name": "HINO", "class_name": "HinoStore" },
+      { "name": "SOCKETS", "class_name": "HinoSockets" }
+    ]
+  },
+  "exports": {
+    "HinoStore": { "type": "durable-object", "storage": "sqlite" },
+    "HinoSockets": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "queues": {
+    "producers": [{ "binding": "NOTICES", "queue": "notices" }],
+    "consumers": [
+      // max_retries is 3, so a job may have 4 attempts. What Cloudflare drops goes to the last queue.
+      { "queue": "notices", "max_batch_timeout": 1, "dead_letter_queue": "notices-dead" }
+    ]
+  },
+  // The expressions of the @Cron() methods.
+  "triggers": { "crons": ["0 * * * *"] }
+}

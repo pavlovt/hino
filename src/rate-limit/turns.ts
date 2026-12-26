@@ -26,8 +26,6 @@ interface Place {
   /** Both with the oldest first. */
   readonly running: Set<Turn>
   readonly waiting: Set<Waiter>
-  /** Only while somebody waits: a request that finds a free turn costs no timer. */
-  timer?: ReturnType<typeof setTimeout> | undefined
 }
 
 /** Lets so many requests of one key be at the guards at a time, and the others wait. */
@@ -82,45 +80,45 @@ export class Turns {
     this.#next(place)
   }
 
-  #wait(place: Place, client: AbortSignal): Promise<Turn | undefined> | undefined {
+  /**
+   * Whoever gives a turn on only settles a promise. The timer and the listener are of the request that
+   * waits, which begins and ends them by itself: Cloudflare lets no other request touch them.
+   */
+  async #wait(place: Place, client: AbortSignal): Promise<Turn | undefined> {
     if (client.aborted) return undefined
-    return new Promise((resolve) => {
-      const leaves = () => waiter.settle(undefined)
-      const waiter: Waiter = {
-        since: performance.now(),
-        settle(turn) {
-          place.waiting.delete(waiter)
-          client.removeEventListener('abort', leaves)
-          if (place.waiting.size === 0) {
-            clearTimeout(place.timer)
-            place.timer = undefined
-          }
-          resolve(turn)
-        },
-      }
-      client.addEventListener('abort', leaves)
-      place.waiting.add(waiter)
-      if (!place.timer) this.#watch(place)
-    })
-  }
-
-  /** Looks again when the oldest turn, or the longest wait, is over. */
-  #watch(place: Place): void {
-    const [turn] = place.running
-    const [waiter] = place.waiting
-    const first = Math.min(turn!.since, waiter!.since)
-    place.timer = setTimeout(
-      () => {
-        place.timer = undefined
-        this.#expire(place)
-        const now = performance.now()
-        for (const waiting of place.waiting) {
-          if (now - waiting.since < LONGEST) break
-          waiting.settle(undefined)
-        }
-        if (place.waiting.size > 0) this.#watch(place)
+    let resolve!: (turn: Turn | undefined) => void
+    const given = new Promise<Turn | undefined>((settle) => (resolve = settle))
+    const waiter: Waiter = {
+      since: performance.now(),
+      settle(turn) {
+        place.waiting.delete(waiter)
+        resolve(turn)
       },
-      Math.max(1, first + LONGEST - performance.now()),
-    )
+    }
+    let timer: ReturnType<typeof setTimeout>
+    // Looks again when the oldest turn, or this wait, is over.
+    const watch = () => {
+      const [turn] = place.running
+      const first = Math.min(turn?.since ?? waiter.since, waiter.since)
+      timer = setTimeout(
+        () => {
+          this.#expire(place)
+          if (!place.waiting.has(waiter)) return
+          if (performance.now() - waiter.since >= LONGEST) waiter.settle(undefined)
+          else watch()
+        },
+        Math.max(1, first + LONGEST - performance.now()),
+      )
+    }
+    const leaves = () => waiter.settle(undefined)
+    client.addEventListener('abort', leaves)
+    place.waiting.add(waiter)
+    watch()
+    try {
+      return await given
+    } finally {
+      clearTimeout(timer!)
+      client.removeEventListener('abort', leaves)
+    }
   }
 }

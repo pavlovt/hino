@@ -56,6 +56,7 @@ for a coding agent.
 - [More than one instance](instances.md)
 - [Deployment: containers, Kubernetes, AWS and Azure](deployment.md)
 - [Bun, Deno, AWS Lambda and Azure Functions](runtimes.md)
+- [Cloudflare Workers](cloudflare.md)
 - [OpenAPI](openapi.md)
 - [Typed client](client.md)
 - [Testing](testing.md)

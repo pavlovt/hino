@@ -125,6 +125,9 @@ function expiryOf(value: number): number {
 
 const noop = () => {}
 
+/** What {@link partsOf} begins with. */
+const FIRST_BUFFER = 64 * 1024
+
 /**
  * The chunks of a body. A stream that is not read to its end, because storing failed, is
  * cancelled: a part of `uploadParts()` must be, or the parts behind it never arrive.
@@ -153,6 +156,34 @@ export async function* chunksOf(
   } finally {
     if (!done) await reader.cancel().catch(noop)
   }
+}
+
+/**
+ * @internal The body in pieces of `size` bytes, and the last one, which is shorter or equal and empty only
+ * for no bytes. There is one buffer: a piece is good until the next one is asked for.
+ */
+export async function* partsOf(body: ReadableStream<Uint8Array>, size: number) {
+  // Only what was written into it is ever read. It grows: most files are far smaller than a piece.
+  let buffer = Buffer.allocUnsafe(Math.min(size, FIRST_BUFFER))
+  let length = 0
+  for await (let chunk of chunksOf(body)) {
+    while (chunk.length > 0) {
+      if (length === size) {
+        yield { bytes: buffer as Uint8Array, last: false }
+        length = 0
+      }
+      const take = Math.min(size - length, chunk.length)
+      if (length + take > buffer.length) {
+        const larger = Buffer.allocUnsafe(Math.min(size, Math.max(length + take, buffer.length * 2)))
+        larger.set(buffer.subarray(0, length))
+        buffer = larger
+      }
+      buffer.set(chunk.subarray(0, take), length)
+      length += take
+      chunk = chunk.subarray(take)
+    }
+  }
+  yield { bytes: buffer.subarray(0, length) as Uint8Array, last: true }
 }
 
 /**

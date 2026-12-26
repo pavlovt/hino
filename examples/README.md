@@ -169,6 +169,7 @@ npx tsx examples/controllers/main.ts
 | run the jobs in a process of their own (a worker)                   | [deployment](deployment/app.ts)       |
 | put the app in a container (Dockerfile)                             | [deployment](deployment/README.md)    |
 | run server, workers and migrations on Kubernetes                    | [deployment](deployment/README.md)    |
+| run the app on Cloudflare Workers                                   | [cloudflare](cloudflare/app.ts)       |
 | trace a request through a queue to its consumer (OpenTelemetry)     | [opentelemetry](opentelemetry/app.ts) |
 | answer in the caller's language (translations, validation messages) | [i18n](i18n/app.ts)                   |
 
@@ -190,7 +191,7 @@ npx tsx examples/controllers/main.ts
 What each one shows, and what it needs to start, is in the guide
 [Examples](../docs/examples.md).
 
-`auth-jwt`, `basic-api`, `better-auth`, `brace-auth`, `cache`, `client`, `config`,
+`auth-jwt`, `basic-api`, `better-auth`, `brace-auth`, `cache`, `client`, `cloudflare`, `config`,
 `controllers`, `credentials`, `decorators`, `dependency-injection`, `deployment`, `drizzle`,
 `errors`, `events`, `graphql`, `guards`, `helpdesk`, `i18n`, `idempotency`, `inheritance`, `instances`,
 `jobs`, `lifecycle`, `locks`, `mail`, `mcp`, `middleware`, `openapi`, `opentelemetry`,
@@ -204,6 +205,9 @@ What each one shows, and what it needs to start, is in the guide
 
 `site` has a `views` folder with its BraceML files beside its other files, and `websockets` has the page
 to try it in, `page.ts`.
+
+`cloudflare` is a Worker: `main.ts` is what `wrangler` runs, with `wrangler.jsonc`, and it needs
+`wrangler` and `croner`. [Its README](cloudflare/README.md) says how.
 
 `deployment` is a small project too: its `main.ts` starts the server, `worker.ts` the worker and
 `migrate.ts` the migration, and it has a `package.json` of its own for its image. [Its

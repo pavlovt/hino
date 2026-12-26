@@ -7,6 +7,8 @@ import { ServiceUnavailableException, TooManyRequestsException } from '../http/e
 import { alreadyLogged } from '../http/logged.js'
 import type { RouteInfo, RouteSteps } from '../http/router.js'
 import { type Class, createMetaKey, getClassMeta, getMemberMeta } from '../metadata.js'
+import { memoryOnDemand } from '../on-demand.js'
+import { Probe } from '../store-call.js'
 import type { Limit, RateLimitKey, RateLimitOptions, RefusalLimit, RouteLimit } from './index.js'
 import { memoryStore, type RateLimitCount, type RateLimitStore, Windows } from './store.js'
 import { type Turn, Turns } from './turns.js'
@@ -81,7 +83,7 @@ export class Limiter {
   #limited = false
   /** When the store may be asked again, after a failure. */
   #restsUntil: number | undefined
-  #probing = false
+  readonly #probe = new Probe()
   #errorsInRow = 0
   #failures = 0
   #lastError: unknown
@@ -356,8 +358,8 @@ export class Limiter {
   /** Asks the store. `undefined` when it fails and the request may pass. */
   async #hit({ id, window, limit }: Quota, client: string): Promise<RateLimitCount | undefined> {
     const rests = this.#restsUntil !== undefined
-    if (rests && (this.#probing || Date.now() < this.#restsUntil!)) return this.#uncounted()
-    if (rests) this.#probing = true
+    if (rests && (this.#probe.runs || Date.now() < this.#restsUntil!)) return this.#uncounted()
+    const end = rests ? this.#probe.begin() : undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     let timedOut = false
     try {
@@ -390,7 +392,7 @@ export class Limiter {
       return this.#uncounted()
     } finally {
       clearTimeout(timer)
-      if (rests) this.#probing = false
+      end?.()
     }
   }
 
@@ -417,6 +419,12 @@ export class Limiter {
 
   warnAboutMemory(): void {
     if (this.#options.store || !this.#limited) return
+    // The one app with the sockets of all: its memory is shared by them.
+    if (this.#app._platform?.sockets === 'here') return
+    if (this.#app.onDemand) {
+      this.#app.logger.warn(memoryOnDemand('The rate limit counts', 'rateLimit({ store })'))
+      return
+    }
     this.#app.logger.warn(
       'The rate limit counts in memory, which this process alone sees. With more than one instance, ' +
         'pass rateLimit({ store: redisStore(redis) }).',

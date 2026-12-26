@@ -194,6 +194,8 @@ same time.
 | `memoryStore()` | one process, and tests. The default; the app logs a warning at boot unless you pass it yourself |
 | `redisStore(redis, { prefix })` | several instances. Each step is one script, so only the owner extends or releases |
 
+On Cloudflare Workers, take `durableStores(env.HINO).locks`: see [Cloudflare Workers](cloudflare.md#shared-state).
+
 - **Two different apps on one Redis** need two prefixes. The default is `hino:locks:`.
 - **On a [Redis Cluster](instances.md#redis-cluster)**, give it the `Cluster` of ioredis. Each lock then has
   its own counter for the fencing token, so compare the numbers of one lock and not those of two. With a hash

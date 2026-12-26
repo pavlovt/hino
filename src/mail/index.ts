@@ -5,6 +5,7 @@ import type { Plugin } from '../app.js'
 import { Injectable } from '../di/decorators.js'
 import { inject } from '../di/inject.js'
 import { Logger } from '../logger.js'
+import { needsNoClosing } from '../on-demand.js'
 import type { Outbox } from '../outbox/index.js'
 import { Consume, createQueue, type JobContext, Queues, UnrecoverableJobError } from '../queue/index.js'
 import { Storage } from '../storage/storage.js'
@@ -322,6 +323,7 @@ export class Mailer {
     await this._options.transport.close?.()
   }
 }
+needsNoClosing(Mailer)
 
 /** Enables `Mailer`: `plugins: [queues(), mail({ transport, from })]`. */
 export function mail(options: MailOptions): Plugin {

@@ -42,18 +42,28 @@ export type Upgrade = (c: Context, opening: Opening) => Response | undefined | P
 /** @internal What the `sockets()` plugin is to the app and to a server. */
 export interface SocketsHost {
   readonly maxMessage: number
+  /** The bytes that may wait for one side of a socket. */
+  readonly maxBuffered: number
+  /**
+   * Whether the origin of a handshake is refused whatever the app does with it, for a place in front that
+   * need not pass it on. `false` also when only a function of the app knows.
+   */
+  refusesOrigin(request: Request): boolean
   /** The server's way to upgrade. */
   serve(upgrade: Upgrade): void
   /** Closes every socket, and cuts what is still open after `grace`. Resolves when none is left. */
   end(grace: number): Promise<void>
   /** Resolves when no handler of a socket runs any more. */
   idle(): Promise<void>
+  /** What another app asks, which has no sockets itself: see `SocketsElsewhere`. */
+  deliver(route: string, room: string | null, except: readonly unknown[], frame: string): void
+  signOut(caller: string): void
 }
 
 /** @internal The subprotocol that says that the next one offered is a bearer token. No other is taken. */
 export const BEARER = 'hino.bearer'
 
-/** @internal An `Upgrade` in the `env` of one request, in place of the server's: a test has no server. */
+/** @internal An `Upgrade` in the `env` of one request, in place of the server's: for what is no server, such as a test. */
 export const UPGRADE: unique symbol = Symbol.for('hino.upgrade') as never
 
 const UPGRADED = new WeakSet<Context>()

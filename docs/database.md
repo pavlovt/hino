@@ -323,6 +323,9 @@ again are in [Concurrency](concurrency.md).
 
 ## Other databases
 
+On Cloudflare Workers, PostgreSQL goes through Hyperdrive and D1 is used with Drizzle itself: see
+[Cloudflare Workers](cloudflare.md#database), and turn Hyperdrive's query cache off.
+
 The parts stay the same; the imports change.
 
 | Database | Tables from | `drizzle()` from | Driver package |

@@ -3,6 +3,7 @@ import { getCookie } from 'hono/cookie'
 import { decode, verify, verifyWithJwks } from 'hono/jwt'
 import type { JWTPayload } from 'hono/utils/jwt/types'
 import type { Plugin } from '../app.js'
+import { background, onePerInvocation } from '../background.js'
 import { inject } from '../di/inject.js'
 import { forLog } from '../error-for-log.js'
 import { ServiceUnavailableException } from '../http/exceptions.js'
@@ -185,15 +186,21 @@ function keySet(options: JwksOptions, logger: Logger) {
   const get = options.fetch ?? ((input: string, init: RequestInit) => fetch(input, init))
   let fetched: Jwk[] | undefined
   let fetchedAt = Number.NEGATIVE_INFINITY
-  let loading: Promise<void> | undefined
+  // For each invocation its own: one that is ended in the middle would leave the others waiting for ever.
+  const loads = onePerInvocation<{ running?: Promise<void> | undefined }>(() => ({}))
+  /** When the last fetch began, while it runs. */
+  let beganAt: number | undefined
   /** When the last fetch failed; nothing when it did not. */
   let failedAt: number | undefined
 
   const load = (): Promise<void> => {
-    loading ??= (async () => {
+    const mine = loads.get()
+    mine.running ??= (async () => {
+      const began = Date.now()
+      beganAt = began
       try {
-        // A redirect could lead to http.
-        const response = await get(url!, { signal: AbortSignal.timeout(timeout), redirect: 'error' })
+        // A redirect could lead to http. It is an answer that is not `ok` then: Workers know no 'error' here.
+        const response = await get(url!, { signal: AbortSignal.timeout(timeout), redirect: 'manual' })
         if (!response.ok) throw new Error(`the answer was ${response.status}`)
         const body = (await response.json()) as { keys?: unknown }
         if (!Array.isArray(body?.keys)) throw new Error('the answer has no list of `keys`')
@@ -216,10 +223,11 @@ function keySet(options: JwksOptions, logger: Logger) {
           error: forLog(error),
         })
       } finally {
-        loading = undefined
+        mine.running = undefined
+        if (beganAt === began) beganAt = undefined
       }
     })()
-    return loading
+    return mine.running
   }
 
   return async (kid: string, alg: AsymmetricAlgorithm): Promise<Jwk[]> => {
@@ -236,10 +244,11 @@ function keySet(options: JwksOptions, logger: Logger) {
       const pause = now - fetchedAt > cacheFor ? Math.min(cooldown, cacheFor) : known ? undefined : cooldown
       if (!fetched || (pause !== undefined && now - (failedAt ?? fetchedAt) > pause)) {
         const again = known && failedAt !== undefined && now - failedAt <= Math.max(cacheFor, STILL_AWAY)
-        const loaded = load()
         // With a provider that was away just now, a request that has its key does not wait. After a
         // longer time it does: the provider may be back, and have taken the key away.
-        if (!again) await loaded
+        if (!again) await load()
+        // One is enough for all. One that takes longer than it may was ended together with its request.
+        else if (beganAt === undefined || now - beganAt > timeout) void background(load())
       }
     }
     return fitting(fetched)

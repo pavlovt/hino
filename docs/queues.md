@@ -118,6 +118,8 @@ shutdown hooks run. Jobs that have not started stay in the queue.
 
 ## Adapters
 
+On Cloudflare Workers, `cloudflareQueues()` keeps jobs in Cloudflare Queues: see [Cloudflare Workers](cloudflare.md#queues).
+
 ### Memory
 
 The default. Jobs live in the process's memory: right for development and tests, and

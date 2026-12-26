@@ -56,6 +56,12 @@ export function injectAll<T>(token: InjectionToken<T>): T[] {
   return context('injectAll', 'injectAll(Checks)').resolveAll(token) as T[]
 }
 
+/** @internal Keeps the injection context of now, for a function that is called later and may `inject()`. */
+export function keepInjectionContext(): <T>(fn: () => T) => T {
+  const kept = context('inject', 'inject(UserService)')
+  return (fn) => runInInjectionContext(kept, fn)
+}
+
 /** Runs `fn` with `context` as the injection context. Calls are synchronous, so nesting is safe. */
 export function runInInjectionContext<T>(injection: InjectionContext, fn: () => T): T {
   const previous = current

@@ -56,6 +56,7 @@ Where to go for common tasks:
 | Upload and download files | [uploads](uploads.md) | `examples/uploads` |
 | Live updates to a browser | [streaming](streaming.md) | `examples/streaming` |
 | Rate limit | [rate-limiting](rate-limiting.md) | `examples/rate-limiting` |
+| Run on Cloudflare Workers | [cloudflare](cloudflare.md) | `examples/cloudflare` |
 | Payment made once | [idempotency](idempotency.md) | `examples/idempotency` |
 | Receive a webhook | [webhooks](webhooks.md) | `examples/webhooks` |
 | Tools for an AI agent | [mcp](mcp.md) | `examples/mcp` |

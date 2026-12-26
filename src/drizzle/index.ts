@@ -24,9 +24,10 @@ import {
 } from 'drizzle-orm/pg-core'
 import type { PgAsyncDatabase } from 'drizzle-orm/pg-core/async'
 import type { HealthIndicator, OnApplicationBootstrap, OnApplicationShutdown } from '../app.js'
+import { background, invocation } from '../background.js'
 import type { ClassProvider } from '../di/container.js'
 import { Injectable } from '../di/decorators.js'
-import { inject } from '../di/inject.js'
+import { inject, keepInjectionContext } from '../di/inject.js'
 import { bare, forLog } from '../error-for-log.js'
 import {
   BadRequestException,
@@ -39,6 +40,7 @@ import {
 import { suspicious } from '../http/suspicious.js'
 import { type LogFields, Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
+import { needsNoClosing } from '../on-demand.js'
 import { type Enlist, enlisting } from './enlist.js'
 import { completeFilter } from './filter.js'
 
@@ -351,6 +353,71 @@ function checkSavepoints(scope: TransactionScope<any>): void {
   }
 }
 
+/** What the Proxies for an object of the invocation that runs have in common. `get` is how they read it. */
+function forwarded(now: () => object, get: (key: PropertyKey) => unknown): ProxyHandler<any> {
+  return {
+    set: (_, key, value) => Reflect.set(now(), key, value),
+    has: (_, key) => Reflect.has(now(), key),
+    ownKeys: () => Reflect.ownKeys(now()),
+    getOwnPropertyDescriptor(_, key) {
+      const own = Reflect.getOwnPropertyDescriptor(now(), key)
+      // `configurable`, for a Proxy may say nothing else of what its own target does not have.
+      return (
+        own && { value: get(key), writable: true, enumerable: own.enumerable === true, configurable: true }
+      )
+    },
+    // Drizzle tells its classes apart by it.
+    getPrototypeOf: () => Reflect.getPrototypeOf(now()),
+  }
+}
+
+/**
+ * An object that stands for what `now` returns at each access. A service may keep it, as it keeps the
+ * connection itself on Node. `query` and the tables in it are followed too.
+ */
+function following<T extends object>(now: () => T, depth: 0 | 1 | 2 = 0): T {
+  const inner = new Map<PropertyKey, object>()
+  const get = (key: PropertyKey): unknown => {
+    const value: unknown = Reflect.get(now(), key)
+    if (typeof value === 'function' && key !== 'constructor') return followingMethod(now, key)
+    const isFollowed = depth === 0 ? key === 'query' : depth === 1
+    if (!isFollowed || typeof value !== 'object' || value === null) return value
+    let kept = inner.get(key)
+    if (!kept) {
+      kept = following(() => Reflect.get(now(), key) as object, depth === 0 ? 1 : 2)
+      inner.set(key, kept)
+    }
+    return kept
+  }
+  return new Proxy({} as T, { ...forwarded(now, get), get: (_, key) => get(key) })
+}
+
+type Method = (...args: unknown[]) => unknown
+
+/**
+ * The same for a function in it, which may be kept as well and is found again when it is called. It has
+ * members of its own where it is the `$client` of postgres-js or of neon-http, such as `sql.unsafe()`.
+ */
+function followingMethod(owner: () => object, key: PropertyKey): Method {
+  const now = () => Reflect.get(owner(), key) as Method
+  const get = (member: PropertyKey): unknown => {
+    const value: unknown = Reflect.get(now(), member)
+    return typeof value === 'function' && member !== 'constructor' ? followingMethod(now, member) : value
+  }
+  return new Proxy((() => {}) as Method, {
+    ...forwarded(now, get),
+    apply(_, _this, args) {
+      const target = owner()
+      return Reflect.apply(Reflect.get(target, key) as Method, target, args)
+    },
+    // What every function has, such as `bind`, is for this one: a bound method is found again too.
+    get: (target, member) =>
+      member in Function.prototype && !Object.hasOwn(now(), member)
+        ? Reflect.get(target, member)
+        : get(member),
+  })
+}
+
 /** What `memoryDatabase` needs to know about a class that `defineDatabase` made. */
 const defined = new WeakMap<object, { relations: AnyRelations }>()
 /** A connection for a subclass, in the place of the application's `connect`. */
@@ -482,7 +549,20 @@ function hasUndefined(value: unknown): boolean {
  * )
  * ```
  *
- * `connect` runs when the app boots, in an injection context.
+ * `connect` runs when the app boots, in an injection context. On Cloudflare Workers a connection belongs
+ * to the request that opened it, so there `connect` runs again for each request, Cron Trigger and batch of
+ * messages that uses the database. Cloudflare closes the connection when that is over, and `close` is not
+ * called. `db` and `root` may be kept in a field, as on Node: they find the connection of the request at
+ * each use. A prepared statement may not, for it belongs to the connection that prepared it.
+ * The object with the sockets, of `socketObject()`, stays: there `connect` runs once and its connections
+ * serve every handler, as on Node. Let its driver close those that rest, as the pool of `pg` does by itself.
+ *
+ * **Turn the cache of Hyperdrive off for this database**: `wrangler hyperdrive create ... --caching-disabled`.
+ * By default it answers a `select` for 60 seconds from its cache, and for 15 more while it asks anew, and a
+ * write does not change that. So a row that was just written may be missing, an `update` with `{ version }`
+ * is refused again and again for the old version that was read, and a session that was revoked or a role that
+ * was taken away stays good for that time. For reads that may be old, add a second binding with the cache and
+ * a second `defineDatabase()`.
  */
 export function defineDatabase<R extends AnyRelations>(
   relations: R,
@@ -634,19 +714,51 @@ export function defineDatabase<R extends AnyRelations>(
 
   @Injectable()
   class Database implements DatabaseService<R> {
-    readonly root: Db<R>
+    readonly root!: Db<R>
     readonly #logger = inject(Logger)
+    #kept = true
 
     constructor() {
-      // A subclass made by `memoryDatabase` brings its own connection.
-      this.root = (connections.get(new.target)?.() ?? connect()) as Db<R>
       enlisting.set(this, enlist)
+      // A subclass made by `memoryDatabase` brings its own connection.
+      const given = connections.get(new.target)
+      if (!given && invocation()) {
+        this.#kept = false
+        this.root = following(this.#perInvocation())
+        return
+      }
+      this.root = this.#watched((given?.() ?? connect()) as Db<R>)
+    }
+
+    /** The connection of the request or the job that runs, made when it is first asked for. */
+    #perInvocation(): () => Db<R> {
+      const inContext = keepInjectionContext()
+      const roots = new WeakMap<object, Db<R>>()
+      return () => {
+        const now = invocation()
+        if (!now) {
+          throw new Error(
+            'hino: the database was used outside of a request, a Cron Trigger and a batch of messages. On ' +
+              'Cloudflare Workers a connection belongs to one of them.',
+          )
+        }
+        let root = roots.get(now)
+        if (!root) {
+          root = this.#watched(inContext(connect))
+          roots.set(now, root)
+        }
+        return root
+      }
+    }
+
+    #watched(root: Db<R>): Db<R> {
       // A pool tells of an idle connection that was cut, as when the database restarts, with an event
       // that ends the process when nobody listens. It makes a new one for the next query.
-      const pool = (this.root as { $client?: { on?: unknown; idleCount?: unknown } }).$client
+      const pool = (root as { $client?: { on?: unknown; idleCount?: unknown } }).$client
       if (typeof pool?.on === 'function' && typeof pool.idleCount === 'number') {
         pool.on('error', this.#onLost)
       }
+      return root
     }
 
     readonly #onLost = (error: unknown) =>
@@ -667,10 +779,12 @@ export function defineDatabase<R extends AnyRelations>(
     }
 
     async checkHealth(): Promise<void> {
-      await this.root.execute(sql`select 1`)
+      // Hyperdrive would answer a constant from its cache, also while the database is down.
+      await this.root.execute(this.#kept ? sql`select 1` : sql`select now()`)
     }
 
     async onApplicationShutdown(): Promise<void> {
+      if (!this.#kept) return
       type Client = {
         end?: () => unknown
         close?: () => unknown
@@ -716,7 +830,7 @@ export function defineDatabase<R extends AnyRelations>(
     afterCommit(fn: () => unknown): void {
       const scope = current()
       if (scope) scope.hooks.push(fn)
-      else void this.#afterCommit(fn)
+      else void background(this.#afterCommit(fn))
     }
 
     // The data is committed: a callback that fails must not look like a failed transaction.
@@ -729,6 +843,7 @@ export function defineDatabase<R extends AnyRelations>(
     }
   }
   defined.set(Database, { relations })
+  needsNoClosing(Database)
 
   function Repository(name: string, repositoryOptions: { key?: unknown; version?: string } = {}) {
     const entry = (relations as Record<string, { table: PgTable } | undefined>)[name]
@@ -1241,6 +1356,15 @@ export function queryLogger(options: QueryLoggerOptions = {}): {
   }
 }
 
+type PgliteDriver = typeof import('drizzle-orm/pglite')
+type PgliteMigrator = typeof import('drizzle-orm/pglite/migrator')
+
+/**
+ * Not written out, so that a bundler does not follow it: this driver imports PGlite, and each app with a
+ * database, such as a Worker, could then be bundled only with PGlite installed.
+ */
+const PGLITE = ['drizzle-orm', 'pglite'].join('/')
+
 export interface MemoryDatabaseOptions {
   /** The folder of the committed migrations, as given to Drizzle Kit's `out`. Applied at boot. */
   migrations?: string
@@ -1261,13 +1385,17 @@ export async function memoryDatabase<R extends AnyRelations>(
   const info = defined.get(Database)
   if (!info)
     throw new Error('hino: memoryDatabase() takes the `Database` class that defineDatabase() returned.')
-  const { drizzle } = await import('drizzle-orm/pglite').catch((cause: unknown) => {
-    throw new Error('hino: memoryDatabase() needs PGlite. Install it: pnpm add @electric-sql/pglite', {
-      cause,
-    })
-  })
+  const { drizzle } = await (import(/* @vite-ignore */ PGLITE) as Promise<PgliteDriver>).catch(
+    (cause: unknown) => {
+      throw new Error('hino: memoryDatabase() needs PGlite. Install it: pnpm add @electric-sql/pglite', {
+        cause,
+      })
+    },
+  )
   const { migrations } = options
-  const migrate = migrations ? (await import('drizzle-orm/pglite/migrator')).migrate : undefined
+  const migrate = migrations
+    ? ((await import(/* @vite-ignore */ `${PGLITE}/migrator`)) as PgliteMigrator).migrate
+    : undefined
 
   class MemoryDatabase
     extends (Database as Class<DatabaseService<AnyRelations>>)

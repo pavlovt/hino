@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import { type AbstractClass, type Class, createMetaKey, getClassMeta } from '../metadata.js'
+import { hasEverything } from './everything.js'
 import { type InjectOptions, runInInjectionContext } from './inject.js'
 import { createToken, type InjectionToken, Scope, Token, tokenName } from './tokens.js'
 
@@ -438,7 +439,8 @@ export class Container {
 
   #remember(token: InjectionToken, value: unknown): void {
     this.#singletons.set(token, value)
-    if (typeof value === 'object' && value !== null && !this.#created.includes(value)) {
+    if (typeof value !== 'object' || value === null || hasEverything(value)) return
+    if (!this.#created.includes(value)) {
       this.#created.push(value)
       if (this.#late && typeof value.constructor === 'function') {
         this.#late(value.constructor as Class, Scope.DEFAULT)

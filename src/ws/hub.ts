@@ -19,6 +19,7 @@ import { checkResponse } from '../http/schema.js'
 import { BEARER, markUpgraded, type SocketsHost, UPGRADE, type Upgrade } from '../http/socket.js'
 import type { LogFields } from '../logger.js'
 import type { Class } from '../metadata.js'
+import type { SocketsElsewhere } from '../on-demand.js'
 import { Conn, TIMES } from './connection.js'
 
 /** @internal The plugin's options, checked and filled in. */
@@ -101,6 +102,7 @@ export class Hub implements SocketsHost {
   /** Handlers, methods and `onClose` functions that run. */
   readonly #running = new Set<Promise<unknown>>()
   #upgrade: Upgrade | undefined
+  #elsewhere: SocketsElsewhere | undefined
   #unsubscribe: (() => unknown) | undefined
   #sweep: ReturnType<typeof setInterval> | undefined
   #ending: Promise<void> | undefined
@@ -123,8 +125,25 @@ export class Hub implements SocketsHost {
     return this.settings.maxMessage
   }
 
+  get maxBuffered(): number {
+    return this.settings.maxBuffered
+  }
+
+  refusesOrigin(request: Request): boolean {
+    const origin = request.headers.get('origin')
+    const { origins } = this.settings
+    if (origin === null || typeof origins === 'function') return false
+    if (origins !== undefined) return !origins.includes(origin)
+    return !isSameHost(origin, request.url, request.headers.get('host'))
+  }
+
   serve(upgrade: Upgrade): void {
     this.#upgrade = upgrade
+  }
+
+  /** For an app whose sockets are in another one. */
+  sendTo(elsewhere: SocketsElsewhere): void {
+    this.#elsewhere = elsewhere
   }
 
   // The route.
@@ -211,7 +230,8 @@ export class Hub implements SocketsHost {
     if (origin === undefined) return
     const { origins } = this.settings
     let allowed: boolean
-    if (origins === undefined) allowed = isSameHost(origin, c) && !this.#isDowngraded(origin, c)
+    if (origins === undefined)
+      allowed = isSameHost(origin, c.req.url, c.req.header('host')) && !this.#isDowngraded(origin, c)
     else if (typeof origins === 'function') allowed = origins(origin, c) === true
     else allowed = origins.includes(origin)
     if (allowed) return
@@ -352,6 +372,7 @@ export class Hub implements SocketsHost {
     if (this.#sweep) return
     const { maxAge } = this.settings
     const every = maxAge === false ? TIMES.ping : Math.min(TIMES.ping, Math.max(maxAge / 10, 10))
+    // In a Durable Object it has one more use: a timer that is set keeps the object in memory.
     this.#sweep = setInterval(() => {
       const now = Date.now()
       for (const each of [...this.#connections]) each.check(now)
@@ -450,15 +471,17 @@ export class Hub implements SocketsHost {
     return {
       send: (event: string, data?: unknown) =>
         this.encoded(kind, event, data, (frame) => {
-          this.#deliver(kind.key, name, except, frame)
-          return this.#publish({ route: kind.key, room: name ?? null, except, frame })
+          const room = name ?? null
+          if (this.#elsewhere) return this.#ask(this.#elsewhere.send(kind.key, room, except, frame))
+          this.deliver(kind.key, room, except, frame)
+          return this.#publish({ route: kind.key, room, except, frame })
         }),
       except: (conn: { readonly id: string }) => this.room(kind, name, [...except, conn.id]),
     }
   }
 
-  #deliver(route: string, room: string | undefined, except: readonly unknown[], frame: string): void {
-    const conns = room === undefined ? this.#byRoute.get(route) : this.#rooms.get(route)?.get(room)
+  deliver(route: string, room: string | null, except: readonly unknown[], frame: string): void {
+    const conns = room === null ? this.#byRoute.get(route) : this.#rooms.get(route)?.get(room)
     for (const conn of conns ?? []) if (!except.includes(conn.id)) conn.write(frame)
   }
 
@@ -472,11 +495,12 @@ export class Hub implements SocketsHost {
       throw new Error('hino: Sockets.disconnect(): the caller is missing.')
     }
     const key = `key:${caller}`
-    this.#disconnectHere(key)
+    if (this.#elsewhere) return this.#ask(this.#elsewhere.disconnect(key))
+    this.signOut(key)
     await this.#publish({ caller: key })
   }
 
-  #disconnectHere(caller: string): void {
+  signOut(caller: string): void {
     if (this.#upgrading.size > 0) this.#disconnected.set(caller, ++this.#disconnects)
     for (const conn of [...(this.#byCaller.get(caller) ?? [])]) conn.shut(4401, 'Signed out')
   }
@@ -489,9 +513,17 @@ export class Hub implements SocketsHost {
     // Not after anything that waits: the transport gets the messages in the order they were sent.
     const published = (async () =>
       transport.publish(JSON.stringify({ hino: KIND, v: VERSION, from: this.#id, ...message })))()
+    return this.#orLogged(published, 'A socket message did not reach the other instances')
+  }
+
+  #ask(asked: Promise<void>): Promise<void> {
+    return this.#orLogged(asked, 'A message did not reach the sockets')
+  }
+
+  #orLogged(sending: Promise<void>, failure: string): Promise<void> {
     return heard(
-      published.catch((error) => {
-        this.app.logger.error('A socket message did not reach the other instances', { error: forLog(error) })
+      sending.catch((error) => {
+        this.app.logger.error(failure, { error: forLog(error) })
         throw alreadyLogged(new InternalServerErrorException(undefined, { cause: error }))
       }),
     )
@@ -541,14 +573,14 @@ export class Hub implements SocketsHost {
     }
     if (from === this.#id) return
     if (typeof caller === 'string') {
-      this.#disconnectHere(caller)
+      this.signOut(caller)
     } else if (
       typeof route === 'string' &&
       (typeof room === 'string' || room === null) &&
       Array.isArray(except) &&
       typeof frame === 'string'
     ) {
-      this.#deliver(route, room ?? undefined, except, frame)
+      this.deliver(route, room, except, frame)
     } else {
       this.app.logger.warn('Socket transport: a message that is not for sockets was ignored')
     }
@@ -618,12 +650,12 @@ function removeFrom<T>(map: Map<string, Set<T>>, key: string, value: T): void {
  * origin also says which port is left out of the address. An origin of another scheme is an application
  * or an extension, and none of this host's pages.
  */
-function isSameHost(origin: string, c: Context): boolean {
+function isSameHost(origin: string, url: string, asked: string | null | undefined): boolean {
   try {
     const { protocol, host } = new URL(origin)
     if (host === '' || (protocol !== 'http:' && protocol !== 'https:')) return false
-    if (protocol === 'http:' && new URL(c.req.url).protocol === 'https:') return false
-    const own = c.req.header('host') ?? new URL(c.req.url).host
+    if (protocol === 'http:' && new URL(url).protocol === 'https:') return false
+    const own = asked ?? new URL(url).host
     return new URL(`${protocol}//${own}`).host === host
   } catch {
     return false

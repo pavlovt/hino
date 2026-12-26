@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
+
+// Only workerd has it.
+vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }))
 
 /**
  * Every value that the package exports is used by some example (its tests count), or is listed
@@ -9,6 +12,8 @@ import { expect, test } from 'vitest'
  */
 const META = 'raw metadata: createDecorator() and SetMetadata are the public way'
 const PROBLEMS = 'for a plugin that answers on its own: an application uses renderProblem and mapError'
+
+const R2 = 'needs an R2 bucket: docs/cloudflare.md shows it, and test/cloudflare uses it on workerd'
 
 const NOT_SHOWN: Record<string, string> = {
   'hinojs App': 'the class of what createApp() returns: applications use only its type',
@@ -28,6 +33,7 @@ const NOT_SHOWN: Record<string, string> = {
   'hinojs renderError': PROBLEMS,
   'hinojs resolveError': PROBLEMS,
   'hinojs/drizzle testDatabase': 'deprecated: the old name of memoryDatabase()',
+  'hinojs/cloudflare r2Storage': R2,
   'hinojs/schedule nodeScheduleAdapter': 'what schedules() uses when it is given no adapter',
   'hinojs/events EventType': 'the class behind createEvent()',
   'hinojs/queue QueueDefinition': 'the class behind createQueue()',
@@ -53,8 +59,8 @@ const entries = Object.entries(manifest.exports).flatMap(([key, target]) =>
     : [],
 )
 
-/** An import statement with names in braces. It starts its line, so one in a comment does not count. */
-const IMPORT = /^import\s+(type\s+)?(?:\w+\s*,\s*)?\{([^}]*)\}\s*from\s*'(hinojs[^']*)'/gm
+/** An import, or a re-export, with names in braces. It starts its line, so one in a comment does not count. */
+const IMPORT = /^(?:import|export)\s+(type\s+)?(?:\w+\s*,\s*)?\{([^}]*)\}\s*from\s*'(hinojs[^']*)'/gm
 
 /** `entry name` of everything that the examples import as a value. An unused import fails lint. */
 const imported = () => {
@@ -88,4 +94,4 @@ test('every runtime export is shown by an example, or says why not', async () =>
     listedButNotExported: Object.keys(NOT_SHOWN).filter((name) => !exported.includes(name)),
     listedButShown: Object.keys(NOT_SHOWN).filter((name) => shown.has(name)),
   }).toEqual({ missing: [], listedButNotExported: [], listedButShown: [] })
-}, 30_000)
+}, 120_000)

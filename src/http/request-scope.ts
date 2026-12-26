@@ -1,5 +1,7 @@
 import type { Context } from 'hono'
+import { background } from '../background.js'
 import type { RequestScope } from '../di/container.js'
+import { hasEverything } from '../di/everything.js'
 import { forLog } from '../error-for-log.js'
 import type { Logger } from '../logger.js'
 
@@ -27,7 +29,8 @@ function hasHook(instance: unknown): instance is OnRequestEnd {
   return (
     typeof instance === 'object' &&
     instance !== null &&
-    typeof (instance as Partial<OnRequestEnd>).onRequestEnd === 'function'
+    typeof (instance as Partial<OnRequestEnd>).onRequestEnd === 'function' &&
+    !hasEverything(instance)
   )
 }
 
@@ -80,7 +83,7 @@ function tell(done: Done, error: unknown, logger: Logger): void {
   const report = (failure: unknown) =>
     logger.error('A whenRequestEnds callback failed', { error: forLog(failure) })
   try {
-    Promise.resolve(done(error)).catch(report)
+    background(Promise.resolve(done(error))).catch(report)
   } catch (failure) {
     report(failure)
   }

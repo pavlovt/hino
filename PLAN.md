@@ -8,15 +8,15 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-26, at 0.47.0: every milestone from M0 to M26 is done. M27 to M37 are done:
+Status on 2026-12-26, at 0.48.0: every milestone from M0 to M26 is done. M27 to M37 are done:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
 0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
-audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. Open: M38 (performance), M40 (Cloudflare), M41 (against other frameworks),
+audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. M40 is Cloudflare. Open: M38 (performance), M41 (against other frameworks),
 M42 (retries, timeouts and a circuit breaker), M43 (the repository layer and the outbox on SQLite),
-M44 (the core of `hinojs/graphql`) and M45 (`hinojs/graphql` past its core):
-publishing to npm (nothing is published, and it waits for a go-ahead). The list is under "Open items from finished milestones".
+M44 (the core of `hinojs/graphql`) and M45 (`hinojs/graphql` past its core).
+Both packages are on npm since 2026-12-26, from 0.47.0 on. The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
 
@@ -87,6 +87,7 @@ The version follows the milestones:
 | 0.45.0 | Step 4 of M37, which ends it |
 | 0.46.0 | M39, and step 1 of M38 |
 | 0.47.0 | Steps 3 and 4 of M38 |
+| 0.48.0 | M40 |
 
 M21 has no version of its own.
 
@@ -2620,6 +2621,13 @@ account. A deployment to a real account is tried by hand before the release.
 *Done when* the example passes on `workerd` in CI and was deployed once, each entry has its line in
 the table, and an application on Node is neither slower nor larger for it. Cloudflare Containers run
 an ordinary image, so they belong to the guide of M39 and need nothing here.
+
+Done on 2026-12-26, 0.48.0, before v1 as the owner decided. Everything ran on `workerd` and nothing on a real
+account. Decided against the first design: sockets do not hibernate, since one object that is always awake
+stays below what the paid plan includes, and a replay would run a user's method again. What only a real account can
+show: that an idle socket stays open for more than ten minutes, how `controller.cron` is spelled, Hyperdrive's cache, latency,
+memory of a socket, and prices. Left for later: more than one object for the sockets, `@Sse()` that waits
+for events of other isolates.
 
 **M41. Hino against the other frameworks.** Added on 2026-12-26. Two pages: `docs/benchmarks.md`,
 which measures Hino against NestJS, Express, Fastify and plain Hono and analyses the results, and

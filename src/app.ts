@@ -1,5 +1,6 @@
 import { type Context, Hono, type MiddlewareHandler, type Next } from 'hono'
 import { matchedRoutes } from 'hono/route'
+import { invocation, onePerInvocation } from './background.js'
 import type { Backlog } from './backlog.js'
 import { Container, type Provider } from './di/container.js'
 import { type InjectionToken, Scope } from './di/tokens.js'
@@ -58,6 +59,7 @@ import {
   withFields,
 } from './logger.js'
 import { type Class, getClassMeta } from './metadata.js'
+import { type Platform, startOnDemand } from './on-demand.js'
 import { type AroundWork, runInside } from './work.js'
 
 /** Implement on a provider to run code once the whole application is built. */
@@ -144,6 +146,12 @@ export interface Plugin {
   /** Runs after bootstrap hooks: start timers and consumers here. Not called with `serve: false`. */
   start?(app: App): void | Promise<void>
   /**
+   * Runs in the place of `start` with `serve: 'on-demand'`, where no timer outlives the request that
+   * set it and no consumer waits. Throw when the app counts on one, and warn with `app.logger` of what works
+   * less well. A plugin that has a `start` and not this is named in a warning.
+   */
+  startOnDemand?(app: App): void | Promise<void>
+  /**
    * Runs when the app closes, once its open streams and sockets have ended and before the shutdown hooks:
    * stop taking new work here. Also called when the boot failed, whether or not `setup` and
    * `start` ran.
@@ -176,8 +184,12 @@ export interface AppOptions {
    * `start` is not called, so no job is consumed, no schedule runs, the outbox does not send and
    * nothing is heard from other instances. Adding jobs, `emit`, `broadcast` and writing to the
    * outbox work. `listen()` refuses such an app. `runTask()` of `hinojs/tasks` sets it.
+   *
+   * `'on-demand'` for a platform that runs the app only while it calls it, with a request or an event:
+   * `createWorker()` of `hinojs/cloudflare` sets it. The plugins' `startOnDemand` is called in the
+   * place of `start`: what needs a process that stays, such as `@Interval()`, stops the boot.
    */
-  serve?: boolean
+  serve?: boolean | 'on-demand'
   /** Path prefix for all controller routes. */
   prefix?: string
   /** Register onto an existing Hono instance instead of a new one. */
@@ -318,6 +330,9 @@ function nameOf(instance: object): string {
   return instance.constructor?.name || 'anonymous'
 }
 
+/** For so many milliseconds the result of the health checks is given again on Cloudflare Workers. */
+const HEALTH_KEPT = 1_000
+
 export class App {
   /** The underlying Hono application. Mount it, export it, or add plain Hono routes to it. */
   readonly hono: Hono<any, any, any>
@@ -334,6 +349,15 @@ export class App {
   readonly _backlogs = new Set<Backlog>()
   /** @internal Set by `createApp` before any plugin runs. */
   _serving = true
+  /** @internal Set by `createApp` before any plugin runs. */
+  _onDemand = false
+  /** @internal What the platform of an on-demand app can do. Set by its plugin in `setup`. */
+  _platform: Platform | undefined
+  /**
+   * @internal The `@Cron()` jobs: set by the `schedule()` plugin in `setup`. Here, so that the entry for
+   * Cloudflare does not import the scheduler, which a Worker without jobs would carry too.
+   */
+  _crons: (() => Array<{ name: string; expression: string; timezone: string | undefined }>) | undefined
   /** @internal A drain, a plugin's `stop` or a shutdown hook failed. `close()` only logs it. */
   _closeFailed = false
   /** @internal The sockets of the app: set by the `sockets()` plugin when a route has one. */
@@ -350,7 +374,10 @@ export class App {
   readonly #drains: Array<() => Promise<void>> = []
   #shuttingDown = false
   #healthTimeout = 5_000
-  #checking: ReturnType<App['health']> | undefined
+  /** For each invocation its own: one that is ended in the middle would leave the others waiting for ever. */
+  readonly #checks = onePerInvocation<{ running?: ReturnType<App['health']> | undefined }>(() => ({}))
+  /** The last result, where each invocation has its own checks. */
+  #checked: { at: number; result: Awaited<ReturnType<App['health']>> } | undefined
   #stepsAt: (path: string) => MiddlewareHandler[] = () => []
   readonly #claims: Array<(cls: Class) => string | undefined> = []
 
@@ -448,6 +475,14 @@ export class App {
   /** False when the app was made with `serve: false`: nothing of it starts by itself. */
   get serving(): boolean {
     return this._serving
+  }
+
+  /**
+   * True when the app was made with `serve: 'on-demand'`: it serves, and runs only while the platform calls
+   * it, so no timer and no consumer of its own does anything in between.
+   */
+  get onDemand(): boolean {
+    return this._onDemand
   }
 
   /** Returns a singleton or transient provider. */
@@ -612,16 +647,26 @@ export class App {
 
   /**
    * Runs every `checkHealth()`. Calls that come while the checks run share their result: the
-   * endpoint is open, and must not become a query of the database for each request.
+   * endpoint is open, and must not become a query of the database for each request. On Cloudflare
+   * Workers no request waits for the checks of another, which may be ended in the middle: there a result is
+   * given again for a second.
    */
   health(): Promise<{
     status: 'ok' | 'error'
     checks: Record<string, { status: 'up' | 'down'; detail?: unknown }>
   }> {
-    this.#checking ??= this.#health().finally(() => {
-      this.#checking = undefined
-    })
-    return this.#checking
+    const last = this.#checked
+    if (last && performance.now() - last.at < HEALTH_KEPT) return Promise.resolve(last.result)
+    const checks = this.#checks.get()
+    checks.running ??= this.#health()
+      .then((result) => {
+        if (invocation()) this.#checked = { at: performance.now(), result }
+        return result
+      })
+      .finally(() => {
+        checks.running = undefined
+      })
+    return checks.running
   }
 
   async #health(): ReturnType<App['health']> {
@@ -762,6 +807,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   const { versioning } = options
   const app = new App(hono, container, logger, plugins, streams, options.streamGrace ?? 2_000, versioning)
   app._serving = options.serve !== false
+  app._onDemand = options.serve === 'on-demand'
 
   container.register({ provide: Logger, useValue: logger })
   container.register({ provide: App, useValue: app })
@@ -1190,7 +1236,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     for (const instance of [...container.instances()]) {
       if (instance !== app) await (instance as Hooks).onApplicationBootstrap?.()
     }
-    if (app.serving) for (const plugin of plugins) await plugin.start?.(app)
+    if (app.onDemand) await startOnDemand(app, plugins)
+    else if (app.serving) for (const plugin of plugins) await plugin.start?.(app)
     // The same for what the boot does not see: a provider that nothing listed, and that only a
     // request-scoped provider or a lazy `inject` reaches, is created with the first request.
     const warned = new Set<Class>()

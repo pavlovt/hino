@@ -16,8 +16,7 @@ would rather not be named.
 
 ## Supported versions
 
-Hino is before 1.0 and nothing is published to npm yet. Fixes go into the newest version
-on `main`; older versions are not patched.
+Hino is before 1.0. Fixes go into a new version on npm; older versions are not patched.
 
 ## What counts
 

@@ -5,7 +5,7 @@ This page says what was tried, and how to start an app on each runtime.
 `pnpm check:runtimes` runs the examples below and the checks behind the table against the
 packed library, on Bun 1.5.0, Deno 2.9.10, Node 24 and the Node 24 image of Lambda. Azure
 Functions has no column: its handler was called on Node, not on an Azure host. Cloudflare
-Workers is not tried yet and comes later.
+Workers has its own page: [Cloudflare Workers](cloudflare.md).
 
 ## What works
 

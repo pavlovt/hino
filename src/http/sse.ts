@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import { type SSEStreamingApi, streamSSE } from 'hono/streaming'
+import { background } from '../background.js'
 import type { Logger } from '../logger.js'
 import { InternalServerErrorException, ServiceUnavailableException } from './exceptions.js'
 import { holdRequest, releaseRequest, requestSignal, setRequestSignal } from './request-scope.js'
@@ -106,7 +107,7 @@ export class Streams {
     this.#open.add(stream)
     // A stream that began while the app was closing has missed the abort; it gets it now.
     if (this.#ending) stream.controller.abort()
-    void stream.done.then(() => this.#open.delete(stream))
+    void background(stream.done).then(() => this.#open.delete(stream))
   }
 
   /**
@@ -212,7 +213,7 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
     // something that never settles would keep the stream open.
     const release = () => {
       try {
-        void Promise.resolve(iterator.return?.()).catch(() => {})
+        void background(Promise.resolve(iterator.return?.())).catch(() => {})
       } catch {}
     }
 

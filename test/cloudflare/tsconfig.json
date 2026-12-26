@@ -1,0 +1,10 @@
+{
+  // For wrangler, which bundles the Workers here: `hinojs` is the package as it is built, `dist`, and not
+  // `src` as in the root's tsconfig.json.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext"
+  },
+  "files": ["fixture.ts"]
+}

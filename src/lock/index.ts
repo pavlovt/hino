@@ -1,9 +1,11 @@
 import type { Plugin } from '../app.js'
+import { background } from '../background.js'
 import { inject } from '../di/inject.js'
 import { forLog } from '../error-for-log.js'
 import { ConflictException, HttpException, ServiceUnavailableException } from '../http/exceptions.js'
 import { alreadyLogged } from '../http/logged.js'
 import { Logger } from '../logger.js'
+import { memoryOnDemand } from '../on-demand.js'
 import { answerOf, STORE_WAIT, StoreGate, StoreRestsError } from '../store-call.js'
 import { type LockStore, memoryStore } from './store.js'
 
@@ -184,7 +186,7 @@ export class Locks {
     const { fence, since } = await this.#acquire(name, token, lifetime, wait, signal)
     // Between the store's answer and here. From the next line on, the work has begun.
     if (signal?.aborted) {
-      void this.#giveUp(name, token, fence)
+      void background(this.#giveUp(name, token, fence))
       throw new LockAbortedError(name, { cause: signal.reason })
     }
     const hold = this.#hold(name, token, lifetime, since)
@@ -219,7 +221,7 @@ export class Locks {
         if (fence !== undefined && since() >= lifetime) throw new Error('The store answered too late')
       } catch (cause) {
         // The lock may have been taken all the same, or be taken once the store is back.
-        if (!(cause instanceof StoreRestsError)) void this.#giveUp(name, token, asked)
+        if (!(cause instanceof StoreRestsError)) void background(this.#giveUp(name, token, asked))
         if (signal?.aborted) throw new LockAbortedError(name, { cause: signal.reason })
         throw new LockUnavailableError(name, { cause })
       }
@@ -374,6 +376,10 @@ export function locks(options: LocksOptions = {}): Plugin {
         return closing() ? alreadyLogged(unavailable) : unavailable
       }
       return undefined
+    },
+    startOnDemand() {
+      if (options.store) return
+      throw new Error(`hino: ${memoryOnDemand('the locks of locks() are', 'locks({ store })')}`)
     },
     start(app) {
       closing = () => app.closing

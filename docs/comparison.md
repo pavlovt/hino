@@ -7,7 +7,7 @@ out of date, please [open an issue](https://github.com/pavlovt/hino/issues).
 
 | | Version compared | First on npm | Downloads in a week | Runtime dependencies |
 |---|---|---|---:|---:|
-| Hino | 0.47.0 | not on npm yet | none | 1, and Hono as a peer |
+| Hino | 0.48.0 | 2026 | new | 1, and Hono as a peer |
 | NestJS (`@nestjs/core`) | 12.7.6 | 2017 | 23.9 million | 6, and its peers |
 | Fastify | 5.12.10 | 2016 | 24.7 million | 15 |
 | Express | 5.3.0 | 2010 | 204.7 million | 28 |
@@ -39,8 +39,11 @@ in a small service, less to read.
 the answer for Hino is probably no today: there is no 1.0, no support policy, and little to find when you
 search for an error.
 
-**Where does it run?** For Cloudflare Workers and other edge runtimes, take Hono. Hino is tested on
-Node, Bun, Deno and AWS Lambda, not all of it on each: see [runtimes](runtimes.md).
+**Where does it run?** Hino is tested on Node, Bun, Deno and AWS Lambda, not all of it on each:
+see [runtimes](runtimes.md). It also runs on [Cloudflare Workers](cloudflare.md), which was tried
+on `workerd`, Cloudflare's runtime, and not deployed to a real account. Plain Hono is still the
+better choice there when the size of the bundle or the start time counts, or when the Worker is one
+route: Hino adds code that is loaded and an app that is made at the first request.
 
 ## The same route in each
 
@@ -209,7 +212,7 @@ Nest](coming-from-nest.md) shows the differences in code.
 
 ### Hono instead of Hino
 
-- It runs on Workers, Deno, Bun or at the edge.
+- The size of the bundle or the start time counts, as on Workers or at the edge.
 - It is small: a few routes need no controllers and no injection.
 - You prefer functions to classes.
 

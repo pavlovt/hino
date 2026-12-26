@@ -7,3 +7,4 @@ docs/llms-full.txt
 *.tsbuildinfo
 .env
 .env.*
+.wrangler/

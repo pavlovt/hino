@@ -130,6 +130,8 @@ for the longest goes. `cache({ store: memoryStore({ max: 1000 }) })` sets anothe
 limit counts entries and not their size. Each instance has its own memory, and a restart
 empties it. `deleteTags` looks at every entry.
 
+On Cloudflare Workers, take `durableStores(env.HINO).cache`: see [Cloudflare Workers](cloudflare.md#shared-state).
+
 **Redis**, with the ioredis instance the app already has:
 
 ```ts

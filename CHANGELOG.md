@@ -1,6 +1,41 @@
 # Changelog
 
-Nothing is published to npm yet; the versions below mark the state of the repository.
+On npm from 0.47.0 on. The versions before it mark the state of the repository.
+
+## 0.48.0
+
+Hino on Cloudflare Workers: the [guide](docs/cloudflare.md) has a table of every module. It was tried on
+`workerd`, Cloudflare's runtime, on a developer's machine, and not on a real account. Nothing has to be
+changed in an application on Node.
+
+Added:
+
+- `hinojs/cloudflare`: `createWorker()` makes a Worker from what `createApp()` takes, and `inject(Bindings)` gives
+  a service its `env`. What Cloudflare would silently never run stops the boot, with a message that says what
+  to use.
+- `durableStores()` keeps locks, rate limits, idempotency keys, webhook deliveries and the cache in Durable
+  Objects. `HinoStore` in `hinojs/cloudflare/objects` is their class.
+- `@Cron()` through Cron Triggers, and `cronTriggers(app)` to compare them with the configuration in a test.
+- `cloudflareQueues()`, a queue adapter for Cloudflare Queues, for mail too.
+- `@Socket()` in one Durable Object: `socketObjects` of `createWorker()` and `socketObject()` of
+  `hinojs/cloudflare/objects`. `Sockets` reaches them from requests, cron jobs and queue consumers.
+- `defineDatabase()` works through Hyperdrive, with one connection for each request.
+- `r2Storage()` keeps files in R2 through its binding, without keys.
+- For plugins: `Plugin.startOnDemand`, `app.onDemand` and `QueueAdapter.receive`.
+
+Changed:
+
+- `s3Storage` takes a buffer of 64 KiB for an upload and lets it grow to 8 MiB. It took 8 MiB for each.
+- Whoever bundles an app that calls `memoryDatabase()` needs PGlite installed where it runs: bundlers do not
+  follow that import any more.
+- Without `croner`, `@Cron()` stops the boot with a message that says what to install.
+
+Fixed:
+
+- `rateLimit()` with a `key` and guards: with several requests waiting, one could end another's wait for a turn.
+- A cache or rate-limit store that was away stayed away for this instance when the call that tried it again
+  never ended. After a second the next call tries.
+- A cache value that a slow load brings after its tag was dropped no longer removes the newer one.
 
 ## 0.47.0
 

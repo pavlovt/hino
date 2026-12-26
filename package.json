@@ -1,6 +1,6 @@
 {
   "name": "hinojs",
-  "version": "0.47.0",
+  "version": "0.48.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -51,6 +51,14 @@
     "./node": {
       "types": "./dist/node/index.d.ts",
       "import": "./dist/node/index.js"
+    },
+    "./cloudflare": {
+      "types": "./dist/cloudflare/index.d.ts",
+      "import": "./dist/cloudflare/index.js"
+    },
+    "./cloudflare/objects": {
+      "types": "./dist/cloudflare/objects.d.ts",
+      "import": "./dist/cloudflare/objects.js"
     },
     "./tasks": {
       "types": "./dist/tasks/index.d.ts",
@@ -190,6 +198,7 @@
     "test:toolchains": "node test/toolchains/run.mjs",
     "lint": "biome check .",
     "format": "biome check --write .",
+    "test:workers": "pnpm build && vitest run --config vitest.workers.config.ts",
     "test:e2e": "tsx test/e2e/smoke.ts",
     "bench": "tsx bench/run.ts",
     "bench:orders": "node bench/orders/start.mjs",
@@ -260,6 +269,7 @@
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
+    "wrangler": "^4.177.0",
     "ws": "^8.23.4",
     "zod": "^4.6.7"
   },

@@ -1,6 +1,7 @@
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import type { App, Plugin } from '../app.js'
+import { background } from '../background.js'
 import { forLog } from '../error-for-log.js'
 import type { Logger } from '../logger.js'
 import {
@@ -10,6 +11,7 @@ import {
   type MemberContext,
   updateMemberMeta,
 } from '../metadata.js'
+import { needsProcess } from '../on-demand.js'
 import type { AroundWork } from '../work.js'
 
 /** A named event with a typed payload: `const UserCreated = createEvent<{ id: number }>('user.created')`. */
@@ -288,7 +290,7 @@ export class EventBus {
       }),
     ).then(() => undefined)
     this.#active.set(run, name)
-    return run.finally(() => this.#active.delete(run))
+    return background(run.finally(() => this.#active.delete(run)))
   }
 
   /**
@@ -309,7 +311,7 @@ export class EventBus {
       this.#stop(name)
       return
     }
-    await this.#hops.run(hops, async () => {
+    const sending = this.#hops.run(hops, async () => {
       const local = this.emit(name, payload)
       if (!this.#transport) return local
       const published = this._publish(name, payload)
@@ -317,6 +319,7 @@ export class EventBus {
       await Promise.all([local, published.catch(() => undefined)])
       await published
     })
+    await background(sending)
   }
 
   /** Not an error for the caller: what is not awaited would then end the process. */
@@ -452,6 +455,13 @@ export function events(options: EventsOptions = {}): Plugin {
       bus._collect(app, options)
     },
     start: (app) => buses.get(app)?._connect(),
+    startOnDemand() {
+      if (!options.transport) return
+      throw needsProcess(
+        'events({ transport })',
+        'Nothing there hears what another instance publishes. Leave `transport` out: `emit` and listeners work.',
+      )
+    },
     stop: (app) => buses.get(app)?._drain(),
   }
 }

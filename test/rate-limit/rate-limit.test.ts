@@ -543,6 +543,25 @@ describe('the store', () => {
     expect(await statuses(app, '/things/free', 1)).toEqual([200])
   })
 
+  test('a try that never comes to its end does not keep the store away for good', async () => {
+    vi.useFakeTimers()
+    const hit = vi.fn<RateLimitStore['hit']>(() => new Promise(() => {}))
+    const app = await make({}, { store: { hit } })
+    const first = app.request('/things', {}, ADA)
+    await vi.advanceTimersByTimeAsync(1000)
+    await first
+    await vi.advanceTimersByTimeAsync(2000)
+    // As when Cloudflare ends the request: its time limit goes with it.
+    vi.spyOn(globalThis, 'setTimeout').mockReturnValueOnce(0 as never)
+    void app.request('/things', {}, ADA)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(hit).toHaveBeenCalledTimes(2)
+    hit.mockImplementation(() => ({ count: 100, resetIn: 1000 }))
+    expect(await statuses(app, '/things', 1)).toEqual([200])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await statuses(app, '/things', 2)).toEqual([429, 429])
+  })
+
   test('a store that does not answer, or answers nonsense, has failed', async () => {
     vi.useFakeTimers()
     const app = await make({}, { store: { hit: () => new Promise(() => {}) } })

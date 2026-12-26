@@ -6,6 +6,7 @@ import type { EventTransport } from '../events/index.js'
 import { needsPlugin, ROUTES, SOCKET } from '../http/decorators.js'
 import type { HandlerInput, RouteSchemas } from '../http/schema.js'
 import { type Class, type MemberContext, setMemberMeta, updateMemberMeta } from '../metadata.js'
+import { needsProcess } from '../on-demand.js'
 import { type CallerId, Hub, type Settings } from './hub.js'
 
 type Events<S, K extends 'receive' | 'send'> = 0 extends 1 & S ? any : S extends Record<K, infer M> ? M : {}
@@ -178,7 +179,7 @@ export interface SocketsOptions {
    * Carries what is sent to rooms, and `disconnect()`, to the other instances of the app:
    * `redisTransport(redis, { channel: 'app:sockets' })`. Without it they reach this process only.
    * Give each application a channel of its own, and not the one of `events()`: two on one channel
-   * reach each other's rooms and callers.
+   * reach each other's rooms and callers. Not on Cloudflare, where one place has all sockets.
    */
   transport?: EventTransport
   /** The largest message of a client in bytes. Default 65536. */
@@ -189,7 +190,7 @@ export interface SocketsOptions {
    */
   rate?: { limit: number; window: number } | false
   /**
-   * How many sockets one caller may have open in this instance. Default 10 for a caller that
+   * How many sockets one caller may have open in this instance, on Cloudflare in the whole app. Default 10 for a caller that
    * `caller` names, and 100 for an address, which many people may share. A value here is for both.
    */
   maxPerCaller?: number
@@ -236,7 +237,8 @@ function settingsOf(options: SocketsOptions): Settings {
 
 /**
  * WebSockets: `createApp({ plugins: [sockets()] })`, then `@Socket()` on a controller's method.
- * Served by `listen()` of `hinojs/node`, with the `ws` package installed.
+ * Served by `listen()` of `hinojs/node`, with the `ws` package installed, and on Cloudflare by
+ * `socketObject()` of `hinojs/cloudflare/objects`.
  */
 export function sockets(options: SocketsOptions = {}): Plugin {
   const settings = settingsOf(options)
@@ -254,6 +256,26 @@ export function sockets(options: SocketsOptions = {}): Plugin {
     providers: [{ provide: Sockets, useFactory: () => new Sockets(hubOf(inject(App))) }],
     route: (route, app) => (route.kind === 'socket' ? hubOf(app).steps(route) : undefined),
     start: (app) => (app._sockets ? hubs.get(app)?.connect() : undefined),
+    startOnDemand(app) {
+      const routes = app.routes().filter((route) => route.kind === 'socket')
+      if (routes.length === 0) return
+      const place = app._platform?.sockets
+      if (!place) {
+        throw needsProcess(
+          `WebSockets (@Socket) at: ${routes.map((route) => route.path).join(', ')}`,
+          'Serve them with listen() of hinojs/node, or on Cloudflare from a Durable Object: `socketObjects` of ' +
+            'createWorker(), and socketObject() of hinojs/cloudflare/objects. An @Sse() stream works without.',
+        )
+      }
+      if (settings.transport) {
+        throw needsProcess(
+          'sockets({ transport })',
+          'All sockets are in one place, and nothing there hears a transport. Leave `transport` out: rooms and ' +
+            'disconnect() reach every socket.',
+        )
+      }
+      if (place !== 'here') hubOf(app).sendTo(place)
+    },
     stop: (app) => hubs.get(app)?.leave(),
   }
 }

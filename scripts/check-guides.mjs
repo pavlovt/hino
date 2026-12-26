@@ -61,6 +61,8 @@ const MODULES = [
   { from: 'hinojs/braceml' },
   { from: 'hinojs/mcp' },
   { from: 'hinojs/vite' },
+  { from: 'hinojs/cloudflare' },
+  { from: 'hinojs/cloudflare/objects' },
   { from: 'hono', only: ['Context', 'Hono', 'MiddlewareHandler', 'Next'] },
   { from: 'zod', only: ['z'] },
 ]
@@ -123,9 +125,36 @@ process.on('exit', () => {
     // Left in .tmp, which git ignores.
   }
 })
+// The bindings that the guide on Cloudflare takes from `env`, and the types of `cloudflare:workers`.
+writeFileSync(
+  join(out, 'env.d.ts'),
+  `declare namespace Cloudflare {
+  interface Env {
+    GREETING: string
+    HINO: import('hinojs/cloudflare').DurableStoreNamespace
+    SOCKETS: import('hinojs/cloudflare').SocketObjectNamespace
+    EMAILS: import('hinojs/cloudflare').QueueBinding
+    FAILED: import('hinojs/cloudflare').QueueBinding
+    FILES: import('hinojs/cloudflare').R2BucketBinding
+    HYPERDRIVE: { readonly connectionString: string }
+    DB: any
+    R2_KEY_ID: string
+    R2_SECRET: string
+  }
+}
+// What Hino's own declaration of the module leaves out.
+declare module 'cloudflare:workers' {
+  export function waitUntil(promise: Promise<unknown>): void
+}
+`,
+)
 writeFileSync(
   join(out, 'tsconfig.json'),
-  JSON.stringify({ extends: '../../tsconfig.json', include: ['./*.ts'] }, null, 2),
+  JSON.stringify(
+    { extends: '../../tsconfig.json', include: ['./*.ts', '../../src/cloudflare/workers.d.ts'] },
+    null,
+    2,
+  ),
 )
 
 /** Runs the compiler over every block and returns its diagnostics, grouped by block. */
