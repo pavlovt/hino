@@ -2265,8 +2265,12 @@ fails without the fix, and names those that do not hold with the reason.
 
 Steps with the same number touch different files and can run at the same time. Each number is a
 release: 1 first and alone, before anything is published to npm. When Fable is out of its limit,
-Opus does its reviews. Whether fast-moving adapters leave the package before 1.0 (section 5, 7) is
-a decision for the user, and nothing here waits for it.
+Opus does its reviews.
+
+Decided on 2026-12-26: `hinojs` stays one package, also at 1.0, with the adapters for better-auth,
+BullMQ, Drizzle and the others in it (section 5, 7 proposed to split them). It is simpler to install
+and to keep in step. The price: when such a library breaks its interface, `hinojs` may need a major
+version for it.
 
 **M36, permissions. Done, 0.41.0.** Added on 2026-12-25, after a look at CASL
 (`@casl/ability` 7.1) and accesscontrol (3.1). `@Roles()` asks which role a caller has. A
