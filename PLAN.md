@@ -15,8 +15,8 @@ fixes and the additions that a second audit and a review named (`AUDIT.md`, `REV
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
 0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
 audit of 0.41.0 found (`AUDIT-0.41.0.md`). Open besides M18, M38 (performance), M39 (running in the cloud), M40 (Cloudflare), M41 (against other frameworks),
-M42 (retries, timeouts and a circuit breaker), M43 (the repository layer and the outbox on SQLite) and
-M44 (the core of `hinojs/graphql`):
+M42 (retries, timeouts and a circuit breaker), M43 (the repository layer and the outbox on SQLite),
+M44 (the core of `hinojs/graphql`) and M45 (`hinojs/graphql` past its core):
 publishing to npm (nothing is published, and it waits for a go-ahead). The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -39,6 +39,7 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
   building: retries, timeouts and a circuit breaker, and the repository layer and the outbox on SQLite.
 - M44, on 2026-12-26: the core of `hinojs/graphql`, after `@hono/graphql-server` was tried for
   `docs/graphql.md`.
+- M45, on 2026-12-26: what M44 left out, each part a release of its own.
 
 The version follows the milestones:
 
@@ -2266,8 +2267,8 @@ gRPC), CQRS, durable workflows, modules, pipes and parameter decorators. Each is
 Hino has another way for it, and none was needed by an application so far.
 
 Looked at again on 2026-12-26, with the list "What Hino does not have" of `docs/comparison.md`.
-Retries, timeouts and a circuit breaker became M42, the repository layer on SQLite M43, and a small
-endpoint for GraphQL M44. The rest stays out, each for its reason:
+Retries, timeouts and a circuit breaker became M42, the repository layer on SQLite M43, and GraphQL
+M44 and M45. The rest stays out, each for its reason:
 
 - **GraphQL:** `@hono/graphql-server` is a Hono middleware and goes in `mount`, behind the guards and
   with the services. Tried on 2026-12-26 with 0.7.4: it runs without a wrapper, and leaves four things
@@ -2276,7 +2277,7 @@ endpoint for GraphQL M44. The rest stays out, each for its reason:
   from an HTML form (CSRF with cookies), and there is no limit on depth and none on the body. Two
   things no code around it changes: it writes refused queries to `console.error`, and a field that is
   not nullable and fails is a `500`. So the core of an entry `hinojs/graphql` that calls `graphql`
-  itself became M44, later on the same day. What is past that core stays out, and M44 lists it.
+  itself became M44, later on the same day, and what is past that core M45.
 - **Transports for microservices:** the queues and the outbox carry messages between services. As
   with the adapters for Azure and SQS (M39, step 5), a transport waits for an application that asks.
 - **Socket.IO:** it needs Node's server, and `hinojs/ws` is there. On Cloudflare the sockets move to
@@ -2802,20 +2803,123 @@ everything else is logged with the request's logger and answered as "Internal er
 cost, and the guide keeps saying so. The rate limit (M27) covers the endpoint as it covers any
 mounted router.
 
-Not in the core, each a piece of work of its own that waits for an application that asks:
-
-- **resolvers as decorated classes** (`@Resolver()`, `@Query()`), and `@Roles()` or a guard on one
-  field. It is the largest: a second kind of route for the guards, the metadata and the route table;
-- **subscriptions**, over `@Sse()` or over `hinojs/ws` with the `graphql-ws` protocol;
-- **batching for each request** (DataLoader);
-- **the cost of a query** by weights for fields and sizes of lists;
-- **GraphiQL**, which the middleware has; a page from a CDN is a choice to make then;
-- **a schema made from Hino's contracts**, so that one definition gives REST, OpenAPI and GraphQL.
-  Not planned at all.
+Not in the core, and in M45 since later on the same day: resolvers as decorated classes with guards
+on a field, subscriptions, batching for each request, the cost of a query, GraphiQL, and a schema
+made from Hino's contracts.
 
 *Done when* the example passes its tests on the entry without code of its own for errors, forms and
 limits, the two faults above have a test each, and the guide shows `hinojs/graphql` first and
 `@hono/graphql-server` as the other way.
+
+**M45. `hinojs/graphql` past its core.** Added on 2026-12-26: the six things that M44 left out. Each
+part is a release of its own and none holds up another, except where the order below says so. All of
+it is after M44, and what M44 settles in its step 1 (a plugin or a router for `mount`) decides how
+much of part 4 needs the core. Nothing here was tried: what is said about `graphql`, GraphiQL and the
+`graphql-ws` and `graphql-sse` protocols is from memory and is checked against their documentation
+first.
+
+| Part | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | GraphiQL, the page to try queries in | Sonnet, medium | Opus, medium |
+| 2 | batching for each request (DataLoader) | Sonnet, high | Opus, medium |
+| 3 | the cost of a query | Opus, medium | Fable, high |
+| 4 | resolvers as decorated classes, and guards on a field | Design: Fable. Build: Opus, high | Fable, high |
+| 5 | subscriptions | Design: Fable. Build: Opus, high | Fable, high |
+| 6 | a schema made from Hino's contracts | Trial: Fable, high | Fable, high |
+
+*Order.* 1, 2 and 3 are small and separate, and come in that order of size. 4 before 5: a
+subscription is a field, so it gets its guards the way part 4 decides. 6 is last and starts with a
+trial that may end it.
+
+*Part 1, GraphiQL.* An option that answers a `GET` of a browser with the page, as `ui` of
+`hinojs/openapi` does for Swagger UI, and by the same rules: one fixed version from jsDelivr with an
+`integrity`, or the application's own files for a strict `Content-Security-Policy`. Off unless it is
+asked for, and refused in production unless that is asked for too, since it comes with introspection.
+The page sends the token or the cookie that the guards of the endpoint need; how is in the guide.
+
+*Part 2, batching.* A query for 50 books and the author of each asks the database 51 times unless the
+50 are collected and asked for at once. To build: a loader that is one for each request, collects
+the keys of one tick, calls a function of the application once with all of them, and gives each
+caller its own row or its own error. To settle: whether it is Hino's own, some 80 lines with no
+dependency, or the `dataloader` package as an optional peer; and where it lives, which is probably a
+provider with `Scope.REQUEST`, so that nothing is kept from one user for the next. The guide gets a
+section on the problem itself, with the number of queries before and after from the example.
+
+*Part 3, cost.* The depth limit of M44 lets a flat query for a million rows through. A validation
+rule adds up a query before it runs: a weight for each field, one by default, multiplied by the size
+of each list on the way down. The size comes from an argument such as `first`, which then has a
+largest value, or from a number that the schema gives for the field. Over the limit of the endpoint
+the query is refused with a `400` that names its cost and the limit. To settle: where the weights
+are written, a directive in the schema or a table beside it, and whether the cost of an answered
+query is given to the rate limit (M27), so that a caller pays by cost and not by request. Checked
+against a library that does this already before anything is written.
+
+*Part 4, decorated resolvers and guards on a field.* The largest part. Today a resolver is a method
+of an injectable class, and guards decide for the endpoint as a whole; a field that not everybody
+may ask for checks in its own code. This part gives a field what a route has:
+
+- `@Resolver()` on a class, and `@Query()`, `@Mutation()` and a decorator for a field of another type
+  on its methods, with standard decorators and no parameter decorators, as everywhere in Hino. Nest's
+  names are kept where the meaning is the same;
+- `@UseGuards()`, `@Roles()`, `@Public()` and the metadata of the application's own on a resolver
+  class or one field. A guard gets an `ExecutionContext` that says which field it runs for, and
+  `context.c` is the request, so a guard written for a route works unchanged where it only reads the
+  request;
+- `requireGuards` covers fields: a field of `Query` or `Mutation` without a guard and without
+  `@Public()` stops the boot, and a table like `app.routes()` lists the fields with their guards;
+- a refusal is an error of that field, with `UNAUTHENTICATED` or `FORBIDDEN`, and the other fields of
+  the query are answered.
+
+To settle in the design, before any code: whether the schema stays the text of M44 and the classes
+only attach resolvers to it (small, and the schema stays GraphQL's own), or the classes also make the
+schema (what Nest calls code first, which needs a type for every argument and result and is most of
+a library). The first is planned; the second belongs to part 6 or is not built. Also: the cost of a
+guard that runs for each of 1,000 rows, which is why a guard on a field of a list's items is either
+refused at boot or run once for the field and not for each row; `@Use()`, `@RateLimit()` and
+`@Idempotent()` on a field, each allowed, or refused at boot with the reason, and none ignored; and
+the permissions of M36 for a field.
+
+*Part 5, subscriptions.* A subscription is a field that answers many times. Two ways to carry it, and
+the design chooses one to build first:
+
+- over `@Sse()`: one direction, plain HTTP, the guards and the shutdown of M10 as they are, and it
+  works on Workers once M40 has streams. The `graphql-sse` protocol says how a client asks;
+- over `hinojs/ws` (M33): the `graphql-ws` protocol on a socket, with its own messages for the start,
+  the end and an error of each subscription. More to write, and on Cloudflare it waits for step 4 of
+  M40.
+
+The stream way is tried first, since it adds the least. In both, a resolver returns an async
+iterator; an application gets one from `hinojs/events` or from an `EventLog`, and with several
+instances from what M17 and M33 already carry between them. To settle: guards at the start and what
+happens when a session ends meanwhile, as M33 settled for sockets; the limits on subscriptions for
+each connection and each user; what a client that reconnects has missed; and the end of every
+iterator at shutdown.
+
+*Part 6, a schema from Hino's contracts.* The idea: a route already has schemas for its input and its
+answer, and the OpenAPI document is made from them through Standard JSON Schema, so a GraphQL schema
+could be made from the same, and one definition would give REST, OpenAPI, the typed client and
+GraphQL. It starts with a trial on `examples/shop`, and the trial answers these before anything else
+is built:
+
+- JSON Schema says less than GraphQL needs and more than it can say: there are no names for types
+  unless the schema has them, unions without a field that tells the cases apart cannot be written,
+  and input types and output types are separate in GraphQL;
+- routes are not a graph. `GET /books/:id` gives a book, and nothing says that `authorId` leads to an
+  author, so the relations, which are the reason to want GraphQL, would have to be written anyway;
+- whether a field then runs the route with its guards, validation and filtering, which is safe and
+  slow, or the handler alone, which is not safe.
+
+If the trial shows that an application writes nearly as much as with a schema of its own, the part is
+dropped and the reason is written here. That is the likely end, and the part is in the plan so that
+it is tried once and not asked again.
+
+Not planned in any part: federation and stitching of several services, persisted queries, `@defer`
+and `@stream`, uploads through GraphQL (a route with `hinojs/upload` does that), and a generator of
+types for clients, for which there are tools that read the schema.
+
+*Done when* parts 1 to 5 are each released with a section in the guide, an example or a part of
+`examples/graphql`, and tests; part 6 is released or dropped with its reason; and
+`docs/comparison.md` says for each what Hino has.
 
 **M36, permissions. Done, 0.41.0.** Added on 2026-12-25, after a look at CASL
 (`@casl/ability` 7.1) and accesscontrol (3.1). `@Roles()` asks which role a caller has. A
@@ -3018,6 +3122,8 @@ tested on the version applications use.
 21. **M44** (`hinojs/graphql`) needs nothing that is open. It comes last of these, since no
     application uses GraphQL yet and the guide covers the need until one does; before M18 it must
     use nothing that is only on Node.
+22. **M45** (`hinojs/graphql` past its core), after M44, its parts in their own order. Part 5 over
+    sockets on Cloudflare waits for step 4 of M40.
 
 Decided on 2026-12-26: M18 and M40 are built before v1 after all, since a change that they need in the
 core is cheaper now. Step 5 of M39 (adapters for Azure and SQS) stays out until an application asks. No
@@ -3046,7 +3152,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
-| M37 to M44, without M18 | see their tables | | | a model for each step |
+| M37 to M45, without M18 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
@@ -3117,6 +3223,10 @@ index and the changelog.
 - **GraphQL (M44):** an error in a resolver is in the log and not in the answer; a field that is
   not nullable and fails is a `200` with `errors`; a query sent as a form, in the URL, or deeper
   than the limit is refused before it runs.
+- **GraphQL past the core (M45):** 50 books with their authors are two queries to the database; a
+  flat query over the cost limit is refused before it runs; a field without a guard stops the boot
+  under `requireGuards`, and a refused field leaves the others answered; a subscription gets its
+  events in order and ends at shutdown.
 - **Starter (M19):** a project made by `create-hino` installs, type-checks and passes its
   own test in CI.
 - **Examples for agents (M20):** every example type-checks and passes its own test in CI;
