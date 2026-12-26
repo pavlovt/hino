@@ -76,6 +76,15 @@ export async function checkViews(
 }
 
 /**
+ * Whether it has the header by itself. `@hono/node-server` gives a `Response` without a type this one
+ * as soon as its headers are read, and `c.text()` always does: nobody chose it.
+ */
+function has({ headers }: Response, name: string): boolean {
+  const value = headers.get(name)
+  return value !== null && !(name.toLowerCase() === 'content-type' && value === 'text/plain; charset=UTF-8')
+}
+
+/**
  * A `Response` that a handler returned, with the headers of `@Header()` that it does not have itself.
  * They may be why nobody caches it, so they are not left out without a word.
  */
@@ -85,7 +94,7 @@ export function withHeaders(
 ): Response {
   // A `Response` cannot be made with 101, and nobody reads the headers of a socket.
   if (headers.length === 0 || response.status === 101) return response
-  const missing = headers.filter(([name]) => !response.headers.has(name))
+  const missing = headers.filter(([name]) => !has(response, name))
   if (missing.length === 0) return response
   // A copy: the headers of a response of `fetch()` cannot be changed, and one may be sent twice.
   const own = new Response(response.body, response)

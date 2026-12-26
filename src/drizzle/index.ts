@@ -1036,20 +1036,11 @@ export function defineDatabase<R extends AnyRelations>(
           )
         }
         const direction = page.direction ?? 'asc'
-        const after = direction === 'asc' ? 'gt' : 'lt'
         // PostgreSQL keeps microseconds and a `Date` milliseconds. A cursor made from the
         // `Date` would stand before its own row, which would then be on the next page again.
         // So the cursor of a timestamp is the database's own text for it.
         const sqlType = column.getSQLType()
         const exact = /^timestamp/i.test(sqlType)
-        const signs = { gt: '>', lt: '<', eq: '=' } as const
-        const orderIs = (operator: keyof typeof signs, value: unknown) =>
-          exact
-            ? {
-                RAW: (aliased: Record<string, Column>) =>
-                  sql`${aliased[order]} ${sql.raw(signs[operator])} ${value}::${sql.raw(sqlType)}`,
-              }
-            : { [order]: { [operator]: value } }
         const filters: unknown[] = page.where === undefined ? [] : [page.where]
         if (page.cursor !== undefined) {
           const values = decodeCursor(page.cursor, order === key ? 1 : 2)
@@ -1062,17 +1053,18 @@ export function defineDatabase<R extends AnyRelations>(
             throw new InvalidCursorError()
           }
           if (order !== key && !fitsColumn(columns[key]!, values[1])) throw new InvalidCursorError()
-          // Rows after the last one: a later order value, or the same one and a later key.
-          filters.push(
-            order === key
-              ? orderIs(after, value)
-              : {
-                  OR: [
-                    orderIs(after, value),
-                    { AND: [orderIs('eq', value), { [key]: { [after]: values[1] } }] },
-                  ],
-                },
-          )
+          // Rows after the last one, as one comparison of (order, key) and not as `a > x OR (a = x AND key > y)`:
+          // an index is entered at the first of them, where it reads every row before them for the OR.
+          filters.push({
+            RAW: (aliased: Record<string, Column>) => {
+              const bound = (name: string, of: unknown) => sql`${sql.param(of, aliased[name]!)}`
+              const from = exact ? sql`${value}::${sql.raw(sqlType)}` : bound(order, value)
+              const sign = sql.raw(direction === 'asc' ? '>' : '<')
+              return order === key
+                ? sql`${aliased[key]} ${sign} ${from}`
+                : sql`(${aliased[order]}, ${aliased[key]}) ${sign} (${from}, ${bound(key, values[1])})`
+            },
+          })
         }
         const rows = await this.query.findMany({
           ...filtered(filters.length > 1 ? { AND: filters } : filters[0]),

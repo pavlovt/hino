@@ -938,13 +938,16 @@ function compileJson(route: RouteInfo, deps: RouterDeps): Respond {
   const validate = deps.validateResponses
   type Schema = NonNullable<RouteSchemas['response']>
 
+  // `c.text()` and `c.json()` set a type of their own over one that `c.header()` has set.
+  const ownType = headers.findLast(([name]) => name.toLowerCase() === 'content-type')?.[1]
+  const type = ownType === undefined ? undefined : { 'Content-Type': ownType }
   const send = (c: Context, value: unknown, code: number, emptyCode: number): Response => {
     if (value === undefined || value === null) return c.body(null, emptyCode as 204)
     // A status that cannot have a body: `@HttpCode(204)` on a handler that returns what its
     // service returned. A `Response` with a body and such a status cannot be made.
     if (BODILESS.has(code)) return c.body(null, code as 204)
-    if (typeof value === 'string') return c.text(value, code as 200)
-    return c.json(value as object, code as 200)
+    if (typeof value === 'string') return c.text(value, code as 200, type)
+    return c.json(value as object, code as 200, type)
   }
 
   const refuse = (c: Context, message: string, fields: LogFields = {}): never => {

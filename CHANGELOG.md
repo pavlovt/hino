@@ -2,6 +2,28 @@
 
 Nothing is published to npm yet; the versions below mark the state of the repository.
 
+## 0.47.0
+
+What the load tests found. Nothing has to be changed in an application.
+
+Changed:
+
+- On Node, a request body without `Content-Length` (chunked, or HTTP/2) is counted where the server receives
+  it, and costs about as much as one with a length. It used to cost about twice the CPU time. A handler that
+  reads `c.env.incoming` itself is behind the body limit too, for a body without a length or with a
+  `Content-Encoding`.
+- `@Header('content-type', ...)` replaces the type that Hino gives a text or an object. It had no effect there.
+
+Fixed:
+
+- `paginate()` and `batches()` with an `orderBy` other than the key no longer get slower with depth: an index on
+  the filter, the `orderBy` column and the key now serves the cursor too. Cursors that a client has stay valid.
+- `@Header('content-type', ...)` on a handler that returns a `Response` without a type, such as `stream()`,
+  was lost over HTTP, though not in `app.request()`.
+- When a middleware has read a part of `c.req.raw.body` before the body limit, the rest is counted too. It
+  passed without a limit.
+- A connection stays open after a chunked body over the limit that the handler did not read.
+
 ## 0.46.0
 
 Hino behind a load balancer, on Kubernetes and on a Redis Cluster. Nothing has to be changed in an application.

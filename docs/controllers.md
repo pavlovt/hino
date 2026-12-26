@@ -75,7 +75,8 @@ start() {
 
 ## Headers and redirects
 
-`@Header()` adds a header to what the handler returns. A `Response` that has the header already
+`@Header()` adds a header to what the handler returns; `@Header('content-type', 'text/csv')` replaces the
+type that Hino gives a text or an object. A `Response` that has the header already
 keeps its own.
 
 ```ts

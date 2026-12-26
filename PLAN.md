@@ -8,7 +8,7 @@ changed. `@hono/node-server` 2.1 and `@hono/swagger-ui` 0.6 already accept Hono 
 `pnpm bench` pass; the BullMQ test needs Redis and was not run. Every `hono/*` module named
 under "Hono middleware for what Hino does not build" exists in Hono 5.
 
-Status on 2026-12-26, at 0.46.0: every milestone from M0 to M26 is done except M18 (other
+Status on 2026-12-26, at 0.47.0: every milestone from M0 to M26 is done except M18 (other
 runtimes), which is not started and comes after v1. M27 to M37 are done:
 what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.24.0 are the
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
@@ -87,6 +87,7 @@ The version follows the milestones:
 | 0.44.0 | Step 3 of M37 |
 | 0.45.0 | Step 4 of M37, which ends it |
 | 0.46.0 | M39, and step 1 of M38 |
+| 0.47.0 | Steps 3 and 4 of M38 |
 
 M21 has no version of its own.
 
@@ -2433,6 +2434,13 @@ grow unnoticed. Then what the profiles name. To look at:
 
 No change may weaken a transaction, a lock, the order of messages or the promise that each is
 delivered at least once.
+
+Steps 1 to 4 done, 0.46.0 and 0.47.0. Step 2 is on the branch `hino-perf` of Brace CMS: Hino's own share of
+the CPU was 0 to 2% there, and what was slow was the CMS. Step 3 took the counting on the server's message;
+counting while Hino reads wins nothing on Node and leaves a gap for whoever reads the body before. Step 4
+changed only the cursor of `paginate()`. Dropped, measured with the scripts in `bench/database`: prepared statements in the
+repository (110 us per query of PostgreSQL, but poolers and generic plans), `addBulk` of BullMQ and
+larger batches of the relay.
 
 *Step 5.* `docs/performance.md` gets the results of both applications with the machine, the versions
 and the commands, and the numbers of `pnpm bench` anew. CI checks the number of statements, which

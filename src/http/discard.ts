@@ -1,5 +1,5 @@
 /** As much as `@hono/node-server` reads of a body that nobody wanted. What has more is broken off. */
-const MOST = 64 * 1024 * 1024
+export const MOST = 64 * 1024 * 1024
 
 /**
  * Reads the rest of a request body that is not wanted any more, and keeps nothing of it. Not

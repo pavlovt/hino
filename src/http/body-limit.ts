@@ -1,6 +1,6 @@
 import type { Context, Handler, MiddlewareHandler } from 'hono'
 import { keepAddress } from './client-address.js'
-import { discard } from './discard.js'
+import { discard, MOST } from './discard.js'
 import { PayloadTooLargeException } from './exceptions.js'
 
 /** What `createApp({ bodyLimit })` is when the app does not say: 1 MiB. */
@@ -92,8 +92,12 @@ export function limitBody(max: number): (c: Context) => Promise<void> | undefine
       if (Number(length) > max) throw tooLarge()
       if (!isReplaced(c) && !isEncoded(c)) return undefined
     }
-    // What a middleware has read by itself is gone; what it read through `c.req` is kept there.
-    if (raw.body && !raw.bodyUsed && !raw.body.locked) count(c, raw.body, max, tooLarge)
+    // What a middleware has read by itself is gone, and the rest is counted; what it read through
+    // `c.req` is kept there.
+    const { bodyUsed } = raw
+    if ((bodyUsed || !countIncoming(c, max, tooLarge)) && raw.body && !raw.body.locked) {
+      count(c, raw.body, max, tooLarge, bodyUsed)
+    }
     const { text, arrayBuffer } = c.req.bodyCache
     if (text === undefined && arrayBuffer === undefined) return undefined
     return sizeOf(text, arrayBuffer).then((size) => {
@@ -179,17 +183,116 @@ function hasNoBody(c: Context): boolean {
   )
 }
 
-/** Puts a body in the place of the request's that fails once more than `max` bytes were read. */
+/** The parts of Node's `IncomingMessage`, and of the request of its HTTP/2 server, that counting needs. */
+interface Incoming {
+  emit(event: string | symbol, ...args: unknown[]): boolean
+  listenerCount(event: string): number
+  resume(): unknown
+  destroy(): unknown
+  complete: boolean
+  readonly destroyed: boolean
+  readonly readableDidRead: boolean
+  readonly readableEnded: boolean
+  readonly readableFlowing: boolean | null
+  readonly readableLength: number
+  readonly rawBody?: unknown
+}
+
+/** Bun and Deno have a `node:http` of their own, whose streams may hand out a body in another way. */
+const { bun, deno } = (globalThis.process?.versions ?? {}) as Record<string, string | undefined>
+const ON_NODE = globalThis.process?.versions?.node !== undefined && !bun && !deno
+
+/** How long a connection stays open for the rest of a body after the answer: as long as the server gives it. */
+const REST_MS = 500
+
+/**
+ * Counts the body where it comes in, on Node: `@hono/node-server` reads it from the message by its
+ * `data` events, whichever way the request is read, cloned or streamed. The request itself stays
+ * the server's, whose `text()` and `json()` need no web stream: that is most of what counting cost.
+ *
+ * `false` where that is not certain, and then the stream of the request is counted: another server or
+ * runtime, a request that is not the server's own, or a body of which something was read before.
+ */
+function countIncoming(c: Context, max: number, tooLarge: () => PayloadTooLargeException): boolean {
+  if (!ON_NODE) return false
+  const { incoming, outgoing } = (c.env ?? {}) as {
+    incoming?: Incoming
+    outgoing?: { writableFinished?: boolean }
+  }
+  // `rawBody` is what a platform has read already; the server then takes it from there.
+  if (incoming?.readableDidRead !== false || incoming.destroyed || 'rawBody' in incoming) return false
+  const raw = c.req.raw as unknown as Record<symbol, unknown>
+  // The server's request holds the message that it reads, and no other request does.
+  if (!Object.getOwnPropertySymbols(raw).some((key) => raw[key] === incoming)) return false
+
+  // Before 2.1 the server's request has no `bytes()` of its own, and the one it inherits throws.
+  const own = c.req.raw as Request & { bytes?: () => Promise<Uint8Array> }
+  if (own.bytes === (Request.prototype as typeof own).bytes) {
+    own.bytes = async () => new Uint8Array(await own.arrayBuffer())
+  }
+
+  const { emit } = incoming
+  let size = 0
+  let over = false
+  incoming.emit = (event, ...args) => {
+    if (event === 'data') {
+      const [chunk] = args as [Uint8Array | string]
+      size += typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.byteLength
+      if (size <= max) return emit.call(incoming, event, chunk)
+      // The rest is read and dropped, as `discard` does it, and nobody gets any of it.
+      if (size - max > MOST) incoming.destroy()
+      if (over) return true
+      if (incoming.listenerCount('data') > 0) {
+        over = true
+        refuse()
+      } else if (incoming.readableFlowing !== true) {
+        // Read by `read()` or `for await`, which get the piece without this event: only the end of the
+        // message stops them. A message that flows to nobody is one that Node itself lets go of.
+        over = true
+        EXCEEDED.set(c, tooLarge())
+        incoming.destroy()
+      }
+      return true
+    }
+    // The server hands out what had arrived whole before the client went, without an event.
+    if (event === 'aborted' && size + incoming.readableLength > max) incoming.complete = false
+    return emit.call(incoming, event, ...args)
+  }
+  const refuse = () => {
+    const error = tooLarge()
+    EXCEEDED.set(c, error)
+    // Whoever listens for no error would take what it has for the whole body.
+    if (incoming.listenerCount('error') === 0) return incoming.destroy()
+    // The event alone: `destroy(error)` would close the connection before the answer.
+    incoming.emit('error', error)
+    incoming.resume()
+    // After the answer it is the server that reads the rest, and the error has ended its patience too.
+    if (outgoing?.writableFinished) {
+      const end = () => incoming.readableEnded || incoming.destroy()
+      setTimeout(end, REST_MS).unref()
+    }
+  }
+  return true
+}
+
+/**
+ * Puts a body in the place of the request's that fails once more than `max` bytes were read. One that
+ * was `used` stays so: what is left of a body must not pass for the whole of it.
+ */
 function count(
   c: Context,
   body: ReadableStream<Uint8Array>,
   max: number,
   tooLarge: () => PayloadTooLargeException,
+  used: boolean,
 ): void {
   const reader = body.getReader()
   let size = 0
   const counted = new ReadableStream<Uint8Array>(
     {
+      start(controller) {
+        if (used) controller.enqueue(new Uint8Array(0))
+      },
       async pull(controller) {
         const { done, value } = await reader.read()
         if (done) return controller.close()
@@ -207,5 +310,11 @@ function count(
   )
   // `duplex` is what `fetch` asks for with a body that is a stream; the DOM types lack it.
   const request = new Request(c.req.raw, { body: counted, duplex: 'half' } as RequestInit)
+  if (used) {
+    // Reads the empty piece, which is there already, and nothing of the body.
+    const first = request.body!.getReader()
+    void first.read()
+    first.releaseLock()
+  }
   putRequest(c, request)
 }

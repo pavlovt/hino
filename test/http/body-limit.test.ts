@@ -346,7 +346,7 @@ describe('over HTTP', () => {
         return { length }
       }
     }
-    // The limit puts a request of its own in the place of the server's when it counts.
+    // Where the limit cannot count in the server's message, it puts a request of its own there.
     const keep = (c: Context, next: () => Promise<void>) => {
       c.set('request', c.req.raw)
       return next()
@@ -398,7 +398,8 @@ describe('over HTTP', () => {
     expect(await talk(port, [head('/raw', 'Transfer-Encoding: chunked'), '2\r\nab\r\n0\r\n\r\n'])).toContain(
       '{"length":2}',
     )
-    expect(replaced.at(-1)).toBe(true)
+    // A body that comes is counted in the server's message, so its request stays as well.
+    expect(replaced.at(-1)).toBe(false)
   })
 
   test('HTTP/2 has bodies without a length, and they are counted', async () => {

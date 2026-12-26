@@ -47,6 +47,6 @@ difference disappears.
 | `@Sse()` | nothing on other routes; on its own route, one abort controller and the stream |
 | App-level `middleware` | Hono's middleware dispatch for every route |
 | `accessLog` | one middleware for every request, and the log line |
-| `bodyLimit`, `@BodyLimit()` | one look at `Content-Length`, on the routes that take a body. A body without one is counted while it is read, which costs a stream around it and about half of the requests per second of a route that does nothing else. Over HTTP/1 a request without a body costs nothing. `false` removes both |
+| `bodyLimit`, `@BodyLimit()` | one look at `Content-Length`, on the routes that take a body. A body without one is counted while it is read. On Node this is done where the server receives it, and costs little. On other runtimes, and for a request made in-process, it costs a stream around the body and about half of the requests per second of a route that does nothing else. Over HTTP/1 a request without a body costs nothing. `false` removes both |
 | [`otel()`](opentelemetry.md) | one middleware for every request, and the span and the measurement of the SDK; without the plugin nothing |
 | Header or media-type versioning | reading the version once for each handler of the routes that share the path |

@@ -100,6 +100,12 @@ class UserService extends Repository('users') {
 `this.db` is the transaction when there is one, so such a query takes part too.
 `this.query` is `db.query.users`, for `prepare()` and `toSQL()`.
 
+The repository does not prepare its own queries. PostgreSQL plans each one anew, which costs it a
+fraction of a millisecond, and in return they work behind a pooler that gives each transaction another
+connection. For a query that runs very often, `prepare('name')` once and `execute()` saves
+that. A prepared query stays on the connection it was made from: one made outside `transaction()`
+is not part of a transaction.
+
 A service that should not show `insert` and `delete` to its callers holds a repository in
 a field instead of extending it:
 
@@ -265,7 +271,27 @@ and "a row changed" is rarely what a listener wants to know: emit what happened.
 ## Pages
 
 `paginate()` returns one page and a cursor for the next. It pages by key, not by offset:
-a row that is added in between moves nothing, and page 500 is as fast as page 1.
+a row that is added in between moves nothing, and page 500 is as fast as page 1. For that the
+table needs an index that has the columns that `where` compares with one value first, then `orderBy`, then
+the primary key, the last two in the same direction. It serves `asc` and `desc`. With a range or a list in
+`where`, such as `{ in: [...] }`, PostgreSQL still sorts all rows that match, for each page:
+
+```ts
+import { index, integer, pgTable, timestamp } from 'drizzle-orm/pg-core'
+
+const orders = pgTable(
+  'orders',
+  {
+    id: integer().primaryKey(),
+    customerId: integer('customer_id').notNull(),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  // For paginate({ where: { customerId }, orderBy: 'createdAt', limit: 20 }).
+  (t) => [index('orders_customer').on(t.customerId, t.createdAt, t.id)],
+)
+```
+
+Without it PostgreSQL reads and sorts every row that matches, for each page.
 
 `hinojs/drizzle/zod` has the two schemas that make a page a [contract](validation.md), so
 validation, the response filter, the [OpenAPI document](openapi.md) and the
@@ -364,6 +390,9 @@ of its own, by key as `paginate()` does it, so a batch is as fast at the end of 
 as at its start. The batches are not one snapshot: a row that is added behind the place
 the loop has reached is not seen. The table needs a primary key of one column.
 
+`insertMany()` is one statement, and PostgreSQL takes at most 65,535 values in one: 6,000 rows of ten
+columns are fine, 7,000 are refused. Give it parts of 500 or 1,000 rows, inside `transaction()` when all or none
+have to be there. Larger ones are not faster.
 ## Errors
 
 `databaseErrors()` is an [error mapper](errors.md#errors-of-your-own):
