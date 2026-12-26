@@ -2634,7 +2634,8 @@ to run it, and the limits. The analysis:
 - ends with what the numbers mean for choosing a framework, and what they do not show (one machine,
   one process, synthetic load).
 
-*Step 5, the comparison page.* For somebody who is choosing: Hino, NestJS, Express, Fastify and Hono,
+*Step 5, the comparison page. Done on 2026-12-26*, before the others; the line with the
+results of step 4 is still to be added. For somebody who is choosing: Hino, NestJS, Express, Fastify and Hono,
 in a table and then in text. Structure and dependency injection; decorators and build step; type safety
 from route to client; validation and OpenAPI; authentication and permissions; database, queues,
 schedules, events, cache, WebSockets, uploads; testing; runtimes; observability; number of dependencies;

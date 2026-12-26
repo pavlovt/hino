@@ -56,7 +56,7 @@ const app = await createApp({
 ```
 
 > **Name what is allowed, and end with `false`.** A rule that ends with "or it is their own" allows the
-> owner every action, also a `refund` that you add later. [shop](../examples/shop/access.ts) has a
+> owner every action, also a `refund` that you add later. [shop](../examples/shop/app.ts), in its `access.ts`, has a
 > `switch` that does not compile until a new action has its line.
 
 > **The decorator has not checked the record.** It runs before anything is loaded, so it cannot know

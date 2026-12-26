@@ -12,6 +12,7 @@ for a coding agent.
 
 - [Getting started](getting-started.md)
 - [Coming from Nest](coming-from-nest.md)
+- [Hino and other frameworks](comparison.md)
 - [Hino for agents](for-agents.md)
 - [Examples](examples.md)
 
