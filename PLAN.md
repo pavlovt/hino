@@ -2217,7 +2217,6 @@ Decided while building it:
 
 **M36. Smaller additions.** Each is a change of its own, in any order:
 
-<<<<<<< HEAD
 - **Mail. Done, 0.39.0:** a mailer that sends through a queue, an adapter for SMTP, and one that
   keeps the mails for a test. Without `cc`, `bcc` and mails from views, until an application asks.
   A server's lost answer after the mail's data can still lead to a second copy.
@@ -2225,15 +2224,8 @@ Decided while building it:
   keys, and validation messages in that language. Only the header detection of `hono/language` is
   used, because its middleware sets a cookie. The own texts of other libraries than zod, problem
   titles and exception messages are not translated.
-- **Permissions:** `@Permission()` for rules finer than roles (named in M24).
-=======
-- **Mail:** a mailer that sends through a queue, an adapter for SMTP, and one that keeps the
-  mails for a test.
-- **Translations:** the caller's language from the request, messages with typed keys, and
-  validation messages in that language. `hono/language` exists and has not been tried.
 - **Permissions:** `@Permission()` for rules finer than roles (named in M24). The design is
   below, under "M36, permissions".
->>>>>>> 9a23694
 - **Authenticators:** `firstOf(a, b)` and keys from a JWKS URL (named in M24).
 - **Log redaction** (from the audit).
 - **Dependabot and `pnpm audit` in CI. Done, 0.40.0.**
@@ -2250,7 +2242,7 @@ Still not planned after this comparison: GraphQL, transports for microservices (
 gRPC), CQRS, durable workflows, modules, pipes and parameter decorators. Each is large, or
 Hino has another way for it, and none was needed by an application so far.
 
-**M36, permissions. Planned, as 0.39.0.** Added on 2026-12-25, after a look at CASL
+**M36, permissions. Being built, for 0.41.0.** Added on 2026-12-25, after a look at CASL
 (`@casl/ability` 7.1) and accesscontrol (3.1). `@Roles()` asks which role a caller has. A
 permission asks what a caller may do: an action on a kind of thing (`update` an `order`), and
 then on one record (this order). Hino gets the seam for that question and no engine: the
@@ -2296,6 +2288,14 @@ class OrderController {
   }
 }
 ```
+
+Decided on 2026-12-26, and stronger than what follows where they differ:
+
+- `@Permission()` brings its own guard, so there is no `PermissionGuard` to list or to forget.
+- The rule has two steps: `permissions: () => (caller, c) => decide`. The middle function runs once
+  per request, may be asynchronous and loads what is needed; `decide(need)` is synchronous. In a
+  handler `const may = await access.of(c)` comes first, then `may.require('order', 'update', order)`,
+  so a forgotten `await` does not compile, where before it would have let the action through.
 
 Built in this order. Step 1 decides whether the rest keeps this shape.
 
