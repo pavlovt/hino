@@ -14,7 +14,8 @@ what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
 0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
-audit of 0.41.0 found (`AUDIT-0.41.0.md`). Open besides M18, M38 (performance), M39 (running in the cloud), M40 (Cloudflare) and M41 (against other frameworks):
+audit of 0.41.0 found (`AUDIT-0.41.0.md`). Open besides M18, M38 (performance), M39 (running in the cloud), M40 (Cloudflare), M41 (against other frameworks),
+M42 (retries, timeouts and a circuit breaker) and M43 (the repository layer and the outbox on SQLite):
 publishing to npm (nothing is published, and it waits for a go-ahead). The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -33,6 +34,8 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
 - M39, on 2026-12-26: what is missing for several pods on AWS, Azure or Kubernetes.
 - M40, on 2026-12-26: Cloudflare Workers, and Cloudflare's own services as adapters.
 - M41, on 2026-12-26: a benchmark against NestJS, Express, Fastify and Hono, and a page that compares them.
+- M42 and M43, on 2026-12-26: what of "What Hino does not have" in `docs/comparison.md` is worth
+  building: retries, timeouts and a circuit breaker, and the repository layer and the outbox on SQLite.
 
 The version follows the milestones:
 
@@ -2252,11 +2255,35 @@ Decided while building it:
 - **Streams. Done, 0.40.0:** a replay of missed events by `Last-Event-ID`, for one process. Tried
   in Edge, not in Firefox or Safari.
 - **Tests with a database. Done, 0.40.0:** factories, and assertions on rows.
-- **The repository layer on MySQL and SQLite**, not before Drizzle 1.0 is released.
+- **The repository layer on SQLite** is M43, not before Drizzle 1.0 is released. On MySQL it is
+  not planned.
 
 Still not planned after this comparison: GraphQL, transports for microservices (Kafka, NATS,
 gRPC), CQRS, durable workflows, modules, pipes and parameter decorators. Each is large, or
 Hino has another way for it, and none was needed by an application so far.
+
+Looked at again on 2026-12-26, with the list "What Hino does not have" of `docs/comparison.md`.
+Retries, timeouts and a circuit breaker became M42, and the repository layer on SQLite M43. The
+rest stays out, each for its reason:
+
+- **GraphQL:** `@hono/graphql-server` is a Hono middleware and goes in `mount`, behind the guards and
+  with the services. Tried on 2026-12-26 with 0.7.4: it runs without a wrapper, and leaves four things
+  open that `docs/graphql.md` and `examples/graphql` close with about 60 lines of the application's
+  own: the message of an error in a resolver goes to the client and is not logged, a query is taken
+  from an HTML form (CSRF with cookies), and there is no limit on depth and none on the body. Two
+  things no code around it changes: it writes refused queries to `console.error`, and a field that is
+  not nullable and fails is a `500`. If an application comes to depend on GraphQL, the next step is
+  an entry `hinojs/graphql` that calls `graphql` itself, which is about as much code as the
+  middleware, and not a wrapper around it.
+- **Transports for microservices:** the queues and the outbox carry messages between services. As
+  with the adapters for Azure and SQS (M39, step 5), a transport waits for an application that asks.
+- **Socket.IO:** it needs Node's server, and `hinojs/ws` is there. On Cloudflare the sockets move to
+  Durable Objects (M40, step 4), which Socket.IO could not follow.
+- **Durable workflows:** a product of its own (Temporal, Inngest, Cloudflare Workflows). Tasks,
+  queues and the outbox cover what applications needed so far.
+- **Code generators:** the starter (M19) is a template, and the docs and examples for agents (M9,
+  M20) do what a generator would. A generator is one more thing to keep in step with every change.
+- **The repository layer on MySQL:** see M43.
 
 **M37. The audit of 0.41.0.** Added on 2026-12-26, from `AUDIT-0.41.0.md` (2 critical, 28 high,
 21 groups of medium findings, a list of low ones). The findings are claims until they are tried:
@@ -2557,8 +2584,8 @@ lives in a Durable Object, which may sleep while its sockets stay open, so what 
 memory must survive that. `broadcast` goes through one as well. An `@Sse()` stream is tried in step 1.
 
 *Step 5, data.* `hinojs/drizzle` on PostgreSQL through Hyperdrive, with transactions. D1 is SQLite,
-and the repository layer for SQLite waits for Drizzle 1.0, so until then D1 is used with Drizzle
-itself. R2 already has an address that `s3Storage` can use, not tried; an adapter for the binding is
+and the repository layer for SQLite is M43, which waits for Drizzle 1.0, so until then D1 is used with
+Drizzle itself. R2 already has an address that `s3Storage` can use, not tried; an adapter for the binding is
 built only if that shows a need.
 
 *Step 6.* `docs/cloudflare.md` with a table of every entry: works, works with a limit, does not work.
@@ -2658,6 +2685,80 @@ before each major version, and both pages show the date and the versions.
 
 *Done when* one command reproduces the results, both pages are on the site and linked from the README and
 `docs/README.md`, and every number on them comes from the saved results.
+
+**M42. Retries, timeouts and a circuit breaker.** Added on 2026-12-26, from the list "What Hino does
+not have" in `docs/comparison.md`. An entry `hinojs/resilience`, whose name is open, for a call that
+leaves the process: an HTTP API, a mail server, a store. No dependency, and nothing that is only on
+Node, so it works wherever M18 and M40 take the core.
+
+Hino has the pieces already, each written for one place: `StoreGate` in `src/store-call.ts` is a
+circuit breaker for the Redis stores with its numbers fixed, and the queues, the outbox relay and
+`s3Storage` each retry or wait in their own way. So the milestone is as much one
+implementation in place of several as it is a new entry.
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | what exists: every retry, timeout and breaker in `src/`, and what each promises | Sonnet, medium | Opus, medium |
+| 2 | `timeout`, `retry` and `circuitBreaker` as functions, with their tests | Opus, medium | Fable, high |
+| 3 | Hino's own calls moved onto them where the behaviour stays the same | Opus, medium | Opus, high |
+| 4 | the guide, an example, and the lines of `docs/comparison.md` | Sonnet, medium | Opus, medium |
+
+*Step 2, the interface.* Functions that wrap a call, and no decorators: a decorator would hide which
+calls of a method are tried again. To settle while building:
+
+- `timeout` gives the call an `AbortSignal` and ends it, and does not only stop waiting for it. A
+  call that ignores the signal is left behind, and the guide says so;
+- `retry` with a number of attempts, a backoff with jitter, a total time, and a rule for which errors
+  are tried again. Nothing is tried again by default that may have been done already: the caller says
+  that the call is safe to repeat, or gives an idempotency key (M31);
+- `circuitBreaker` counts for one process. With several instances each has its own count, and the
+  guide says so; a count shared through a store is not built until an application needs it;
+- an open breaker and a timeout are errors of their own, and `mapError` turns them into a 503 and a
+  504 with `Retry-After` where the time is known;
+- with `hinojs/otel` on, an attempt and a change of the breaker's state are seen in the trace. When
+  off, they cost nothing.
+
+*Step 3.* `StoreGate` becomes a use of the public breaker only if its tests pass unchanged; if they do
+not, it stays, and the reason is written here. The same for each of the others.
+
+Not planned: bulkheads, hedged requests, and a breaker for incoming requests, which is what the rate
+limit (M27) is for.
+
+*Done when* the three functions are released with a guide and an example, step 3 is done or dropped
+with its reasons, and the row "Retries, timeouts, circuit breakers" of `docs/comparison.md` says yes.
+
+**M43. The repository layer and the outbox on SQLite.** Added on 2026-12-26, from the same list. M23
+left SQLite out: its one `Db` type is PostgreSQL's, and SQLite's is another, with a synchronous
+variant. It was "to do when someone asks", and M40 asks: the database of Cloudflare is D1, which is
+SQLite, and Bun and Node have SQLite built in. Without this milestone `hinojs/drizzle` and
+`hinojs/outbox` cannot be used on Workers except through Hyperdrive.
+
+It waits for two things: the final Drizzle 1.0, as the plan already said (the package is at `1.0.0-rc.6`), and
+step 1 of M40, which settles how a Worker gets its database.
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | a trial: `Repository` over `node:sqlite`, libSQL and D1, and what differs from PostgreSQL | Opus, high | Fable, high |
+| 2 | the types and the repository for SQLite, passing the tests that PostgreSQL passes | Opus, high | Fable, high |
+| 3 | `databaseErrors()` for SQLite's codes, and `testDatabase()` on a database in memory | Sonnet, medium | Opus, medium |
+| 4 | the outbox on SQLite | Opus, high | Fable, high |
+| 5 | the guide, an example on D1 for M40, and the lines of `docs/comparison.md` | Sonnet, medium | Opus, medium |
+
+*Step 1, to find out.* Whether one `Repository` can serve both databases or a second entry is needed;
+transactions, since D1 has batches and no transaction that stays open across awaits; the synchronous
+drivers; row locks, which SQLite does not have, so `concurrency` of M26 and the relay of the outbox
+need another way to claim rows; cursors over SQLite's types. If the trial shows that D1 cannot keep
+what the repository promises, D1 is left out with the reason, and the milestone is SQLite on Node, Bun
+and libSQL.
+
+*Step 4.* The outbox writes its row in the transaction of the change, and that promise is the whole
+point of it. Where a driver cannot give it, the outbox refuses to start there and does not weaken it.
+
+Not planned: MySQL. It has no `returning`, so the repository would need a second query for each write,
+and no application asked. It stays under "Still not planned".
+
+*Done when* the repository's tests pass on PostgreSQL and SQLite in CI, the outbox does or is refused
+with its reason, and step 5 of M40 uses the repository on D1 or says why not.
 
 **M36, permissions. Done, 0.41.0.** Added on 2026-12-25, after a look at CASL
 (`@casl/ability` 7.1) and accesscontrol (3.1). `@Roles()` asks which role a caller has. A
@@ -2853,6 +2954,10 @@ tested on the version applications use.
     any time, the others after step 2 of M37.
 17. **M41** (against other frameworks), after M37, M38 and M39 and before v1.
 18. **M18**, then **M40** (Cloudflare), which starts from M18's smoke test on Workers.
+19. **M42** (retries, timeouts, a circuit breaker) needs nothing that is open and can come at any
+    time; before M18 it must use nothing that is only on Node.
+20. **M43** (SQLite), after the final Drizzle 1.0 and step 1 of M40, and before step 5 of M40 if
+    Drizzle is out by then.
 
 Decided on 2026-12-26: M18 and M40 are built before v1 after all, since a change that they need in the
 core is cheaper now. Step 5 of M39 (adapters for Azure and SQS) stays out until an application asks. No
@@ -2881,7 +2986,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
-| M37, M38, M39, M40, M41 | see their tables | | | a model for each step |
+| M37 to M43, without M18 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
@@ -2945,6 +3050,10 @@ index and the changelog.
 - **Other runtimes (M18):** the smoke test passes under Bun, Deno and workerd in CI.
 - **Cloudflare (M40):** the example runs on workerd in CI; each store passes the tests of the
   Redis one.
+- **Resilience (M42):** a call that hangs ends at its timeout and its signal is aborted; a call
+  that fails twice and then answers is made three times; an open breaker refuses without calling,
+  and lets one call through after its rest.
+- **SQLite (M43):** the repository's tests pass on PostgreSQL and on SQLite in CI.
 - **Starter (M19):** a project made by `create-hino` installs, type-checks and passes its
   own test in CI.
 - **Examples for agents (M20):** every example type-checks and passes its own test in CI;
