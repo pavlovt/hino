@@ -2217,6 +2217,7 @@ Decided while building it:
 
 **M36. Smaller additions.** Each is a change of its own, in any order:
 
+<<<<<<< HEAD
 - **Mail. Done, 0.39.0:** a mailer that sends through a queue, an adapter for SMTP, and one that
   keeps the mails for a test. Without `cc`, `bcc` and mails from views, until an application asks.
   A server's lost answer after the mail's data can still lead to a second copy.
@@ -2225,6 +2226,14 @@ Decided while building it:
   used, because its middleware sets a cookie. The own texts of other libraries than zod, problem
   titles and exception messages are not translated.
 - **Permissions:** `@Permission()` for rules finer than roles (named in M24).
+=======
+- **Mail:** a mailer that sends through a queue, an adapter for SMTP, and one that keeps the
+  mails for a test.
+- **Translations:** the caller's language from the request, messages with typed keys, and
+  validation messages in that language. `hono/language` exists and has not been tried.
+- **Permissions:** `@Permission()` for rules finer than roles (named in M24). The design is
+  below, under "M36, permissions".
+>>>>>>> 9a23694
 - **Authenticators:** `firstOf(a, b)` and keys from a JWKS URL (named in M24).
 - **Log redaction** (from the audit).
 - **Dependabot and `pnpm audit` in CI. Done, 0.40.0.**
@@ -2240,6 +2249,132 @@ Decided while building it:
 Still not planned after this comparison: GraphQL, transports for microservices (Kafka, NATS,
 gRPC), CQRS, durable workflows, modules, pipes and parameter decorators. Each is large, or
 Hino has another way for it, and none was needed by an application so far.
+
+**M36, permissions. Planned, as 0.39.0.** Added on 2026-12-25, after a look at CASL
+(`@casl/ability` 7.1) and accesscontrol (3.1). `@Roles()` asks which role a caller has. A
+permission asks what a caller may do: an action on a kind of thing (`update` an `order`), and
+then on one record (this order). Hino gets the seam for that question and no engine: the
+application gives the rule as a function, and a plain function, CASL, accesscontrol or
+better-auth's `userHasPermission` goes behind it. Hino imports none of them, as it imports
+no library for sign-in. All of it is in `hinojs/auth`, and brace-auth gets nothing: its
+README says that roles and permissions stay in the application.
+
+```ts
+// access.ts
+import { permissionsOf } from 'hinojs/auth'
+
+type Can = { order: 'read' | 'update' | 'refund'; report: 'read' }
+export const Permission = permissionsOf<Can>() // a typed @Permission()
+
+// app.ts
+import { auth, PermissionGuard, SignedIn } from 'hinojs/auth'
+
+const app = await createApp({
+  controllers: [OrderController],
+  plugins: [
+    auth<User>({
+      authenticator: () => inject(Sessions),
+      // Runs once at boot in an injection context, and returns the rule.
+      permissions: () => (user, need) =>
+        user.role === 'admin' || (need.resource === 'order' && need.action !== 'refund'),
+    }),
+  ],
+  guards: [SignedIn, PermissionGuard],
+})
+
+@Controller('orders')
+class OrderController {
+  #orders = inject(Orders)
+  #access = inject(Access)
+
+  @Permission('order', 'update')
+  @Patch(':id', { params, body })
+  async update(input: Input<typeof params, typeof body>, c: Context) {
+    const order = await this.#orders.get(input.params.id)
+    await this.#access.require(c, 'order', 'update', order) // 403 when it is not the caller's
+    return this.#orders.update(order, input.body)
+  }
+}
+```
+
+Built in this order. Step 1 decides whether the rest keeps this shape.
+
+1. **Prototype the types. No public API before this passes.** `PermissionGuard` is a fixed
+   class that knows no type, as `RolesGuard` is. `permissionsOf<Can>()` returns a decorator
+   that takes only the pairs of `Can` and writes one fixed key, `PERMISSION_KEY`, so the
+   guard reads what the typed decorator wrote. This is `callerKey<T>()` again (M24, step 1).
+   To settle, each with a type test in `test/types/`:
+   - a wrong resource, and an action of another resource, are compile errors;
+   - `Access` takes the same pairs without a cast. `inject(Access)` has no type parameter,
+     so the first choice is that `permissionsOf<Can>()` also carries the type for it:
+     `inject(Access).for(Permission)`, or a typed token beside the decorator;
+   - `@Permission()` without `permissionsOf` is not exported, so there is one way to write it.
+2. **The decorator.** `@Permission(resource, action)` on a route or a controller, stored with
+   `SetMetadata` under `PERMISSION_KEY`. Several on one route are all needed. What a route's
+   own decorator does to the controller's is what `@Roles()` does today; a test pins it.
+   The names are the application's: Hino knows no `create`, `read`, `own` or `any`.
+3. **The rule.** `permissions: () => Permits<T>` is an option of `auth()`, and of `jwtAuth()`,
+   `braceAuthPlugin()` and `betterAuthPlugin()`, which pass it on. It is a factory because
+   both it and its result are functions, and the factory may `inject()`: grants that are
+   kept in the database need a service. It is stored under a token, `PERMISSIONS`, beside
+   the roles rule and not in the authenticator, so `signedInAs()` in a test keeps the rule,
+   and a test that wants another rule overrides the token.
+   `type Permits<T> = (caller: T, need: Need, c: Context) => boolean | Promise<boolean>`, and
+   `Need` is `{ resource, action, subject? }`. The context is there for what is not in the
+   caller: the scopes of an API key (`apiKeyOf(c)` of `hinojs/brace-auth`), or an ability
+   that is kept for the request under a context key.
+4. **`PermissionGuard`.** A route without `@Permission()` passes. For one with it the guard
+   asks for the caller itself (a `401` without one, so it works without `SignedIn`), calls
+   the rule once for each permission with no `subject`, and answers `403` when one is not
+   `true`. Only `true` passes: a rule that returns a text, an object or `undefined` is a
+   refusal and an error in the log, and a rule that throws is a `500`. Nothing fails open.
+5. **`Access`, for one record.** A guard runs before the handler has loaded anything, and
+   Hino has no pipes or parameter decorators, so the check of a record is a call in the
+   handler or the service: `await access.require(c, resource, action, subject)` throws a
+   `ForbiddenException`, and `access.can(...)` returns the boolean. It calls the same rule,
+   with the `subject`. The guide says what this means for a rule: without a `subject` the
+   question is "may the caller do this to some record", so a rule about ownership answers
+   `true` there and decides when the record comes. A route that has only the guard has
+   checked the kind and not the record.
+6. **Two checks at boot**, in the `setup` that has `checkRoles`, so that `@Permission()` is
+   never ignored without a word: a route with `@Permission()` that `PermissionGuard` does not
+   guard stops the boot when `permissions` is given, and `PermissionGuard` on a route stops
+   it when `permissions` is not. A `@Public()` route is left out, as for roles.
+7. **Tests.** `401`, `403` and a pass, on a route and on a controller; several permissions on
+   one route; an async rule; a rule that throws and one that returns no boolean; the rule
+   gets the context; `Access.require` and `Access.can` with a record; both boot checks; the
+   factory injects a service; `signedInAs()` keeps the rule; an override of `PERMISSIONS`;
+   a WebSocket route (M33), where the guard runs once at the upgrade; a tool call of
+   `hinojs/mcp`, which goes through `app.fetch` and so through the guard.
+8. **Docs and an example.**
+   - `docs/permissions.md`: the plain function first, then `Access`, then a recipe for each
+     engine. CASL: `defineAbilityFor(user)` once for a request under a context key,
+     `ability.can(action, subject ?? resource)`, and a route that sends `packRules()` to the
+     frontend. accesscontrol: grants from the database, loaded in the factory. better-auth:
+     `auth.api.userHasPermission`. brace-auth: the scopes of an API key. Each recipe is run
+     once against the library before it is written down, above all accesscontrol's enforced
+     `own` without a record, which was read in its README and not tried.
+   - `docs/guards.md`, `docs/auth.md`, `docs/better-auth.md` (its line on permissions) and
+     `docs/brace-auth.md` (API keys) point to it. `docs/coming-from-nest.md` and "Hino for
+     agents" get the row: Nest's `PoliciesGuard` with `@CheckPolicies()` is `PermissionGuard`
+     with `@Permission()`. `llms.txt` and the guides' index get the page.
+   - `examples/permissions`, with a plain rule and no engine, so the example has no
+     dependency to keep up with. Its test is in CI as every example's is.
+
+Not in this change, and only if an application asks:
+
+- **Rows the caller may read**, as CASL's `accessibleBy`. CASL has adapters for Prisma and
+  Mongoose; for Drizzle there is `@noxify/casl-drizzle` (0.3), not tried. M26 chose row-level
+  security for tenants because a filter in `Repository` does not reach nested `with`
+  relations, and the same holds here. This would be the reason for a `hinojs/casl`.
+- **Fields by permission**, as accesscontrol's `permission.filter(data)`. A response whose
+  shape depends on the caller fits neither one response schema nor the typed client.
+- **`requirePermissions`**, which would refuse a route without `@Permission()`. A test over
+  `app.routes()` does it today, and the guide shows that test.
+- **The permission in the OpenAPI document.** `route.metadata` has it for whoever wants it.
+
+Not planned: a store for grants, an admin screen for them, role inheritance, and a language
+for conditions. Those are the engine's.
 
 ### Open items from finished milestones
 
@@ -2286,7 +2421,8 @@ tested on the version applications use.
 11. **M30** (cache), done.
 12. **M31** (locks, idempotency), done, before **M32** (outbox, webhooks), done, whose consumers need it.
 13. **M33** (WebSockets), done. **M34** (storage), done.
-14. **M35** (tasks) and the parts of **M36**, when an application asks.
+14. **M35** (tasks), done. The parts of **M36**, when an application asks; its permissions
+    were asked for on 2026-12-25 and are next.
 15. **M18** after v1.
 
 ### Models for the open milestones
