@@ -2801,7 +2801,9 @@ everything else is logged with the request's logger and answered as "Internal er
 
 *Step 4.* `depthLimit` of the example with a default, and `validationRules` for more. Depth is not
 cost, and the guide keeps saying so. The rate limit (M27) covers the endpoint as it covers any
-mounted router.
+mounted router. With introspection off in production, a tool that makes types for a client from the
+schema (GraphQL Code Generator, `gql.tada`) reads it from a file or from a server in development,
+and the guide says so in a sentence.
 
 Not in the core, and in M45 since later on the same day: resolvers as decorated classes with guards
 on a field, subscriptions, batching for each request, the cost of a query, GraphiQL, and a schema
