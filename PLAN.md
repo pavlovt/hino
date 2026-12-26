@@ -14,9 +14,8 @@ what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
 0.29.0 came from moving brace-cms onto Hino and have no milestone. Open besides M18, M37 (the audit of 0.41.0),
-M38 (performance), M39 (running in the cloud) and M40 (Cloudflare):
-publishing to npm (nothing is published, and it waits for a go-ahead) and a benchmark
-against Nest. The list is under "Open items from finished milestones".
+M38 (performance), M39 (running in the cloud), M40 (Cloudflare) and M41 (against other frameworks):
+publishing to npm (nothing is published, and it waits for a go-ahead). The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
 
@@ -33,6 +32,7 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
 - M38, on 2026-12-26: performance, measured on Brace CMS and on an example application.
 - M39, on 2026-12-26: what is missing for several pods on AWS, Azure or Kubernetes.
 - M40, on 2026-12-26: Cloudflare Workers, and Cloudflare's own services as adapters.
+- M41, on 2026-12-26: a benchmark against NestJS, Express, Fastify and Hono, and a page that compares them.
 
 The version follows the milestones:
 
@@ -2552,6 +2552,95 @@ account. A deployment to a real account is tried by hand before the release.
 the table, and an application on Node is neither slower nor larger for it. Cloudflare Containers run
 an ordinary image, so they belong to the guide of M39 and need nothing here.
 
+**M41. Hino against the other frameworks.** Added on 2026-12-26. Two pages: `docs/benchmarks.md`,
+which measures Hino against NestJS, Express, Fastify and plain Hono and analyses the results, and
+`docs/comparison.md`, which compares the frameworks in general. It replaces the open item about a
+benchmark against Nest. It comes after M37, M38 and M39, so that what is measured is what 1.0 will be;
+M18 and M40 wait for v1 and are not waited for.
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | the contract of the application, its tests, and the Hino and Hono versions | Opus, medium | Opus, medium |
+| 2 | the same application on Express, Fastify and NestJS | Opus, medium | Fable, high |
+| 3 | the load script, the runs and the raw results | Opus, medium | Opus, high |
+| 4 | `docs/benchmarks.md`, with the analysis | Opus, medium | Fable, high |
+| 5 | `docs/comparison.md` | Opus, medium | Fable, high |
+| 6 | both pages on the site, linked from the README | Sonnet, medium | Opus, medium |
+
+*Order.* 1, 2, 3, 4, then 6. Step 5 needs only the numbers of step 4 and can be written beside 3.
+
+*What is compared.* Two groups, because a framework that validates does more than one that does not:
+
+- **bare**: each framework with nothing added, for the cost of the framework alone;
+- **equal work**: each with validation, a guard, the same error format and the same log setting, built
+  the way its own documentation recommends. This is the group that the page leads with.
+
+The variants are Hino, Hono, Express 5, Fastify, and NestJS on both Express and Fastify, since Nest's
+result depends on the one below it. Hino and Hono run on `@hono/node-server`. All use the current stable
+versions, pinned in a lockfile of their own in `bench/frameworks/`, so that Hino gets no new dependency.
+Validation: the same Zod schemas everywhere in the main table, so that the frameworks are compared and
+not the schema libraries. A second table has each framework's usual way (JSON Schema and its serializer
+in Fastify, `class-validator` in Nest), which is what its users get.
+
+*The requests.*
+
+| Group | Requests |
+| --- | --- |
+| No I/O | plain text; small JSON; a path parameter; the last of 200 routes; a 404 |
+| Input | query and a small body validated; a body of 100 KB; an invalid body (422 or 400) |
+| Output | a list of 1,000 rows as JSON; a large answer as a stream |
+| Around the handler | 5 middleware; a guard that checks a JWT; an error thrown in the handler |
+| Database | one row by key; a page with filters and a cursor; an order with its lines; an insert; a transaction that writes several tables; 5 queries in one request |
+| Files and streams | an upload of 10 MB; server-sent events to 1,000 clients |
+| Mixed | 80% reads and 20% writes in the proportions of the orders application of M38 |
+| Not requests | time from start to the first answer, memory at rest and under load, size of `node_modules` |
+
+The database requests use the schema and the data of `bench/orders/` (M38, step 1) on PostgreSQL in
+Docker, with the same driver, pool size and SQL in every variant. The SQL is in one shared module, so a
+difference comes from the framework. The page says how much of each request is the database.
+
+*Fairness.* One set of contract tests runs against every variant before anything is timed: same status,
+body and relevant headers. `NODE_ENV=production`, access logs off, one process each. No variant is
+tuned beyond its own documentation, and the review of step 2 looks for exactly that, in Hino's favour
+and against it. The code of every variant is linked from the page, so that others can correct it.
+
+*How to measure.* As in M38: load from a process of its own, a warm-up, at least five rounds, alternating
+order, and the spread next to each result. Throughput at 1, 64 and 256 connections. Latency (p50, p95,
+p99) at a fixed rate that every variant can hold, because latency at full load only shows the queue. Also
+CPU time per request and memory. A run counts only when it had no errors and the load generator was not
+the limit. One command runs everything and writes JSON with the machine, the versions, the commit and
+the date; the tables and charts on the page are generated from it, and no number is typed by hand.
+
+*Step 4, the benchmark page.* Summary, setup, results by group with charts, then the **analysis**, how
+to run it, and the limits. The analysis:
+
+- says for each group who is fastest and by how much, and calls a difference inside the spread a tie;
+- explains the differences from CPU profiles, and marks what is only a guess: router, validation,
+  serialization, the adapter between `node:http` and `Request`, middleware, dependency injection;
+- gives what Hino adds to Hono, in microseconds as well as in percent;
+- says how much of a difference is left once a request reads the database;
+- names where Hino loses, with the reason and whether it can be fixed. A finding that can be fixed becomes
+  an open item here;
+- ends with what the numbers mean for choosing a framework, and what they do not show (one machine,
+  one process, synthetic load).
+
+*Step 5, the comparison page.* For somebody who is choosing: Hino, NestJS, Express, Fastify and Hono,
+in a table and then in text. Structure and dependency injection; decorators and build step; type safety
+from route to client; validation and OpenAPI; authentication and permissions; database, queues,
+schedules, events, cache, WebSockets, uploads; testing; runtimes; observability; number of dependencies;
+plugins; maturity, community, release and support policy; and the results of step 4 in one line.
+Each cell says built in, official package, third party, or absent. Every claim about another framework
+is checked against its documentation on the day of writing, with a link and the version. The page says
+that it is written by Hino's author, and has a section for each framework on when to choose it instead of
+Hino: Hino is young and has a small community, and the page says so. `docs/coming-from-nest.md` stays the
+guide for moving and is linked.
+
+*Kept true.* CI runs the contract tests of all variants, and no timings. The benchmark is run again
+before each major version, and both pages show the date and the versions.
+
+*Done when* one command reproduces the results, both pages are on the site and linked from the README and
+`docs/README.md`, and every number on them comes from the saved results.
+
 **M36, permissions. Done, 0.41.0.** Added on 2026-12-25, after a look at CASL
 (`@casl/ability` 7.1) and accesscontrol (3.1). `@Roles()` asks which role a caller has. A
 permission asks what a caller may do: an action on a kind of thing (`update` an `order`), and
@@ -2695,7 +2784,8 @@ for conditions. Those are the engine's.
 
 ### Open items from finished milestones
 
-- `bench/` compares Hino with plain Hono only; the comparison with Nest is missing.
+- `bench/` compares Hino with plain Hono only; the comparison with Nest and the
+  others is M41.
 - CI runs `pnpm test:e2e`, Node 26 and the `postgres` job, and all of them pass on GitHub
   (run of 2026-12-23, at 0.23.0).
 - 0.1.0 was never published to npm; publishing still waits for a go-ahead.
@@ -2743,7 +2833,8 @@ tested on the version applications use.
     step 1 of M37 is released.
 16. **M39** (running in the cloud): its steps 1 and 2 need nothing that is open and can come at
     any time, the others after step 2 of M37.
-17. **M18** after v1, then **M40** (Cloudflare), which starts from M18's smoke test on Workers.
+17. **M41** (against other frameworks), after M37, M38 and M39 and before v1.
+18. **M18** after v1, then **M40** (Cloudflare), which starts from M18's smoke test on Workers.
 
 ### Models for the open milestones
 
@@ -2768,7 +2859,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
-| M37, M38, M39, M40 | see their tables | | | a model for each step |
+| M37, M38, M39, M40, M41 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
