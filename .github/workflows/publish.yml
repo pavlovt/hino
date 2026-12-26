@@ -1,0 +1,71 @@
+name: Publish
+
+# A GitHub release sends both packages to npm's staging area. They are public only after a
+# maintainer has approved them on npmjs.com with two-factor authentication.
+# npm trusts this file by its name (trusted publishing): no token is stored here.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency: publish
+
+# Actions are pinned to a commit: a tag such as v4 can be moved to other code.
+
+jobs:
+  # Installs and builds, and has no right to publish.
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+      - name: Compare the tag with both versions
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          for file in package.json packages/create-hinojs/package.json; do
+            version=$(node -p "require('./$file').version")
+            if [ "v$version" != "$TAG" ]; then echo "$file has $version, the release is $TAG"; exit 1; fi
+          done
+      - run: mkdir packed
+      - run: pnpm pack --pack-destination "$PWD/packed"
+      - run: pnpm -C packages/create-hinojs pack --pack-destination "$PWD/packed"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: packed
+          path: packed/*.tgz
+          if-no-files-found: error
+
+  # May publish, and runs nothing but npm.
+  stage:
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          # npm 11.15 or later, for `npm stage`.
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: packed
+          path: packed
+      - run: npm --version
+      - run: npm stage publish ./packed/hinojs-*.tgz --access public
+      # Also when the first one failed: each can be staged alone.
+      - run: npm stage publish ./packed/create-hinojs-*.tgz --access public
+        if: ${{ !cancelled() }}
