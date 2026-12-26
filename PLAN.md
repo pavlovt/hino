@@ -2995,7 +2995,8 @@ part each piece shows:
 | a mutation that fails for one field of two | the errors of M44 and part 4, and what the front end does with `data` and `errors` together |
 
 The front end is as small as it can be and still be real: pages that list, show, change and listen,
-built with Vite, which the repository has already, and with no framework for the pages unless the
+built with Vite, which the repository has through Vitest and would get as a dependency of its own,
+and with no framework for the pages unless the
 design of part 7 needs one to show the other clients. It starts with one command, as the other
 projects do, and needs no server beside it.
 
