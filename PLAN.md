@@ -2852,7 +2852,11 @@ tested on the version applications use.
 16. **M39** (running in the cloud): its steps 1 and 2 need nothing that is open and can come at
     any time, the others after step 2 of M37.
 17. **M41** (against other frameworks), after M37, M38 and M39 and before v1.
-18. **M18** after v1, then **M40** (Cloudflare), which starts from M18's smoke test on Workers.
+18. **M18**, then **M40** (Cloudflare), which starts from M18's smoke test on Workers.
+
+Decided on 2026-12-26: M18 and M40 are built before v1 after all, since a change that they need in the
+core is cheaper now. Step 5 of M39 (adapters for Azure and SQS) stays out until an application asks. No
+1.0.0 at the end of this list: that is a decision of its own.
 
 ### Models for the open milestones
 
