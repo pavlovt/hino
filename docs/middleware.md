@@ -141,6 +141,7 @@ problem document, and `createApp({ bodyLimit })` and `@BodyLimit()` set another 
 | Allow or deny addresses | `ipRestriction()` from `hono/ip-restriction` | app or controller | takes `getConnInfo` from `@hono/node-server/conninfo`; behind a proxy, `(c) => clientAddress(c) ?? ''` with [`trustProxy`](rate-limiting.md#the-clients-address) |
 | `Server-Timing` header | `timing()` from `hono/timing` | app | |
 | One of several, or all but some paths | `some()`, `every()`, `except()` from `hono/combine` | anywhere | |
+| GraphQL | `graphqlServer()` from `@hono/graphql-server` | a router in `mount` | see [GraphQL](graphql.md) for what to add to it |
 | The context outside a handler | `contextStorage()` from `hono/context-storage` | app | uses `AsyncLocalStorage`; Hino itself does not |
 
 One need has no answer in Hono on Node:

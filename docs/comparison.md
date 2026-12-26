@@ -148,7 +148,7 @@ app.get('/users/:id', async (req, res) => {
 | Uploads | yes | yes | `@fastify/multipart` | `multer` | yes |
 | Server-sent events | yes | yes | `@fastify/sse` | by hand | yes |
 | WebSockets | yes, `ws` | `@nestjs/websockets`, Socket.IO or `ws` | `@fastify/websocket` | library | yes; on Node with `ws` |
-| GraphQL | library | `@nestjs/graphql` | library (`mercurius`) | library | `@hono/graphql-server` |
+| GraphQL | Hono's middleware, with a [guide](graphql.md) | `@nestjs/graphql` | library (`mercurius`) | library | `@hono/graphql-server` |
 
 ### Access
 
@@ -235,6 +235,6 @@ without assembling them.
 
 ## What Hino does not have
 
-GraphQL, microservice transports, Socket.IO, durable workflows, circuit breakers, a repository layer for MySQL or SQLite,
+GraphQL of its own (Hono's middleware is mounted: see [GraphQL](graphql.md)), microservice transports, Socket.IO, durable workflows, circuit breakers, a repository layer for MySQL or SQLite,
 code generators, tested support for other runtimes than Node, a release on npm, a stable 1.0, and a
 community.

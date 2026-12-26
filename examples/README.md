@@ -76,6 +76,9 @@ npx tsx examples/controllers/main.ts
 | keep a connection open that both sides send on (WebSocket)           | [websockets](websockets/app.ts)      |
 | send to everyone in a room, from a route or a service                | [websockets](websockets/app.ts)      |
 | test a WebSocket without a server                                    | [websockets](websockets/app.test.ts) |
+| offer GraphQL, behind the guards and with my services                | [graphql](graphql/app.ts)            |
+| keep the errors of GraphQL resolvers from the client, and log them   | [graphql](graphql/app.ts)            |
+| refuse a GraphQL query that is too deep                              | [graphql](graphql/app.ts)            |
 
 ### Who may call what, and how often
 
@@ -182,14 +185,15 @@ What each one shows, and what it needs to start, is in the guide
 
 `auth-jwt`, `basic-api`, `better-auth`, `brace-auth`, `cache`, `client`, `config`,
 `controllers`, `credentials`, `decorators`, `dependency-injection`, `drizzle`, `errors`,
-`events`, `guards`, `helpdesk`, `i18n`, `idempotency`, `inheritance`, `instances`,
+`events`, `graphql`, `guards`, `helpdesk`, `i18n`, `idempotency`, `inheritance`, `instances`,
 `jobs`, `lifecycle`, `locks`, `mail`, `mcp`, `middleware`, `openapi`, `opentelemetry`,
 `outbox`, `own-server`, `permissions`, `plugin`, `queues`, `rate-limiting`, `repository`,
 `shop`, `site`, `storage`, `streaming`, `tasks`, `testing`, `uploads`, `validation`,
 `versioning`, `webhooks`, `websockets`.
 
 `opentelemetry` has a `telemetry.ts` that starts the SDK, and needs two more packages,
-`@opentelemetry/api` and `@opentelemetry/sdk-node`.
+`@opentelemetry/api` and `@opentelemetry/sdk-node`. `graphql` needs two as well,
+`@hono/graphql-server` and `graphql`.
 
 `site` has a `views` folder with its BraceML files beside its other files, and `websockets` has the page
 to try it in, `page.ts`.

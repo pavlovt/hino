@@ -21,6 +21,10 @@ export default defineConfig({
     ],
   },
   test: {
+    // `graphql` has a CommonJS and an ES build and no `exports`. Vite gives a test the ES one and
+    // Node gives `@hono/graphql-server` the other, and graphql refuses a schema of its other copy.
+    // Inlined, the middleware gets Vite's.
+    server: { deps: { inline: ['@hono/graphql-server'] } },
     // The first test of a file that starts the in-process database (PGlite) pays for loading
     // it, which takes more than the default five seconds on a busy CI runner.
     testTimeout: 20_000,

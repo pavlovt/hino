@@ -39,6 +39,7 @@ for a coding agent.
 - [Idempotency keys](idempotency.md)
 - [Streaming](streaming.md)
 - [WebSockets](websockets.md)
+- [GraphQL](graphql.md)
 - [Views: pages with BraceML](views.md)
 - [MCP: routes as tools for AI agents](mcp.md)
 - [Configuration](configuration.md)
