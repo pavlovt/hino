@@ -15,7 +15,8 @@ fixes and the additions that a second audit and a review named (`AUDIT.md`, `REV
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
 0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
 audit of 0.41.0 found (`AUDIT-0.41.0.md`). Open besides M18, M38 (performance), M39 (running in the cloud), M40 (Cloudflare), M41 (against other frameworks),
-M42 (retries, timeouts and a circuit breaker) and M43 (the repository layer and the outbox on SQLite):
+M42 (retries, timeouts and a circuit breaker), M43 (the repository layer and the outbox on SQLite) and
+M44 (the core of `hinojs/graphql`):
 publishing to npm (nothing is published, and it waits for a go-ahead). The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -36,6 +37,8 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
 - M41, on 2026-12-26: a benchmark against NestJS, Express, Fastify and Hono, and a page that compares them.
 - M42 and M43, on 2026-12-26: what of "What Hino does not have" in `docs/comparison.md` is worth
   building: retries, timeouts and a circuit breaker, and the repository layer and the outbox on SQLite.
+- M44, on 2026-12-26: the core of `hinojs/graphql`, after `@hono/graphql-server` was tried for
+  `docs/graphql.md`.
 
 The version follows the milestones:
 
@@ -2263,8 +2266,8 @@ gRPC), CQRS, durable workflows, modules, pipes and parameter decorators. Each is
 Hino has another way for it, and none was needed by an application so far.
 
 Looked at again on 2026-12-26, with the list "What Hino does not have" of `docs/comparison.md`.
-Retries, timeouts and a circuit breaker became M42, and the repository layer on SQLite M43. The
-rest stays out, each for its reason:
+Retries, timeouts and a circuit breaker became M42, the repository layer on SQLite M43, and a small
+endpoint for GraphQL M44. The rest stays out, each for its reason:
 
 - **GraphQL:** `@hono/graphql-server` is a Hono middleware and goes in `mount`, behind the guards and
   with the services. Tried on 2026-12-26 with 0.7.4: it runs without a wrapper, and leaves four things
@@ -2272,9 +2275,8 @@ rest stays out, each for its reason:
   own: the message of an error in a resolver goes to the client and is not logged, a query is taken
   from an HTML form (CSRF with cookies), and there is no limit on depth and none on the body. Two
   things no code around it changes: it writes refused queries to `console.error`, and a field that is
-  not nullable and fails is a `500`. If an application comes to depend on GraphQL, the next step is
-  an entry `hinojs/graphql` that calls `graphql` itself, which is about as much code as the
-  middleware, and not a wrapper around it.
+  not nullable and fails is a `500`. So the core of an entry `hinojs/graphql` that calls `graphql`
+  itself became M44, later on the same day. What is past that core stays out, and M44 lists it.
 - **Transports for microservices:** the queues and the outbox carry messages between services. As
   with the adapters for Azure and SQS (M39, step 5), a transport waits for an application that asks.
 - **Socket.IO:** it needs Node's server, and `hinojs/ws` is there. On Cloudflare the sockets move to
@@ -2760,6 +2762,61 @@ and no application asked. It stays under "Still not planned".
 *Done when* the repository's tests pass on PostgreSQL and SQLite in CI, the outbox does or is refused
 with its reason, and step 5 of M40 uses the repository on D1 or says why not.
 
+**M44. The core of `hinojs/graphql`.** Added on 2026-12-26. An endpoint for GraphQL that is safe as it
+comes, in place of `@hono/graphql-server` and the 60 lines that `docs/graphql.md` has an application
+write around it. It calls `graphql` itself, which is about as much code as the middleware (some 100
+lines over `parse`, `validate` and `execute`), and that is the only way to be rid of the two things
+that no code around the middleware changes: a field that is not nullable and fails is a `500`, and
+refused queries go to `console.error`. `graphql` is an optional peer dependency. Nothing in the entry
+is only on Node.
+
+What the trial of 2026-12-26 found is the list of what it must do, and `examples/graphql` has each as
+code with a test already:
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | the interface: a plugin or a helper for `mount`, and what a resolver gets | Design: Fable | Opus, high |
+| 2 | the request: `POST` and JSON only, a body limit, the status of each kind of answer | Opus, medium | Fable, high |
+| 3 | errors: logged with Hino's logger, hidden from the client, Hino's exceptions with a code | Opus, medium | Fable, high |
+| 4 | limits: depth by default, introspection off in production, rules of the application's own | Opus, medium | Fable, high |
+| 5 | the guide rewritten, the example moved onto the entry, the lines of `docs/comparison.md` | Sonnet, medium | Opus, medium |
+
+*Step 1, to settle.* Whether it is a plugin, which could add the endpoint to `app.routes()` and to the
+boot checks, or a function that returns a router for `mount`, which needs nothing new in the core.
+The second is tried first. Resolvers stay what they are in the example: an injectable class whose
+methods get the arguments and the Hono context. The schema is GraphQL's own (`buildSchema` or a
+`GraphQLSchema` of any library), and the entry does not change the one it is given, as `hideErrors`
+of the example does.
+
+*Step 2.* A query in the URL is not taken, nor a form, which another site can post with the user's
+cookies. The answer follows the GraphQL over HTTP specification for `application/json`: `200` with
+`errors` once the query ran, also when `data` is null, and `400` for a query that is refused before
+it runs. The specification is read first, and the version is named in the guide.
+
+*Step 3.* One of Hino's exceptions below `500` keeps its message and gets `extensions.code` and
+`extensions.status`; `mapError` of the app is asked for the application's own error classes;
+everything else is logged with the request's logger and answered as "Internal error". With
+`hinojs/otel` on, the operation's name is on the span of the request.
+
+*Step 4.* `depthLimit` of the example with a default, and `validationRules` for more. Depth is not
+cost, and the guide keeps saying so. The rate limit (M27) covers the endpoint as it covers any
+mounted router.
+
+Not in the core, each a piece of work of its own that waits for an application that asks:
+
+- **resolvers as decorated classes** (`@Resolver()`, `@Query()`), and `@Roles()` or a guard on one
+  field. It is the largest: a second kind of route for the guards, the metadata and the route table;
+- **subscriptions**, over `@Sse()` or over `hinojs/ws` with the `graphql-ws` protocol;
+- **batching for each request** (DataLoader);
+- **the cost of a query** by weights for fields and sizes of lists;
+- **GraphiQL**, which the middleware has; a page from a CDN is a choice to make then;
+- **a schema made from Hino's contracts**, so that one definition gives REST, OpenAPI and GraphQL.
+  Not planned at all.
+
+*Done when* the example passes its tests on the entry without code of its own for errors, forms and
+limits, the two faults above have a test each, and the guide shows `hinojs/graphql` first and
+`@hono/graphql-server` as the other way.
+
 **M36, permissions. Done, 0.41.0.** Added on 2026-12-25, after a look at CASL
 (`@casl/ability` 7.1) and accesscontrol (3.1). `@Roles()` asks which role a caller has. A
 permission asks what a caller may do: an action on a kind of thing (`update` an `order`), and
@@ -2958,6 +3015,9 @@ tested on the version applications use.
     time; before M18 it must use nothing that is only on Node.
 20. **M43** (SQLite), after the final Drizzle 1.0 and step 1 of M40, and before step 5 of M40 if
     Drizzle is out by then.
+21. **M44** (`hinojs/graphql`) needs nothing that is open. It comes last of these, since no
+    application uses GraphQL yet and the guide covers the need until one does; before M18 it must
+    use nothing that is only on Node.
 
 Decided on 2026-12-26: M18 and M40 are built before v1 after all, since a change that they need in the
 core is cheaper now. Step 5 of M39 (adapters for Azure and SQS) stays out until an application asks. No
@@ -2986,7 +3046,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
-| M37 to M43, without M18 | see their tables | | | a model for each step |
+| M37 to M44, without M18 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
@@ -3054,6 +3114,9 @@ index and the changelog.
   that fails twice and then answers is made three times; an open breaker refuses without calling,
   and lets one call through after its rest.
 - **SQLite (M43):** the repository's tests pass on PostgreSQL and on SQLite in CI.
+- **GraphQL (M44):** an error in a resolver is in the log and not in the answer; a field that is
+  not nullable and fails is a `200` with `errors`; a query sent as a form, in the URL, or deeper
+  than the limit is refused before it runs.
 - **Starter (M19):** a project made by `create-hino` installs, type-checks and passes its
   own test in CI.
 - **Examples for agents (M20):** every example type-checks and passes its own test in CI;
