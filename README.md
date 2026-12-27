@@ -171,7 +171,7 @@ Start with [Getting started](docs/getting-started.md), or see the [full index](d
 `pnpm create hinojs my-app` copies a small working project, from
 [`packages/create-hinojs`](packages/create-hinojs/README.md).
 Choosing a framework? [Hino and other frameworks](docs/comparison.md) compares it with NestJS,
-Fastify, Express and Hono. Coming from Nest? Read [Coming from Nest](docs/coming-from-nest.md).
+Fastify, Express and Hono, and [Benchmarks](docs/benchmarks.md) measures them. Coming from Nest? Read [Coming from Nest](docs/coming-from-nest.md).
 
 [`examples/`](examples/README.md) has small apps for one feature each and a few whole projects, all with tests, and an
 index by task. Working with a coding agent? [Hino for agents](docs/for-agents.md) lists

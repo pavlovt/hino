@@ -3190,8 +3190,12 @@ for conditions. Those are the engine's.
 
 ### Open items from finished milestones
 
-- `bench/` compares Hino with plain Hono only; the comparison with Nest and the
-  others is M41.
+- M41: an error that ends as a 500 is cleaned for the log (`forLog`, which reads the stack)
+  also when the logger writes nothing. In the benchmark, with `logger: false`, that was 22% of
+  the profile of a thrown error. It costs nothing extra where errors are logged. Fixing it needs
+  the logger to say whether it writes a level, or the cleaning to move into the logger.
+- M41: an upload read into memory is about 2.4 times slower than on Fastify in the benchmark,
+  where `formData()` copies the body. Perhaps fixable; `uploadParts()` is the way around it now.
 - CI runs `pnpm test:e2e`, Node 26 and the `postgres` job, and all of them pass on GitHub
   (run of 2026-12-23, at 0.23.0).
 - 0.1.0 was never published to npm; publishing still waits for a go-ahead.
