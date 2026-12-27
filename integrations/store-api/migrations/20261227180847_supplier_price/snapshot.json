@@ -1,0 +1,76 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1fd3894f-7bc9-4864-b579-e104386f5167",
+  "prevIds": [
+    "b161bb8b-ce3a-4160-8771-15cbabbad064"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "variants",
+        "supplierPrice"
+      ],
+      "writes": [
+        "s|col|public.variants.supplierPrice",
+        "n|col|public.variants.supplierPrice",
+        "e|col|public.variants.supplierPrice"
+      ],
+      "reads": [
+        "n|tbl|public.variants",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "variants"
+      ],
+      "writes": [
+        "s|ck|public.variants.variants_supplier_price_check",
+        "n|ck|public.variants.variants_supplier_price_check",
+        "e|ck|public.variants.variants_supplier_price_check",
+        "n|con|public.variants.variants_supplier_price_check"
+      ],
+      "reads": [
+        "n|tbl|public.variants",
+        "n|sch|public",
+        "n|col|public.variants.supplierPrice"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "variants",
+        "name": "supplierPrice",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "variants",
+        "name": "variants_supplier_price_check",
+        "value": "\"supplierPrice\" >= 0",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

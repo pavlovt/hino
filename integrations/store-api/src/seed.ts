@@ -162,6 +162,7 @@ export class Seed {
           productId,
           sku: `S${String(i + 1).padStart(3, '0')}-${n + 1}`,
           price: price + (options[0]?.value === 'XL' ? 200 : 0),
+          supplierPrice: Math.round(price * 0.4),
           stock: soldOut || random() < 0.15 ? 0 : 1 + below(30),
           options,
         })),

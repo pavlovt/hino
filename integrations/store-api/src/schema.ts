@@ -84,6 +84,8 @@ export const variants = pgTable(
       .references(() => products.id, { onDelete: 'cascade' }),
     sku: text().notNull().unique('variants_sku_unique'),
     price: integer().notNull(),
+    /** What the store pays for it. Null when it is not known. For an admin only. */
+    supplierPrice: integer(),
     stock: integer().notNull().default(0),
     options: jsonb().$type<VariantOption[]>().notNull().default([]),
     added: added(),
@@ -91,6 +93,7 @@ export const variants = pgTable(
   (table) => [
     index().on(table.productId, table.added),
     check('variants_price_check', sql`${table.price} >= 0`),
+    check('variants_supplier_price_check', sql`${table.supplierPrice} >= 0`),
     check('variants_stock_check', sql`${table.stock} >= 0`),
   ],
 )

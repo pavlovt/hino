@@ -2,6 +2,8 @@
  * Variables for each operation, the largest that its page sends. The check reads them against the types of
  * the variables, and the cost depends on them. An operation without variables, or whose defaults are the
  * largest, has none here.
+ *
+ * The ids stand for others: `test/operations.test.ts` puts those of the seeded database in their place.
  */
 const address = { name: 'Ada Byron', street: 'Vitosha 1', postcode: '1000', city: 'Sofia', country: 'BG' }
 
@@ -23,8 +25,8 @@ export const samples: Record<string, Record<string, unknown>> = {
   AdminProduct: { id: '1', edit: true },
   AdminOrders: { status: ['PAID', 'SHIPPED'], first: 50 },
   AdminOrder: { id: '1' },
-  SignUp: { input: { name: 'Ada', email: 'ada@example.com', password: 'correct horse' } },
-  SignIn: { email: 'ada@example.com', password: 'correct horse' },
+  SignUp: { input: { name: 'Ida', email: 'ida@example.com', password: 'correct horse battery' } },
+  SignIn: { email: 'ada@example.com', password: 'correct horse battery' },
   AddToCart: { variantId: '1' },
   ChangeCart: {
     changes: [
@@ -39,10 +41,10 @@ export const samples: Record<string, Record<string, unknown>> = {
   AddReview: { input: { productId: '1', rating: 5, title: 'Cool in summer' } },
   CreateProduct: {
     input: {
-      name: 'Linen shirt',
-      slug: 'linen-shirt',
+      name: 'Flax shirt',
+      slug: 'flax-shirt',
       categoryId: '1',
-      variants: [{ sku: 'LS-M', price: 4580, options: [{ name: 'Size', value: 'M' }] }],
+      variants: [{ sku: 'FS-M', price: 4580, options: [{ name: 'Size', value: 'M' }] }],
     },
   },
   SaveProduct: {
@@ -54,4 +56,5 @@ export const samples: Record<string, Record<string, unknown>> = {
   RemovePhoto: { id: '1' },
   ChangeStock: { changes: [{ variantId: '1', by: -2 }] },
   ShipOrder: { id: '1' },
+  StockChanged: { productId: '1' },
 }

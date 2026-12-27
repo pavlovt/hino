@@ -39,6 +39,7 @@ fragment ProductForm on Product {
     id
     sku
     price
+    supplierPrice
     stock
     options {
       name

@@ -21,11 +21,13 @@ import {
 // `hinojs/graphql` has no function for the cost or the number of root fields, so these come from the source.
 import { costCheck } from '../../../src/graphql/cost.js'
 import { depthLimit, rootFieldLimit } from '../../../src/graphql/limits.js'
-import { listSizes } from '../src/list-sizes.js'
+import { limits, listSizes } from '../src/list-sizes.js'
+import { withScalars } from '../src/scalars.js'
 import { typeDefs } from '../src/type-defs.js'
 import { samples } from './samples.js'
 
-const schema = buildSchema(typeDefs)
+// The types say that the two copies of `graphql` are not one. The scalars get functions only, so it is no matter.
+const schema = withScalars(buildSchema(typeDefs) as never) as unknown as ReturnType<typeof buildSchema>
 const problems: string[] = []
 
 /** With 1 as the most, the refusal says the cost. It also stops for a list that has no size. */
@@ -99,7 +101,13 @@ for (const { file, name, text } of operations) {
   }
   const measured = measure(document, operation, name)
   if (Array.isArray(measured)) problems.push(...measured)
-  else rows.push(measured)
+  else {
+    rows.push(measured)
+    const { cost, depth, rootFields } = measured
+    if (cost > limits.cost || depth > limits.maxDepth || rootFields > limits.maxRootFields) {
+      problems.push(`${file}: it is over a limit of list-sizes.ts`)
+    }
+  }
 }
 
 for (const name of Object.keys(samples)) {

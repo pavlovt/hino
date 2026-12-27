@@ -1,14 +1,16 @@
 // The store's services on PostgreSQL in memory, and a few rows to work with.
-import { type AppOptions, HttpException } from 'hinojs'
+import { type AppOptions, HttpException, parseConfig } from 'hinojs'
 import { memoryDatabase } from 'hinojs/drizzle'
+import { memoryMail } from 'hinojs/mail'
+import { memoryStorage } from 'hinojs/storage'
 import { createTestApp } from 'hinojs/testing'
 import { AccountService } from '../src/account.js'
 import { AdminService } from '../src/admin.js'
-import { options, services } from '../src/app.js'
+import { storeOptions } from '../src/app.js'
 import { CartService } from '../src/cart.js'
 import { CatalogueService } from '../src/catalogue.js'
 import { CheckoutService } from '../src/checkout.js'
-import { Env } from '../src/config.js'
+import { settings } from '../src/config.js'
 import { Database } from '../src/database.js'
 import { mapDatabaseErrors } from '../src/errors.js'
 import { OrderService } from '../src/orders.js'
@@ -33,14 +35,21 @@ export class ProviderByHand extends PaymentProvider {
 
 export const url = 'http://localhost:3000'
 
-export async function startStore(more: NonNullable<AppOptions['providers']> = []) {
+export async function startStore(
+  more: NonNullable<AppOptions['providers']> = [],
+  variables: Record<string, string> = {},
+) {
   const provider = new ProviderByHand()
+  const mails = memoryMail()
+  const env = parseConfig(settings, {
+    source: { BETTER_AUTH_SECRET: 'for-tests-only-0123456789abcdefgh', APP_URL: url, ...variables },
+  })
+  const options = storeOptions({ env, files: memoryStorage(), mails })
   const app = await createTestApp({
     ...options,
-    providers: [...services, ...more],
+    providers: [...options.providers, ...more],
     overrides: [
       await memoryDatabase(Database, { migrations: 'migrations' }),
-      { provide: Env, useValue: { BETTER_AUTH_SECRET: 'for-tests-only-0123456789abcdefgh', APP_URL: url } },
       { provide: PaymentProvider, useValue: provider },
     ],
   })
@@ -51,6 +60,7 @@ export async function startStore(more: NonNullable<AppOptions['providers']> = []
     app,
     db,
     provider,
+    mails,
     account: app.get(AccountService),
     admin: app.get(AdminService),
     carts: app.get(CartService),

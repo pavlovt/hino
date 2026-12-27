@@ -20,3 +20,4 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - hinojs@0.53.2
+  - hinojs@0.55.0

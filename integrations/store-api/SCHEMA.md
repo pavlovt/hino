@@ -1,9 +1,13 @@
 # The schema of the store
 
 The schema is in `src/type-defs.ts`, and each query and mutation of the pages is a file in `operations/`.
-The services behind it are in `src/`. There are no resolvers yet: they are the second half of step 5 of M49. What
-is said below about cookies and limits is what the resolvers have to do. [What the services
-settled](#what-the-services-settled) says what the first half added to these rules.
+The services behind it are in `src/`, and the resolvers in `src/resolvers/`. [What the services
+settled](#what-the-services-settled) and [What the endpoint settled](#what-the-endpoint-settled) say what building
+them added to these rules.
+
+To start the store alone, in this folder: `pnpm dev`. It needs no server beside it and no `.env`. The endpoint is
+`http://localhost:4000/api/graphql`, and the page to try queries in is `/api/graphiql`. A front end calls `store()` of
+`src/index.ts`, after `pnpm build`.
 
 To check every operation against the schema, from the root of the repository:
 
@@ -90,14 +94,15 @@ who it is. `viewer` is null without a sign-in, and that is no error, since the h
 - **The checkout needs an account.** Without one it is `UNAUTHENTICATED`, and the page sends the caller to the
   sign-in.
 - **The admin.** What an admin reads is under one field, `Query.admin`, so it is checked in one place. Its
-  mutations are fields of `Mutation`, since only those run one after the other. Each checks the role by itself.
+  mutations are fields of `Mutation`, since only those run one after the other. One class has all of them, and the
+  guard for the role is on the class, so a new one is guarded too.
   An order of somebody else is `NOT_FOUND` for a customer.
 
 ### Money and time
 
 `Money` is a whole number of cents, as in `examples/shop`. There is one currency, `Query.currency`. `DateTime`
-is ISO 8601 text in UTC. `buildSchema` makes scalars that take every value, so step 5 has to give both their
-own `parseValue` and `serialize`. Until then the check does not see a wrong `Money`.
+is ISO 8601 text in UTC. `buildSchema` makes scalars that take every value, so `src/scalars.ts` gives both their
+own functions. An amount from a client is a whole number of 2147483647 at most, which is what a column holds.
 
 ### Lists by cursor
 
@@ -134,11 +139,17 @@ The other lists have no `first`. The store itself must not let them get longer, 
 | `Cart.lines`, `Order.items` | 30 |
 | `Order.history` | 4 |
 | `Mutation.changeStock` | 50 |
+| `Subscription.stockChanged` | 20 |
 
-### What step 5 can set
+### The limits of a query
 
-On 2026-12-27 the most that an operation needs is a cost of 1725, a depth of 6 and 4 root fields.
-`AdminProducts` is the expensive one: 20 products with 20 variants each. The next is `Home` with 701.
+They are in `limits` of `src/list-sizes.ts`. The check fails when an operation needs more.
+
+| Limit | Set to | The most that an operation needs |
+|---|---|---|
+| `maxDepth` | 6 | 6: `CartDetails`, `AdminOrder`, `OrderDetails` |
+| `maxRootFields` | 4 | 4: `Layout` |
+| `cost` | 1800 | 1725: `AdminProducts`, with 20 products of 20 variants each. The next is `Home` with 701 |
 
 ## What the services settled
 
@@ -168,6 +179,60 @@ be built as they are written above:
 - **The price filter** looks at `priceFrom`, which is what the card shows.
 - **An account that has ordered cannot be removed**, since `Order.customer` is never null.
 
+## What the endpoint settled
+
+- **Every field at the start says who may ask for it.** With `requireGuards` the app does not start while a field of
+  `Query`, `Mutation` or `Subscription` has neither a guard nor `@Public()`. A test has the list.
+
+  | Guard | Fields | Without it |
+  |---|---|---|
+  | `RolesGuard` with `ADMIN` | `Query.admin`, all of `Admin`, the six mutations of the admin, `Variant.supplierPrice` | `UNAUTHENTICATED` for a guest, `FORBIDDEN` for a customer |
+  | `SignedIn` | `checkout`, `payOrder`, `cancelOrder`, `addReview` | `UNAUTHENTICATED` |
+  | none | everything else | |
+
+- **`Variant.supplierPrice`** is null with an error for who is no admin, and the rest of the product is answered. There is
+  one error for each variant. Only the seed writes it: `VariantInput` does not have it.
+- **`viewer.order` and `admin.order` are `NOT_FOUND`** for an order that is not there. `product`, `category` and
+  `admin.product` are null without an error.
+- **Two mutations of one operation** see what the other has done: a cart that was made, an account that was entered. A
+  field with a guard does not. After `signUp`, a `checkout` in the same operation is still `UNAUTHENTICATED`.
+- **`Product.reviews` and `Product.related` are read one by one** for each product. No page asks for them in a list of
+  products.
+- **A mail is printed** for each order, by a queue in the memory.
+
+### The photos
+
+Two plain routes are beside the endpoint:
+
+- `POST /api/products/:id/photos`, for an admin: a form with `alt`, and behind it `photo`, a PNG or a JPEG of 5 MB at
+  most. It answers `201` with the photo. The type and the size in pixels are read from the content. A ninth photo is a
+  `409` with `TOO_MANY_PHOTOS`. The errors are problem documents, and not those of GraphQL.
+- `GET /api/photos/:id`, for everybody. This is `Photo.url`.
+
+`removePhoto` removes the file too. The files are in `DATA_DIR/files`, which `integrations/.gitignore` leaves out.
+
+### The stock, while a page is open
+
+`Subscription.stockChanged(productId)` answers with all variants of the product: at once, and again after each checkout,
+cancelled order or `changeStock` that has changed one of them. It is sent after the transaction, so never for one that was
+taken back.
+
+What a client misses during a gap: the states in between. The first event after it connects again is the stock as it
+is then, so the page is right again and needs no argument that says from where. What it cannot know is that a
+product was sold out and came back meanwhile.
+
+The events are sent inside one process. With several instances, `events()` needs a `transport`. When the product is taken out
+of the store, the stream ends at the next change with `NOT_FOUND`.
+
+### What the front end has to do
+
+- **Pass on the address of the visitor.** Inside SvelteKit the app is called with a `Request` alone, and then
+  `clientAddress(c)` is `undefined`. All visitors share one count: 20 sign-ins in a minute, and 100 open streams, for the
+  whole store. See FOUND.md, "The address of the visitor".
+- **Pass on `DEVELOPMENT`** in development only. It opens the schema and GraphiQL, and fills an empty database with accounts whose
+  passwords are in the repository.
+- **Set `APP_URL`** to the address of the front end.
+
 ## The operations
 
 A fragment is written again in each file that uses it. The check fails when two of the same name differ.
@@ -186,7 +251,7 @@ A fragment is written again in each file that uses it. The check fails when two 
 | `OrderDetails` | an order of the account | null on four levels, a fragment in a fragment |
 | `OrderState` | the same, while a payment is open | the smallest query for a type that others ask more of |
 | `AdminProducts` | the admin's products | `Int`, `Boolean` and `String` that can be null, and the highest cost |
-| `AdminProduct` | the admin's form for a product | `@include` on a field that needs a variable, a default for an `ID!` |
+| `AdminProduct` | the admin's form for a product | `@include` on a field that needs a variable, a default for an `ID!`, a field with a guard of its own |
 | `AdminOrders` | the admin's orders | one field three times, `first: 0`, one value where a list is wanted, a list with a default |
 | `AdminOrder` | an order for the admin | a shared fragment with more fields beside it |
 | `SignUp` | a new account | an input object with plain values |
@@ -204,14 +269,6 @@ A fragment is written again in each file that uses it. The check fails when two 
 | `RemovePhoto` | the admin's form for a product | the changed object with a list |
 | `ChangeStock` | the admin's products | an answer that is a list and can be null |
 | `ShipOrder` | an order for the admin | a mutation for one role |
+| `StockChanged` | a product, while it is open | a subscription |
 
-A photo is not uploaded by a mutation. The admin sends it to a plain route with `hinojs/upload`, and the page
-then asks for the product again.
-
-## What waits for M45
-
-- **Part 4, guards on a field.** `Variant.supplierPrice`, for an admin only. A comment in the type marks the
-  place. `Query.admin` and the mutations of the admin then get their role from a guard, and not from code in
-  each resolver.
-- **Part 5, subscriptions.** `Variant.stock` on the page of a product, when somebody else buys it. A comment
-  marks the field, and another the place of `type Subscription`.
+A photo is not uploaded by a mutation, but by [a plain route](#the-photos). The page then asks for the product again.

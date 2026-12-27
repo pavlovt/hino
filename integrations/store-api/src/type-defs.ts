@@ -80,9 +80,10 @@ export const typeDefs = `
     "Empty when the product has one variant only."
     options: [VariantOption!]!
     price: Money!
-    # M45, part 5: a subscription will tell a product's page about a change of this field.
+    "Subscription.stockChanged tells when it changes."
     stock: Int!
-    # M45, part 4: 'supplierPrice: Money' comes here, with a guard on the field, for an admin only.
+    "What the store pays for it. FORBIDDEN for who is no admin. Null when it is not known."
+    supplierPrice: Money
   }
 
   type VariantOption {
@@ -450,5 +451,11 @@ export const typeDefs = `
     shipOrder(id: ID!): Order
   }
 
-  # M45, part 5: 'type Subscription' comes here, with a field for the stock of a product.
+  type Subscription {
+    """
+    The variants of a product as they are now: once at the start, and again each time the stock of one of
+    them has changed. So a client that connects again has missed nothing that still counts.
+    """
+    stockChanged(productId: ID!): [Variant!]
+  }
 `

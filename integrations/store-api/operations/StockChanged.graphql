@@ -1,0 +1,8 @@
+# Page: a product, /products/[slug], while it is open.
+# A subscription. Its first event is the stock as it is now.
+subscription StockChanged($productId: ID!) {
+  stockChanged(productId: $productId) {
+    id
+    stock
+  }
+}

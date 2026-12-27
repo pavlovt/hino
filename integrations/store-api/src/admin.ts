@@ -1,14 +1,26 @@
 // What an admin changes and reads. These services do not ask who the caller is: whoever calls them does.
+import { randomUUID } from 'node:crypto'
 import { Injectable, inject, NotFoundException } from 'hinojs'
 import { z } from 'zod'
-import { Categories, Photos, type Product, ProductCards, type Variant, Variants } from './catalogue.js'
+import {
+  Categories,
+  type Photo,
+  Photos,
+  type Product,
+  ProductCards,
+  type Variant,
+  Variants,
+} from './catalogue.js'
 import { Repository } from './database.js'
 import { check, conflict, invalid, isId } from './errors.js'
 import type { Page } from './page.js'
+import { PhotoFiles, pictureOf } from './photo-files.js'
 import { Stock } from './stock.js'
 
 /** `Product.variants` in list-sizes.ts. */
 export const MAX_VARIANTS = 20
+/** `Product.photos` in list-sizes.ts. */
+export const MAX_PHOTOS = 8
 const MAX_NUMBER = 100_000_000
 
 const text = (what: string, max: number) =>
@@ -53,6 +65,7 @@ const ProductInput = z.object({
   variants: VariantInputs.min(1, 'One variant at least'),
 })
 const ProductChanges = z.object(fields).partial()
+const Alt = z.string().trim().min(1, 'Say what the photo shows').max(200, '200 characters at most')
 const StockChanges = z
   .array(z.object({ variantId: z.string(), by: z.number().int().min(-MAX_NUMBER).max(MAX_NUMBER) }))
   .max(50, '50 changes at most')
@@ -64,6 +77,7 @@ export class AdminService extends Repository('products') {
   private photos = inject(Photos)
   private cards = inject(ProductCards)
   private stock = inject(Stock)
+  private files = inject(PhotoFiles)
 
   /** The products with the least stock first, over all of their variants. Also those not published. */
   products(args: Parameters<ProductCards['stocked']>[0]): Promise<Page<Product>> {
@@ -133,10 +147,36 @@ export class AdminService extends Repository('products') {
     })
   }
 
-  /** Removes the row. The file is the business of the route for uploads, which is not there yet. */
+  /** Adds a photo at the end of the list. The type and the size come from the content of the file. */
+  async addPhoto(productId: string, alt: string, content: Uint8Array): Promise<Photo> {
+    const text = check(Alt, alt, 'alt')
+    const picture = pictureOf(content)
+    if (!picture) throw invalid({ path: 'photo', message: 'Choose a PNG or a JPEG picture' })
+    const { type, width, height } = picture
+    const id = randomUUID()
+    await this.files.put(id, content, type)
+    try {
+      return await this.transaction(async () => {
+        // The lock is for the count, as in `saveVariants`.
+        if (!isId(productId) || !(await this.findById(productId, { lock: 'update' }))) {
+          throw new NotFoundException('No such product')
+        }
+        if ((await this.photos.count({ productId })) >= MAX_PHOTOS) {
+          throw conflict('TOO_MANY_PHOTOS', `A product has ${MAX_PHOTOS} photos at most`)
+        }
+        return this.photos.insert({ id, productId, url: this.files.url(id), alt: text, width, height })
+      })
+    } catch (error) {
+      await this.files.delete(id)
+      throw error
+    }
+  }
+
+  /** Removes the row, and then the file. A photo of the seed has none, and that is no error. */
   async removePhoto(id: string): Promise<Product> {
     const photo = isId(id) ? await this.photos.delete(id) : undefined
     if (!photo) throw new NotFoundException('No such photo')
+    await this.files.delete(photo.id)
     return this.whole(photo.productId)
   }
 

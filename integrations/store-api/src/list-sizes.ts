@@ -21,4 +21,11 @@ export const listSizes = {
   'Admin.products': { size: 'first', most: 50, list: 'items' },
   'Admin.orders': { size: 'first', most: 50, list: 'items' },
   'Mutation.changeStock': { size: 50 },
+  'Subscription.stockChanged': { size: 20 },
 }
+
+/**
+ * What the operations in `operations/` need, and little more. `scripts/check-operations.ts` fails when one of
+ * them needs more, and prints what each needs.
+ */
+export const limits = { maxDepth: 6, maxRootFields: 4, cost: 1800 }

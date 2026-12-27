@@ -9,12 +9,18 @@ import { defineDatabase } from 'hinojs/drizzle'
 import { Env } from './config.js'
 import { relations } from './schema.js'
 
-export const { Database, Repository } = defineDatabase(relations, () => {
+// The type is written out for the build: with `hinojs` 0.55.0 the declarations of this file cannot be made without
+// it (TS2883). See FOUND.md, "Smaller things of the second half".
+type Defined = ReturnType<typeof defineDatabase<typeof relations>>
+
+const defined: Defined = defineDatabase(relations, () => {
   const { DATABASE_URL, DATA_DIR } = inject(Env)
   if (DATABASE_URL) return drizzle(DATABASE_URL, { relations })
   mkdirSync(DATA_DIR, { recursive: true })
   return drizzlePglite(join(DATA_DIR, 'database'), { relations })
 })
+export const Database: Defined['Database'] = defined.Database
+export const Repository: Defined['Repository'] = defined.Repository
 
 /**
  * Brings PGlite's tables up to date at the start: there is nobody else to do it. A database server is
