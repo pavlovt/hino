@@ -15,7 +15,7 @@ of them was left alone is under 0.24.0 in "Open items from finished milestones".
 0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
 audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. M40 is Cloudflare. Open: M38 (performance), M41 (against other frameworks),
 M43 (the repository layer and the outbox on SQLite), M45 (`hinojs/graphql` past its core), M46
-(performance of error answers, uploads and events) and M47 (ready for 1.0).
+(performance of error answers, uploads and events), M47 (ready for 1.0) and M48 (other ORMs).
 Both packages are on npm since 2026-12-26, from 0.47.0 on. The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -42,6 +42,7 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
   each part a release of its own.
 - M46, on 2026-12-27: what the benchmark of M41 shows that can be made faster.
 - M47, on 2026-12-27: what has to be true before the interface is frozen as 1.0.
+- M48, on 2026-12-27: a guide for Prisma and Kysely, and the outbox for applications without Drizzle.
 
 The version follows the milestones:
 
@@ -3527,11 +3528,80 @@ of somebody else runs on Hino, "a community" stays in "What Hino does not have".
 Hono's list of third-party projects, and one public application that is more than an example.
 
 Left out: a guide for contributors and a second maintainer. Both matter for the years after 1.0 and
-neither changes what 1.0 freezes. M43, the open parts of M45 and M46 are not part of this: they add.
+neither changes what 1.0 freezes. M43, the open parts of M45, M46 and M48 are not part of this: they add.
 
 *Done when* `docs/stability.md` is on the site, CI fails on a change of the public types, every peer
 range has an upper bound, steps 5 to 7 have an answer for each item, and the only things open are the
 time of step 9 and the owner's decision.
+
+**M48. Other ORMs.** Added on 2026-12-27. Hino has one database layer, for Drizzle. Only `hinojs/drizzle`
+and `hinojs/outbox` import it: the core, the cache, the locks, the rate limits and the idempotency keys
+have store interfaces of their own, so an application on another ORM already works, with its client as a
+provider. Two things are missing for it: a guide that shows how, and the outbox, which it cannot use.
+Downloads of a week on npm (20 to 26 December 2026): `drizzle-orm` 57 million, `kysely` 34, `@prisma/client`
+25, `mongoose` 8.2, `typeorm` 6.5, `sequelize` 3.7, `@mikro-orm/core` 1.4.
+
+No second repository layer. `src/drizzle/index.ts` has over 1,500 lines, and a twin of it for Prisma would
+double what M47 freezes and what one person keeps working. Drizzle stays the one layer with `Repository`,
+`paginate` and the factory. The others get a guide, examples that CI runs, and the outbox.
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | a guide `docs/orms.md` for Prisma and Kysely, with an example of each | Sonnet, medium | Opus, medium |
+| 2 | a trial: the outbox without Drizzle in the application | Opus, high | Fable, high |
+| 3 | the outbox over an interface for the application's transaction, with adapters for Prisma and Kysely | Opus, high | Fable, high: a mistake loses or repeats messages |
+| 4 | TypeORM and Mongoose: a section each, in the guides that exist | Sonnet, medium | Opus, medium |
+| 5 | the index of the guides, the llms files, the site and the lines of `docs/comparison.md` | Sonnet, medium | Opus, medium |
+
+*Step 1.* The guide has the parts of `docs/database.md`, each for both ORMs: the client as a provider that
+closes at shutdown and answers the health check, a transaction that services share, the errors of the
+database through `mapError`, and tests on a real database. It says what is not there: `Repository`,
+`paginate`, the factory and `memoryDatabase`. Kysely first: it is the default of better-auth, which Hino
+supports already, so an application with `hinojs/better-auth` may have it installed. Prisma's errors have
+codes of its own (`P2002` for a unique violation), so its part has a mapper written out, not
+`databaseErrors()`. To find out while writing: whether `databaseErrors()` can be used without Drizzle, since
+Kysely passes the driver's errors on and their codes are PostgreSQL's. If it can, it gets an entry that does
+not import `drizzle-orm`, and that is a minor version. The examples are `examples/prisma` and
+`examples/kysely`, in the shape and the CI of M20. Prisma generates its client before the build; if that
+does not fit the job of the examples, it gets a job of its own.
+
+*Step 2, to find out.* The outbox has two sides. `publish()` writes one row in the transaction of the
+change. The relay claims, sends and marks rows on a connection of its own, in 523 lines of Drizzle with
+PostgreSQL's `for update skip locked`, arrays and timestamps. Three ways, tried in this order:
+
+1. Only the write goes over an interface, one `INSERT` as SQL with its values, and the relay stays on
+   Drizzle with a pool of its own. The application installs `drizzle-orm` for the relay alone.
+2. The relay is written in plain SQL over the same interface, and `hinojs/outbox` no longer imports Drizzle.
+3. Neither holds, and the outbox stays for Drizzle with the reason in the guide.
+
+Also to find out: how the outbox learns of the transaction. With `hinojs/drizzle` it enlists by itself
+(`src/drizzle/enlist.ts`). Prisma hands a client of the transaction to a callback, and Kysely does the
+same, so there the application has to pass it, as in `outbox.in(tx)`, or an adapter keeps it for the
+request. And what tells the outbox that the transaction committed, so that it sends at once and does not
+wait for the relay's next round. The trial is on a branch and only its findings are kept. It is done with
+step 1 of M43 or after it: both cut the same seam, and it is cut once.
+
+*Step 3.* The promise does not change: the message is written in the transaction of the change, sent after
+the commit and not at all after a rollback. An adapter that cannot keep it is not written. The interface is
+small, a function that runs one statement with its values in the caller's transaction, so that an
+application can write the adapter for an ORM that Hino does not name. The adapters are `prismaOutbox()` and
+`kyselyOutbox()`, or whatever names the trial settles, each an entry of its own with an optional peer. The
+tests of the outbox run once for each adapter, on PostgreSQL. PostgreSQL only, as now; SQLite is M43's.
+A minor version, and experimental as the outbox is (M47, step 1).
+
+*Step 4.* TypeORM needs TypeScript's legacy decorators and `emitDecoratorMetadata`, and Hino needs both
+off, so the two cannot be compiled together. `docs/coming-from-nest.md` already has the old app in a
+package of its own; the section says how the new routes read the same database through a second, small
+client while the entities move, and that TypeORM in the Hino package is not supported. Mongoose and the
+driver of MongoDB work as a provider: one section in `docs/orms.md` with the shutdown and the health check,
+and that the repository and the outbox are for SQL.
+
+Not planned: a repository layer for any ORM but Drizzle; adapters or guides for Sequelize and MikroORM,
+which are small here, and MikroORM brings a unit of work and a request context of its own; MySQL, for the
+reason under M43.
+
+*Done when* the guide and both examples are on the site and run in CI, the outbox works from Prisma and
+from Kysely or the guide says why not, and `docs/comparison.md` names the ORMs under "Database".
 
 ### Open items from finished milestones
 
@@ -3598,6 +3668,9 @@ tested on the version applications use.
 24. **M47** (ready for 1.0), last, since every milestone before it may still change an export. Its
     step 2 can come at any time, and is worth having early. Step 8 waits for Drizzle 1.0 and step 9 for
     time.
+25. **M48** (other ORMs). Steps 1 and 4 need nothing that is open and can come at any time. Steps 2 and
+    3 come with step 1 of M43 or after it, since both change how the outbox reaches the database. It
+    adds, so 1.0 does not wait for it.
 
 Decided on 2026-12-26: M18 and M40 are built before v1 after all, since a change that they need in the
 core is cheaper now. Step 5 of M39 (adapters for Azure and SQS) stays out until an application asks. No
@@ -3626,7 +3699,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
-| M37 to M47, without M18 | see their tables | | | a model for each step |
+| M37 to M48, without M18 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
