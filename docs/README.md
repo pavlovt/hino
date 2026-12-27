@@ -12,9 +12,16 @@ for a coding agent.
 
 - [Getting started](getting-started.md): install Hino and write the first app.
 - [Examples](examples.md): which example app to copy for what.
-- [Coming from Nest](coming-from-nest.md): what is the same, what differs and what is not there.
 - [Hino and other frameworks](comparison.md): a comparison with NestJS, Fastify, Express and Hono.
 - [Hino for agents](for-agents.md): the rules a coding agent needs to write correct Hino code.
+
+## Migrate to Hino
+
+- [Plan a migration](migrating.md): run the old app and the new one together, and move a route at a time.
+- [From NestJS](coming-from-nest.md): the same names, what differs, what is not there and how to move.
+- [From Express](coming-from-express.md): what replaces `req`, `res`, routers and middleware.
+- [From Fastify](coming-from-fastify.md): plugins, hooks and JSON Schema in Hino.
+- [From Hono](coming-from-hono.md): add controllers to the Hono app you have.
 
 ## Build an app
 

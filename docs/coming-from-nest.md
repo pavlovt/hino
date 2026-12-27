@@ -5,6 +5,9 @@ or Hono make another shape better. This page lists both. [Hino for agents](for-a
 has the same differences as mistakes: the code a Nest habit writes, the error it gets, and
 the code to write.
 
+[Plan a migration](migrating.md) is how to move an app that is in production, step by step.
+[Moving an app](#moving-an-app) below is what is special to Nest.
+
 ## The same
 
 | Nest | Hino |
@@ -153,3 +156,66 @@ decorators, gateway classes, Socket.IO, microservice transports and the CLI are 
 
 What `NestFactory.createApplicationContext()` and nest-commander do, `runTask()` and
 `runCommands()` of [`hinojs/tasks`](tasks.md) do.
+
+## Moving an app
+
+### Two apps need two builds
+
+Nest needs `experimentalDecorators` and `emitDecoratorMetadata`. Hino needs both of them off. One
+`tsconfig.json` cannot do both, so while the two apps run together they are two projects, each with its own
+settings and its own output:
+
+```text
+apps/old     Nest: experimentalDecorators and emitDecoratorMetadata on
+apps/api     Hino: standard decorators
+packages/*   what both use: schemas, types, the database client. No decorators in here
+```
+
+`apps/api` imports the **compiled** Nest app, not its source. If the compiler of one project reads the source of
+the other, it compiles it with the wrong decorators: the build has errors such as `TS1241`, or the app fails at
+the start.
+
+The Nest app does not listen by itself any more. It gives its request function to the server of
+[Plan a migration](migrating.md#both-apps-on-one-server):
+
+```ts no-check
+// apps/old/src/app.ts
+export async function startOldApp() {
+  const app = await NestFactory.create(AppModule)
+  await app.init() // not listen()
+  return { oldApp: app.getHttpAdapter().getInstance(), close: () => app.close() }
+}
+```
+
+That is for the Express adapter. With the Fastify adapter, use `getInstance().routing`. A Nest gateway listens
+on a server of its own making, so a gateway needs a port of its own until it has moved.
+
+### In which order
+
+1. **Shared code first.** Replace DTO classes of `class-validator` by zod schemas in a shared package. Nest 12
+   can use the same schemas, so this can be done, and tested, before any route moves.
+2. **A module at a time**, starting with one that few others import. Its providers become `@Injectable()` classes
+   with `inject()`, and the module class goes away.
+3. **Modules that import each other** move together. If a service of a moved module is still needed by Nest,
+   leave the service in the shared package without decorators, and make it with `useFactory` in both apps.
+4. **Global things last**: `APP_GUARD`, `APP_INTERCEPTOR`, `APP_FILTER` and `APP_PIPE`. Write down what each does
+   for a route before you move the first one, since a moved route no longer has it.
+
+### Keep in mind
+
+- **Schemas are stricter about types.** With `transform: true` and `enableImplicitConversion`, Nest turns `"5"`
+  into `5`. In zod only `z.coerce.number()` does.
+- **Unknown fields are dropped**, as with `whitelist: true`. For `forbidNonWhitelisted: true` use
+  `z.strictObject()`.
+- **`@Exclude()` has no counterpart, and does not need one.** The `response` schema says what goes out, so a new
+  column is hidden until someone adds it. In Nest it is the other way round.
+- **An interceptor that wraps every answer**, such as `{ data: ... }`, has no single place in Hino. Return that
+  shape from the handlers, with a small function, so that the types and the OpenAPI document have it too.
+- **Paths are exact.** The Express adapter accepts `/users/` and `/USERS`, and Hino does not.
+- **Text is `text/plain`** and not `text/html`.
+- **The error shape differs.** [`renderProblem`](migrating.md#keep-the-shape-of-your-errors) keeps `statusCode`,
+  `message` and `error`. In Nest, `message` of a failed validation is a list of texts; Hino has them in `errors`.
+- **Request-scoped providers do not spread silently**: see [Dependency injection](dependency-injection.md) for
+  what a singleton may inject.
+- **Jobs of `@nestjs/bullmq`** stay in Redis when the consumer moves. See
+  [Background work](migrating.md#background-work).
