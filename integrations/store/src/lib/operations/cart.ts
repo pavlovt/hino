@@ -1,6 +1,6 @@
 // The cart, and putting something in it.
-import type { Selection } from 'hinojs/client'
-import { type Args, type Call, gql } from '../gql.ts'
+import type { ArgumentsOf, Selection } from 'hinojs/client'
+import { type Call, gql } from '../gql.ts'
 import type { Cart, Mutation } from '../graphql-schema.ts'
 
 const cartTotals = { itemCount: true, subtotal: true, total: true } as const satisfies Selection<Cart>
@@ -35,7 +35,7 @@ export const cartDetails = (call: Call) =>
     { ...call, name: 'CartDetails' },
   )
 
-export const addToCart = (call: Call, args: Args<Mutation, 'addToCart'>) =>
+export const addToCart = (call: Call, args: ArgumentsOf<Mutation, 'addToCart'>) =>
   gql.mutation(
     {
       addToCart: { $: args, ...cartTotals, lines: { $on: { ProductLine: { id: true, quantity: true } } } },
@@ -44,7 +44,7 @@ export const addToCart = (call: Call, args: Args<Mutation, 'addToCart'>) =>
   )
 
 /** Every quantity of the form, or 0 for a line that is removed. */
-export const changeCart = (call: Call, args: Args<Mutation, 'changeCart'>) =>
+export const changeCart = (call: Call, args: ArgumentsOf<Mutation, 'changeCart'>) =>
   gql.mutation(
     {
       changeCart: {
@@ -61,7 +61,7 @@ export const changeCart = (call: Call, args: Args<Mutation, 'changeCart'>) =>
     { ...call, name: 'ChangeCart' },
   )
 
-export const applyVoucher = (call: Call, args: Args<Mutation, 'applyVoucher'>) =>
+export const applyVoucher = (call: Call, args: ArgumentsOf<Mutation, 'applyVoucher'>) =>
   gql.mutation(
     {
       applyVoucher: {

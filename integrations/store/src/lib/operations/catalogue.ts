@@ -1,6 +1,6 @@
 // The header, the home page, the catalogue and a product.
-import type { Selection } from 'hinojs/client'
-import { type Args, type Call, gql } from '../gql.ts'
+import type { ArgumentsOf, Selection } from 'hinojs/client'
+import { type Call, gql } from '../gql.ts'
 import type { Category, Product, ProductPage, Query, ReviewPage } from '../graphql-schema.ts'
 
 const productCard = {
@@ -84,7 +84,7 @@ export const home = (call: Call, { perCategory = 4 }: { perCategory?: number } =
 /** `/products`, and `/categories/[slug]` with a `category`. */
 export const catalogue = (
   call: Call,
-  { category, ...page }: Args<Query, 'products'> & { category?: string },
+  { category, ...page }: ArgumentsOf<Query, 'products'> & { category?: string },
 ) => {
   const inCategory = category !== undefined
   const list = { $: page, ...productCards, total: true } as const
@@ -119,7 +119,10 @@ export const productDetails = (call: Call, { slug, reviews = 5 }: { slug: string
   )
 
 /** `/products/[slug]`: more reviews, and the choice of the stars. */
-export const productReviews = (call: Call, { slug, ...page }: { slug: string } & Args<Product, 'reviews'>) =>
+export const productReviews = (
+  call: Call,
+  { slug, ...page }: { slug: string } & ArgumentsOf<Product, 'reviews'>,
+) =>
   gql.query(
     { product: { $: { slug }, reviews: { $: page, ...reviewList, total: true } } },
     { ...call, name: 'ProductReviews' },

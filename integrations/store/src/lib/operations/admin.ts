@@ -1,6 +1,6 @@
 // What an admin reads and changes.
-import type { Selection } from 'hinojs/client'
-import { type Args, type Call, gql } from '../gql.ts'
+import type { ArgumentsOf, Selection } from 'hinojs/client'
+import { type Call, gql } from '../gql.ts'
 import type { Admin, Category, Mutation, Product } from '../graphql-schema.ts'
 import { orderFields, orderStateFields } from './shared.ts'
 
@@ -26,7 +26,7 @@ const productForm = {
 } as const satisfies Selection<Product>
 
 /** `/admin/products` */
-export const adminProducts = (call: Call, args: Omit<Args<Admin, 'products'>, 'first'> = {}) =>
+export const adminProducts = (call: Call, args: Omit<ArgumentsOf<Admin, 'products'>, 'first'> = {}) =>
   gql.query(
     {
       admin: {
@@ -64,7 +64,7 @@ export const adminProduct = (call: Call, { id }: { id?: string } = {}) =>
 /** `/admin/orders`. Two of the three ask for a number only, with `first: 0`. */
 export const adminOrders = (
   call: Call,
-  { status = ['PAID'], first = 20, after }: Args<Admin, 'orders'> = {},
+  { status = ['PAID'], first = 20, after }: ArgumentsOf<Admin, 'orders'> = {},
 ) =>
   gql.query(
     {
@@ -82,13 +82,13 @@ export const adminOrders = (
   )
 
 /** `/admin/orders/[id]` */
-export const adminOrder = (call: Call, args: Args<Admin, 'order'>) =>
+export const adminOrder = (call: Call, args: ArgumentsOf<Admin, 'order'>) =>
   gql.query(
     { admin: { order: { $: args, ...orderFields, customer: { id: true, name: true, email: true } } } },
     { ...call, name: 'AdminOrder' },
   )
 
-export const createProduct = (call: Call, args: Args<Mutation, 'createProduct'>) =>
+export const createProduct = (call: Call, args: ArgumentsOf<Mutation, 'createProduct'>) =>
   gql.mutation({ createProduct: { $: args, id: true } }, { ...call, name: 'CreateProduct' })
 
 /**
@@ -101,7 +101,8 @@ export const saveProduct = (
     id,
     changes,
     variants,
-  }: Args<Mutation, 'updateProduct'> & Partial<Pick<Args<Mutation, 'saveVariants'>, 'variants'>>,
+  }: ArgumentsOf<Mutation, 'updateProduct'> &
+    Partial<Pick<ArgumentsOf<Mutation, 'saveVariants'>, 'variants'>>,
 ) =>
   gql.mutation(
     {
@@ -123,18 +124,18 @@ export const saveProduct = (
     { ...call, name: 'SaveProduct' },
   )
 
-export const removePhoto = (call: Call, args: Args<Mutation, 'removePhoto'>) =>
+export const removePhoto = (call: Call, args: ArgumentsOf<Mutation, 'removePhoto'>) =>
   gql.mutation(
     { removePhoto: { $: args, id: true, photos: { id: true, url: true, alt: true } } },
     { ...call, name: 'RemovePhoto' },
   )
 
 /** The answer is a list. */
-export const changeStock = (call: Call, args: Args<Mutation, 'changeStock'>) =>
+export const changeStock = (call: Call, args: ArgumentsOf<Mutation, 'changeStock'>) =>
   gql.mutation(
     { changeStock: { $: args, id: true, stock: true, product: { id: true, inStock: true } } },
     { ...call, name: 'ChangeStock' },
   )
 
-export const shipOrder = (call: Call, args: Args<Mutation, 'shipOrder'>) =>
+export const shipOrder = (call: Call, args: ArgumentsOf<Mutation, 'shipOrder'>) =>
   gql.mutation({ shipOrder: { $: args, ...orderStateFields } }, { ...call, name: 'ShipOrder' })

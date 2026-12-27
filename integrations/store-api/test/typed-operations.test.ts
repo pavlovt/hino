@@ -5,12 +5,19 @@ import { type Call, refused, refusedBy } from '../../store/src/lib/gql.ts'
 import * as typed from '../../store/src/lib/operations/index.ts'
 import { samples } from '../scripts/samples.js'
 import { seedAccounts } from '../src/seed.js'
+import {
+  callOf,
+  comparable,
+  isMutation,
+  objectAnswers,
+  operationsOf,
+  otherWays,
+  otherWaysOfAdmin,
+  type Values,
+} from './answers.js'
 import { type Client, operation, signedIn } from './client.js'
 import { names, type SeededStore, seededStore } from './senders.js'
 import { address } from './setup.js'
-
-type Values = Record<string, any>
-type Typed = (call: Call, variables: Values) => Promise<unknown>
 
 // Two stores with the same rows, for the mutations: the text goes to one and the object to the other.
 let store: SeededStore
@@ -20,63 +27,14 @@ beforeAll(async () => {
 })
 afterAll(() => Promise.all([store.app.close(), other.app.close()]))
 
-const functionOf = (name: string) =>
-  (typed as unknown as Record<string, Typed>)[name[0]!.toLowerCase() + name.slice(1)]!
-const isMutation = (name: string) => /^mutation /m.test(operation(name))
-
-/** Where the function has no flag of its own: it asks for the part when the value for it is there. */
-const forTyped: Record<string, (variables: Values) => Values> = {
-  Catalogue: ({ inCategory, category, ...rest }) => ({ ...rest, ...(inCategory && { category }) }),
-  AdminProduct: ({ edit, id }) => (edit ? { id } : {}),
-  SaveProduct: ({ withVariants, variants, ...rest }) => ({ ...rest, ...(withVariants && { variants }) }),
-}
-
-const callOf = (client: Client): Call => ({ fetch: (path, init) => client.request(String(path), init) })
-
-/** What the object answers, in the shape of an answer to the text. The checkout is asked with `partial`. */
-async function typedAnswer(client: Client, name: string, variables: Values) {
-  const answer = (await functionOf(name)(callOf(client), forTyped[name]?.(variables) ?? variables)) as Values
-  if (name === 'AdminProduct') {
-    // The one operation that asks for more than its text: see TYPES.md of `store`.
-    expect(answer.admin.__typename).toBe('Admin')
-    delete answer.admin.__typename
-  }
-  return name === 'Checkout' ? answer : { data: answer, errors: [] }
-}
+const typedAnswer = objectAnswers(typed)
 async function textAnswer(client: Client, name: string, variables: Values) {
   const { data, errors = [] } = await client.run(name, variables)
   return { data, errors: errors as unknown[] }
 }
 
-/** Two stores differ in their ids and times. An id becomes its number in the answer, so equal ones stay equal. */
-function comparable(answer: unknown): unknown {
-  const ids = new Map<string, string>()
-  const idOf = (value: string) => {
-    if (!ids.has(value)) ids.set(value, `id ${ids.size + 1}`)
-    return ids.get(value)!
-  }
-  const read = (value: unknown, key = ''): unknown => {
-    if (Array.isArray(value)) return value.map((each) => read(each))
-    if (typeof value === 'object' && value !== null) {
-      // In the order of the names, since the object may ask in another order than the text.
-      const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))
-      return Object.fromEntries(entries.map(([name, each]) => [name, read(each, name)]))
-    }
-    if (typeof value !== 'string') return value
-    if (key === 'id') return idOf(value)
-    if (/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(value)) return 'a time'
-    return value.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, idOf)
-  }
-  return read(answer)
-}
-
 test('each operation has a function, and each function is one', () => {
-  const functions = Object.entries(typed).flatMap(([name, value]) =>
-    typeof value === 'function' ? [name] : [],
-  )
-  expect(functions.map((name) => name[0]!.toUpperCase() + name.slice(1)).sort()).toEqual(
-    [...names, 'StockChanged'].sort(),
-  )
+  expect(operationsOf(typed).sort()).toEqual([...names, 'StockChanged'].sort())
 })
 
 test.each(names)('%s says the same in both', async (name) => {
@@ -105,32 +63,13 @@ describe('the other ways of an operation', () => {
     otherAdmin = await signedIn(other.app, seedAccounts.admin)
   })
 
-  test.each<[string, Values]>([
-    ['Home', { perCategory: 1 }],
-    ['Catalogue', { inCategory: false }],
-    ['Catalogue', { inCategory: false, first: 2, sort: 'RATING' }],
-    ['Catalogue', { inCategory: true, category: 'shirts', first: 2 }],
-    ['Catalogue', { inCategory: true, category: 'nothing' }],
-    ['Catalogue', { inCategory: false, filter: null, after: null }],
-    ['Suggestions', { text: 's' }],
-    ['ProductDetails', { slug: 'nothing' }],
-    ['ProductReviews', { slug: 'linen-shirt' }],
-    ['Layout', {}],
-    ['CartDetails', {}],
-    ['CheckoutDetails', {}],
-    ['Orders', {}],
-  ])('%s with %j', async (name, variables) => {
+  test.each(otherWays)('%s with %j', async (name, variables) => {
     const first = await textAnswer(store.guest, name, variables)
     expect(first.errors).toEqual([])
     expect(await typedAnswer(store.guest, name, variables)).toStrictEqual(first)
   })
 
-  test.each<[string, Values]>([
-    ['AdminProduct', { edit: false }],
-    ['AdminProducts', {}],
-    ['AdminOrders', {}],
-    ['AdminOrders', { status: [], first: 1 }],
-  ])('%s of the admin with %j', async (name, variables) => {
+  test.each(otherWaysOfAdmin)('%s of the admin with %j', async (name, variables) => {
     const first = await textAnswer(admin, name, variables)
     expect(first.errors).toEqual([])
     expect(await typedAnswer(admin, name, variables)).toStrictEqual(first)

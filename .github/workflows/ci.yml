@@ -299,6 +299,10 @@ jobs:
       - run: pnpm --filter store-api typecheck
       - run: pnpm --filter store-api test
       - run: pnpm --filter store-api build
+      # The types that gql.tada makes from the schema are checked in: they have to be the ones of today.
+      - run: pnpm --filter store generate:graphql && git diff --exit-code store/src/lib/graphql-env.d.ts
+      # The compiler does not see a mistake in GraphQL's own text. This does.
+      - run: pnpm --filter store check:graphql
       - run: pnpm --filter store typecheck
       - run: pnpm --filter store build
       # The check of the operations imports the limits and the cost from `src/graphql/` of this
@@ -308,6 +312,14 @@ jobs:
       - run: pnpm --filter store-api check:operations
       # The built store in a browser, with a new database that the seed fills.
       - run: pnpm --filter tracker-e2e exec playwright install --with-deps chromium
+      - run: pnpm test:e2e:store
+      # The same pages with the second set of operations: GraphQL text with gql.tada. The build replaces the first.
+      - run: pnpm --filter store typecheck
+        env:
+          STORE_OPERATIONS: tada
+      - run: pnpm --filter store build
+        env:
+          STORE_OPERATIONS: tada
       - run: pnpm test:e2e:store
 
   # The application of the benchmark against other frameworks, on each of them: the same answers. No

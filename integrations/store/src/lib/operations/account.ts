@@ -1,6 +1,6 @@
 // Who is signed in, the account, and a customer's review.
-import type { Selection } from 'hinojs/client'
-import { type Args, type Call, gql } from '../gql.ts'
+import type { ArgumentsOf, Selection } from 'hinojs/client'
+import { type Call, gql } from '../gql.ts'
 import type { Mutation, SignedIn } from '../graphql-schema.ts'
 import { addressFields } from './shared.ts'
 
@@ -9,10 +9,10 @@ const signedIn = {
   cart: { itemCount: true },
 } as const satisfies Selection<SignedIn>
 
-export const signUp = (call: Call, args: Args<Mutation, 'signUp'>) =>
+export const signUp = (call: Call, args: ArgumentsOf<Mutation, 'signUp'>) =>
   gql.mutation({ signUp: { $: args, ...signedIn } }, { ...call, name: 'SignUp' })
 
-export const signIn = (call: Call, args: Args<Mutation, 'signIn'>) =>
+export const signIn = (call: Call, args: ArgumentsOf<Mutation, 'signIn'>) =>
   gql.mutation({ signIn: { $: args, ...signedIn } }, { ...call, name: 'SignIn' })
 
 export const signOut = (call: Call) => gql.mutation({ signOut: true }, { ...call, name: 'SignOut' })
@@ -25,7 +25,7 @@ export const account = (call: Call) =>
   )
 
 /** From the new review back to its product, whose average has changed. */
-export const addReview = (call: Call, args: Args<Mutation, 'addReview'>) =>
+export const addReview = (call: Call, args: ArgumentsOf<Mutation, 'addReview'>) =>
   gql.mutation(
     {
       addReview: {

@@ -7,9 +7,6 @@ export const gql = createGraphqlClient(schema, { path: '/api/graphql' })
 /** What a `load` or a form action gives to an operation: `{ fetch }` of its event. */
 export type Call = Pick<GraphqlCallOptions, 'fetch' | 'headers' | 'signal'>
 
-/** The arguments of a field: `Args<Query, 'products'>`. */
-export type Args<T extends { $?: object }, K extends keyof NonNullable<T['$']>> = NonNullable<T['$']>[K]
-
 /** What a form shows of an error. */
 export interface Refusal {
   message: string

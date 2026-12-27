@@ -1,20 +1,38 @@
-// A script writes the file of types that the front end reads, and somebody can forget to run it.
-import { readFileSync } from 'node:fs'
+// A script writes the files of the schema that the front end reads, and somebody can forget to run it.
+import { readdirSync, readFileSync } from 'node:fs'
+import { basename } from 'node:path'
 import { expect, test } from 'vitest'
-import { file, text } from '../scripts/write-types.js'
+import { files, kept } from '../scripts/write-types.js'
 
-test('the file in `store` is the one that the schema gives', () => {
-  const kept = readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
-  expect(kept, 'Run `pnpm --filter store-api write:types`').toBe(text())
-})
+const store = new URL('../../store/', import.meta.url)
 
-// The rule of the plan: the types of the front end come from Hino alone.
-test('`store` has no generator or plugin for GraphQL', () => {
+test.each(files.map((file) => [basename(file.path), file] as const))(
+  '`%s` in `store` is the one that the schema gives',
+  (_, { path, text }) => {
+    expect(kept(path), 'Run `pnpm --filter store-api write:types`').toBe(text())
+  },
+)
+
+// The rule of the plan: the types of the queries as objects come from Hino alone. gql.tada is there for the
+// second set of the operations, and only while the store is built.
+test('the operations as objects need no generator or plugin for GraphQL', () => {
   const { dependencies, devDependencies } = JSON.parse(
-    readFileSync(new URL('../../store/package.json', import.meta.url), 'utf8'),
+    readFileSync(new URL('package.json', store), 'utf8'),
   )
-  const names = Object.keys({ ...dependencies, ...devDependencies })
-  expect(names).toContain('hinojs')
   // `graphql` itself is what `hinojs/graphql` runs on.
-  expect(names.filter((name) => /graphql.|codegen|gql|genql|houdini|apollo|urql/.test(name))).toEqual([])
+  const tools = (packages: object) =>
+    Object.keys(packages).filter((name) => /graphql.|codegen|gql|genql|houdini|apollo|urql/.test(name))
+  expect(Object.keys(dependencies)).toContain('hinojs')
+  expect(tools(dependencies)).toEqual([])
+  expect(tools(devDependencies)).toEqual(['gql.tada'])
+
+  const folder = new URL('src/lib/operations/', store)
+  const imported = readdirSync(folder).flatMap((name) =>
+    [...readFileSync(new URL(name, folder), 'utf8').matchAll(/ from '(.+)'/g)].map(([, from]) => from!),
+  )
+  expect([...new Set(imported.filter((from) => !from.startsWith('./')))].sort()).toEqual([
+    '../gql.ts',
+    '../graphql-schema.ts',
+    'hinojs/client',
+  ])
 })

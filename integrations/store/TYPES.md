@@ -13,12 +13,25 @@ The store has 31 operations as GraphQL text, in `store-api/operations/`. Each is
 - The type errors are the weak side. A wrong field is always found, but the message often does not name it, and
   one such message had 3,000 characters and more.
 
+## Two sets of the operations
+
+The pages import `#lib/operations/...`. `imports` in `package.json` has two folders for it: `operations/` (objects, the default),
+and `operations-tada/` (GraphQL text with gql.tada) under the condition `operations-tada`. `STORE_OPERATIONS=tada` makes `vite.config.ts`
+give that condition to Vite (`build` and `dev`) and, through `svelte-kit sync`, to the type check. [TADA.md](TADA.md#the-whole-store-on-gqltada)
+says what the second set showed.
+
+```powershell
+$env:STORE_OPERATIONS = 'tada'   # unset, or 'objects', for the queries as objects
+pnpm --filter store typecheck
+pnpm --filter store build        # into the same folder `build`
+```
+
 ## The parts
 
 | File | What it is |
 | --- | --- |
-| `store-api/scripts/write-types.ts` | writes `src/lib/graphql-schema.ts`: `pnpm --filter store-api write:types` |
-| `store-api/test/graphql-schema.test.ts` | fails when that file is old, or when `store` depends on a GraphQL generator |
+| `store-api/scripts/write-types.ts` | writes `src/lib/graphql-schema.ts` and `src/lib/schema.graphql`: `pnpm --filter store-api write:types` |
+| `store-api/test/graphql-schema.test.ts` | fails when one of the two is old, or when `operations/` needs a GraphQL generator |
 | `src/lib/gql.ts` | the one client, and what an error of the endpoint means |
 | `src/lib/server/refusals.ts` | gives such an error to SvelteKit, in a `load` and in a form action |
 | `src/lib/operations/` | the 31 functions |
@@ -132,8 +145,8 @@ The only difference that a test has to allow is the `__typename` of `AdminProduc
 
 ## What was awkward
 
-**1. No type for the arguments of a field.** A function that passes them on needs one, and `hinojs/client` has none. The
-generated file has them only inside `$`, so `gql.ts` has this helper:
+**1. No type for the arguments of a field** in 0.56.0. A function that passes them on needs one. Since 0.57.0 it is `ArgumentsOf`
+of `hinojs/client`, and the store uses that. Before, `gql.ts` had this helper:
 
 ```ts
 type Args<T extends { $?: object }, K extends keyof NonNullable<T['$']>> = NonNullable<T['$']>[K]
@@ -242,7 +255,8 @@ Not looked at: completion and hover in an editor.
 
 ## The rule of the plan
 
-- **No generator.** `graphql-schema.test.ts` reads the dependencies of `store`.
+- **No generator** for the queries as objects. `graphql-schema.test.ts` reads the imports of `operations/`, and the dependencies
+  of `store`, where gql.tada is the only such tool. It is there for the second set.
 - **A field that the schema does not have fails the type check.** `prize: true` in `src/routes/+page.server.ts`: exit
   code 1, `+page.server.ts:17:9`, the message above with `'products.items.prize'`. The `@ts-expect-error` cases of
   `test/operations.types.ts` keep watching this in CI: when such a mistake is accepted, the check fails.
@@ -282,8 +296,8 @@ often "`true` is not `never`" or a page of types. Somebody who does not know the
 messages such as `Cannot query field "prize" on type "Product"`. Two mistakes are also not found by the compiler: an object
 of which nothing is asked, and a selection that replaces another in a spread (that one shows when the page reads the field).
 
-gql.tada, the second choice, would keep the text, the joining of fragments, `@include` and pasting from GraphiQL. It was **not tried
-here**. By Hino's guide, TypeScript 7 does not load its plugin, and its editor support did not run on Windows. It
+gql.tada, the second choice, would keep the text, the joining of fragments, `@include` and pasting from GraphiQL. It was not tried
+when this was written. Now it runs the whole store too, as the second set: see [TADA.md](TADA.md#the-whole-store-on-gqltada). By Hino's guide, TypeScript 7 does not load its plugin, and its editor support did not run on Windows. It
 would add a second check beside `braceml check`. For a team that lives in GraphiQL, or shares its queries with other clients,
 text is still the better choice.
 

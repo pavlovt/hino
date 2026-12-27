@@ -1,5 +1,7 @@
 # M49: the same operations with gql.tada
 
+This is the trial as it was. [The whole store on gql.tada](#the-whole-store-on-gqltada), at the end, came after it.
+
 Tried on 2026-12-27 on Windows with `gql.tada` 1.11.7, `@0no-co/graphqlsp` 1.20.0, `@gql.tada/content-mapper` 0.2.0,
 TypeScript 7.1.2 and Node 26. The trial is in `trials/gql-tada/`. It is the counterpart of `TYPES.md`.
 
@@ -358,3 +360,80 @@ editor on Windows. If the messages of Hino's client get better, its weak side is
 
 Not known: how either feels in a real editor, whether the mapper runs in Vite and beside `braceml check`, how both behave with hundreds of
 operations, and when GraphQLSP will run on Windows.
+
+## The whole store on gql.tada
+
+Done on 2026-12-27, after the trial, with `hinojs` 0.57.0 from npm and `gql.send` / `gql.listen`, on Windows with the same versions. The second
+set of operations is `src/lib/operations-tada/`. "Two sets of the operations" in `TYPES.md` says how to switch.
+
+- **30 of the 31 texts went in unchanged** from `store-api/operations/`, with the fragments apart. The other is `CheckoutDetails`.
+- **All 31 give the same answer** as the objects (`store-api/test/tada-operations.test.ts`), and the 6 browser tests pass with each set.
+- **No page was changed for the types.** Only `shop/types.ts` imports through `#lib/operations/` now, and no longer by a relative path.
+- `graphql-env.d.ts` (29 kB) is checked in, as `graphql-schema.ts` is: the type checks of `store` and `store-api` then need no step before
+  them. CI makes it again and fails when it differs.
+
+### Differences in the types
+
+29 of the 31 answer types are equal (`test/operations-tada.types.ts`). The rest, and what the arguments accept:
+
+| Where | Objects | gql.tada | Done |
+| --- | --- | --- | --- |
+| `addToCart`, a line of which nothing is asked | `{}` | `{ __typename?: 'VoucherLine' }`, though the answer has none | nothing, no page reads it |
+| `adminProduct` | `__typename` in `admin` | not there | nothing, no page reads it |
+| `checkoutDetails` | `lines` joined by hand | `A[] & B[]` with the reference's text, and `map` knows only `A`: `problem` was an error in the page | `lines` is asked for in one place |
+| null for a value with a default (`filter.inStock`, `quantity`, `first`) | an error | accepted, and the server refuses it | a test says so |
+| `adminOrders` with `status: null` | accepted, and works | an error, by `$status: [OrderStatus!]!` | nothing |
+
+The trial's union in `Catalogue` is gone, since the text no longer has a condition on a fragment.
+
+### Mistakes that were made on purpose
+
+Each in `operations-tada/`, then `braceml check` with `STORE_OPERATIONS=tada` and `gql-tada check`:
+
+| Mistake | `braceml check` | `gql-tada check` |
+| --- | --- | --- |
+| a variable that the operation does not declare, `query Suggestions` without `($text: String!)` | **nothing** | found |
+| a field that the schema lacks | only the comparisons in `test/` | found, with its name |
+| a syntax error | 6 errors, none says what it is | found |
+| a fragment that is not in the list | 5 errors in the page | found |
+| a variable of the wrong type (`Int!` for `ID!`) | an error in the page that passes it | found |
+| `lines` in two places | an error in the page | nothing, it is valid |
+| a field that a page reads and the text does not ask for | found | nothing, not its task |
+| a flag that is forgotten, a variable's wrong name | found | nothing, not its task |
+| `send` of a subscription, `listen` of a query | errors where the answer is used, none at the call | nothing |
+| null for a value with a default | **nothing** | nothing |
+| the options given as the variables, below | **nothing** | not tried |
+
+### Hino 0.57.0 and its guide
+
+1. **`gql.send(SignOut, call)` compiles, and is wrong.** For a document without variables the options are taken for the variables. The `fetch` in
+   them is not used, so in a `load` the call failed with `Failed to parse URL from /api/graphql`. Right is `gql.send(SignOut, {}, call)` (or
+   `undefined`). The guide says that the variables can be left out, and not what to write when there are options.
+2. The guide has no word on a function that passes variables on. It is `VariablesOf<typeof AddToCart>` of gql.tada. For objects the guide has
+   `ArgumentsOf`.
+3. The guide does not name the two flaws of the types: a list that is asked for in two places, and null for a value with a default.
+4. In SvelteKit the plugin's settings go into the project's own `tsconfig.json`. It extends a file that `svelte-kit sync` writes, so the scripts
+   here run that first. `gql-tada check` also says that it skips `.svelte` files. Neither is in the guide.
+5. The rest of the setup worked as the guide has it. `gql.tada` can be a dev dependency when the server is bundled, as here.
+
+Variables that the operation does not have are ignored by the server with text. With objects the client refuses them.
+
+### Numbers
+
+| | Objects | gql.tada |
+| --- | --- | --- |
+| Client bundle of the store, all `.js` | 175,240 B | 175,240 B |
+| Server bundle, all `.js` | 610,385 B | 627,416 B |
+| The 31 functions with Hino's client, bundled alone, minified / gzip | 25.5 / 7.7 kB | 40.5 / 11.2 kB |
+| Lines of the set, without empty ones | 498 | 881 |
+| `tsc`, the 31 functions: check time, middle of three | 0.02 s | 0.17 s |
+| the same: types / instantiations | 17,149 / 118,151 | 60,523 / 612,486 |
+| `braceml check`, three runs | 6.6, 7.6, 8.8 s | 5.5, 7.0, 7.2 s |
+
+The client bundles are equal because the pages ask on the server only. The third row is what a page that asks in the browser would load. `gql-tada check`
+takes 1.6 s more. The whole type check reads the types of both sets in each run, so its times say little about either.
+
+### The switch
+
+SvelteKit 3.7 calls `typescript.config` deprecated. It is set only for the second set, whose runs print that notice. `tsconfig.json`
+cannot read a variable, and `braceml check` has no option for another file, so nothing else was found that keeps the default as it is.

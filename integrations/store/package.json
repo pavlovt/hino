@@ -4,17 +4,23 @@
   "version": "0.0.0",
   "type": "module",
   "imports": {
+    "#lib/operations/*": {
+      "operations-tada": "./src/lib/operations-tada/*",
+      "default": "./src/lib/operations/*"
+    },
     "#lib/*": "./src/lib/*"
   },
   "scripts": {
     "dev": "pnpm --filter store-api build && node --env-file=.env.example --env-file-if-exists=.env node_modules/vite/bin/vite.js dev --port 3000",
     "build": "pnpm --filter store-api build && vite build",
     "start": "node --env-file=.env.example --env-file-if-exists=.env build",
-    "typecheck": "pnpm --filter store-api build && braceml check"
+    "typecheck": "pnpm --filter store-api build && braceml check",
+    "generate:graphql": "svelte-kit sync && gql-tada generate-output",
+    "check:graphql": "svelte-kit sync && gql-tada check"
   },
   "dependencies": {
     "graphql": "^16.15.0",
-    "hinojs": "^0.56.0",
+    "hinojs": "^0.57.0",
     "hono": "^5.0.6",
     "store-api": "workspace:*"
   },
@@ -26,6 +32,7 @@
     "@sveltejs/ts-content-mapper": "^0.2.2",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "^26.6.12",
+    "gql.tada": "1.11.7",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
     "typescript": "^7.1.2",

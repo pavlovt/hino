@@ -1,6 +1,6 @@
 // The checkout and its payment.
-import type { Selection } from 'hinojs/client'
-import { type Args, type Call, gql } from '../gql.ts'
+import type { ArgumentsOf, Selection } from 'hinojs/client'
+import { type Call, gql } from '../gql.ts'
 import type { Cart, CartLine, Mutation } from '../graphql-schema.ts'
 import { addressFields } from './shared.ts'
 
@@ -47,7 +47,7 @@ export const checkoutDetails = (call: Call) =>
  * Orders the cart. It does not throw for a field that failed: `payment` can fail while `order` is there, and
  * then the order is placed. Without an `order`, `errors` says why.
  */
-export const checkout = (call: Call, args: Args<Mutation, 'checkout'>) =>
+export const checkout = (call: Call, args: ArgumentsOf<Mutation, 'checkout'>) =>
   gql.mutation(
     {
       checkout: {
@@ -60,7 +60,7 @@ export const checkout = (call: Call, args: Args<Mutation, 'checkout'>) =>
   )
 
 /** `/account/orders/[id]`: pays an order again. */
-export const payOrder = (call: Call, args: Args<Mutation, 'payOrder'>) =>
+export const payOrder = (call: Call, args: ArgumentsOf<Mutation, 'payOrder'>) =>
   gql.mutation(
     { payOrder: { $: args, id: true, status: true, payment: { id: true, status: true } } },
     { ...call, name: 'PayOrder' },

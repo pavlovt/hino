@@ -1,5 +1,5 @@
 // The parts of an answer that components take. They come from the operations, so none is written by hand.
-import type { catalogue, home, suggestions } from '../operations/index.ts'
+import type { catalogue, home, suggestions } from '#lib/operations/index.ts'
 
 /** What the search box offers: products and categories. */
 export type Suggested = NonNullable<Awaited<ReturnType<typeof suggestions>>['suggestions']>

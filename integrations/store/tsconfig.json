@@ -1,7 +1,18 @@
 {
   "extends": "$app/tsconfig",
   "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
-  "compilerOptions": { "strict": true, "skipLibCheck": true },
+  "compilerOptions": {
+    "strict": true,
+    "skipLibCheck": true,
+    // TypeScript 7 does not load it. The commands of gql.tada read their settings here.
+    "plugins": [
+      {
+        "name": "gql.tada/ts-plugin",
+        "schema": "./src/lib/schema.graphql",
+        "tadaOutputLocation": "./src/lib/graphql-env.d.ts"
+      }
+    ]
+  },
   "include": ["src", "test", "*"],
   "exclude": ["src/service-worker"]
 }
