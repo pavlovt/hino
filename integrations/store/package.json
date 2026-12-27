@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "graphql": "^16.15.0",
-    "hinojs": "^0.55.0",
+    "hinojs": "^0.56.0",
     "hono": "^5.0.6",
     "store-api": "workspace:*"
   },

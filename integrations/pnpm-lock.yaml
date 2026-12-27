@@ -320,8 +320,8 @@ importers:
         specifier: ^16.15.0
         version: 16.15.0
       hinojs:
-        specifier: ^0.55.0
-        version: 0.55.0(e6667d4e985f4491d10cf21d078a106b)
+        specifier: ^0.56.0
+        version: 0.56.0(e6667d4e985f4491d10cf21d078a106b)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -387,8 +387,8 @@ importers:
         specifier: ^16.15.0
         version: 16.15.0
       hinojs:
-        specifier: ^0.55.0
-        version: 0.55.0(e6667d4e985f4491d10cf21d078a106b)
+        specifier: ^0.56.0
+        version: 0.56.0(e6667d4e985f4491d10cf21d078a106b)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -3100,8 +3100,8 @@ packages:
       zod:
         optional: true
 
-  hinojs@0.55.0:
-    resolution: {integrity: sha512-ASgxkTCJzIFOPqpHbsQeWz08Db1RhWJqB9GerHPoX1NNp9tRVqWj4iaO2KWAgZdy5soBWZczE8UAAMDiVRptpQ==}
+  hinojs@0.56.0:
+    resolution: {integrity: sha512-Hk1DrixfZUQcE2RfB/HQlOZS3ImUZlqRnkSPatAB2o7VrCig6Y1k7SkAFNuBbNutW3kZF7dH5P/o3QNXSi7G8A==}
     engines: {node: '>=22.12'}
     peerDependencies:
       '@braceml/html': '>=0.8.0'
@@ -6966,7 +6966,7 @@ snapshots:
       graphql: 16.15.0
       zod: 4.6.7
 
-  hinojs@0.55.0(e6667d4e985f4491d10cf21d078a106b):
+  hinojs@0.56.0(e6667d4e985f4491d10cf21d078a106b):
     dependencies:
       '@standard-schema/spec': 1.1.0
       hono: 5.0.6
