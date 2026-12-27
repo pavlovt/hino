@@ -190,6 +190,15 @@ export function mistakes(fetch: typeof globalThis.fetch) {
 
 // What the page gets is the answer, with nothing written by hand between them.
 same<
-  PageServerData['products'][number],
-  { id: string; name: string; variants: { id: string; stock: number }[] }
+  NonNullable<PageServerData['newest']>['items'][number],
+  {
+    id: string
+    slug: string
+    name: string
+    badge: string | null
+    priceFrom: number
+    inStock: boolean
+    rating: number | null
+    photo: { url: string; alt: string } | null
+  }
 >(true)

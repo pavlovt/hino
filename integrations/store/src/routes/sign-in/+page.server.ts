@@ -1,12 +1,11 @@
-// A first proof that the cookie of the session arrives. The real page replaces it.
-
 import { fail, redirect } from '@sveltejs/kit'
+import { safeNext } from '#lib/account/urls.ts'
 import { refused } from '#lib/gql.ts'
 import { signIn } from '#lib/operations/index.ts'
 import type { Actions } from './$types'
 
 export const actions: Actions = {
-  default: async ({ fetch, request }) => {
+  default: async ({ fetch, request, url }) => {
     const form = await request.formData()
     const email = String(form.get('email') ?? '')
     try {
@@ -15,6 +14,6 @@ export const actions: Actions = {
       const { status, refusal } = refused(thrown)
       return fail(status, { ...refusal, email })
     }
-    redirect(303, '/')
+    redirect(303, safeNext(url.searchParams.get('next')))
   },
 }
