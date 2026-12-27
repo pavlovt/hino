@@ -15,7 +15,8 @@ of them was left alone is under 0.24.0 in "Open items from finished milestones".
 0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
 audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. M40 is Cloudflare. Open: M38 (performance), M41 (against other frameworks),
 M43 (the repository layer and the outbox on SQLite), M45 (`hinojs/graphql` past its core), M46
-(performance of error answers, uploads and events), M47 (ready for 1.0) and M48 (other ORMs).
+(performance of error answers, uploads and events), M47 (ready for 1.0), M48 (other ORMs) and M49 (a
+store with SvelteKit, BraceML and GraphQL), which comes before M47 and M48.
 Both packages are on npm since 2026-12-26, from 0.47.0 on. The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -43,6 +44,8 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
 - M46, on 2026-12-27: what the benchmark of M41 shows that can be made faster.
 - M47, on 2026-12-27: what has to be true before the interface is frozen as 1.0.
 - M48, on 2026-12-27: a guide for Prisma and Kysely, and the outbox for applications without Drizzle.
+- M49, on 2026-12-27: a store with SvelteKit and BraceML that takes its data through GraphQL, with the
+  types of its queries from Hino. It takes parts 7 and 8 of M45.
 
 The version follows the milestones:
 
@@ -3165,6 +3168,10 @@ If the trial shows that an application writes nearly as much as with a schema of
 dropped and the reason is written here. That is the likely end, and the part is in the plan so that
 it is tried once and not asked again.
 
+*Parts 7 and 8 are built in M49*, as decided on 2026-12-27: part 7 before part 4, and part 8 as a store
+with SvelteKit and BraceML, not as `examples/library`. What follows is their design and holds there,
+except the order and the front end of part 8.
+
 *Part 7, types for the front end.* The tools that give a front end the types of its queries (GraphQL
 Code Generator, `gql.tada`) are a burden to set up: a configuration, plugins and a watcher, or a
 parser of query text inside the type checker with a plugin for the editor. Hino bundles neither and
@@ -3603,6 +3610,128 @@ reason under M43.
 *Done when* the guide and both examples are on the site and run in CI, the outbox works from Prisma and
 from Kysely or the guide says why not, and `docs/comparison.md` names the ORMs under "Database".
 
+**M49. A store with SvelteKit, BraceML and GraphQL.** Added on 2026-12-27 by the owner, and built before
+M47 and M48. A store of middle size: the pages are SvelteKit with BraceML templates, and every piece of
+data that they show or change goes through `hinojs/graphql`. The types of every query and mutation of
+the front end come from Hino. It has two purposes. It is the first application that uses
+`hinojs/graphql` (M44 and parts 1 to 3 of M45), so what is awkward in it is found here and changed. And it
+is the project that part 8 of M45 planned, with part 7 of M45 built for it.
+
+What it changes in M45:
+
+- Part 7 (types for the front end) is built here, before part 4, and not after it as M45 says. The
+  risk: part 4 puts guards on single fields, which makes an answer with `data` and `errors` together
+  common, and may change what a refused field is in the type. So the types stay experimental (M47,
+  step 1) until part 4 is released.
+- Part 8 is this store, not `examples/library`, and its front end is SvelteKit, not plain pages built
+  with Vite. Parts 4 and 5 each add their piece to the store when they are built: guards on a field for
+  the prices of a supplier, and a subscription for the stock of a product.
+
+Where it lives: in the workspace of `integrations/`, beside the tracker, since SvelteKit is too large for
+the repository's own workspace and `examples/` goes into the package on npm. Two packages, `store-api`
+and `store`, whose names are open. `examples/shop` stays what it is, the JSON API; what is the same in
+both (money, stock, a payment that is faked) is copied from it and not shared.
+
+Where it starts: `brace-store` is the owner's store with SvelteKit and BraceML, in
+`<template lang="braceml">` blocks through `@braceml/svelte`, with a back end on NestJS and Prisma. Its
+pages are the start of the front end. It is small, and it is on SvelteKit 2; this one is on the
+versions of `integrations/` (SvelteKit 3, Svelte 5, Vite 8) and is larger:
+
+| Piece | Uses |
+| --- | --- |
+| a catalogue with categories, search, filters and pages by cursor | lists with a largest `first`, and the cost of a query (part 3) |
+| a product's page with its photos, its variants, its stock and its reviews with their authors | `Loader` (part 2): the number of queries to the database in a test |
+| a cart that lasts without a sign-in and is joined to the account at sign-in | mutations, and who the caller is without a session |
+| a checkout with an address, a faked payment and an order | a mutation that fails for one field of two, and the errors of M44 on a form |
+| an account: sign-in with a cookie, the orders and their state | the guards of the endpoint, and an answer that depends on the caller |
+| an admin: products, stock and orders, for one role | what is refused, and where: in a resolver until part 4 is there |
+| a photo of a product, uploaded by the admin | a route with `hinojs/upload` beside the endpoint: an upload does not go through GraphQL |
+| GraphiQL in development, signed in as the user of the page | part 1 |
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | a trial: BraceML in SvelteKit 3, and one query from a `load` to Hino inside SvelteKit's server | Sonnet, medium | Opus, medium |
+| 2 | the schema of the store and the text of all its queries, before any type | Opus, medium | Fable, high |
+| 3 | the design of the types, judged on the queries of step 2 | Fable, high | the owner |
+| 4 | the types: the file from the schema, and typed queries in `hinojs/client` | Opus, high | Fable, high |
+| 5 | the back end of the store | Opus, medium | Fable, high |
+| 6 | the pages | Sonnet, high | Opus, medium |
+| 7 | tests, and a job in CI | Sonnet, medium | Opus, medium |
+| 8 | what the store found in `hinojs/graphql`: fixed, or written down | Opus, high | Fable, high |
+| 9 | the guides, the index of the examples and the site | Sonnet, medium | Opus, medium |
+
+*Step 1, to find out.* Whether `@braceml/svelte` works with SvelteKit 3 and Vite 8, which `brace-store`
+has not tried, and with `svelte-check`, so that a type error inside a template is still reported with
+its line. How the pages reach Hino is known for routes: `docs/sveltekit.md` puts Hino inside SvelteKit's
+server under `/api`, a `load` calls it through SvelteKit's own `fetch`, which stays in the process, and
+the browser uses the same typed client over HTTP. To find out is whether all of that holds for the
+endpoint of GraphQL: a `POST` for a query that only reads, the cookie, and the answer of the server
+that the browser does not ask for a second time. If BraceML does not
+work on these versions, that is fixed in BraceML first, and this milestone waits for it.
+
+*Step 2.* The schema is written as an application would write it, with no thought for the types: an
+interface or a union where the store has one (a line of the cart that is a product or a voucher),
+scalars of its own (`Money`, `DateTime`), arguments, input objects and lists by cursor. Then every query
+and mutation that the pages need, as GraphQL text, some twenty to thirty. These are the cases of step 3:
+a design that cannot say one of them is not finished.
+
+*Step 3.* Part 7 of M45 has the two halves and the list to settle, and it holds here. In short: the
+server writes one file of types from the schema, and a query is an object whose answer plain TypeScript
+infers, so the front end installs no generator and runs no watcher. What the store adds to that list:
+
+- the types reach a `load` and from there the page: `PageData` of SvelteKit has the type of the answer
+  with nothing written by hand between them;
+- inside a BraceML template the fields of the answer are typed as in Svelte's own markup, which step 1
+  shows or does not;
+- the file of types is written by `store-api` and read by `store` in one workspace, the first way of
+  part 7. A test fails when the file that is checked in is not the one the schema gives;
+- how long `svelte-check` takes on the store with the types, against without them.
+
+The rule that says the wish is met: in `store` no type of an answer or of an argument of the API is
+written by hand, and none comes from a tool other than Hino. A check in CI looks for it: the package
+has no generator among its dependencies, and a query with a field that the schema does not have fails
+`svelte-check`. If the design finds that queries as objects cost more than they save, the second choice
+of part 7 holds: Hino writes the file that `gql.tada` reads, and the queries stay text. The owner
+decides between them on the findings, before step 4.
+
+*Step 4.* As part 7 says. A minor version, with a section in `docs/graphql.md` and in `docs/client.md`,
+and experimental for the reason above. The types that are inferred are tested as types, on the queries
+of step 2.
+
+*Step 5.* Resolvers are services, the database is `hinojs/drizzle` on PostgreSQL in the process, the
+payment is faked as in `examples/shop`, and the mail is printed. Sign-in is as the tracker of
+`integrations/` has it, unless step 1 finds a reason against it. It starts with one command and needs no
+server beside it. The limits of M44 and the cost of part 3 are set to what the pages need and no more,
+and a test has a query that is refused. Introspection and GraphiQL are for development only.
+
+*Step 6.* Every page is BraceML, and every piece of data is a query of step 2: no route of the API is
+called for data, except the upload. The pages are rendered on the server and work there without
+JavaScript where a store should: the catalogue, a product, the cart and the checkout as forms. The
+styles are the store's own and small; it is an example of the data, not of a design.
+
+*Step 7.* The back end has tests of its own, as `examples/shop` has. The pages are tested in a browser
+by the `e2e` package of `integrations/`: find a product, put it in the cart, sign in, pay, see the
+order, and as the admin change the stock. `svelte-check` runs in CI, with the test of the types of
+step 3. A job of its own, so that the examples of the package stay fast.
+
+*Step 8.* While steps 5 and 6 are built, a list is kept in this file: what `hinojs/graphql` made hard,
+what its guide did not say, and what an error looked like on a page. Each item is then fixed, as a patch
+or a minor version of its own, or goes to the part of M45 that it belongs to, with the reason. Expected,
+and not known: access in resolvers without part 4, a list by cursor together with the cost, and scalars
+of the application's own.
+
+*Step 9.* `docs/graphql.md` and `docs/sveltekit.md` each get a section that points to the store,
+`docs/views.md` says that BraceML also writes the pages of a SvelteKit front end and where to see it,
+and `docs/examples.md` and `docs/comparison.md` get their lines. The page of `brace-store` on the site
+is not changed: that store stays the comparison of BraceML with HTML.
+
+Not planned: a real payment provider, a design system, translations, and the store as a starter of
+`create-hinojs`. Subscriptions and guards on a field wait for parts 5 and 4 of M45.
+
+*Done when* the store starts with one command and passes its tests in CI; every page takes its data
+through GraphQL with types that Hino gives, and the check of step 3 passes; the types are released and
+in the guides; and every item of the list of step 8 is fixed or has its place in M45.
+
 ### Open items from finished milestones
 
 - M41: an upload read into memory is about 2.4 times slower than on Fastify in the benchmark,
@@ -3665,10 +3794,13 @@ tested on the version applications use.
     sockets on Cloudflare waits for step 4 of M40.
 23. **M46** (performance of error answers, uploads and events), after the open items, which change
     the same files; step 1 first.
-24. **M47** (ready for 1.0), last, since every milestone before it may still change an export. Its
+24. **M49** (a store with SvelteKit, BraceML and GraphQL), before M47 and M48, as the owner decided on
+    2026-12-27. It needs M44 and parts 1 to 3 of M45, which are done, and it builds part 7 of M45
+    before part 4.
+25. **M47** (ready for 1.0), last, since every milestone before it may still change an export. Its
     step 2 can come at any time, and is worth having early. Step 8 waits for Drizzle 1.0 and step 9 for
     time.
-25. **M48** (other ORMs). Steps 1 and 4 need nothing that is open and can come at any time. Steps 2 and
+26. **M48** (other ORMs). Steps 1 and 4 need nothing that is open and can come at any time. Steps 2 and
     3 come with step 1 of M43 or after it, since both change how the outbox reaches the database. It
     adds, so 1.0 does not wait for it.
 
@@ -3699,7 +3831,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
-| M37 to M48, without M18 | see their tables | | | a model for each step |
+| M37 to M49, without M18 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
