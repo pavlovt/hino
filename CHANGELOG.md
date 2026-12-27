@@ -2,6 +2,10 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.53.1
+
+The same code as 0.53.0. Of that version only `create-hinojs` reached npm, so a new project could not install `hinojs`.
+
 ## 0.53.0
 
 Added:
