@@ -1,0 +1,12 @@
+{
+  "name": "hino-integrations",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter tracker-api test",
+    "test:e2e": "pnpm --filter tracker-e2e test:e2e"
+  },
+  "packageManager": "pnpm@12.30.1"
+}

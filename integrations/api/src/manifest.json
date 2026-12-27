@@ -1,0 +1,86 @@
+{
+  "account": {
+    "me": {
+      "method": "GET",
+      "path": "/api/me"
+    }
+  },
+  "projects": {
+    "list": {
+      "method": "GET",
+      "path": "/api/projects"
+    },
+    "create": {
+      "method": "POST",
+      "path": "/api/projects"
+    },
+    "get": {
+      "method": "GET",
+      "path": "/api/projects/:id"
+    },
+    "update": {
+      "method": "PATCH",
+      "path": "/api/projects/:id"
+    },
+    "remove": {
+      "method": "DELETE",
+      "path": "/api/projects/:id"
+    },
+    "invite": {
+      "method": "POST",
+      "path": "/api/projects/:id/members"
+    },
+    "dismiss": {
+      "method": "DELETE",
+      "path": "/api/projects/:id/members/:userId"
+    }
+  },
+  "projectTasks": {
+    "list": {
+      "method": "GET",
+      "path": "/api/projects/:projectId/tasks"
+    },
+    "create": {
+      "method": "POST",
+      "path": "/api/projects/:projectId/tasks"
+    }
+  },
+  "tasks": {
+    "get": {
+      "method": "GET",
+      "path": "/api/tasks/:id"
+    },
+    "update": {
+      "method": "PATCH",
+      "path": "/api/tasks/:id"
+    },
+    "remove": {
+      "method": "DELETE",
+      "path": "/api/tasks/:id"
+    },
+    "comment": {
+      "method": "POST",
+      "path": "/api/tasks/:id/comments"
+    }
+  },
+  "attachments": {
+    "add": {
+      "method": "POST",
+      "path": "/api/tasks/:taskId/attachments"
+    },
+    "get": {
+      "method": "GET",
+      "path": "/api/attachments/:id"
+    },
+    "remove": {
+      "method": "DELETE",
+      "path": "/api/attachments/:id"
+    }
+  },
+  "live": {
+    "follow": {
+      "method": "GET",
+      "path": "/api/projects/:projectId/changes"
+    }
+  }
+}

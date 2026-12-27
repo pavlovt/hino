@@ -1,0 +1,58 @@
+# Hino inside Next.js, SvelteKit and Nuxt
+
+One app, a task tracker, built three times: with sign-in, projects and their members, a board, tasks,
+comments, files and pages that follow what others do. The API is the same Hino app each time. It runs
+inside the web framework's server, so there is one thing to start and to deploy.
+
+| Folder | What it is |
+| --- | --- |
+| [`api`](api) | The Hino app: controllers, guards, database, sign-in with better-auth, files, live changes, and a typed client. It has its own tests. |
+| [`nextjs`](nextjs) | The pages with Next.js: server components and server actions. |
+| [`sveltekit`](sveltekit) | The pages with SvelteKit: `load` functions and form actions. |
+| [`nuxt`](nuxt) | The pages with Nuxt: `useAsyncData` and the typed client in the browser. |
+| [`ui`](ui) | The style that the three share. |
+| [`e2e`](e2e) | One browser test, with two people who work on a project. All three apps pass it. |
+
+The guides explain how it works and why:
+[Web frameworks](../docs/web-frameworks.md), [Next.js](../docs/nextjs.md),
+[SvelteKit](../docs/sveltekit.md) and [Nuxt](../docs/nuxt.md).
+
+## Start one
+
+This folder is a workspace of its own. It takes `hinojs` from npm. You need Node 22.17 or newer, and no
+database: without `DATABASE_URL` the API uses PGlite, a PostgreSQL that keeps its data in the folder `.data`.
+
+```powershell
+cd integrations
+pnpm install
+pnpm build
+cp nextjs/.env.example nextjs/.env
+pnpm --filter tracker-nextjs dev
+```
+
+Put a secret of your own in the `.env` file. The app is at `http://localhost:3000`. For the others, use
+`sveltekit` or `nuxt` in place of `nextjs`.
+
+To change the API while a web app runs, let it compile in a second terminal, and start the web app again
+after a change:
+
+```powershell
+pnpm --filter tracker-api dev
+```
+
+## Test
+
+```powershell
+pnpm test
+pnpm test:e2e
+```
+
+The first tests the API. The second starts the three builds, each with an empty database, and goes
+through them with a browser. It needs `pnpm build` before it, and a browser:
+`pnpm --filter tracker-e2e exec playwright install chromium`, or `$env:BROWSER_CHANNEL = 'msedge'` for one
+that is installed.
+
+## Take one for your project
+
+Copy `api`, `ui` and one of the web apps, and remove the others from `pnpm-workspace.yaml`. In production,
+set `DATABASE_URL` and run the migrations with `pnpm --filter tracker-api db:migrate`.

@@ -1,0 +1,20 @@
+# A workspace of its own, apart from the repository's: the framework packages are large, and
+# Hino itself needs none of them.
+packages:
+  - api
+  - ui
+  - nextjs
+  - sveltekit
+  - nuxt
+  - e2e
+
+allowBuilds:
+  esbuild: true
+  sharp: false
+  "@parcel/watcher": false
+  unrs-resolver: false
+  "@swc/core": false
+  vue-demi: false
+
+minimumReleaseAgeExclude:
+  - hinojs@0.52.0

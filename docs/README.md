@@ -54,6 +54,13 @@ for a coding agent.
 - [File storage](storage.md): keep files on disk or in an S3-compatible store.
 - [Mail](mail.md): send mail through a queue, with retries.
 
+### Web frameworks
+
+- [One app with a web framework](web-frameworks.md): how Hino works inside one, and when to run two apps.
+- [Next.js](nextjs.md): server components, server actions and one route for the API.
+- [SvelteKit](sveltekit.md): `load` functions, form actions and one route for the API.
+- [Nuxt](nuxt.md): the typed client in pages, on the server and in the browser.
+
 ## Access and data
 
 ### Sign-in and access

@@ -1,0 +1,10 @@
+.data/
+.next/
+.nuxt/
+.output/
+.svelte-kit/
+build/
+test-results/
+# The examples of the environment are part of the project; the root ignores every .env file.
+!.env.example
+next-env.d.ts

@@ -1,0 +1,40 @@
+// The same test for the three web apps. Each runs as it would in production, from its build, with
+// an empty database of its own: run `pnpm build` first.
+//
+//   pnpm test:e2e                       all three
+//   pnpm test:e2e --project nuxt        one
+//   $env:BROWSER_CHANNEL = 'msedge'     with a browser that is installed, instead of Playwright's
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { defineConfig } from '@playwright/test'
+
+const apps = { nextjs: 4101, sveltekit: 4102, nuxt: 4103 }
+const wanted = process.argv.flatMap((arg, i, all) => (arg === '--project' ? (all[i + 1] ?? []) : (/^--project=(.+)/.exec(arg)?.[1] ?? [])))
+const chosen = Object.entries(apps).filter(([name]) => wanted.length === 0 || wanted.includes(name))
+
+export default defineConfig({
+  testDir: '.',
+  timeout: 60_000,
+  workers: 3,
+  use: { channel: process.env.BROWSER_CHANNEL, trace: 'retain-on-failure' },
+  projects: Object.entries(apps).map(([name, port]) => ({
+    name,
+    use: { baseURL: `http://localhost:${port}` },
+  })),
+  webServer: chosen.map(([name, port]) => ({
+    command: 'pnpm start',
+    cwd: `../${name}`,
+    url: `http://localhost:${port}/sign-in`,
+    timeout: 60_000,
+    env: {
+      PORT: String(port),
+      // SvelteKit's adapter-node: the address for its check of form submissions, and its body limit.
+      ORIGIN: `http://localhost:${port}`,
+      BODY_SIZE_LIMIT: '6M',
+      APP_URL: `http://localhost:${port}`,
+      BETTER_AUTH_SECRET: 'only-for-the-browser-tests-0123456789',
+      DATA_DIR: mkdtempSync(join(tmpdir(), `tracker-${name}-`)),
+    },
+  })),
+})

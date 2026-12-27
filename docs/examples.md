@@ -12,6 +12,9 @@ example to write.
 This page says what each example shows. To find one by what you want to do ("return a
 `201`", "check roles"), use the [index by task](../examples/README.md).
 
+For Hino inside Next.js, SvelteKit or Nuxt there is a larger app, in a folder of its own that is not part
+of the npm package: see [Web frameworks](web-frameworks.md).
+
 ## What is in an example
 
 No folder needs another, so one can be copied alone. Each has at least these:
