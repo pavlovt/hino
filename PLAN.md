@@ -40,6 +40,7 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
   `docs/graphql.md`.
 - M45, on 2026-12-26: what M44 left out, types for the front end and a whole project as an example,
   each part a release of its own.
+- M46, on 2026-12-27: what the benchmark of M41 shows that can be made faster.
 
 The version follows the milestones:
 
@@ -3188,6 +3189,48 @@ Not in this change, and only if an application asks:
 Not planned: a store for grants, an admin screen for them, role inheritance, and a language
 for conditions. Those are the engine's.
 
+**M46. Performance of error answers, uploads and events.** Added on 2026-12-27, from an analysis of
+the benchmark of M41 (Hino 0.48.0). On a successful request Hino's own code is 1.2% to 2.5% of the
+profile, and there is nothing there worth winning. What can be won is in error answers, uploads and
+server-sent events. The expected gains are estimates, not measurements.
+
+| Step | What | Expected | Builds | Reviews |
+| --- | --- | --- | --- | --- |
+| 1 | in-process measurements of a 404, a thrown 4xx, a 500 and an invalid body in `bench/run.ts`, and a script that lists all frames of one package from a `.cpuprofile` | the gains of steps 3 and 7 are smaller than the noise of the HTTP runs | Sonnet, medium | Opus, medium |
+| 2 | the error of a 500 is not cleaned for a log that writes nothing | with `logger: false`, 30,700 requests a second become 38,000 to 41,000; little where errors are logged | Sonnet, medium | Fable, high: what a log hides is a matter of security |
+| 3 | `problemResponse` gives the server a plain object of headers, not `Headers` | 1 to 2.5 µs less for each 4xx and 5xx | Sonnet, medium | Opus, medium |
+| 4 | `uploadParts()` reads Node's request itself, where the request is the server's own | 70 uploads a second become up to 100 | Opus, high | Fable, high: limits on hostile input |
+| 5 | left out: a second parser for forms with a `body` schema | | | |
+| 6 | server-sent events: a profile first, then fewer promises for each event | at most 11%: 17.0 ms become 15.3 ms for an event to 1,000 clients | Sonnet, medium | Opus, medium |
+| 7 | cheaper validation errors, only if step 1 shows 5% or more | up to 3 µs of 35 | Sonnet, low | Opus, medium |
+
+*Step 2* is being built with the open items of finished milestones, as `Logger.isLevelEnabled()`; it
+is not built a second time. This milestone measures it.
+
+*Step 4.* The limits, back pressure and a client that goes away behave as they do now, and the web
+path stays for the other runtimes.
+
+*Step 5* stays out: two parsers would differ on odd input, and `uploadParts()` is the faster way
+already.
+
+*Step 6.* A client that goes away, a client that does not read and `close()` must still end both
+waits of an event. The benchmark profiles only requests, so the events need a profile of their own.
+
+*Step 7.* Two causes are possible and are told apart first. The constructor copies its options with
+`...rest`: the fix changes nothing that can be seen. The stack trace is captured: the fix switches the
+capture off around Hino's own `throw new ValidationException`, so that the stack is one line, which
+`renderProblem` sees. That is a minor version; the rest of the milestone is patches.
+
+*Measuring.* Not against the published numbers: `hino` and `hono-fast` in one run, before and after,
+under a new `--name`. Step 2 counts when the five rounds of the error request no longer overlap the
+old ones, step 4 at 90 uploads a second or more.
+
+Not worth doing: the path of a successful request, middleware dispatch, small bodies, streams and path
+parameters. Their cost is Hono's or Node's, or too small to matter.
+
+*Done when* every step has its number before and after, or is dropped with the number that says why,
+and `docs/benchmarks.md` says what changed.
+
 ### Open items from finished milestones
 
 - M41: an error that ends as a 500 is cleaned for the log (`forLog`, which reads the stack)
@@ -3254,6 +3297,8 @@ tested on the version applications use.
     use nothing that is only on Node.
 22. **M45** (`hinojs/graphql` past its core), after M44, its parts in their own order. Part 5 over
     sockets on Cloudflare waits for step 4 of M40.
+23. **M46** (performance of error answers, uploads and events), after the open items, which change
+    the same files; step 1 first.
 
 Decided on 2026-12-26: M18 and M40 are built before v1 after all, since a change that they need in the
 core is cheaper now. Step 5 of M39 (adapters for Azure and SQS) stays out until an application asks. No
@@ -3282,7 +3327,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
-| M37 to M45, without M18 | see their tables | | | a model for each step |
+| M37 to M46, without M18 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
