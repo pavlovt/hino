@@ -1,0 +1,217 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 720" width="860" height="720" role="img" aria-labelledby="t d">
+<title id="t">Database: equal work</title>
+<desc id="d">Requests per second. A row by its key: Hino 12,866, Hono 13,134, Fastify 13,062, Express 12,319, Nest (Node) * 12,777, Nest (Fastify) 12,415, Nest (Express) 10,730. A page with filters: Hino 6,855, Hono 6,914, Fastify 7,539, Express 6,882, Nest (Node) * 7,046, Nest (Fastify) 7,119, Nest (Express) 6,201. An order with its lines: Hino 6,680, Hono 6,738, Fastify 6,796, Express 6,490, Nest (Node) * 6,744, Nest (Fastify) 6,652, Nest (Express) 6,213. Five queries: Hino 2,494, Hono 2,515, Fastify 2,499, Express 2,437, Nest (Node) * 2,506, Nest (Fastify) 2,459, Nest (Express) 2,425. An insert: Hino 7,471, Hono 5,362, Fastify 7,295, Express 6,768, Nest (Node) * 7,909, Nest (Fastify) 7,260, Nest (Express) 6,249. A transaction: Hino 2,273, Hono 2,043, Fastify 2,281, Express 2,200, Nest (Node) * 2,278, Nest (Fastify) 2,236, Nest (Express) 2,181. Mixed, 80% reads: Hino 5,175, Hono 4,505, Fastify 5,326, Express 4,769, Nest (Node) * 5,133, Nest (Fastify) 4,604, Nest (Express) 4,016</desc>
+<style>
+.back { fill: #ffffff } .text { fill: #1f2328 } .soft { fill: #59636e } .bar { fill: #a9b4c0 } .own { fill: #c2570c } .line { stroke: #1f2328 }
+text { font: 12px system-ui, sans-serif } .title { font-size: 16px; font-weight: 600 } .name { font-weight: 600 }
+@media (prefers-color-scheme: dark) {
+.back { fill: #0d1117 } .text { fill: #f0f6fc } .soft { fill: #9aa4af } .bar { fill: #4b5765 } .own { fill: #f0883e } .line { stroke: #f0f6fc }
+}
+</style>
+<rect class="back" width="860" height="720" rx="6"/>
+<text class="text title" x="24" y="28">Database: equal work</text>
+<text class="soft" x="24" y="46">Requests per second, more is better. Line: lowest to highest round. ≈: a tie with the best.</text>
+<text class="text name" x="24" y="76">A row by its key</text>
+<text class="text name" x="134" y="95" text-anchor="end">Hino</text>
+<rect class="own" x="142" y="85" width="193.5" height="12" rx="2"/>
+<path class="line" d="M308.9 91H344.0"/>
+<text class="text name" x="418" y="95" text-anchor="end">≈ 12,866</text>
+<text class="soft" x="134" y="112" text-anchor="end">Hono</text>
+<rect class="bar" x="142" y="102" width="197.5" height="12" rx="2"/>
+<path class="line" d="M310.0 108H342.9"/>
+<text class="text name" x="418" y="112" text-anchor="end">≈ 13,134</text>
+<text class="soft" x="134" y="129" text-anchor="end">Fastify</text>
+<rect class="bar" x="142" y="119" width="196.4" height="12" rx="2"/>
+<path class="line" d="M328.4 125H342.1"/>
+<text class="text name" x="418" y="129" text-anchor="end">≈ 13,062</text>
+<text class="soft" x="134" y="146" text-anchor="end">Express</text>
+<rect class="bar" x="142" y="136" width="185.2" height="12" rx="2"/>
+<path class="line" d="M295.9 142H333.0"/>
+<text class="text name" x="418" y="146" text-anchor="end">≈ 12,319</text>
+<text class="soft" x="134" y="163" text-anchor="end">Nest (Node) *</text>
+<rect class="bar" x="142" y="153" width="192.1" height="12" rx="2"/>
+<path class="line" d="M310.5 159H341.6"/>
+<text class="text name" x="418" y="163" text-anchor="end">≈ 12,777</text>
+<text class="soft" x="134" y="180" text-anchor="end">Nest (Fastify)</text>
+<rect class="bar" x="142" y="170" width="186.7" height="12" rx="2"/>
+<path class="line" d="M297.6 176H335.6"/>
+<text class="text name" x="418" y="180" text-anchor="end">≈ 12,415</text>
+<text class="soft" x="134" y="197" text-anchor="end">Nest (Express)</text>
+<rect class="bar" x="142" y="187" width="161.3" height="12" rx="2"/>
+<path class="line" d="M268.5 193H325.3"/>
+<text class="text name" x="418" y="197" text-anchor="end">≈ 10,730</text>
+<text class="text name" x="442" y="76">A page with filters</text>
+<text class="text name" x="552" y="95" text-anchor="end">Hino</text>
+<rect class="own" x="560" y="85" width="174.7" height="12" rx="2"/>
+<path class="line" d="M709.2 91H760.1"/>
+<text class="text name" x="836" y="95" text-anchor="end">≈ 6,855</text>
+<text class="soft" x="552" y="112" text-anchor="end">Hono</text>
+<rect class="bar" x="560" y="102" width="176.2" height="12" rx="2"/>
+<path class="line" d="M717.0 108H754.7"/>
+<text class="text name" x="836" y="112" text-anchor="end">≈ 6,914</text>
+<text class="soft" x="552" y="129" text-anchor="end">Fastify</text>
+<rect class="bar" x="560" y="119" width="192.2" height="12" rx="2"/>
+<path class="line" d="M716.8 125H762.0"/>
+<text class="text name" x="836" y="129" text-anchor="end">≈ 7,539</text>
+<text class="soft" x="552" y="146" text-anchor="end">Express</text>
+<rect class="bar" x="560" y="136" width="175.4" height="12" rx="2"/>
+<path class="line" d="M709.9 142H741.4"/>
+<text class="text name" x="836" y="146" text-anchor="end">≈ 6,882</text>
+<text class="soft" x="552" y="163" text-anchor="end">Nest (Node) *</text>
+<rect class="bar" x="560" y="153" width="179.6" height="12" rx="2"/>
+<path class="line" d="M718.4 159H747.7"/>
+<text class="text name" x="836" y="163" text-anchor="end">≈ 7,046</text>
+<text class="soft" x="552" y="180" text-anchor="end">Nest (Fastify)</text>
+<rect class="bar" x="560" y="170" width="181.5" height="12" rx="2"/>
+<path class="line" d="M710.8 176H743.7"/>
+<text class="text name" x="836" y="180" text-anchor="end">≈ 7,119</text>
+<text class="soft" x="552" y="197" text-anchor="end">Nest (Express)</text>
+<rect class="bar" x="560" y="187" width="158.1" height="12" rx="2"/>
+<path class="line" d="M701.8 193H723.7"/>
+<text class="text name" x="836" y="197" text-anchor="end">≈ 6,201</text>
+<text class="text name" x="24" y="237">An order with its lines</text>
+<text class="text name" x="134" y="256" text-anchor="end">Hino</text>
+<rect class="own" x="142" y="246" width="196.9" height="12" rx="2"/>
+<path class="line" d="M294.0 252H343.5"/>
+<text class="text name" x="418" y="256" text-anchor="end">≈ 6,680</text>
+<text class="soft" x="134" y="273" text-anchor="end">Hono</text>
+<rect class="bar" x="142" y="263" width="198.6" height="12" rx="2"/>
+<path class="line" d="M300.7 269H344.0"/>
+<text class="text name" x="418" y="273" text-anchor="end">≈ 6,738</text>
+<text class="soft" x="134" y="290" text-anchor="end">Fastify</text>
+<rect class="bar" x="142" y="280" width="200.3" height="12" rx="2"/>
+<path class="line" d="M304.3 286H343.5"/>
+<text class="text name" x="418" y="290" text-anchor="end">≈ 6,796</text>
+<text class="soft" x="134" y="307" text-anchor="end">Express</text>
+<rect class="bar" x="142" y="297" width="191.3" height="12" rx="2"/>
+<path class="line" d="M292.5 303H337.5"/>
+<text class="text name" x="418" y="307" text-anchor="end">≈ 6,490</text>
+<text class="soft" x="134" y="324" text-anchor="end">Nest (Node) *</text>
+<rect class="bar" x="142" y="314" width="198.8" height="12" rx="2"/>
+<path class="line" d="M295.9 320H341.1"/>
+<text class="text name" x="418" y="324" text-anchor="end">≈ 6,744</text>
+<text class="soft" x="134" y="341" text-anchor="end">Nest (Fastify)</text>
+<rect class="bar" x="142" y="331" width="196.0" height="12" rx="2"/>
+<path class="line" d="M294.1 337H338.9"/>
+<text class="text name" x="418" y="341" text-anchor="end">≈ 6,652</text>
+<text class="soft" x="134" y="358" text-anchor="end">Nest (Express)</text>
+<rect class="bar" x="142" y="348" width="183.1" height="12" rx="2"/>
+<path class="line" d="M280.0 354H330.6"/>
+<text class="text name" x="418" y="358" text-anchor="end">≈ 6,213</text>
+<text class="text name" x="442" y="237">Five queries</text>
+<text class="text name" x="552" y="256" text-anchor="end">Hino</text>
+<rect class="own" x="560" y="246" width="197.2" height="12" rx="2"/>
+<path class="line" d="M738.7 252H759.5"/>
+<text class="text name" x="836" y="256" text-anchor="end">≈ 2,494</text>
+<text class="soft" x="552" y="273" text-anchor="end">Hono</text>
+<rect class="bar" x="560" y="263" width="198.9" height="12" rx="2"/>
+<path class="line" d="M728.5 269H762.0"/>
+<text class="text name" x="836" y="273" text-anchor="end">≈ 2,515</text>
+<text class="soft" x="552" y="290" text-anchor="end">Fastify</text>
+<rect class="bar" x="560" y="280" width="197.6" height="12" rx="2"/>
+<path class="line" d="M747.8 286H759.8"/>
+<text class="text name" x="836" y="290" text-anchor="end">≈ 2,499</text>
+<text class="soft" x="552" y="307" text-anchor="end">Express</text>
+<rect class="bar" x="560" y="297" width="192.7" height="12" rx="2"/>
+<path class="line" d="M740.4 303H756.9"/>
+<text class="text name" x="836" y="307" text-anchor="end">≈ 2,437</text>
+<text class="soft" x="552" y="324" text-anchor="end">Nest (Node) *</text>
+<rect class="bar" x="560" y="314" width="198.2" height="12" rx="2"/>
+<path class="line" d="M743.2 320H760.4"/>
+<text class="text name" x="836" y="324" text-anchor="end">≈ 2,506</text>
+<text class="soft" x="552" y="341" text-anchor="end">Nest (Fastify)</text>
+<rect class="bar" x="560" y="331" width="194.4" height="12" rx="2"/>
+<path class="line" d="M731.5 337H756.0"/>
+<text class="text name" x="836" y="341" text-anchor="end">≈ 2,459</text>
+<text class="soft" x="552" y="358" text-anchor="end">Nest (Express)</text>
+<rect class="bar" x="560" y="348" width="191.7" height="12" rx="2"/>
+<path class="line" d="M736.4 354H754.6"/>
+<text class="text name" x="836" y="358" text-anchor="end">≈ 2,425</text>
+<text class="text name" x="24" y="398">An insert</text>
+<text class="text name" x="134" y="417" text-anchor="end">Hino</text>
+<rect class="own" x="142" y="407" width="166.9" height="12" rx="2"/>
+<path class="line" d="M284.6 413H325.0"/>
+<text class="text name" x="418" y="417" text-anchor="end">≈ 7,471</text>
+<text class="soft" x="134" y="434" text-anchor="end">Hono</text>
+<rect class="bar" x="142" y="424" width="119.8" height="12" rx="2"/>
+<path class="line" d="M257.5 430H266.8"/>
+<text class="text" x="418" y="434" text-anchor="end">5,362</text>
+<text class="soft" x="134" y="451" text-anchor="end">Fastify</text>
+<rect class="bar" x="142" y="441" width="163.0" height="12" rx="2"/>
+<path class="line" d="M295.0 447H344.0"/>
+<text class="text name" x="418" y="451" text-anchor="end">≈ 7,295</text>
+<text class="soft" x="134" y="468" text-anchor="end">Express</text>
+<rect class="bar" x="142" y="458" width="151.2" height="12" rx="2"/>
+<path class="line" d="M277.0 464H296.4"/>
+<text class="text name" x="418" y="468" text-anchor="end">≈ 6,768</text>
+<text class="soft" x="134" y="485" text-anchor="end">Nest (Node) *</text>
+<rect class="bar" x="142" y="475" width="176.7" height="12" rx="2"/>
+<path class="line" d="M287.0 481H321.2"/>
+<text class="text name" x="418" y="485" text-anchor="end">≈ 7,909</text>
+<text class="soft" x="134" y="502" text-anchor="end">Nest (Fastify)</text>
+<rect class="bar" x="142" y="492" width="162.2" height="12" rx="2"/>
+<path class="line" d="M280.1 498H311.6"/>
+<text class="text name" x="418" y="502" text-anchor="end">≈ 7,260</text>
+<text class="soft" x="134" y="519" text-anchor="end">Nest (Express)</text>
+<rect class="bar" x="142" y="509" width="139.6" height="12" rx="2"/>
+<path class="line" d="M261.0 515H283.6"/>
+<text class="text" x="418" y="519" text-anchor="end">6,249</text>
+<text class="text name" x="442" y="398">A transaction</text>
+<text class="text name" x="552" y="417" text-anchor="end">Hino</text>
+<rect class="own" x="560" y="407" width="197.0" height="12" rx="2"/>
+<path class="line" d="M748.7 413H759.0"/>
+<text class="text name" x="836" y="417" text-anchor="end">≈ 2,273</text>
+<text class="soft" x="552" y="434" text-anchor="end">Hono</text>
+<rect class="bar" x="560" y="424" width="177.1" height="12" rx="2"/>
+<path class="line" d="M734.3 430H746.8"/>
+<text class="text" x="836" y="434" text-anchor="end">2,043</text>
+<text class="soft" x="552" y="451" text-anchor="end">Fastify</text>
+<rect class="bar" x="560" y="441" width="197.8" height="12" rx="2"/>
+<path class="line" d="M752.9 447H762.0"/>
+<text class="text name" x="836" y="451" text-anchor="end">≈ 2,281</text>
+<text class="soft" x="552" y="468" text-anchor="end">Express</text>
+<rect class="bar" x="560" y="458" width="190.8" height="12" rx="2"/>
+<path class="line" d="M742.2 464H755.0"/>
+<text class="text name" x="836" y="468" text-anchor="end">≈ 2,200</text>
+<text class="soft" x="552" y="485" text-anchor="end">Nest (Node) *</text>
+<rect class="bar" x="560" y="475" width="197.5" height="12" rx="2"/>
+<path class="line" d="M747.2 481H758.8"/>
+<text class="text name" x="836" y="485" text-anchor="end">≈ 2,278</text>
+<text class="soft" x="552" y="502" text-anchor="end">Nest (Fastify)</text>
+<rect class="bar" x="560" y="492" width="193.8" height="12" rx="2"/>
+<path class="line" d="M745.8 498H759.7"/>
+<text class="text name" x="836" y="502" text-anchor="end">≈ 2,236</text>
+<text class="soft" x="552" y="519" text-anchor="end">Nest (Express)</text>
+<rect class="bar" x="560" y="509" width="189.1" height="12" rx="2"/>
+<path class="line" d="M741.4 515H752.4"/>
+<text class="text" x="836" y="519" text-anchor="end">2,181</text>
+<text class="text name" x="24" y="559">Mixed, 80% reads</text>
+<text class="text name" x="134" y="578" text-anchor="end">Hino</text>
+<rect class="own" x="142" y="568" width="183.4" height="12" rx="2"/>
+<path class="line" d="M304.7 574H344.0"/>
+<text class="text name" x="418" y="578" text-anchor="end">≈ 5,175</text>
+<text class="soft" x="134" y="595" text-anchor="end">Hono</text>
+<rect class="bar" x="142" y="585" width="159.7" height="12" rx="2"/>
+<path class="line" d="M288.0 591H325.3"/>
+<text class="text name" x="418" y="595" text-anchor="end">≈ 4,505</text>
+<text class="soft" x="134" y="612" text-anchor="end">Fastify</text>
+<rect class="bar" x="142" y="602" width="188.8" height="12" rx="2"/>
+<path class="line" d="M315.1 608H343.1"/>
+<text class="text name" x="418" y="612" text-anchor="end">≈ 5,326</text>
+<text class="soft" x="134" y="629" text-anchor="end">Express</text>
+<rect class="bar" x="142" y="619" width="169.0" height="12" rx="2"/>
+<path class="line" d="M293.6 625H332.0"/>
+<text class="text name" x="418" y="629" text-anchor="end">≈ 4,769</text>
+<text class="soft" x="134" y="646" text-anchor="end">Nest (Node) *</text>
+<rect class="bar" x="142" y="636" width="181.9" height="12" rx="2"/>
+<path class="line" d="M285.4 642H339.6"/>
+<text class="text name" x="418" y="646" text-anchor="end">≈ 5,133</text>
+<text class="soft" x="134" y="663" text-anchor="end">Nest (Fastify)</text>
+<rect class="bar" x="142" y="653" width="163.2" height="12" rx="2"/>
+<path class="line" d="M296.6 659H335.7"/>
+<text class="text name" x="418" y="663" text-anchor="end">≈ 4,604</text>
+<text class="soft" x="134" y="680" text-anchor="end">Nest (Express)</text>
+<rect class="bar" x="142" y="670" width="142.3" height="12" rx="2"/>
+<path class="line" d="M274.1 676H324.8"/>
+<text class="text name" x="418" y="680" text-anchor="end">≈ 4,016</text>
+</svg>

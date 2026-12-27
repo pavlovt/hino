@@ -66,3 +66,4 @@ for a coding agent.
 
 - [Build tools](build-tools.md)
 - [Performance](performance.md)
+- [Benchmarks: Hino, Hono, Express, Fastify and NestJS](benchmarks.md)

@@ -62,6 +62,7 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 
 - [Build tools](build-tools.md): Hino uses standard (TC39) decorators and decorator metadata. It does not use experimentalDecorators, emitDecoratorMetadata or reflect-metadata.
 - [Performance](performance.md): Hino does its work when the app boots. Per request it adds one closure and one small object, the handler's input, on top of Hono.
+- [Benchmarks: Hino, Hono, Express, Fastify and NestJS](benchmarks.md): One application, written once each for Hino, plain Hono, Express 5, Fastify and NestJS, and measured on one machine. This page has the results, the reasons as far as we found them, and what they…
 
 ## Examples
 

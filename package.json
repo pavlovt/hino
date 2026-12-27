@@ -28,6 +28,7 @@
     "dist",
     "docs/*.md",
     "docs/*.txt",
+    "docs/benchmarks/*.svg",
     "docs/banner.png",
     "examples"
   ],

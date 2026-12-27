@@ -183,7 +183,7 @@ app.get('/users/:id', async (req, res) => {
 
 | | Hino | NestJS | Fastify | Express | Hono |
 |---|---|---|---|---|---|
-| Runtimes | tested on Node 22.12 and newer | Node; it [can run on a Worker](https://docs.nestjs.com/faq/cloudflare-workers), not officially supported | Node, and [serverless platforms](https://fastify.dev/docs/latest/Guides/Serverless/) | Node | [every JavaScript runtime](https://hono.dev/docs/) |
+| Runtimes | Node 22.12 and newer; also tested on [Bun, Deno and AWS Lambda](runtimes.md) and [Cloudflare Workers](cloudflare.md) | Node; it [can run on a Worker](https://docs.nestjs.com/faq/cloudflare-workers), not officially supported | Node, and [serverless platforms](https://fastify.dev/docs/latest/Guides/Serverless/) | Node | [every JavaScript runtime](https://hono.dev/docs/) |
 | Test without a port | `app.request()` | `app.inject()` on the Node and Fastify adapters; Supertest on Express | `inject()` | library | `app.request()` |
 | Replace a service in a test | yes | `@nestjs/testing` | by hand | by hand | by hand |
 | OpenTelemetry | yes | [general instrumentation](https://docs.nestjs.com/observability/opentelemetry), or its own service Observe | `@fastify/otel` | library | `@hono/otel` |
@@ -191,11 +191,11 @@ app.get('/users/:id', async (req, res) => {
 
 ## Speed
 
-Hino has only been measured against plain Hono so far, at version 0.22. It added about 0.14
-microseconds to a plain request and 0.48 to one with a validated body: see [Performance](performance.md). A benchmark of all five,
-with database requests, is planned, and this page will link to it. Until then it makes no claim about
-speed against the others. A request that reads a database usually waits for it far longer than any of
-these frameworks takes.
+With a database in the request, Hino, Fastify, Express and Nest on its Node adapter tie. Without one, Fastify is the
+fastest: it is ahead of Hino in six of 16 requests and ties in all others but one, some of them only because two of its five rounds
+were slow. Hino is ahead of Express in most, and costs little on top of Hono. Hino is
+slow with an unexpected error and with a large upload that is held in memory. The numbers, the reasons and the limits are in
+[Benchmarks](benchmarks.md).
 
 ## When to choose which
 
@@ -239,5 +239,4 @@ without assembling them.
 ## What Hino does not have
 
 GraphQL of its own (Hono's middleware is mounted: see [GraphQL](graphql.md)), microservice transports, Socket.IO, durable workflows, circuit breakers, a repository layer for MySQL or SQLite,
-code generators, tested support for other runtimes than Node, a release on npm, a stable 1.0, and a
-community.
+code generators, a stable 1.0, and a community.

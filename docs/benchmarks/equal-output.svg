@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 237" width="860" height="237" role="img" aria-labelledby="t d">
+<title id="t">Output: equal work</title>
+<desc id="d">Requests per second. 1,000 rows as JSON: Hino 8,719, Hono 8,470, Fastify 8,861, Express 5,502, Nest (Node) * 8,267, Nest (Fastify) 8,045, Nest (Express) 5,141. 1 MB as a stream: Hino 1,486, Hono 1,470, Fastify 1,362, Express 1,732, Nest (Node) * 1,471, Nest (Fastify) 1,426, Nest (Express) 1,447</desc>
+<style>
+.back { fill: #ffffff } .text { fill: #1f2328 } .soft { fill: #59636e } .bar { fill: #a9b4c0 } .own { fill: #c2570c } .line { stroke: #1f2328 }
+text { font: 12px system-ui, sans-serif } .title { font-size: 16px; font-weight: 600 } .name { font-weight: 600 }
+@media (prefers-color-scheme: dark) {
+.back { fill: #0d1117 } .text { fill: #f0f6fc } .soft { fill: #9aa4af } .bar { fill: #4b5765 } .own { fill: #f0883e } .line { stroke: #f0f6fc }
+}
+</style>
+<rect class="back" width="860" height="237" rx="6"/>
+<text class="text title" x="24" y="28">Output: equal work</text>
+<text class="soft" x="24" y="46">Requests per second, more is better. Line: lowest to highest round. ≈: a tie with the best.</text>
+<text class="text name" x="24" y="76">1,000 rows as JSON</text>
+<text class="text name" x="134" y="95" text-anchor="end">Hino</text>
+<rect class="own" x="142" y="85" width="189.2" height="12" rx="2"/>
+<path class="line" d="M320.1 91H344.0"/>
+<text class="text name" x="418" y="95" text-anchor="end">≈ 8,719</text>
+<text class="soft" x="134" y="112" text-anchor="end">Hono</text>
+<rect class="bar" x="142" y="102" width="183.9" height="12" rx="2"/>
+<path class="line" d="M322.3 108H330.4"/>
+<text class="text name" x="418" y="112" text-anchor="end">≈ 8,470</text>
+<text class="soft" x="134" y="129" text-anchor="end">Fastify</text>
+<rect class="bar" x="142" y="119" width="192.3" height="12" rx="2"/>
+<path class="line" d="M322.0 125H338.6"/>
+<text class="text name" x="418" y="129" text-anchor="end">≈ 8,861</text>
+<text class="soft" x="134" y="146" text-anchor="end">Express</text>
+<rect class="bar" x="142" y="136" width="119.4" height="12" rx="2"/>
+<path class="line" d="M251.0 142H266.0"/>
+<text class="text" x="418" y="146" text-anchor="end">5,502</text>
+<text class="soft" x="134" y="163" text-anchor="end">Nest (Node) *</text>
+<rect class="bar" x="142" y="153" width="179.4" height="12" rx="2"/>
+<path class="line" d="M319.4 159H323.7"/>
+<text class="text name" x="418" y="163" text-anchor="end">≈ 8,267</text>
+<text class="soft" x="134" y="180" text-anchor="end">Nest (Fastify)</text>
+<rect class="bar" x="142" y="170" width="174.6" height="12" rx="2"/>
+<path class="line" d="M315.2 176H323.9"/>
+<text class="text name" x="418" y="180" text-anchor="end">≈ 8,045</text>
+<text class="soft" x="134" y="197" text-anchor="end">Nest (Express)</text>
+<rect class="bar" x="142" y="187" width="111.6" height="12" rx="2"/>
+<path class="line" d="M247.3 193H258.8"/>
+<text class="text" x="418" y="197" text-anchor="end">5,141</text>
+<text class="text name" x="442" y="76">1 MB as a stream</text>
+<text class="text name" x="552" y="95" text-anchor="end">Hino</text>
+<rect class="own" x="560" y="85" width="169.4" height="12" rx="2"/>
+<path class="line" d="M726.6 91H731.1"/>
+<text class="text" x="836" y="95" text-anchor="end">1,486</text>
+<text class="soft" x="552" y="112" text-anchor="end">Hono</text>
+<rect class="bar" x="560" y="102" width="167.6" height="12" rx="2"/>
+<path class="line" d="M726.9 108H734.8"/>
+<text class="text" x="836" y="112" text-anchor="end">1,470</text>
+<text class="soft" x="552" y="129" text-anchor="end">Fastify</text>
+<rect class="bar" x="560" y="119" width="155.2" height="12" rx="2"/>
+<path class="line" d="M709.4 125H715.9"/>
+<text class="text" x="836" y="129" text-anchor="end">1,362</text>
+<text class="soft" x="552" y="146" text-anchor="end">Express</text>
+<rect class="bar" x="560" y="136" width="197.5" height="12" rx="2"/>
+<path class="line" d="M751.5 142H762.0"/>
+<text class="text name" x="836" y="146" text-anchor="end">1,732</text>
+<text class="soft" x="552" y="163" text-anchor="end">Nest (Node) *</text>
+<rect class="bar" x="560" y="153" width="167.7" height="12" rx="2"/>
+<path class="line" d="M725.4 159H730.4"/>
+<text class="text" x="836" y="163" text-anchor="end">1,471</text>
+<text class="soft" x="552" y="180" text-anchor="end">Nest (Fastify)</text>
+<rect class="bar" x="560" y="170" width="162.5" height="12" rx="2"/>
+<path class="line" d="M721.6 176H726.6"/>
+<text class="text" x="836" y="180" text-anchor="end">1,426</text>
+<text class="soft" x="552" y="197" text-anchor="end">Nest (Express)</text>
+<rect class="bar" x="560" y="187" width="165.0" height="12" rx="2"/>
+<path class="line" d="M721.8 193H731.5"/>
+<text class="text" x="836" y="197" text-anchor="end">1,447</text>
+</svg>
