@@ -104,6 +104,8 @@ class Resolvers {
 - **Arguments** are checked by GraphQL against the schema. Hino's schemas are not involved.
 - **Fields of other types**, such as `Book.author`, are read from the object that the resolver returned.
   Where one is a function, GraphQL calls it as `(args, c, info)`, and only for a query that asks for it.
+  A function that reads one row for each object of a list reads them one by one: a
+  [loader](batching.md) makes that one call.
 - **The class is a singleton.** It reaches a request-scoped service with `app.resolve(Token, c)`, where
   `app` is `inject(App)`.
 

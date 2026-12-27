@@ -429,6 +429,7 @@ export class Container {
           resolve: (token, options) => this.resolve(token, options, request),
           resolveAll: (token) => this.resolveAll(token, request),
           lazy: (token) => this.lazy(token, request),
+          scope: record.scope,
         },
         record.create,
       )

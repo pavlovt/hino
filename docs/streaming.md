@@ -356,7 +356,8 @@ anew with every call, once the first event is sent.
 
 ## Request-scoped providers
 
-On a stream, `onRequestEnd` is called when the stream ends, not when the handler returns.
+On an `@Sse()` stream, `onRequestEnd` is called when the stream ends, not when the handler returns. For a
+`Response` that streams (see [Other streams](#other-streams)) it is called when the `Response` is returned.
 See [Dependency injection](dependency-injection.md#the-end-of-a-request).
 
 ## Reading a stream

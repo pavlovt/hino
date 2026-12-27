@@ -1,4 +1,4 @@
-import type { Context, Next } from 'hono'
+import { type Context, Hono, type Next } from 'hono'
 import { describe, expect, test } from 'vitest'
 import {
   App,
@@ -500,6 +500,36 @@ describe('onRequestEnd', () => {
   test('runs for an instance that a singleton controller resolved in the handler', async () => {
     const { events } = await call('/plain/resolved')
     expect(events).toEqual(['connection created', 'connection ended'])
+  })
+
+  test.each([true, false])('runs for a mounted router without guards (public: %s)', async (open) => {
+    events = []
+    const app = await createApp({
+      mount: [
+        {
+          path: 'mounted',
+          public: open,
+          router: () => {
+            const app = inject(App)
+            return new Hono()
+              .get('/', (c) => {
+                app.resolve(Connection, c)
+                return c.json({ ok: true })
+              })
+              .get('/fails', (c) => {
+                app.resolve(Connection, c)
+                throw new Error('boom')
+              })
+          },
+        },
+      ],
+      logger: false,
+    })
+    expect(await (await app.request('/mounted')).json()).toEqual({ ok: true })
+    expect(events).toEqual(['connection created', 'connection ended'])
+    events = []
+    expect((await app.request('/mounted/fails')).status).toBe(500)
+    expect(events).toEqual(['connection created', 'connection ended with boom'])
   })
 
   test('a request without request-scoped instances calls nothing', async () => {

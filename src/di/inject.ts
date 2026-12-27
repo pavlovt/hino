@@ -1,4 +1,4 @@
-import type { InjectionToken } from './tokens.js'
+import type { InjectionToken, Scope } from './tokens.js'
 
 export interface InjectOptions {
   /** Return `undefined` instead of throwing when nothing provides the token. */
@@ -10,6 +10,8 @@ export interface InjectionContext {
   resolve(token: InjectionToken, options?: InjectOptions): unknown
   resolveAll(token: InjectionToken): unknown[]
   lazy(token: InjectionToken): () => unknown
+  /** The scope of the provider that is being created, whether its class or its registration says so. */
+  scope?: Scope
 }
 
 let current: InjectionContext | undefined
@@ -54,6 +56,11 @@ export const inject: typeof injectOne & { lazy: typeof lazy } = Object.assign(in
  */
 export function injectAll<T>(token: InjectionToken<T>): T[] {
   return context('injectAll', 'injectAll(Checks)').resolveAll(token) as T[]
+}
+
+/** @internal The scope of the provider that is being created now, if one is. */
+export function creatingScope(): Scope | undefined {
+  return current?.scope
 }
 
 /** @internal Keeps the injection context of now, for a function that is called later and may `inject()`. */

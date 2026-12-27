@@ -9,7 +9,18 @@ import { defineRelations, sql } from 'drizzle-orm'
 import { integer, pgTable, text } from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/pglite'
 import { buildSchema } from 'graphql'
-import { Controller, createApp, Get, Injectable, type Input, Post, Public, UseGuards } from 'hinojs'
+import {
+  Controller,
+  createApp,
+  Get,
+  Injectable,
+  type Input,
+  inject,
+  Post,
+  Public,
+  Scope,
+  UseGuards,
+} from 'hinojs'
 import { SignedIn } from 'hinojs/auth'
 import { jwtAuth } from 'hinojs/auth/jwt'
 import { braceml } from 'hinojs/braceml'
@@ -20,6 +31,7 @@ import { defineDatabase } from 'hinojs/drizzle'
 import { graphql } from 'hinojs/graphql'
 import { defineMessages, i18n } from 'hinojs/i18n'
 import { Idempotent, idempotency } from 'hinojs/idempotency'
+import { Loader } from 'hinojs/loader'
 import { Locks, locks } from 'hinojs/lock'
 import { Mailer, mail, memoryMail } from 'hinojs/mail'
 import { mcp, Tool } from 'hinojs/mcp'
@@ -129,6 +141,38 @@ await check('use hinojs/resilience: a call that hangs, a retry and an open circu
     signals.map(({ aborted }) => aborted),
     [true, true],
   )
+})
+
+const loads: Array<readonly number[]> = []
+@Injectable({ scope: Scope.REQUEST })
+class Doubles extends Loader<number, number> {
+  protected async load(keys: readonly number[]) {
+    loads.push(keys)
+    return new Map(keys.map((key) => [key, key * 2]))
+  }
+}
+@Controller('doubles', { scope: Scope.REQUEST })
+class DoubleController {
+  private doubles = inject(Doubles)
+
+  @Public()
+  @Get()
+  list() {
+    // Each gets there after more awaits than the one before.
+    return Promise.all(
+      [1, 5, 20].map(async (turns) => {
+        for (let i = 0; i < turns; i++) await undefined
+        return this.doubles.get(turns)
+      }),
+    )
+  }
+}
+
+await check('use hinojs/loader: one call for the keys of a request', async () => {
+  const app = await createApp({ controllers: [DoubleController], ...off })
+  equal(await (await app.request('/doubles')).json(), [2, 10, 40])
+  equal(loads, [[1, 5, 20]])
+  await app.close()
 })
 
 await check('use hinojs/openapi: the document', async () => {

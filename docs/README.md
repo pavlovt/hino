@@ -36,6 +36,7 @@ for a coding agent.
 - [Middleware](middleware.md)
 - [Rate limiting](rate-limiting.md)
 - [Cache](cache.md)
+- [Batching: many reads as one](batching.md)
 - [Idempotency keys](idempotency.md)
 - [Streaming](streaming.md)
 - [WebSockets](websockets.md)

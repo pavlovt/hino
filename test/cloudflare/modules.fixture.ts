@@ -14,7 +14,7 @@ import { pgTable, text as pgText, serial } from 'drizzle-orm/pg-core'
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { createSelectSchema } from 'drizzle-orm/zod'
 import { buildSchema } from 'graphql'
-import { App, Controller, Get, Injectable, type Input, inject } from 'hinojs'
+import { App, Controller, Get, Injectable, type Input, inject, Scope } from 'hinojs'
 import { auth, callerKey, SignedIn } from 'hinojs/auth'
 import { jwtAuth } from 'hinojs/auth/jwt'
 import { braceAuthPlugin, userKey } from 'hinojs/brace-auth'
@@ -26,6 +26,7 @@ import { assertRow, factory } from 'hinojs/drizzle/factory'
 import { pageOf, pageQuery } from 'hinojs/drizzle/zod'
 import { graphql } from 'hinojs/graphql'
 import { defineMessages, i18n } from 'hinojs/i18n'
+import { Loader } from 'hinojs/loader'
 import { mcp, Tool } from 'hinojs/mcp'
 import { otel } from 'hinojs/otel'
 import { circuitBreaker, retry, timeout } from 'hinojs/resilience'
@@ -113,6 +114,33 @@ class Resolvers {
   hello = ({ name }: { name: string }) => `Hello ${name}`
 }
 const schema = buildSchema('type Query { hello(name: String!): String }')
+
+// --- hinojs/loader: one call for keys that are asked for after a different number of awaits
+@Injectable({ scope: Scope.REQUEST })
+class Doubles extends Loader<number, number> {
+  calls = 0
+
+  protected async load(keys: readonly number[]) {
+    this.calls++
+    return new Map(keys.map((key) => [key, key * 2]))
+  }
+}
+
+@Controller('doubles', { scope: Scope.REQUEST })
+class DoubleController {
+  private doubles = inject(Doubles)
+
+  @Get()
+  async list() {
+    const rows = await Promise.all(
+      [1, 5, 20].map(async (turns) => {
+        for (let i = 0; i < turns; i++) await undefined
+        return this.doubles.get(turns)
+      }),
+    )
+    return { rows, calls: this.doubles.calls }
+  }
+}
 
 // --- hinojs/client, and its manifest, inside a Worker
 @Controller('items')
@@ -258,7 +286,10 @@ export default createWorker((env) => {
     case 'factory':
       return { controllers: [FactoryController] }
     default:
-      return { controllers: [Things], plugins: [i18n(messages), mcp({ name: 'test', version: '1.0.0' })] }
+      return {
+        controllers: [Things, DoubleController],
+        plugins: [i18n(messages), mcp({ name: 'test', version: '1.0.0' })],
+      }
   }
 })
 

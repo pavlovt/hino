@@ -121,6 +121,10 @@ it('graphql: a query, and one that is refused', async () => {
   expect((await query('{ __schema { types { name } } }')).status).toBe(422)
 })
 
+it('loader: one call for the keys of a request', async () => {
+  expect((await ask('plain', '/doubles')).body).toEqual({ rows: [2, 10, 40], calls: 1 })
+})
+
 it('mcp: a tool called over HTTP', async () => {
   const client = new Client({ name: 'test', version: '1.0.0' })
   await client.connect(

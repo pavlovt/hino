@@ -224,10 +224,13 @@ after `next()`.
 - Providers are called last created first, so a provider is still usable in the
   `onRequestEnd` of everything that injected it.
 - A hook that throws is logged; the others still run and the response is not changed.
-- On a [stream](streaming.md) it is called when the stream ends.
+- On an [`@Sse()` stream](streaming.md) it is called when the stream ends. For a `Response` that streams, such
+  as one of Hono's `stream()` or `streamSSE()`, it is called when the handler or the router has returned the
+  `Response`, while the stream still runs. What such a stream needs must not be given back there: give it back in
+  the stream's own callback.
 - Only request-scoped providers get it. A request that created none calls nothing.
 
-It covers controller routes, and every request when the app has `middleware`. A plain
+It covers controller routes and mounted routers, and every request when the app has `middleware`. A plain
 Hono route added to `app.hono` in an app without `middleware` is outside it.
 
 ## Built-in providers

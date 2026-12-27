@@ -2,6 +2,21 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.52.0
+
+Added:
+
+- `hinojs/loader`: a `Loader` collects the rows that one request asks for one by one and reads them with one
+  call, as `dataloader` does. It is a request-scoped provider, needs no package and works without GraphQL. The
+  [guide](docs/batching.md) shows 51 calls of a database become 2.
+
+Fixed:
+
+- `onRequestEnd` is called for what a router of `mount` resolves in an app without middleware and without guards
+  in front of the router, such as one with `public: true`. It never was. A router that answers with
+  Hono's `stream()` or `streamSSE()` has it called when the response is returned, while the stream still runs,
+  as in an app with middleware. Only an `@Sse()` stream is waited for.
+
 ## 0.51.0
 
 Added:

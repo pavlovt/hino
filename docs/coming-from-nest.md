@@ -79,6 +79,7 @@ factories, replacements, and classes that must exist even though nothing injects
 | `helmet`, `app.enableCors()` | Hono's middleware: see [Middleware](middleware.md) |
 | `@nestjs/throttler`, `@Throttle()`, `@SkipThrottle()` | the `rateLimit()` plugin, `@RateLimit()` and `@RateLimit(false)`: see [Rate limiting](rate-limiting.md) |
 | `@nestjs/cache-manager`, `CACHE_MANAGER`, `CacheInterceptor`, `@CacheTTL()` | the `cache()` plugin and `inject(Cache)` in the service. `get`, then `set` on a miss, is `getOrSet`: `set` says that a value has changed, and other instances drop theirs. No route's response is cached: see [Cache](cache.md) |
+| the `dataloader` package, `nestjs-dataloader` | a `Loader` of `hinojs/loader` with `Scope.REQUEST`: see [Batching](batching.md) |
 | `@nestjs-modules/mailer`, `MailerModule.forRoot()`, `MailerService.sendMail()` | the `mail()` plugin and `inject(Mailer).send()`, which queues; `sendNow()` sends at once: see [Mail](mail.md) |
 | `nestjs-i18n`, `I18nService.t()`, `@I18nLang()`, `I18nValidationPipe` | `defineMessages()`, the `i18n()` plugin, `messages.current().t()`: see [Translations](i18n.md) |
 | `redlock`, `nestjs-redlock`, `@Redlock()` | `inject(Locks).run(name, work)` and the `locks()` plugin: see [Locks](locks.md) |

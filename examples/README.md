@@ -121,6 +121,7 @@ npx tsx examples/controllers/main.ts
 | shut down without dropping requests behind a load balancer        | [lifecycle](lifecycle/main.ts)                      |
 | keep what is costly to load, in memory or Redis (cache)           | [cache](cache/app.ts)                               |
 | drop cached values when a write makes them old (tags)             | [cache](cache/app.ts)                               |
+| read rows of a list at once, not one query for each (DataLoader)  | [batching](batching/app.ts)                         |
 | test routes without a server, with fakes for services             | [testing](testing/app.test.ts)                      |
 | make Vitest read the decorators                                   | [testing](testing/vitest.config.ts)                 |
 | write a plugin: my own decorator, routes, events and a clean stop | [plugin](plugin/app.ts)                             |
@@ -194,7 +195,7 @@ npx tsx examples/controllers/main.ts
 What each one shows, and what it needs to start, is in the guide
 [Examples](../docs/examples.md).
 
-`auth-jwt`, `basic-api`, `better-auth`, `brace-auth`, `cache`, `client`, `cloudflare`, `config`,
+`auth-jwt`, `basic-api`, `batching`, `better-auth`, `brace-auth`, `cache`, `client`, `cloudflare`, `config`,
 `controllers`, `credentials`, `decorators`, `dependency-injection`, `deployment`, `drizzle`,
 `errors`, `events`, `graphql`, `guards`, `helpdesk`, `i18n`, `idempotency`, `inheritance`, `instances`,
 `jobs`, `lifecycle`, `locks`, `mail`, `mcp`, `middleware`, `openapi`, `opentelemetry`,

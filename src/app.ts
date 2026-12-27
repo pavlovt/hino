@@ -1150,6 +1150,10 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       mounts.map((mount, index) =>
         app._owning(() => {
           const guards = guarding(placeRoute(mount.path, NoController, mount.guards, '(mounted router)'))
+          // With nothing in front, nothing would end the scope of what the router resolves for a request.
+          if (guards.length === 0 && !deps.endsOutside) {
+            guards.push(endingRequest((_c, next) => next(), logger))
+          }
           // Hono's `/auth/*` is also the path `/auth` itself.
           if (guards.length > 0) hono.use(joinPath(mount.path, '*'), ...guards)
           const first = hono.routes.length

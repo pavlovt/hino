@@ -31,6 +31,7 @@ Workers has its own page: [Cloudflare Workers](cloudflare.md).
 | `hinojs/cache` | yes | yes | yes | not tried; memory is per instance |
 | `hinojs/lock` | yes | yes | yes | not tried; memory is per instance |
 | `hinojs/resilience` | yes | yes | yes | not tried |
+| `hinojs/loader` | yes | yes | yes | not tried |
 | `hinojs/rate-limit` | yes | yes, in memory | yes, in memory | not tried; memory is per instance |
 | `hinojs/idempotency` | yes | yes, in memory | yes, in memory | not tried; memory is per instance |
 | `hinojs/storage`: memory and disk | yes | yes | yes | not tried |
@@ -45,7 +46,7 @@ Workers has its own page: [Cloudflare Workers](cloudflare.md).
 | `hinojs/mail`, with `memoryMail()` | yes | yes | yes | not tried |
 | `hinojs/mail/smtp` | yes | loads | loads | not tried |
 | `hinojs/i18n` | yes | yes | yes | not tried |
-| `hinojs/graphql` | yes | not tried | not tried | not tried |
+| `hinojs/graphql` | yes | yes | yes | not tried |
 | `hinojs/drizzle`, on PGlite | yes | yes | yes | not tried |
 | `hinojs/drizzle/zod`, `hinojs/drizzle/factory` | yes | loads | loads | not tried |
 | `hinojs/braceml` | yes | limit: boot tried, no page | limit: boot tried, no page | not tried |

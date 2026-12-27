@@ -568,6 +568,7 @@ See [WebSockets](websockets.md) and `examples/websockets`.
 | `app.set('trust proxy', 1)`, `req.ip` | `createApp({ trustProxy: 1 })`, `clientAddress(c)` ([Rate limiting](rate-limiting.md#the-clients-address)) |
 | a dynamic module (`forRoot()`), `DiscoveryService`, `OnModuleInit` in a library | a plugin: an object with `providers`, `controllers`, `setup`, `start`, `stop` ([Writing a plugin](plugins.md)) |
 | several `@Catch()` filters | `mapError: [a, b]`, and a plugin's own `mapError` ([Errors](errors.md#errors-of-your-own)) |
+| `new DataLoader(keys => ...)` in a request-scoped provider or in `context` | a class that extends `Loader` of `hinojs/loader`, with `@Injectable({ scope: Scope.REQUEST })`; `load()` returns a `Map`, not an array ([Batching](batching.md)) |
 | `forwardRef(() => OrderService)`, `ModuleRef.get()` for a cycle | `private orders = inject.lazy(OrderService)`, then `this.orders()` ([Dependency injection](dependency-injection.md#two-services-that-need-each-other)) |
 | a `useFactory` with `inject: [A, B, C]` to build a list, `DiscoveryService` | `{ provide: Token, useClass: A, multi: true }` and `injectAll(Token)` ([Dependency injection](dependency-injection.md#lists-of-providers)) |
 | `app.enableVersioning()`, `@Version('2')` | `createApp({ versioning })`, and the same decorators ([Controllers](controllers.md#api-versions)) |

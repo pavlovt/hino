@@ -93,6 +93,7 @@ The version follows the milestones:
 | 0.49.0 | The small open items of finished milestones |
 | 0.50.0 | M42 |
 | 0.51.0 | M44 |
+| 0.52.0 | Part 2 of M45, request batching |
 
 M21 has no version of its own.
 
@@ -2966,9 +2967,7 @@ Still open:
   default for an argument that is not nullable, is answered and logged as an internal error of that field.
 - `hinojs/graphql` works on `workerd`. It has a check in `test/runtimes/features.ts` for Bun and Deno, which CI
   runs.
-- With `public: true` and no middleware in the app, nothing ends the request scope of a mounted router, so
-  `onRequestEnd` of a service that a resolver reached with `app.resolve()` does not run. It is so for every
-  public router in `mount`. Part 2 of M45 has it as its first thing to verify.
+- A mounted router without a guard and without middleware never ended its request scope. Fixed in 0.52.0.
 
 **M45. `hinojs/graphql` past its core.** Added on 2026-12-26: the six things that M44 left out, and
 two added later on the same day: types for the front end, and a whole project as an example. Each
@@ -3009,6 +3008,42 @@ caller its own row or its own error. To settle: whether it is Hino's own, some 8
 dependency, or the `dataloader` package as an optional peer; and where it lives, which is probably a
 provider with `Scope.REQUEST`, so that nothing is kept from one user for the next. The guide gets a
 section on the problem itself, with the number of queries before and after from the example.
+
+**Done on 2026-12-27, as 0.52.0.** It was written while measurements ran on the computer and checked
+afterwards. Decided, each with its reason:
+
+- Hino's own `Loader<K, V>`, an abstract class with `load(keys)`, which returns a map. No `dataloader`: it
+  would be an optional peer for little code, and the loader has to end with the request anyway. A map,
+  because the commonest mistake with DataLoader is an array that is shorter or in another order.
+- In an entry of its own, `hinojs/loader`, and not in `hinojs/graphql` as the design of M44 and M45 had it: any
+  service that reads one by one can use it, without `graphql` installed. Its guide is `docs/batching.md`
+  and its example `examples/batching`, which counts 51 calls and 2. `docs/graphql.md` links to the guide.
+- The end of the turn is `setImmediate`, else `setTimeout(run, 0)`, and not `process.nextTick` as in the
+  design. On Cloudflare Workers with `nodejs_compat`, `unenv` makes `nextTick` a `queueMicrotask`, which runs
+  before callers a few awaits behind have asked. Nothing would fail, there would only be more calls.
+- The constructor asks for `CONTEXT`, so the container itself refuses a loader that is a singleton, with its
+  usual message. No plugin has to check. A transient one is refused too, since each who injects it would have
+  another and nothing would be collected. The injection context now says the scope of what is being
+  created, so this also sees a scope that `{ provide, useClass, scope }` gives.
+- A batch that fails is forgotten, so a later `get()` tries again. An `Error` for one key is kept. A rejected
+  row that nobody awaits does not end the process.
+- After the end of the request `get()` rejects, and so does what still waits. A request-scoped
+  object beside the loaders ends them, so a subclass can have an `onRequestEnd` without `super`. A `load()`
+  that fails after the end is logged, since nobody waits for it.
+- No `prime()` and no function for the key, as `dataloader` has: nothing has asked for them.
+- A batch runs in the async context of whoever asked first, and so in that caller's transaction or in none.
+  The guide says to read without a loader inside a transaction.
+
+The gap that the design suspected is real: with no middleware and no guard in front of a mounted
+router, `guarding()` in `src/app.ts` gave no handler, and nothing ended the request scope. It is not only
+`public: true`, but any mount of an app without guards. For a loader it matters little, since its rows go
+with the context, but a connection given back in `onRequestEnd` would have leaked. Fixed where the
+router is mounted, with one handler that only ends the scope. A route that is put on `app.hono` by hand
+is still outside, as the guide on dependency injection says.
+
+To measure: that handler is on `<path of the mount>/*`, so in an app without middleware it also runs for
+controller routes under the same prefix, one more handler and promise for each request. Measure it with
+`pnpm bench:frameworks`. If it shows, wrap only the router's own handlers.
 
 *Part 3, cost.* The depth limit of M44 lets a flat query for a million rows through. A validation
 rule adds up a query before it runs: a weight for each field, one by default, multiplied by the size
@@ -3370,7 +3405,9 @@ and `docs/benchmarks.md` says what changed.
 - Tests that fail now and then on a developer's Windows machine, seen on 2026-12-27:
   "reads an upload as it arrives, up to the limit" of `test:workers` (about one run in ten, also
   at 0.49.0: the 413 comes before the body is read, and the client may see the connection reset
-  instead), and, under load, two of `examples/shop/servers.test.ts`. CI passes them.
+  instead), and, under load, two of `examples/shop/servers.test.ts`. CI passes them. Under load on the same machine, now and then also: the hooks of
+  `test/storage/storage.test.ts` and of the server examples run out of time, and in `test:workers`
+  the bundle tests, two tests of the shared stores and one of the WebSockets. All pass alone.
 - A `not_null_violation` (`23502`) stays a `500` in `databaseErrors()`: PostgreSQL names no
   constraint to map it by, and a missing value is the application's to say in its schema.
 - `reply(200, null)` on a route whose `responses` has a schema for 200 sends an empty 200 (L3 of
@@ -3410,7 +3447,7 @@ tested on the version applications use.
     time; before M18 it must use nothing that is only on Node.
 20. **M43** (SQLite), after the final Drizzle 1.0 and step 1 of M40, and before step 5 of M40 if
     Drizzle is out by then.
-21. **M44** (`hinojs/graphql`), written, not yet run. It needs nothing that is open. It comes last of these, since no
+21. **M44** (`hinojs/graphql`), done. It needs nothing that is open. It comes last of these, since no
     application uses GraphQL yet and the guide covers the need until one does; before M18 it must
     use nothing that is only on Node.
 22. **M45** (`hinojs/graphql` past its core), after M44, its parts in their own order. Part 5 over

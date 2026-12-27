@@ -40,6 +40,7 @@ const MODULES = [
   { from: 'hinojs/cache' },
   { from: 'hinojs/lock' },
   { from: 'hinojs/resilience', except: ['timeout'] },
+  { from: 'hinojs/loader' },
   { from: 'hinojs/idempotency' },
   { from: 'hinojs/upload' },
   { from: 'hinojs/outbox' },

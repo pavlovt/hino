@@ -162,6 +162,7 @@ It warns, and goes on, about what works worse than it looks:
 | `hinojs/i18n` | works |
 | `hinojs/graphql` | works: a query is answered, and one that asks for the schema is refused |
 | `hinojs/resilience` | works: a call that hangs is ended and made again. It uses timers and `AbortSignal` alone. A circuit breaker counts for one isolate |
+| `hinojs/loader` | works: the keys of a request are asked for in one call |
 | `hinojs/otel` | works with an SDK of your own, see [Traces](#traces) |
 | `hinojs/client`, `hinojs/client/manifest` | work: to call a Worker, and inside one |
 | `hinojs/braceml` | does not: it compiles views to code at run time, which Workers forbid |
