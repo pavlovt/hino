@@ -127,6 +127,121 @@ export async function options(stream: GraphqlStreamOptions, some: Pick<GraphqlCa
   same<typeof removed, { removeBook: boolean | null } | Partly<{ removeBook: boolean | null }>>(true)
 }
 
+/**
+ * The same nine options for each method. The whole answer, that with `partial`, or both when only the run time knows.
+ */
+export async function everyOption(flag: boolean, streamed: GraphqlStreamOptions) {
+  type T = { failing: string | null }
+  const q1 = await gql.query({ failing: true })
+  const q2 = await gql.query({ failing: true }, {})
+  const q3 = await gql.query({ failing: true }, { partial: true })
+  const q4 = await gql.query({ failing: true }, { partial: false })
+  const q5 = await gql.query({ failing: true }, { partial: flag })
+  const q6 = await gql.query({ failing: true }, held)
+  const q7 = await gql.query({ failing: true }, wide ? { partial: true } : {})
+  const q8 = await gql.query({ failing: true }, wide ? { partial: true } : undefined)
+  const q9 = await gql.query({ failing: true }, undefined)
+  same<typeof q1, T>(true)
+  same<typeof q2, T>(true)
+  same<typeof q3, Partly<T>>(true)
+  same<typeof q4, T>(true)
+  same<typeof q5, T | Partly<T>>(true)
+  same<typeof q6, T | Partly<T>>(true)
+  same<typeof q7, T | Partly<T>>(true)
+  same<typeof q8, T | Partly<T>>(true)
+  same<typeof q9, T>(true)
+
+  type M = { removeBook: boolean | null }
+  const remove = { removeBook: { $: { id: '1' } } } as const
+  const m1 = await gql.mutation(remove)
+  const m2 = await gql.mutation(remove, {})
+  const m3 = await gql.mutation(remove, { partial: true })
+  const m4 = await gql.mutation(remove, { partial: false })
+  const m5 = await gql.mutation(remove, { partial: flag })
+  const m6 = await gql.mutation(remove, held)
+  const m7 = await gql.mutation(remove, wide ? { partial: true } : {})
+  const m8 = await gql.mutation(remove, wide ? { partial: true } : undefined)
+  const m9 = await gql.mutation(remove, undefined)
+  same<typeof m1, M>(true)
+  same<typeof m2, M>(true)
+  same<typeof m3, Partly<M>>(true)
+  same<typeof m4, M>(true)
+  same<typeof m5, M | Partly<M>>(true)
+  same<typeof m6, M | Partly<M>>(true)
+  same<typeof m7, M | Partly<M>>(true)
+  same<typeof m8, M | Partly<M>>(true)
+  same<typeof m9, M>(true)
+
+  type E = { live: string | null }
+  const e1 = gql.subscription({ live: true })
+  const e2 = gql.subscription({ live: true }, {})
+  const e3 = gql.subscription({ live: true }, { partial: true })
+  const e4 = gql.subscription({ live: true }, { partial: false })
+  const e5 = gql.subscription({ live: true }, { partial: flag })
+  const e6 = gql.subscription({ live: true }, streamed)
+  const e7 = gql.subscription({ live: true }, wide ? { partial: true } : {})
+  const e8 = gql.subscription({ live: true }, wide ? { partial: true } : undefined)
+  const e9 = gql.subscription({ live: true }, undefined)
+  same<typeof e1, AsyncIterable<E>>(true)
+  same<typeof e2, AsyncIterable<E>>(true)
+  same<typeof e3, AsyncIterable<Partly<E>>>(true)
+  same<typeof e4, AsyncIterable<E>>(true)
+  same<typeof e5, AsyncIterable<E | Partly<E>>>(true)
+  same<typeof e6, AsyncIterable<E | Partly<E>>>(true)
+  same<typeof e7, AsyncIterable<E | Partly<E>>>(true)
+  same<typeof e8, AsyncIterable<E | Partly<E>>>(true)
+  same<typeof e9, AsyncIterable<E>>(true)
+
+  const id = { id: '7' }
+  const s1 = await gql.send(tada, id)
+  const s2 = await gql.send(tada, id, {})
+  const s3 = await gql.send(tada, id, { partial: true })
+  const s4 = await gql.send(tada, id, { partial: false })
+  const s5 = await gql.send(tada, id, { partial: flag })
+  const s6 = await gql.send(tada, id, held)
+  const s7 = await gql.send(tada, id, wide ? { partial: true } : {})
+  const s8 = await gql.send(tada, id, wide ? { partial: true } : undefined)
+  const s9 = await gql.send(tada, id, undefined)
+  same<typeof s1, Answer>(true)
+  same<typeof s2, Answer>(true)
+  same<typeof s3, Partly<Answer>>(true)
+  same<typeof s4, Answer>(true)
+  same<typeof s5, Answer | Partly<Answer>>(true)
+  same<typeof s6, Answer | Partly<Answer>>(true)
+  same<typeof s7, Answer | Partly<Answer>>(true)
+  same<typeof s8, Answer | Partly<Answer>>(true)
+  same<typeof s9, Answer>(true)
+
+  // The variables may be left out here.
+  const l1 = gql.listen(bare)
+  const l2 = gql.listen(bare, {}, {})
+  const l3 = gql.listen(bare, {}, { partial: true })
+  const l4 = gql.listen(bare, {}, { partial: false })
+  const l5 = gql.listen(bare, {}, { partial: flag })
+  const l6 = gql.listen(bare, undefined, streamed)
+  const l7 = gql.listen(bare, {}, wide ? { partial: true } : {})
+  const l8 = gql.listen(bare, undefined, wide ? { partial: true } : undefined)
+  const l9 = gql.listen(bare, undefined, undefined)
+  same<typeof l1, AsyncIterable<Answer>>(true)
+  same<typeof l2, AsyncIterable<Answer>>(true)
+  same<typeof l3, AsyncIterable<Partly<Answer>>>(true)
+  same<typeof l4, AsyncIterable<Answer>>(true)
+  same<typeof l5, AsyncIterable<Answer | Partly<Answer>>>(true)
+  same<typeof l6, AsyncIterable<Answer | Partly<Answer>>>(true)
+  same<typeof l7, AsyncIterable<Answer | Partly<Answer>>>(true)
+  same<typeof l8, AsyncIterable<Answer | Partly<Answer>>>(true)
+  same<typeof l9, AsyncIterable<Answer>>(true)
+
+  // @ts-expect-error: a value of another type
+  gql.query({ failing: true }, { partial: 1 })
+  // @ts-expect-error: the same, where the options may be left out
+  gql.query({ failing: true }, wide ? { signal: 1 } : undefined)
+  // @ts-expect-error: a stream option of a query, in the same place
+  gql.query({ failing: true }, wide ? { partial: true, retry: false } : undefined)
+  // @ts-expect-error: more than the options
+  gql.query({ failing: true }, {}, {})
+}
+
 /** `''` and `0` leave a field out, as `false` does. */
 export async function conditions(slug: string, count: number) {
   const answer = await gql.query({

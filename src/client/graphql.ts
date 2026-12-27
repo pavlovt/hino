@@ -511,47 +511,57 @@ export interface GraphqlDocument<R> {
   readonly '~result'?: R
 }
 
-type Whole = { partial?: false }
 type PartlyAnswered<T> = { data: T | null; errors: GraphqlFault[] }
 /** Both, when only the run time knows whether `partial` is set. */
 type Answered<T, O> = O extends { partial: true }
   ? PartlyAnswered<T>
-  : O extends { partial?: infer P }
-    ? true extends P
+  : 'partial' extends keyof O
+    ? true extends O['partial']
       ? T | PartlyAnswered<T>
       : T
     : T
-/** The options that a call was given, where a name that is no option is an error. */
-type Options<O, All> = [O] extends [null]
-  ? O
-  : { [K in keyof O]: K extends keyof All ? O[K] : `'${Text<K>}' is not an option of this call` }
+/** `All` for the options that a call was given. Where one of its names is no option, that is an error. */
+type Checking<O, All> = O extends unknown
+  ? [Exclude<keyof O, keyof All>] extends [never]
+    ? All
+    : { [K in keyof O]: K extends keyof All ? O[K] : `'${Text<K>}' is not an option of this call` }
+  : never
+/**
+ * What comes after the selection. `A` is the list of what was given, and not the options themselves: TypeScript takes
+ * the `undefined` out of the type of an optional parameter, and then `wide ? { partial: true } : undefined` would
+ * look like `partial: true`.
+ */
+type Rest<A extends unknown[], All> = [A] extends [null]
+  ? A
+  : A extends []
+    ? [options?: All]
+    : [options?: Checking<A[0], All>]
 /** The variables can be left out when the document needs none. */
-type DocumentRest<V, O, All> = {} extends V
-  ? [variables?: V | undefined, options?: Options<O, All>]
-  : [variables: V, options?: Options<O, All>]
+type DocumentRest<V, A extends unknown[], All> = [A] extends [null]
+  ? [variables: V, ...options: A]
+  : {} extends V
+    ? [variables?: V | undefined, ...options: Rest<A, All>]
+    : [variables: V, ...options: Rest<A, All>]
 
 // `const` keeps `true` from becoming `boolean`, which would read as "maybe asked". There is one signature for each
 // method: with two, TypeScript starts every error with "No overload matches this call".
 export interface GraphqlClient<S> {
-  query<const Q extends Hint<Root<S, 'query'>>, O extends GraphqlCallOptions = GraphqlCallOptions & Whole>(
+  query<const Q extends Hint<Root<S, 'query'>>, const A extends [options?: GraphqlCallOptions] = []>(
     selection: Checked<Root<S, 'query'>, Q, 'query'>,
-    options?: Options<O, GraphqlCallOptions>,
-  ): Promise<Answered<ResultOf<Root<S, 'query'>, Q>, O>>
-  mutation<
-    const Q extends Hint<Root<S, 'mutation'>>,
-    O extends GraphqlCallOptions = GraphqlCallOptions & Whole,
-  >(
+    ...options: Rest<A, GraphqlCallOptions>
+  ): Promise<Answered<ResultOf<Root<S, 'query'>, Q>, A[0]>>
+  mutation<const Q extends Hint<Root<S, 'mutation'>>, const A extends [options?: GraphqlCallOptions] = []>(
     selection: Checked<Root<S, 'mutation'>, Q, 'mutation'>,
-    options?: Options<O, GraphqlCallOptions>,
-  ): Promise<Answered<ResultOf<Root<S, 'mutation'>, Q>, O>>
+    ...options: Rest<A, GraphqlCallOptions>
+  ): Promise<Answered<ResultOf<Root<S, 'mutation'>, Q>, A[0]>>
   /** Sent when the loop asks for its first event, and again when the server cut the stream before its end. */
   subscription<
     const Q extends Hint<Root<S, 'subscription'>>,
-    O extends GraphqlStreamOptions = GraphqlStreamOptions & Whole,
+    const A extends [options?: GraphqlStreamOptions] = [],
   >(
     selection: Checked<Root<S, 'subscription'>, Q, 'subscription'>,
-    options?: Options<O, GraphqlStreamOptions>,
-  ): AsyncIterable<Answered<ResultOf<Root<S, 'subscription'>, Q>, O>>
+    ...options: Rest<A, GraphqlStreamOptions>
+  ): AsyncIterable<Answered<ResultOf<Root<S, 'subscription'>, Q>, A[0]>>
   /** What would be sent, for a client with a cache of its own. Sends nothing. */
   document<K extends Kind, const Q extends Hint<Root<S, K>>>(
     kind: K,
@@ -562,15 +572,15 @@ export interface GraphqlClient<S> {
    * Sends a query or a mutation that another tool made, such as `graphql()` of gql.tada. The types of the answer and
    * of the variables are those of the document.
    */
-  send<R, V, O extends GraphqlCallOptions = GraphqlCallOptions & Whole>(
+  send<R, V, const A extends [options?: GraphqlCallOptions] = []>(
     document: TypedDocument<R, V>,
-    ...rest: DocumentRest<NoInfer<V>, O, GraphqlCallOptions>
-  ): Promise<Answered<R, O>>
+    ...rest: DocumentRest<NoInfer<V>, A, GraphqlCallOptions>
+  ): Promise<Answered<R, A[0]>>
   /** The same for a subscription. It is sent and sent again as one of `subscription` is. */
-  listen<R, V, O extends GraphqlStreamOptions = GraphqlStreamOptions & Whole>(
+  listen<R, V, const A extends [options?: GraphqlStreamOptions] = []>(
     document: TypedDocument<R, V>,
-    ...rest: DocumentRest<NoInfer<V>, O, GraphqlStreamOptions>
-  ): AsyncIterable<Answered<R, O>>
+    ...rest: DocumentRest<NoInfer<V>, A, GraphqlStreamOptions>
+  ): AsyncIterable<Answered<R, A[0]>>
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
