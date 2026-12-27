@@ -246,7 +246,8 @@ the rest is left out.
 
 To use pino or another library, pass an object with the four methods `debug`, `info`,
 `warn` and `error`, each taking a message and optional fields. A class that extends
-`Logger` works too.
+`Logger` works too. It may also have `isLevelEnabled(level)`, as pino and winston do: with `false`,
+Hino does not prepare a request's error for the log, and does not call the method of that level.
 
 ```ts
 import pino from 'pino'

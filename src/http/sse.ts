@@ -85,6 +85,23 @@ export class Streams {
    */
   readonly #closing = new AbortController()
   #ending: Promise<void> | undefined
+  /** The streams that wait for their first event. Each settles when it is open, or has failed. */
+  readonly #starting = new Set<Promise<void>>()
+  /** The grace period is over. */
+  #over = false
+
+  /** A stream that waits for its first event: call what this returns once it is open or has failed. */
+  starting(): () => void {
+    let settle!: () => void
+    const waiting = new Promise<void>((resolve) => {
+      settle = resolve
+    })
+    this.#starting.add(waiting)
+    return () => {
+      this.#starting.delete(waiting)
+      settle()
+    }
+  }
 
   /** Called before the handler, so that `input.signal` exists when the handler reads it. */
   prepare(c: Context): void {
@@ -107,6 +124,8 @@ export class Streams {
     this.#open.add(stream)
     // A stream that began while the app was closing has missed the abort; it gets it now.
     if (this.#ending) stream.controller.abort()
+    // Nobody waits for one that opens after the grace period: it is ended at once.
+    if (this.#over) stream.stop()
     void background(stream.done).then(() => this.#open.delete(stream))
   }
 
@@ -122,18 +141,25 @@ export class Streams {
   async #end(grace: number): Promise<void> {
     // Not async before this point: `#ending` must be set before anything else can run.
     this.#closing.abort()
-    if (this.#open.size === 0) return
-    const open = [...this.#open]
-    for (const stream of open) stream.controller.abort()
-    const finished = Promise.all(open.map((stream) => stream.done))
+    if (this.#open.size === 0 && this.#starting.size === 0) {
+      // A handler that has not returned yet may still bring a stream: it is ended as it begins.
+      this.#over = true
+      return
+    }
+    for (const stream of this.#open) stream.controller.abort()
+    const closed = () => Promise.all([...this.#open].map((stream) => stream.done))
+    // Those that wait for their first event are among the open ones once that wait is over.
+    const finished = Promise.all(this.#starting).then(closed)
     let timer: ReturnType<typeof setTimeout> | undefined
     const waited = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, grace)
     })
     await Promise.race([finished, waited])
     clearTimeout(timer)
+    this.#over = true
     for (const stream of this.#open) stream.stop()
-    await finished
+    // Not `finished`: a handler that ignores its signal may never give its first event.
+    await closed()
   }
 }
 
@@ -201,7 +227,7 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
   const send = (stream: SSEStreamingApi, message: Awaited<ReturnType<typeof encode>>): Promise<unknown> =>
     typeof message === 'string' ? stream.write(message) : stream.writeSSE(message)
 
-  return async (c: Context, value: unknown): Promise<Response> => {
+  const respond = async (c: Context, value: unknown): Promise<Response> => {
     if (value instanceof Response) return value
     if (!isAsyncIterable(value)) {
       throw new Error(
@@ -280,7 +306,8 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
       })
       let failure: unknown
       try {
-        if (opening) await send(stream, opening)
+        // Bounded as the other events are: a client that does not read must not keep `close()` waiting.
+        if (opening && (await orStopped(send(stream, opening))) === STOPPED) stream.abort()
         while (!first.done && !stopped) {
           const step = await orStopped(iterator.next())
           if (step === STOPPED || step.done) break
@@ -312,5 +339,14 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
         }
       }
     })
+  }
+
+  return async (c: Context, value: unknown): Promise<Response> => {
+    const opened = streams.starting()
+    try {
+      return await respond(c, value)
+    } finally {
+      opened()
+    }
   }
 }

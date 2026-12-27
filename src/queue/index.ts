@@ -64,7 +64,22 @@ export function createQueue<T>(
   defaults?: QueueDefaults,
 ): QueueDefinition<T, T>
 export function createQueue(name: string, schema?: StandardSchemaV1, defaults: QueueDefaults = {}) {
+  checkNumbers(`createQueue('${name}')`, defaults)
   return new QueueDefinition(name, schema, defaults)
+}
+
+/** `NaN` would make the queue in memory spin, and an adapter's own error names no option. */
+function checkNumbers(where: string, { attempts, backoff, delay }: AddOptions): void {
+  if (attempts !== undefined && !(Number.isInteger(attempts) && attempts >= 1)) {
+    throw new Error(`hino: ${where}: \`attempts\` is a whole number from 1, not ${attempts}.`)
+  }
+  if (backoff !== undefined && !(Number.isFinite(backoff) && backoff >= 0)) {
+    throw new Error(`hino: ${where}: \`backoff\` is a number of milliseconds, 0 or more, not ${backoff}.`)
+  }
+  // Below 0 is a time that has passed, and the job runs at once.
+  if (delay !== undefined && !Number.isFinite(delay)) {
+    throw new Error(`hino: ${where}: \`delay\` is a number of milliseconds, not ${delay}.`)
+  }
 }
 
 /** What a consumer learns about the job besides its payload. */
@@ -251,6 +266,7 @@ export class Queues {
     options: AddOptions,
     store: (job: StoreOptions) => Promise<{ id: string }>,
   ): Promise<{ id: string }> {
+    checkNumbers(`add() to the queue ${queue.name}`, options)
     await validate(queue, payload)
     const job = {
       attempts: options.attempts ?? queue.defaults.attempts ?? 1,

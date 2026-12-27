@@ -2,6 +2,7 @@
 // the services that read and write one table, and transactions without a `tx` argument.
 // Experimental until Drizzle 1.0 is final.
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
   type AnyRelations,
@@ -111,6 +112,12 @@ export interface PageOptions<R extends AnyRelations, K extends Key<R>> {
   cursor?: string | undefined
   /** Also count every row that matches `where`. A second query. */
   total?: boolean
+  /**
+   * Signs the cursors with this secret (HMAC-SHA256): one that was made or changed without it is an
+   * `InvalidCursorError`. It does not hide what a cursor holds. When the option is there it has to be
+   * a text that is not empty, so that a missing variable does not leave the cursors unsigned.
+   */
+  secret?: string | undefined
 }
 
 export interface Page<T> {
@@ -452,27 +459,62 @@ function decodeCursor(cursor: string, length: number): unknown[] {
   }
 }
 
+/** `scope` is the table and the column of the order: a cursor of one is none of another. */
+const signature = (payload: string, secret: string, scope: string): Buffer =>
+  createHmac('sha256', secret).update(`${scope}\n${payload}`).digest()
+
+const signed = (payload: string, secret: string, scope: string): string =>
+  `${payload}.${signature(payload, secret, scope).toString('base64url')}`
+
+/** The cursor without its signature, which has to be the one of this secret and scope. */
+function verified(cursor: string, secret: string, scope: string): string {
+  const [payload = '', mac = ''] = cursor.split('.')
+  const given = Buffer.from(mac, 'base64url')
+  const expected = signature(payload, secret, scope)
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw new InvalidCursorError()
+  return payload
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const INT64 = BigInt(2) ** BigInt(63)
+const isInt64 = (value: bigint) => value >= -INT64 && value < INT64
+
+/** Whether the calendar has the day: PostgreSQL refuses month 13, 30 February and the year 0. */
+function isDay(year: number, month: number, day: number, beforeChrist = false): boolean {
+  // 1 BC is a leap year, as the year 0 of the count that goes on below 1 would be.
+  const counted = beforeChrist ? year - 1 : year
+  const leap = counted % 4 === 0 && (counted % 100 !== 0 || counted % 400 === 0)
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  return year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1]!
+}
 
 /**
  * Whether a cursor's value can be one of the column. A cursor is not signed, so one made by
  * hand, or for another `orderBy`, has the right shape: what tells is the type of its values.
  * Without this check the database would refuse the value, which is a 500 for a bad request.
  */
-function fitsColumn(column: { dataType: string }, value: unknown): boolean {
+function fitsColumn(column: { dataType: string; getSQLType(): string }, value: unknown): boolean {
   const [kind, detail] = column.dataType.split(' ')
   if (kind === 'number') {
     if (typeof value !== 'number') return false
+    if (detail === 'int16') return Number.isInteger(value) && value >= -(2 ** 15) && value < 2 ** 15
     if (detail === 'int32') return Number.isInteger(value) && value >= -(2 ** 31) && value < 2 ** 31
     return detail === 'int53' ? Number.isSafeInteger(value) : true
   }
-  if (kind === 'bigint') return typeof value === 'bigint'
+  // `numeric({ mode: 'bigint' })` says `int64` too, and holds larger numbers.
+  const int64 = detail === 'int64' && /^big(?:int|serial)$/.test(column.getSQLType())
+  if (kind === 'bigint') return typeof value === 'bigint' && (!int64 || isInt64(value))
   if (kind === 'boolean') return typeof value === 'boolean'
   if (kind === 'object') return detail !== 'date' || (value instanceof Date && !Number.isNaN(value.getTime()))
   if (kind !== 'string') return true
   if (typeof value !== 'string') return false
   if (detail === 'uuid') return UUID.test(value)
-  if (detail === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(value)
+  if (int64) return /^-?\d{1,19}$/.test(value) && isInt64(BigInt(value))
+  if (detail === 'date') {
+    const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+    return day !== null && isDay(Number(day[1]), Number(day[2]), Number(day[3]))
+  }
   if (detail === 'numeric') return /^(?:-?\d+(?:\.\d+)?|NaN|-?Infinity)$/.test(value)
   // A string that the driver cannot send: PostgreSQL has no NUL in text.
   return !value.includes('\0')
@@ -483,6 +525,24 @@ const EXACT = '__cursor'
 /** PostgreSQL's text for a timestamp, and the ISO form of a `Date`. */
 const TIMESTAMP_TEXT =
   /^(?:-?infinity|\d{4,6}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d(?::?\d\d){0,2})?(?: BC)?)$/
+
+/** A timestamp as {@link TIMESTAMP_TEXT} has it, of a day and a time that there are. */
+function isTimestamp(text: string): boolean {
+  if (!TIMESTAMP_TEXT.test(text)) return false
+  const parts = /^(\d+)-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)/.exec(text)
+  if (!parts) return true // infinity
+  const [year, month, day, hour, minute, second] = parts.slice(1).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ]
+  // 24:00:00 is the end of a day, and second 60 a leap second.
+  const time = hour === 24 ? minute === 0 && second === 0 : hour < 24 && minute < 60 && second <= 60
+  return time && year <= 294_276 && isDay(year, month, day, text.endsWith(' BC'))
+}
 
 /**
  * Thrown by `paginate` for a cursor that cannot be read, or whose values are not of the
@@ -1102,12 +1162,22 @@ export function defineDatabase<R extends AnyRelations>(
       }
 
       async upsert(values: object, upsertOptions: { target?: string | string[]; set?: object } = {}) {
-        const target = upsertOptions.target ?? keys
+        const target = [upsertOptions.target ?? keys].flat()
+        // A unique column named `id` without a primary key works without `target`, so the columns decide.
+        const missing = target.find((key) => typeof columns[key]?.name !== 'string')
+        if (missing !== undefined || target.length === 0) {
+          throw new Error(
+            upsertOptions.target === undefined && !hasKey
+              ? `hino: upsert(): ${tableName} has no primary key. Give \`target\`: the columns of a unique constraint.`
+              : `hino: upsert(): ${missing === undefined ? '`target` names no column' : `${tableName} has no column ${missing}`}. ` +
+                  'Give `target` the columns of a unique constraint.',
+          )
+        }
         const [row] = await this.db
           .insert(table)
           .values(values as never)
           .onConflictDoUpdate({
-            target: (Array.isArray(target) ? target : [target]).map((key) => columns[key]!) as never,
+            target: target.map((key) => columns[key]!) as never,
             set: bumped(upsertOptions.set ?? values) as never,
           })
           .returning()
@@ -1156,14 +1226,23 @@ export function defineDatabase<R extends AnyRelations>(
         // So the cursor of a timestamp is the database's own text for it.
         const sqlType = column.getSQLType()
         const exact = /^timestamp/i.test(sqlType)
+        const { secret } = page
+        if ('secret' in page && (typeof secret !== 'string' || secret === '')) {
+          throw new Error(
+            'hino: paginate(): `secret` is empty or not a text, which would leave the cursors unsigned. ' +
+              'Give the secret, or leave the option out.',
+          )
+        }
+        const scope = JSON.stringify([tableName, order])
         const filters: unknown[] = page.where === undefined ? [] : [page.where]
         if (page.cursor !== undefined) {
-          const values = decodeCursor(page.cursor, order === key ? 1 : 2)
+          const cursor = secret === undefined ? page.cursor : verified(page.cursor, secret, scope)
+          const values = decodeCursor(cursor, order === key ? 1 : 2)
           let value = values[0]
           if (exact) {
             // A cursor from before 0.21.1 holds the date.
             if (value instanceof Date && !Number.isNaN(value.getTime())) value = value.toISOString()
-            if (typeof value !== 'string' || !TIMESTAMP_TEXT.test(value)) throw new InvalidCursorError()
+            if (typeof value !== 'string' || !isTimestamp(value)) throw new InvalidCursorError()
           } else if (!fitsColumn(column, value)) {
             throw new InvalidCursorError()
           }
@@ -1199,10 +1278,11 @@ export function defineDatabase<R extends AnyRelations>(
         const orderValue = last?.[exact ? EXACT : order]
         // The extra column is for the cursor, not for the caller.
         if (exact) for (const item of items) delete (item as Record<string, unknown>)[EXACT]
+        const next =
+          more && last ? encodeCursor(order === key ? [orderValue] : [orderValue, last[key]]) : null
         const result: Page<unknown> = {
           items,
-          nextCursor:
-            more && last ? encodeCursor(order === key ? [orderValue] : [orderValue, last[key]]) : null,
+          nextCursor: next === null || secret === undefined ? next : signed(next, secret, scope),
         }
         if (page.total) result.total = await this.count(page.where as object | undefined)
         return result
@@ -1287,7 +1367,7 @@ function driverError(error: unknown): { code: string; constraint?: string; where
 export type ConstraintErrors = Record<string, string | ((error: unknown) => HttpException | Response)>
 
 /**
- * An error mapper for `createApp({ mapError })`. A unique violation and a foreign-key
+ * An error mapper for `createApp({ mapError })`. A unique, a foreign-key and an exclusion
  * violation become a `409` whose detail names no constraint and no SQL, and a cursor that
  * `paginate` cannot use becomes a `400`. A stale row (`update` with a `version`) and a
  * transaction that PostgreSQL refused for a concurrent one become a `409`, and a query that
@@ -1316,9 +1396,14 @@ export function databaseErrors(constraints: ConstraintErrors = {}): ErrorMapper 
       suspicious.add(refused)
       return refused
     }
-    // PostgreSQL: 23505 unique_violation, 23503 foreign_key_violation, 23514 check_violation.
-    if (cause?.code !== '23505' && cause?.code !== '23503' && cause?.code !== '23514') return undefined
-    const own = cause.constraint === undefined ? undefined : constraints[cause.constraint]
+    // PostgreSQL: 23505 unique_violation, 23503 foreign_key_violation, 23514 check_violation,
+    // 23P01 exclusion_violation.
+    if (!cause || !['23505', '23503', '23514', '23P01'].includes(cause.code)) return undefined
+    // Its own entries: a constraint may be named `constructor`.
+    const own =
+      cause.constraint !== undefined && Object.hasOwn(constraints, cause.constraint)
+        ? constraints[cause.constraint]
+        : undefined
     if (typeof own === 'function') return own(error)
     if (typeof own === 'string') return new ConflictException(own)
     // A check that nobody named here is one that the application should have made itself.
@@ -1326,7 +1411,9 @@ export function databaseErrors(constraints: ConstraintErrors = {}): ErrorMapper 
     return new ConflictException(
       cause.code === '23505'
         ? 'A row with these values already exists'
-        : 'The row refers to a row that does not exist, or other rows still refer to it',
+        : cause.code === '23P01'
+          ? 'These values conflict with those of another row'
+          : 'The row refers to a row that does not exist, or other rows still refer to it',
     )
   }
 }

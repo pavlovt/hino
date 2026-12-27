@@ -79,6 +79,12 @@ const app = await createApp({
 })
 ```
 
+`lockTtl` sets how long a tick's lock is held (at least 660000 ms; by default 7 days, or 1 day for a
+schedule with seconds that runs more often than once a minute), and `lockWait` how long the lock may
+take to answer (10000 ms).
+
+A cron expression or time zone that croner cannot read stops the boot, before the bootstrap hooks.
+
 Each tick is run by the instance that takes the tick's lock first.
 [More than one instance](instances.md#a-cron-job-that-one-instance-runs) has the rules:
 what happens without a shared lock, when Redis is down, and how to write a lock for another

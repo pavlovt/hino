@@ -120,12 +120,15 @@ export interface ScheduleAdapter {
   timeout(ms: number, tick: () => void): () => void
 }
 
-/** The default adapter: croner for cron expressions, timers for the rest. */
-export async function nodeScheduleAdapter(): Promise<ScheduleAdapter> {
-  // With the `catch`, a bundler lets a Worker pass that has no croner: Cloudflare calls the jobs there.
-  const { Cron: Croner } = await import('croner').catch((cause: unknown) => {
+// With the `catch`, a bundler lets a Worker pass that has no croner: Cloudflare calls the jobs there.
+const croner = () =>
+  import('croner').catch((cause: unknown) => {
     throw new Error('hino: schedule() needs the package `croner`. Install it: npm install croner', { cause })
   })
+
+/** The default adapter: croner for cron expressions, timers for the rest. */
+export async function nodeScheduleAdapter(): Promise<ScheduleAdapter> {
+  const { Cron: Croner } = await croner()
   return {
     cron(expression, options, tick) {
       // The moment that is due next. When the timer fires, that is the tick it fires for,
@@ -204,7 +207,7 @@ export function redisLock(redis: RedisLockClient, options: { prefix?: string } =
  * of a job that runs each minute is 10080 small keys; one that runs more often keeps a day.
  */
 const DAY = 86_400_000
-function lockTtl(expression: string): number {
+function tickTtl(expression: string): number {
   const fields = expression.trim().split(/\s+/)
   return fields.length > 5 && !/^\d+$/.test(fields[0]!) ? DAY : 7 * DAY
 }
@@ -299,6 +302,39 @@ export class Scheduler {
         ? [{ name, expression: definition.expression, timezone: definition.options.timezone }]
         : [],
     )
+  }
+
+  #lockTtl: number | undefined
+  #lockWait = LOCK_WAIT
+
+  /** @internal The times of the plugin's options. */
+  _lockTimes({ lockTtl, lockWait }: ScheduleOptions): void {
+    this.#lockTtl = lockTtl
+    this.#lockWait = lockWait ?? LOCK_WAIT
+  }
+
+  /**
+   * @internal Reads every cron expression with croner, which would do so only in `start`, after the
+   * bootstrap hooks have run.
+   */
+  async _checkCrons(): Promise<void> {
+    const crons = this._crons()
+    if (crons.length === 0) return
+    const { Cron: Croner } = await croner()
+    for (const { name, expression, timezone } of crons) {
+      try {
+        // `nextRun` is what reads the time zone. Paused and without a function, nothing is started.
+        new Croner(expression, { ...(timezone ? { timezone } : {}), paused: true }).nextRun()
+      } catch (cause) {
+        throw new Error(
+          `hino: the scheduled job ${name} has the cron expression '${expression}'` +
+            `${timezone ? ` in the time zone '${timezone}'` : ''}, which croner cannot read: ` +
+            `${cause instanceof Error ? cause.message : String(cause)}. Write five fields, or six with ` +
+            "seconds first, such as '0 3 * * *', and a time zone such as 'Europe/Sofia'.",
+          { cause },
+        )
+      }
+    }
   }
 
   /** @internal In the place of `_start`, where the platform calls the app at the times of its jobs. */
@@ -435,7 +471,7 @@ export class Scheduler {
     const tick = scheduledFor ?? new Date(Math.round(Date.now() / 1000) * 1000)
     const late = Date.now() - tick.getTime()
     const { definition } = state
-    const ttl = lockTtl(definition.kind === 'cron' ? definition.expression : '')
+    const ttl = this.#lockTtl ?? tickTtl(definition.kind === 'cron' ? definition.expression : '')
     if (late > ttl - SPARE) {
       this.#logger?.error('Scheduled job not run: this instance is too late to know whether another ran it', {
         job: state.name,
@@ -450,8 +486,8 @@ export class Scheduler {
         this.#lock!.acquire(`${state.name}@${tick.toISOString()}`, ttl),
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(
-            () => reject(new Error(`The lock did not answer in ${LOCK_WAIT / 1000} seconds`)),
-            LOCK_WAIT,
+            () => reject(new Error(`The lock did not answer in ${this.#lockWait / 1000} seconds`)),
+            this.#lockWait,
           )
         }),
       ])
@@ -572,6 +608,27 @@ export interface ScheduleOptions {
    * sees. With more than one instance, pass a lock they share: `redisLock(redis)`.
    */
   lock?: LockAdapter
+  /**
+   * How long a tick's lock is held in `lock`, in milliseconds, from 660000 (11 minutes). An instance
+   * that asks later than this less 10 minutes does not run the tick. Default: 7 days, and 1 day for a
+   * schedule with seconds that runs more often than once a minute.
+   */
+  lockTtl?: number
+  /** How long `lock` may take to answer before the run is given up, in milliseconds. Default 10000. */
+  lockWait?: number
+}
+
+function checkLockTimes({ lockTtl, lockWait }: ScheduleOptions): void {
+  if (lockTtl !== undefined && !(Number.isSafeInteger(lockTtl) && lockTtl >= SPARE + 60_000)) {
+    throw new Error(
+      `hino: schedule({ lockTtl }) is ${lockTtl}. It is a whole number of milliseconds, from ${SPARE + 60_000}.`,
+    )
+  }
+  if (lockWait !== undefined && !(Number.isInteger(lockWait) && lockWait >= 1 && lockWait <= 2_147_483_647)) {
+    throw new Error(
+      `hino: schedule({ lockWait }) is ${lockWait}. It is a number of milliseconds, from 1 to 2147483647.`,
+    )
+  }
 }
 
 /**
@@ -580,16 +637,20 @@ export interface ScheduleOptions {
  * Jobs start after bootstrap hooks. On close, timers stop and running jobs are awaited.
  */
 export function schedule(options: ScheduleOptions = {}): Plugin {
+  checkLockTimes(options)
   // One scheduler for each app that gets this plugin, not one for the plugin.
   const schedulers = new WeakMap<App, Scheduler>()
   return {
     name: 'schedule',
     providers: [{ provide: Scheduler, useFactory: () => new Scheduler() }],
-    setup(app) {
+    async setup(app) {
       const scheduler = app.get(Scheduler)
       schedulers.set(app, scheduler)
+      scheduler._lockTimes(options)
       scheduler._collect(app)
       app._crons = () => scheduler._crons()
+      // Another adapter reads expressions its own way, and a platform checks them itself.
+      if (!options.adapter && app.serving && !app.onDemand) await scheduler._checkCrons()
     },
     start: async (app) =>
       schedulers.get(app)?._start(options.adapter ?? (await nodeScheduleAdapter()), options.lock),

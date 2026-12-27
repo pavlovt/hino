@@ -242,6 +242,10 @@ function buildPath(path: string, params: Record<string, unknown> = {}): string {
 function buildCookie(cookies: Record<string, unknown>, header: string | undefined): string | undefined {
   const own = Object.entries(cookies).filter(([, value]) => value !== undefined && value !== null)
   if (own.length === 0) return header
+  // `;` or `=` in a name would make another cookie of it.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: they are what a header cannot hold
+  const bad = own.find(([name]) => name === '' || /[\x00-\x20\x7f;=,]/.test(name))
+  if (bad) throw new Error(`hino client: ${JSON.stringify(bad[0])} cannot be the name of a cookie.`)
   const others = (header ?? '').split(';').flatMap((pair) => {
     const text = pair.trim()
     return text === '' || own.some(([name]) => name === text.split('=')[0]!.trim()) ? [] : [text]
@@ -436,7 +440,8 @@ export function createClient<Api extends Record<string, ControllerClass>>(
       init,
     )
     const type = response.headers.get('content-type') ?? ''
-    const isJson = /[/+]json\b/.test(type)
+    // Not `application/json-seq`. A comma stands between two of the header that were joined.
+    const isJson = /[/+]json\s*(?:[;,]|$)/i.test(type)
     if (!response.ok) {
       const body: unknown = isJson
         ? await response
@@ -448,7 +453,9 @@ export function createClient<Api extends Record<string, ControllerClass>>(
     }
     if (type.startsWith('text/event-stream')) return readEvents(response, callOptions.onEventId)
     const empty = response.status === 204 || response.status === 205 || (route.withStatus && !type)
-    const data: unknown = empty ? undefined : await (isJson ? response.json() : response.text())
+    let data: unknown = empty ? undefined : await (isJson ? response.json() : response.text())
+    // Nothing, and nothing that says what it would have been: an empty response.
+    if (data === '' && !type) data = undefined
     return route.withStatus ? { status: response.status, data } : data
   }
 

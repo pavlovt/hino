@@ -214,6 +214,15 @@ export function renderError(
 }
 
 /**
+ * The request's logger, or none where it writes nothing of this level: `log?.error(…)` then does
+ * not even make what it would be given, such as the error cleaned for the log.
+ */
+function writing(logger: Logger, c: Context, level: 'warn' | 'error'): Logger | undefined {
+  const own = logger.forRequest(c)
+  return own.isLevelEnabled?.(level) === false ? undefined : own
+}
+
+/**
  * What a thrown value comes to: a response that is ready, or the problem to send with its
  * headers, and the error it came from. `renderError` sends the problem as a document; a page
  * for it can be made from this.
@@ -235,21 +244,26 @@ export function resolveError(
     if (mapped instanceof HttpException) {
       // The mapped exception says what to send; the log keeps what was thrown.
       if (mapped.status >= 500 && !isLogged(mapped)) {
-        logger
-          .forRequest(c)
-          .error(mapped.message, { error: forLog(error), method: c.req.method, path: c.req.path })
+        writing(logger, c, 'error')?.error(mapped.message, {
+          error: forLog(error),
+          method: c.req.method,
+          path: c.req.path,
+        })
       } else if (suspicious.has(mapped)) {
-        logger
-          .forRequest(c)
-          .warn(mapped.message, { error: forLog(error), method: c.req.method, path: c.req.path })
+        writing(logger, c, 'warn')?.warn(mapped.message, {
+          error: forLog(error),
+          method: c.req.method,
+          path: c.req.path,
+        })
       }
       return { problem: mapped.getResponse(), headers: mapped.headers, error: mapped }
     }
   }
   if (error instanceof HttpException) {
-    if (error.status >= 500 && !isLogged(error)) {
+    const log = error.status >= 500 && !isLogged(error) ? writing(logger, c, 'error') : undefined
+    if (log) {
       const cleaned = forLog(error)
-      logger.forRequest(c).error((cleaned as unknown as Error).message, {
+      log.error((cleaned as unknown as Error).message, {
         error: cleaned,
         method: c.req.method,
         path: c.req.path,
@@ -258,9 +272,10 @@ export function resolveError(
     return { problem: error.getResponse(), headers: error.headers, error }
   }
   if (error instanceof HTTPException) {
-    if (error.status >= 500) {
+    const log = error.status >= 500 ? writing(logger, c, 'error') : undefined
+    if (log) {
       const cleaned = forLog(error)
-      logger.forRequest(c).error((cleaned as unknown as Error).message || titleFor(error.status), {
+      log.error((cleaned as unknown as Error).message || titleFor(error.status), {
         error: cleaned,
         method: c.req.method,
         path: c.req.path,
@@ -275,8 +290,10 @@ export function resolveError(
     if (error.message && error.message !== problem.title) problem.detail = error.message
     return { problem, headers: undefined, error }
   }
-  logger
-    .forRequest(c)
-    .error('Unhandled error', { error: forLog(error), method: c.req.method, path: c.req.path })
+  writing(logger, c, 'error')?.error('Unhandled error', {
+    error: forLog(error),
+    method: c.req.method,
+    path: c.req.path,
+  })
   return { problem: { type: 'about:blank', title: titleFor(500), status: 500 }, headers: undefined, error }
 }

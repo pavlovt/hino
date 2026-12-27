@@ -324,12 +324,20 @@ class UserController {
 | `direction` | `'asc'` (default) or `'desc'` |
 | `where` | the filter that `findMany` takes |
 | `total` | `true` also counts every row that matches. It is a second query, so it is off by default |
+| `secret` | signs the cursors: see below |
 
 `nextCursor` is `null` on the last page. A cursor is opaque to the client, and belongs to
 one `orderBy`. One that cannot be read, or whose values are not of the columns' types,
 throws an `InvalidCursorError`, which `databaseErrors()` turns into a `400`. A cursor is
 not signed: one that a client made by hand with values of the right types is a place to go
 on from like any other, and it shows no row that `where` leaves out.
+
+With `secret` a cursor is signed (HMAC-SHA256), and only one that this secret made for this table
+and `orderBy` is taken: any other is an `InvalidCursorError`. Give every instance of the app the same
+secret, a long random one, and pass it after the request's query:
+`this.paginate({ ...query, orderBy: 'email', secret: this.config.cursorSecret })`. The option without
+a value throws, so that a missing variable does not leave the cursors unsigned. A signature does not
+hide what a cursor holds.
 
 A cursor is not secret either. It holds the `orderBy` value and the key of the last row of
 the page, as base64 that anyone can read, and a client can make cursors to learn by trial
@@ -409,8 +417,8 @@ const app = await createApp({
 })
 ```
 
-- A unique violation and a foreign-key violation become a `409` whose detail names no
-  constraint and no SQL.
+- A unique violation, a foreign-key violation and an exclusion violation (`23P01`) become a `409`
+  whose detail names no constraint and no SQL.
 - A constraint gets its own error by its name in the database: a string is the detail of
   the `409`, a function returns the error. The names are in the migration that Drizzle Kit
   wrote. Give a unique constraint a name you choose with `.unique('users_email_unique')`.

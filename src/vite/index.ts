@@ -34,7 +34,8 @@ export function decorators(options: DecoratorsPluginOptions = {}): DecoratorsPlu
     async transform(code, id) {
       const file = id.split('?', 1)[0] ?? id
       // Not `test()`, which with the flag `g` goes on where it stopped the last time.
-      if (file.search(include) < 0 || file.includes('/node_modules/') || !code.includes('@')) return undefined
+      if (file.search(include) < 0 || /[\\/]node_modules[\\/]/.test(file) || !code.includes('@'))
+        return undefined
       esbuild ??= await import('esbuild')
       const result = await esbuild.transform(code, {
         loader: file.endsWith('x') ? 'tsx' : 'ts',

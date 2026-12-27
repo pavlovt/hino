@@ -89,6 +89,7 @@ The version follows the milestones:
 | 0.46.0 | M39, and step 1 of M38 |
 | 0.47.0 | Steps 3 and 4 of M38 |
 | 0.48.0 | M40 |
+| 0.49.0 | The small open items of finished milestones |
 
 M21 has no version of its own.
 
@@ -3233,30 +3234,18 @@ and `docs/benchmarks.md` says what changed.
 
 ### Open items from finished milestones
 
-- M41: an error that ends as a 500 is cleaned for the log (`forLog`, which reads the stack)
-  also when the logger writes nothing. In the benchmark, with `logger: false`, that was 22% of
-  the profile of a thrown error. It costs nothing extra where errors are logged. Fixing it needs
-  the logger to say whether it writes a level, or the cleaning to move into the logger.
 - M41: an upload read into memory is about 2.4 times slower than on Fastify in the benchmark,
-  where `formData()` copies the body. Perhaps fixable; `uploadParts()` is the way around it now.
+  where `formData()` copies the body. Not changed: the copies are made by Hono's `parseBody()`
+  and by `formData()` itself. Another parser would change what is read and refused, and
+  `c.req.raw.formData()` would leave nothing for whoever reads the body again. `uploadParts()`
+  is the way around it.
 - CI runs `pnpm test:e2e`, Node 26 and the `postgres` job, and all of them pass on GitHub
   (run of 2026-12-23, at 0.23.0).
-- 0.1.0 was never published to npm; publishing still waits for a go-ahead.
-- 0.24.0: of the second audit (`AUDIT.md`), these were not done. None was reproduced as a
-  fault that an application meets in ordinary use, and each is a change of its own:
-  the `Content-Type` patterns that take `application/json-x` as JSON (M1); a stream whose
-  client never reads its first event, and a handler that ignores its signal before the
-  first event (M5); `useExisting` in a circle, and the scope of an alias for `inject.lazy`
-  (M7); the range of cursor values for `smallint`, `bigint` and dates, a `real` column as
-  the version, and the targets of `upsert()` (M8); a `$defs` name used for two different
-  schemas inside one wrapper, and `?version=` beside a pinned `apiVersion` (M9); listeners
-  for event names that are made up at run time (M11); cron expressions checked at `setup`,
-  and the lock times as options (M12); the numbers of `Queues.add()` and `@Consume()`
-  (M13); and the low ones L1 to L8. Of what it listed as missing: log redaction, signed
-  cursors, more PostgreSQL error codes, and Dependabot with `pnpm audit` in CI.
-- The dead branch in `tools()` of `hino/mcp`: "is a path parameter and a field of another
-  schema" cannot be reached, since the path's parameters are read before `query` and
-  `body` are.
+- `hinojs` 0.47.0 and 0.48.0 are on npm.
+- A `not_null_violation` (`23502`) stays a `500` in `databaseErrors()`: PostgreSQL names no
+  constraint to map it by, and a missing value is the application's to say in its schema.
+- `reply(200, null)` on a route whose `responses` has a schema for 200 sends an empty 200 (L3 of
+  the second audit). The types refuse it, and a test has it that way.
 
 ### Order of the open milestones
 

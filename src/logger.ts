@@ -13,6 +13,11 @@ export interface LoggerLike {
   info(message: string, fields?: LogFields): void
   warn(message: string, fields?: LogFields): void
   error(message: string, fields?: LogFields): void
+  /**
+   * Whether a line of this level is written. Optional: without it every line is taken to be. With
+   * `false`, Hino does not prepare the error of a request for the log, and does not call the method.
+   */
+  isLevelEnabled?(level: LogLevel): boolean
 }
 
 /** Logging interface. Inject it with `inject(Logger)`; replace it with the `logger` app option. */
@@ -21,6 +26,14 @@ export abstract class Logger {
   abstract info(message: string, fields?: LogFields): void
   abstract warn(message: string, fields?: LogFields): void
   abstract error(message: string, fields?: LogFields): void
+
+  /**
+   * Whether a line of this level is written, so that what a line costs to prepare can be left
+   * out. `true`, unless the logger says otherwise.
+   */
+  isLevelEnabled(_level: LogLevel): boolean {
+    return true
+  }
 
   /**
    * A logger that adds `fields` to every line: `logger.child({ job: 'import' })`. Fields
@@ -50,6 +63,10 @@ class ChildLogger extends Logger {
     super()
     this.#parent = parent
     this.#fields = fields
+  }
+
+  override isLevelEnabled(level: LogLevel): boolean {
+    return this.#parent.isLevelEnabled(level)
   }
 
   debug(message: string, fields?: LogFields): void {
@@ -276,6 +293,10 @@ export class ConsoleLogger extends Logger {
             (name) => name.search(redact) >= 0
   }
 
+  override isLevelEnabled(level: LogLevel): boolean {
+    return ORDER[level] >= this.#threshold
+  }
+
   debug(message: string, fields?: LogFields): void {
     this.#write('debug', message, fields)
   }
@@ -325,6 +346,10 @@ class WrappedLogger extends Logger {
   constructor(target: LoggerLike) {
     super()
     this.#target = target
+  }
+
+  override isLevelEnabled(level: LogLevel): boolean {
+    return typeof this.#target.isLevelEnabled !== 'function' || this.#target.isLevelEnabled(level) !== false
   }
 
   debug(message: string, fields?: LogFields): void {
@@ -377,6 +402,10 @@ class SourcedLogger extends Logger {
     return Object.assign(all, fields)
   }
 
+  override isLevelEnabled(level: LogLevel): boolean {
+    return this.#target.isLevelEnabled(level)
+  }
+
   debug(message: string, fields?: LogFields): void {
     this.#target.debug(message, this.#with(fields))
   }
@@ -417,7 +446,15 @@ export class SilentLogger extends Logger {
   warn(): void {}
   error(): void {}
 
+  // A subclass, or a spy, may put a method of its own in the place of one that discards.
+  override isLevelEnabled(level: LogLevel): boolean {
+    return this[level] !== DISCARDS[level]
+  }
+
   override child(): Logger {
     return this
   }
 }
+
+const { debug, info, warn, error } = SilentLogger.prototype
+const DISCARDS = { debug, info, warn, error }

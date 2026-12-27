@@ -326,7 +326,9 @@ makes that happen at once.
 When the app closes (`app.close()`, or `SIGTERM` under `listen()`), the signal aborts
 first. A handler that then finishes by itself can still send its last events. A stream
 that is still open after `streamGrace` milliseconds (2000 by default) is ended, and a new
-stream is refused with a `503`.
+stream is refused with a `503`. A handler that still waits for its first event has the same time,
+and a stream that begins after it is ended at once. So is the stream of a handler that had not
+returned its iterable yet when the app closed, if nothing else kept the close waiting.
 
 ```ts
 const app = await createApp({ controllers, streamGrace: 5_000 })

@@ -5,7 +5,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { type App, type AppOptions, createApp } from '../app.js'
 import { runInInjectionContext } from '../di/inject.js'
 import { forLog } from '../error-for-log.js'
-import { ConsoleLogger, type LogFields, Logger, type LoggerLike, toLogger } from '../logger.js'
+import { ConsoleLogger, type LogFields, Logger, type LoggerLike, type LogLevel, toLogger } from '../logger.js'
 
 /** Milliseconds after a task and its app have ended before a process that lives on is told. */
 const LINGER = 5_000
@@ -246,7 +246,7 @@ function injected<T>(app: App, fn: () => T): T {
  */
 function stderrLogger(): LoggerLike {
   const base = new ConsoleLogger()
-  const at = (level: keyof LoggerLike) => (message: string, fields?: LogFields) => {
+  const at = (level: LogLevel) => (message: string, fields?: LogFields) => {
     const { log } = console
     console.log = console.error
     try {

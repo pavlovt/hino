@@ -177,13 +177,10 @@ export function operationOf(app: App, route: RouteInfo, where: string, options: 
   const inPath = pathParameters(route.path)
   if (params) add('params', jsonSchemaOf(params, 'input', options, `${where} (params)`))
   for (const parameter of inPath) {
+    // Only `params` has been added by now. `query` and `body` are refused below for a name it has.
     if (!source.has(parameter.name)) {
       source.set(parameter.name, 'params')
       properties[parameter.name] = { type: 'string' }
-    } else if (source.get(parameter.name) !== 'params') {
-      throw new Error(
-        `hino: ${where}: "${parameter.name}" is a path parameter and a field of another schema.`,
-      )
     }
     if (!parameter.optional) required.add(parameter.name)
   }

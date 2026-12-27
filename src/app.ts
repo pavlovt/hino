@@ -192,7 +192,10 @@ export interface AppOptions {
   serve?: boolean | 'on-demand'
   /** Path prefix for all controller routes. */
   prefix?: string
-  /** Register onto an existing Hono instance instead of a new one. */
+  /**
+   * Register onto an existing Hono instance instead of a new one. Its `onError` and `notFound` are
+   * replaced by Hino's: to change an answer, use `mapError` or `renderProblem`.
+   */
   hono?: Hono<any, any, any>
   /**
    * Defaults to a JSON console logger. `false` turns logging off. Any object with `debug`,
