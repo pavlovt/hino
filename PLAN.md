@@ -14,8 +14,8 @@ fixes and the additions that a second audit and a review named (`AUDIT.md`, `REV
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
 0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
 audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. M40 is Cloudflare. Open: M38 (performance), M41 (against other frameworks),
-M43 (the repository layer and the outbox on SQLite), M45 (`hinojs/graphql` past its core) and M46
-(performance of error answers, uploads and events).
+M43 (the repository layer and the outbox on SQLite), M45 (`hinojs/graphql` past its core), M46
+(performance of error answers, uploads and events) and M47 (ready for 1.0).
 Both packages are on npm since 2026-12-26, from 0.47.0 on. The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -41,6 +41,7 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
 - M45, on 2026-12-26: what M44 left out, types for the front end and a whole project as an example,
   each part a release of its own.
 - M46, on 2026-12-27: what the benchmark of M41 shows that can be made faster.
+- M47, on 2026-12-27: what has to be true before the interface is frozen as 1.0.
 
 The version follows the milestones:
 
@@ -3442,6 +3443,96 @@ parameters. Their cost is Hono's or Node's, or too small to matter.
 *Done when* every step has its number before and after, or is dropped with the number that says why,
 and `docs/benchmarks.md` says what changed.
 
+**M47. Ready for 1.0.** Added on 2026-12-27, from a check of 0.53.1 against what a 1.0 promises. No
+feature is missing. What is missing is the evidence that the interface can be frozen, and a statement of
+what the freeze covers. This milestone does not release 1.0.0: that stays the owner's decision. It ends
+when nothing but that decision is left.
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | a stability contract: which entries are stable and which are experimental, a deprecation rule and a support policy | Fable, high | the owner |
+| 2 | a check in CI that fails when the public types change without a changelog line | Sonnet, medium | Opus, medium |
+| 3 | decorators: the risk written down, and a trial of what a change of the standard would cost | Opus, high | Fable, high |
+| 4 | peer ranges closed at the major versions that are tested | Sonnet, medium | Opus, medium |
+| 5 | the behaviours that a freeze would keep: each one decided, with a test | Opus, medium | Fable, high |
+| 6 | what the guides claim and only a local run showed: run for real, or marked as not tried | Sonnet, medium | Opus, medium |
+| 7 | the tests that fail now and then on Windows: fixed, or their cause written down | Sonnet, high | Opus, medium |
+| 8 | Drizzle 1.0: the range moved to the final version when it is out | Sonnet, medium | Opus, medium |
+| 9 | time in use: no breaking change for a set time, and an application that is not the owner's | the owner | |
+
+*Step 1.* The package has 39 entries, and a 1.0 cannot promise all of them alike. A page
+`docs/stability.md` has a table of them: stable, or experimental with the reason and with what would make
+it stable. Experimental from the start: `hinojs/drizzle`, `hinojs/drizzle/factory`, `hinojs/drizzle/zod`
+and `hinojs/outbox` while Drizzle is a release candidate, and whatever step 6 leaves as not tried. The
+rule for a deprecation: the old name stays for at least one minor version with `@deprecated` and a
+changelog line, and goes in the next major one. `testDatabase` and `TestDatabaseOptions` of
+`hinojs/drizzle` are removed before 1.0 under that rule. `SECURITY.md` says which versions get fixes
+after 1.0: the last minor version of the current major one, and the last of the one before it for six
+months. The README, `docs/migrating.md` and `docs/comparison.md` say "before 1.0" until the release and
+point to the page.
+
+*Step 2.* API Extractor, or a script over `dist/**/*.d.ts`, writes one report for each entry into
+`api/`. CI builds the reports again and fails when they differ from the committed ones, so that a change
+of a public type is seen in the diff of its commit. A removed or narrowed export without a line under
+"Changed" or "Removed" in the changelog fails too. This comes before the other steps, since they change
+exports.
+
+*Step 3.* TC39 moved Decorators and Decorator Metadata from Stage 3 back to Stage 2.7 in May 2026, and no
+engine runs them. Hino's own use of the metadata is in `src/metadata.ts` and `src/polyfill.ts`. To do:
+
+- `docs/build-tools.md` and `docs/stability.md` say this, and what Hino promises: the decorators of
+  1.x keep working with the compilers that the guide names, in the versions that it names.
+- CI already compiles with TypeScript, esbuild, SWC and the Vite plugin (`pnpm test:toolchains`). Each
+  gets a lowest and a highest tested version in the guide.
+- A trial on a branch, of which only the findings are kept: the controllers of `examples/basic-api`
+  declared without decorator syntax, by calling the same functions by hand. If it takes a change of the
+  core, that change is made now. If it works as it is, it becomes a section of the guide: the way out
+  for an application whose compiler drops the standard form.
+- Not done: support for the legacy decorators of TypeScript. Two forms would double the tests of every
+  decorator.
+
+*Step 4.* `bullmq >=5.0.0`, `zod >=4.0.0`, `croner >=9.0.0`, `ws >=8.17.1`, `nodemailer >=11.1.0`,
+`esbuild >=0.21.0`, `@hono/node-server >=1.13.0`, `@hono/swagger-ui >=0.5.0`, `@braceml/html >=0.8.0`,
+`@electric-sql/pglite >=0.3.0` and `@modelcontextprotocol/sdk >=1.32.0` accept major versions that do
+not exist yet. Each gets an upper bound at the newest major version that CI installs, as `better-auth`
+has. A new major version of a peer is then a minor version of Hino, after its tests pass. CI gets a
+job that installs the lowest version of each range and runs the tests of that entry, so that the lower
+bound is true too.
+
+*Step 5.* Known now, from "Open items from finished milestones": `reply(200, null)` on a route with a
+schema for 200 sends an empty 200, and a `not_null_violation` stays a 500 in `databaseErrors()`. Each is
+either changed before 1.0 or written into its guide as intended. Then one pass over `AUDIT.md`,
+`AUDIT-0.41.0.md` and `REVIEW.md` for what was left alone, with the same question for each: is this the
+behaviour to keep for the whole of 1.x. The answers go into the changelog of the version that makes them.
+
+*Step 6.* Cloudflare ran on `workerd` and never on a deployed Worker. The handler for Azure Functions was
+called on Node, not on an Azure host. In `docs/runtimes.md` most rows of Lambda say "not tried", and
+`hinojs/outbox` and `hinojs/storage/s3` only load on Bun and Deno. For each: a run on the real thing,
+with the date and the version in the guide, or the entry is experimental on that runtime in step 1. The
+runs on Cloudflare, AWS and Azure need the owner's accounts and are named as open until then.
+
+*Step 7.* The list is under "Open items from finished milestones": the upload test of `test:workers`,
+two tests of `examples/shop/servers.test.ts`, and the hooks that run out of time under load. A test that
+fails one run in ten hides a real failure. The upload test is first, since its cause is known: the 413
+comes before the body is read, and the client may see a reset.
+
+*Step 8.* Waits for Drizzle. `latest` of `drizzle-orm` is 0.45.4 and the range is `>=1.0.0-rc.6`. When
+1.0.0 is out: the range becomes `^1.0.0`, the tests run on it, and the repository layer and the outbox
+leave the experimental list if nothing in them had to change. If Hino's 1.0 comes first, they stay
+experimental in it, and that is allowed by step 1. M43 is not needed for 1.0: it adds, and breaks nothing.
+
+*Step 9* cannot be built. The owner sets the time; the proposal is three months from the last version
+that broke something, with brace-cms on each version within a week of its release. Until an application
+of somebody else runs on Hino, "a community" stays in "What Hino does not have". What helps it: a line in
+Hono's list of third-party projects, and one public application that is more than an example.
+
+Left out: a guide for contributors and a second maintainer. Both matter for the years after 1.0 and
+neither changes what 1.0 freezes. M43, the open parts of M45 and M46 are not part of this: they add.
+
+*Done when* `docs/stability.md` is on the site, CI fails on a change of the public types, every peer
+range has an upper bound, steps 5 to 7 have an answer for each item, and the only things open are the
+time of step 9 and the owner's decision.
+
 ### Open items from finished milestones
 
 - M41: an upload read into memory is about 2.4 times slower than on Fastify in the benchmark,
@@ -3504,10 +3595,13 @@ tested on the version applications use.
     sockets on Cloudflare waits for step 4 of M40.
 23. **M46** (performance of error answers, uploads and events), after the open items, which change
     the same files; step 1 first.
+24. **M47** (ready for 1.0), last, since every milestone before it may still change an export. Its
+    step 2 can come at any time, and is worth having early. Step 8 waits for Drizzle 1.0 and step 9 for
+    time.
 
 Decided on 2026-12-26: M18 and M40 are built before v1 after all, since a change that they need in the
 core is cheaper now. Step 5 of M39 (adapters for Azure and SQS) stays out until an application asks. No
-1.0.0 at the end of this list: that is a decision of its own.
+1.0.0 at the end of this list: that is a decision of its own. M47 prepares it and does not take it.
 
 ### Models for the open milestones
 
@@ -3532,7 +3626,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
-| M37 to M46, without M18 | see their tables | | | a model for each step |
+| M37 to M47, without M18 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
