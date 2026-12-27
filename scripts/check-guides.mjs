@@ -58,6 +58,8 @@ const MODULES = [
   { from: 'hinojs/drizzle' },
   { from: 'hinojs/drizzle/zod' },
   { from: 'hinojs/drizzle/factory' },
+  { from: 'hinojs/drizzle/sqlite' },
+  { from: 'hinojs/drizzle/node-sqlite' },
   { from: 'hinojs/auth' },
   { from: 'hinojs/auth/jwt' },
   { from: 'hinojs/better-auth' },

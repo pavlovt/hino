@@ -149,6 +149,7 @@ It warns, and goes on, about what works worse than it looks:
 | `hinojs/cache`, `hinojs/lock`, `hinojs/rate-limit`, `hinojs/idempotency` | work with `durableStores()`, see [Shared state](#shared-state) |
 | Redis stores with your own `ioredis` client | make the client for each request; `durableStores()` is simpler |
 | `hinojs/drizzle` | works on PostgreSQL through Hyperdrive; on D1 use Drizzle itself, see [Database](#database) |
+| `hinojs/drizzle/sqlite` | works with libSQL over HTTP; not with D1. `hinojs/drizzle/node-sqlite` does not |
 | `hinojs/drizzle/zod` | works |
 | `hinojs/drizzle/factory` | works, tried on D1 |
 | `hinojs/auth` | works: a guard with a bearer token or a session cookie |
@@ -470,8 +471,31 @@ migrations with `drizzle-kit` from your machine, against the database itself.
 > it. For reads that may be old, add a second binding with the cache and a second
 > `defineDatabase()`.
 
-**D1** is SQLite. `hinojs/drizzle` is for PostgreSQL, so use Drizzle itself. The binding is no
-connection, and a singleton may keep it. D1 has `batch()` and no transactions.
+**SQLite** is libSQL over HTTP, such as a `libsql-server` or Turso, with `hinojs/drizzle/sqlite`
+and `pnpm add @libsql/client`:
+
+```ts
+import { drizzle } from 'drizzle-orm/libsql/web'
+import { createConfig, inject } from 'hinojs'
+import { defineDatabase } from 'hinojs/drizzle/sqlite'
+import { z } from 'zod'
+
+export const Env = createConfig(z.object({ LIBSQL_URL: z.url(), LIBSQL_TOKEN: z.string() }), {
+  name: 'environment',
+})
+
+export const { Database, Repository } = defineDatabase(relations, () => {
+  const { LIBSQL_URL: url, LIBSQL_TOKEN: authToken } = inject(Env)
+  return drizzle({ connection: { url, authToken }, relations })
+})
+```
+
+The server decides about transactions there: see [libSQL](repositories.md#libsql).
+
+**D1** is SQLite too, and `hinojs/drizzle/sqlite` refuses it: D1 has `batch()` and no
+transaction that stays open across `await`, so `transaction()`, `afterCommit()` and the outbox
+could not keep what they promise. Use Drizzle itself with D1. The binding is no connection, and a
+singleton may keep it.
 
 ```ts
 import { inject, Injectable } from 'hinojs'

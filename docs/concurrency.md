@@ -5,7 +5,9 @@ both read a balance of 100, both take 30 away, and the balance is 70, not 40. Th
 shows the three ways `hinojs/drizzle` has against that, and the limits that keep one slow
 query from holding a connection.
 
-It builds on [Repositories](repositories.md). All of it is for PostgreSQL.
+It builds on [Repositories](repositories.md). It is written for PostgreSQL. On SQLite a
+transaction has the database to itself, so there are no row locks or isolation levels to choose:
+see [SQLite](repositories.md#sqlite). The version column is the same there.
 
 | The problem | Use |
 |---|---|

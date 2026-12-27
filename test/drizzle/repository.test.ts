@@ -1,12 +1,9 @@
-// hinojs/drizzle on PostgreSQL in memory: the Database provider, repositories, transactions,
-// paging, the error mapper and the database in memory.
+// hinojs/drizzle: the Database provider, repositories, transactions, paging, the error mapper and the
+// database in memory. On PostgreSQL in memory here, and on SQLite in on-*.test.ts.
 import { sql } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/pglite'
 import { describe, expect, expectTypeOf, test } from 'vitest'
 import { z } from 'zod'
 import {
-  databaseErrors,
-  defineDatabase,
   InvalidCursorError,
   type MemoryDatabaseOptions,
   memoryDatabase,
@@ -30,12 +27,22 @@ import {
   NotFoundException,
 } from '../../src/index.js'
 import { createOpenApiDocument } from '../../src/openapi/index.js'
-import { createTables, relations } from './schema.js'
+import {
+  connect,
+  createTables,
+  databaseErrors,
+  defineDatabase,
+  emptyDatabase,
+  exec,
+  execute,
+  onSqlite,
+  relations,
+} from './database.js'
 
 let connected = 0
 const { Database, Repository } = defineDatabase(relations, () => {
   connected++
-  return drizzle({ relations })
+  return connect()
 })
 
 @Injectable()
@@ -75,17 +82,14 @@ class LogService extends Repository('logs') {}
 @Injectable()
 class TagService extends Repository('tags') {}
 
-type Client = { exec(text: string): Promise<unknown>; closed: boolean }
-const clientOf = (app: App) => (app.get(Database).root as unknown as { $client: Client }).$client
-
 /** An app on a new, empty database that has the tables. */
 async function build(options: AppOptions = {}) {
   const app = await createApp({
     logger: false,
     ...options,
-    providers: [...(options.providers ?? []), await memoryDatabase(Database)],
+    providers: [...(options.providers ?? []), await emptyDatabase(Database)],
   })
-  await clientOf(app).exec(createTables)
+  await exec(app.get(Database).root, createTables)
   return app
 }
 
@@ -99,31 +103,37 @@ const thrown = async (fn: () => unknown) => {
 }
 
 describe('Database', () => {
-  test('the test database takes the place of the real connection, and each app gets its own', async () => {
-    const before = connected
-    const first = await build()
-    const second = await build()
-    await first.get(UserService).register('ada@example.com')
+  test.skipIf(onSqlite)(
+    'the test database takes the place of the real connection, and each app gets its own',
+    async () => {
+      const before = connected
+      const first = await build()
+      const second = await build()
+      await first.get(UserService).register('ada@example.com')
 
-    expect(connected).toBe(before)
-    expect(await first.get(UserService).count()).toBe(1)
-    expect(await second.get(UserService).count()).toBe(0)
-    await first.close()
-    await second.close()
-  })
+      expect(connected).toBe(before)
+      expect(await first.get(UserService).count()).toBe(1)
+      expect(await second.get(UserService).count()).toBe(0)
+      await first.close()
+      await second.close()
+    },
+  )
 
   test('health asks the database, and close() closes the client', async () => {
     const app = await build()
-    const client = clientOf(app)
+    const { root } = app.get(Database)
 
-    expect(await app.health()).toEqual({ status: 'ok', checks: { MemoryDatabase: { status: 'up' } } })
+    expect(await app.health()).toEqual({
+      status: 'ok',
+      checks: { [onSqlite ? 'Database' : 'MemoryDatabase']: { status: 'up' } },
+    })
     await app.close()
-    expect(client.closed).toBe(true)
+    expect(String((await thrown(() => root.select().from(relations.users.table))).cause)).toMatch(/closed/)
   })
 
   test('the `close` option replaces the default', async () => {
     let closed = 0
-    const own = defineDatabase(relations, () => drizzle({ relations }), {
+    const own = defineDatabase(relations, () => connect(), {
       close: () => {
         closed++
       },
@@ -361,7 +371,7 @@ describe('transactions', () => {
     await app.close()
   })
 
-  test("Drizzle's transaction options are passed on", async () => {
+  test.skipIf(onSqlite)("Drizzle's transaction options are passed on", async () => {
     const app = await build()
     const users = app.get(UserService)
 
@@ -552,18 +562,21 @@ describe('paginate', () => {
     await app.close()
   })
 
-  test('a timestamp with microseconds: every row once, in both directions', async () => {
+  test.skipIf(onSqlite)('a timestamp with microseconds: every row once, in both directions', async () => {
     const app = await build()
     const notes = app.get(NoteService)
     const ada = await app
       .get(UserService)
       .insert({ email: 'ada@example.com', name: 'ada', passwordHash: 'x' })
     // What `now()` stores, and a `Date` cannot hold: three moments within one millisecond.
-    await clientOf(app).exec(`insert into notes (user_id, text, created_at) values
+    await exec(
+      app.get(Database).root,
+      `insert into notes (user_id, text, created_at) values
       (${ada.id}, 'b', '2026-01-01 00:00:00.000200+00'),
       (${ada.id}, 'a', '2026-01-01 00:00:00.000100+00'),
       (${ada.id}, 'c', '2026-01-01 00:00:00.000300+00'),
-      (${ada.id}, 'd', '2026-01-01 00:00:00.000300+00')`)
+      (${ada.id}, 'd', '2026-01-01 00:00:00.000300+00')`,
+    )
 
     for (const direction of ['asc', 'desc'] as const) {
       const seen: string[] = []
@@ -643,7 +656,8 @@ describe('paginate', () => {
     for (const made of [
       cursor('abc'),
       cursor(1.5),
-      cursor(2 ** 40),
+      // An `integer` of SQLite holds this one.
+      ...(onSqlite ? [] : [cursor(2 ** 40)]),
       cursor(true),
       cursor({ $bigint: '1' }),
     ]) {
@@ -695,7 +709,7 @@ describe('databaseErrors and the page schemas, in an app', () => {
 
     @Get('broken')
     broken() {
-      return this.users.db.execute(sql`select * from no_such_table`)
+      return execute(this.users.db, sql`select * from no_such_table`)
     }
 
     @Get('named/:name')
@@ -705,12 +719,12 @@ describe('databaseErrors and the page schemas, in an app', () => {
 
     @Get('sum')
     sum() {
-      return this.users.db.execute(sql`select 2147483647 + id from users`)
+      return execute(this.users.db, sql`select 2147483647 + id from users`)
     }
 
     @Get('cast')
     cast() {
-      return this.users.db.execute(sql`select name::int from users`)
+      return execute(this.users.db, sql`select name::int from users`)
     }
 
     @Get('no-name')
@@ -769,47 +783,54 @@ describe('databaseErrors and the page schemas, in an app', () => {
       body: { detail: 'No row in users with id 99' },
     })
     const unique = await json(app, '/users/again/a@example.com')
-    expect(unique).toMatchObject({ status: 409, body: { detail: 'A row with these values already exists' } })
+    expect(unique).toMatchObject({
+      status: 409,
+      body: { detail: 'A row with these values already exists' },
+    })
     const foreign = await json(app, '/users/orphan-note')
     expect(foreign.status).toBe(409)
     expect(JSON.stringify([unique.body, foreign.body])).not.toMatch(
-      /users_email_unique|notes_user_id_fk|insert/,
+      /users_email_unique|users\.email|notes_user_id_fk|constraint|insert/,
     )
     // Any other error of the database stays a 500 without detail.
     expect(await json(app, '/users/broken')).toMatchObject({ status: 500 })
     await app.close()
   })
 
-  test('a parameter that cannot be read is a 400 and a warning, and a mistake in the SQL stays a 500', async () => {
-    const warnings: unknown[] = []
-    const failures: unknown[] = []
-    const app = await build({
-      controllers: [UserController],
-      mapError: databaseErrors(),
-      logger: {
-        debug() {},
-        info() {},
-        warn: (...line: unknown[]) => void warnings.push(line),
-        error: (...line: unknown[]) => void failures.push(line),
-      },
-    })
-    await app.get(UserService).insert({ email: 'a@example.com', name: 'a', passwordHash: 'x' })
+  // SQLite reads each of these parameters.
+  test.skipIf(onSqlite)(
+    'a parameter that cannot be read is a 400 and a warning, and a mistake in the SQL stays a 500',
+    async () => {
+      const warnings: unknown[] = []
+      const failures: unknown[] = []
+      const app = await build({
+        controllers: [UserController],
+        mapError: databaseErrors(),
+        logger: {
+          debug() {},
+          info() {},
+          warn: (...line: unknown[]) => void warnings.push(line),
+          error: (...line: unknown[]) => void failures.push(line),
+        },
+      })
+      await app.get(UserService).insert({ email: 'a@example.com', name: 'a', passwordHash: 'x' })
 
-    for (const path of ['/users/99999999999', '/users/named/a%00b']) {
-      const { status, body } = await json(app, path)
-      expect([path, status]).toEqual([path, 400])
-      expect(JSON.stringify(body)).not.toMatch(/99999999999|integer|UTF8|select/)
-    }
-    expect(warnings).toHaveLength(2)
-    expect(failures).toHaveLength(0)
+      for (const path of ['/users/99999999999', '/users/named/a%00b']) {
+        const { status, body } = await json(app, path)
+        expect([path, status]).toEqual([path, 400])
+        expect(JSON.stringify(body)).not.toMatch(/99999999999|integer|UTF8|select/)
+      }
+      expect(warnings).toHaveLength(2)
+      expect(failures).toHaveLength(0)
 
-    for (const path of ['/users/sum', '/users/cast', '/users/no-name']) {
-      expect([path, (await json(app, path)).status]).toEqual([path, 500])
-    }
-    expect(warnings).toHaveLength(2)
-    expect(failures).toHaveLength(3)
-    await app.close()
-  })
+      for (const path of ['/users/sum', '/users/cast', '/users/no-name']) {
+        expect([path, (await json(app, path)).status]).toEqual([path, 500])
+      }
+      expect(warnings).toHaveLength(2)
+      expect(failures).toHaveLength(3)
+      await app.close()
+    },
+  )
 
   test('a constraint gets its own error by name: a detail, or a function', async () => {
     const app = await appWith([
@@ -823,10 +844,10 @@ describe('databaseErrors and the page schemas, in an app', () => {
       status: 409,
       body: { detail: 'That email is already registered' },
     })
-    expect(await json(app, '/users/orphan-note')).toMatchObject({
-      status: 404,
-      body: { detail: 'No such user' },
-    })
+    expect(await json(app, '/users/orphan-note')).toMatchObject(
+      // SQLite does not say which foreign key failed.
+      onSqlite ? { status: 409 } : { status: 404, body: { detail: 'No such user' } },
+    )
     await app.close()
   })
 
@@ -857,7 +878,12 @@ describe('databaseErrors and the page schemas, in an app', () => {
     expect(map(new Error('anything'), c)).toBeUndefined()
     expect(map(Object.assign(new Error('syntax'), { code: '42601' }), c)).toBeUndefined()
     expect(
-      map(new Error('wrapped', { cause: Object.assign(new Error('dup'), { code: '23505' }) }), c),
+      map(
+        new Error('wrapped', {
+          cause: Object.assign(new Error('dup'), onSqlite ? { errcode: 2067 } : { code: '23505' }),
+        }),
+        c,
+      ),
     ).toBeInstanceOf(ConflictException)
     expect(map(new InvalidCursorError(), c)).toBeInstanceOf(BadRequestException)
   })

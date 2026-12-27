@@ -3,11 +3,14 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { pgTable, text } from 'drizzle-orm/pg-core'
 import { z } from 'zod'
 import { type DatabaseService, type Db, defineDatabase } from '../../src/drizzle/index.js'
+import { nodeSqlite } from '../../src/drizzle/node-sqlite.js'
+import { defineDatabase as onSqlite } from '../../src/drizzle/sqlite.js'
 import { createEvent, type EventBus, type EventMessage, OnEvent } from '../../src/events/index.js'
 import { Injectable, inject } from '../../src/index.js'
-import { Outbox, outbox, outboxTable } from '../../src/outbox/index.js'
+import { Outbox, outbox, outboxTable, sqliteOutboxTable } from '../../src/outbox/index.js'
 import { createQueue } from '../../src/queue/index.js'
 import { relations } from '../outbox/fixture.js'
+import { relations as sqliteRelations } from '../outbox/sqlite.fixture.js'
 
 const { Database } = defineDatabase(relations, () => drizzle('postgres://localhost/app', { relations }))
 const Mails = createQueue('mails', z.object({ to: z.string(), at: z.coerce.date() }))
@@ -17,6 +20,12 @@ const Tick = createEvent('tick')
 export const plugin = outbox({ database: Database, table: outboxTable() })
 // @ts-expect-error another table is not an outbox
 outbox({ database: Database, table: pgTable('other', { id: text() }) })
+const Sqlite = onSqlite(sqliteRelations, () => nodeSqlite({ relations: sqliteRelations })).Database
+export const sqlitePlugin = outbox({ database: Sqlite, table: sqliteOutboxTable(), maxAttempts: 5 })
+// @ts-expect-error the table of PostgreSQL
+outbox({ database: Sqlite, table: outboxTable() })
+// @ts-expect-error the table of SQLite
+outbox({ database: Database, table: sqliteOutboxTable() })
 // @ts-expect-error the table is needed
 outbox({ database: Database })
 

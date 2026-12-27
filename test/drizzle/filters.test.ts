@@ -1,12 +1,13 @@
-// A write by filter: a condition that Drizzle would leave out stops it, wherever it stands.
+// A write by filter: a condition that Drizzle would leave out stops it, wherever it stands. On SQLite in
+// filters-on-sqlite.test.ts.
 import { and, defineRelations, type SQL, sql } from 'drizzle-orm'
 import { date, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
-import { drizzle } from 'drizzle-orm/pglite'
+import * as sqlite from 'drizzle-orm/sqlite-core'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
-import { defineDatabase } from '../../src/drizzle/index.js'
 import { type App, createApp, Injectable } from '../../src/index.js'
+import { connectTo, defineDatabase, exec, onSqlite } from './database.js'
 
-const people = pgTable('people', {
+const onPostgres = pgTable('people', {
   id: integer().primaryKey(),
   name: text().notNull(),
   tags: text().array(),
@@ -14,12 +15,23 @@ const people = pgTable('people', {
   deletedAt: timestamp('deleted_at'),
   born: date({ mode: 'date' }).notNull(),
 })
-const posts = pgTable('posts', { id: integer().primaryKey(), personId: integer('person_id') })
+const inSqlite = sqlite.sqliteTable('people', {
+  id: sqlite.integer().primaryKey(),
+  name: sqlite.text().notNull(),
+  tags: sqlite.text({ mode: 'json' }),
+  meta: sqlite.text({ mode: 'json' }),
+  deletedAt: sqlite.integer('deleted_at', { mode: 'timestamp_ms' }),
+  born: sqlite.integer({ mode: 'timestamp' }).notNull(),
+})
+const people = (onSqlite ? inSqlite : onPostgres) as typeof onPostgres
+const table = (onSqlite ? sqlite.sqliteTable : pgTable) as typeof pgTable
+const key = (onSqlite ? sqlite.integer : integer) as typeof integer
+const posts = table('posts', { id: key().primaryKey(), personId: key('person_id') })
 const relations = defineRelations({ people, posts }, (r) => ({
   people: { posts: r.many.posts() },
   posts: { author: r.one.people({ from: r.posts.personId, to: r.people.id }) },
 }))
-const { Database, Repository } = defineDatabase(relations, () => drizzle({ relations }))
+const { Database, Repository } = defineDatabase(relations, () => connectTo(relations))
 
 @Injectable()
 class People extends Repository('people') {}
@@ -43,10 +55,14 @@ const loose = () =>
 
 beforeAll(async () => {
   app = await createApp({ providers: [Database, People], logger: false })
-  const { db } = app.get(Database)
-  await db.execute(sql`create table people (id integer primary key, name text not null, tags text[],
-    meta jsonb, deleted_at timestamp, born date not null)`)
-  await db.execute(sql`create table posts (id integer primary key, person_id integer)`)
+  const own = onSqlite
+    ? 'tags text, meta text, deleted_at integer, born integer not null'
+    : 'tags text[], meta jsonb, deleted_at timestamp, born date not null'
+  await exec(
+    app.get(Database).root,
+    `create table people (id integer primary key, name text not null, ${own});
+     create table posts (id integer primary key, person_id integer)`,
+  )
   repo = app.get(People)
 })
 afterAll(() => app.close())

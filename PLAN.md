@@ -99,6 +99,7 @@ The version follows the milestones:
 | 0.51.0 | M44 |
 | 0.52.0 | Part 2 of M45, request batching |
 | 0.53.0 | Parts 1 and 3 of M45, GraphiQL and query cost |
+| 0.54.0 | M43 |
 
 M21 has no version of its own.
 
@@ -2278,8 +2279,7 @@ Decided while building it:
 - **Streams. Done, 0.40.0:** a replay of missed events by `Last-Event-ID`, for one process. Tried
   in Edge, not in Firefox or Safari.
 - **Tests with a database. Done, 0.40.0:** factories, and assertions on rows.
-- **The repository layer on SQLite** is M43, not before Drizzle 1.0 is released. On MySQL it is
-  not planned.
+- **The repository layer on SQLite** is M43, on Drizzle 1.0.0-rc.6. On MySQL it is not planned.
 
 Still not planned after this comparison: GraphQL, transports for microservices (Kafka, NATS,
 gRPC), CQRS, durable workflows, modules, pipes and parameter decorators. Each is large, or
@@ -2621,7 +2621,7 @@ lives in a Durable Object, which may sleep while its sockets stay open, so what 
 memory must survive that. `broadcast` goes through one as well. An `@Sse()` stream is tried in step 1.
 
 *Step 5, data.* `hinojs/drizzle` on PostgreSQL through Hyperdrive, with transactions. D1 is SQLite,
-and the repository layer for SQLite is M43, which waits for Drizzle 1.0, so until then D1 is used with
+and the repository layer for SQLite is M43, whose trial left D1 out, for it has no transactions. D1 is used with
 Drizzle itself. R2 already has an address that `s3Storage` can use, not tried; an adapter for the binding is
 built only if that shows a need.
 
@@ -2839,16 +2839,16 @@ variant. It was "to do when someone asks", and M40 asks: the database of Cloudfl
 SQLite, and Bun and Node have SQLite built in. Without this milestone `hinojs/drizzle` and
 `hinojs/outbox` cannot be used on Workers except through Hyperdrive.
 
-It waits for two things: the final Drizzle 1.0, as the plan already said (the package is at `1.0.0-rc.6`), and
-step 1 of M40, which settles how a Worker gets its database.
+It was to wait for the final Drizzle 1.0. **Decided by the owner on 2026-12-27: it does not wait**, and is built on the
+installed `drizzle-orm` 1.0.0-rc.6, as `hinojs/drizzle` is. Step 1 of M40, which settles how a Worker gets its database, is done.
 
 | Step | What | Builds | Reviews |
 | --- | --- | --- | --- |
-| 1 | a trial: `Repository` over `node:sqlite`, libSQL and D1, and what differs from PostgreSQL | Opus, high | Fable, high |
-| 2 | the types and the repository for SQLite, passing the tests that PostgreSQL passes | Opus, high | Fable, high |
-| 3 | `databaseErrors()` for SQLite's codes, and `testDatabase()` on a database in memory | Sonnet, medium | Opus, medium |
-| 4 | the outbox on SQLite | Opus, high | Fable, high |
-| 5 | the guide, an example on D1 for M40, and the lines of `docs/comparison.md` | Sonnet, medium | Opus, medium |
+| 1 | a trial: `Repository` over `node:sqlite`, libSQL and D1, and what differs from PostgreSQL. **Done**, see below | Opus, high | Fable, high |
+| 2 | the types and the repository for SQLite, passing the tests that PostgreSQL passes. **Built**, see below | Opus, high | Fable, high |
+| 3 | `databaseErrors()` for SQLite's codes, and `testDatabase()` on a database in memory. **Built**, see below | Sonnet, medium | Opus, medium |
+| 4 | the outbox on SQLite. **Built**, see below | Opus, high | Fable, high |
+| 5 | the guide, an example on `node:sqlite`, why D1 is left out, and the lines of `docs/comparison.md`. **Built**, see below | Sonnet, medium | Opus, medium |
 
 *Step 1, to find out.* Whether one `Repository` can serve both databases or a second entry is needed;
 transactions, since D1 has batches and no transaction that stays open across awaits; the synchronous
@@ -2860,11 +2860,227 @@ and libSQL.
 *Step 4.* The outbox writes its row in the transaction of the change, and that promise is the whole
 point of it. Where a driver cannot give it, the outbox refuses to start there and does not weaken it.
 
+**Step 1 done on 2026-12-27.** Real code ran on drizzle-orm 1.0.0-rc.6: Drizzle's drivers, a copy of `src/` changed for
+SQLite, and this repository's own tests against that copy. Databases: `node:sqlite` of Node 26.15 (SQLite 3.54), in
+memory and in a file; `@libsql/client` 0.18 (SQLite 3.45), in memory and in a file; D1 on the local workerd of wrangler;
+and Bun 1.5. The scripts are not in the repository. `@libsql/client` is a new dev dependency, for the tests of step 2.
+**Not tried:** a real D1, SQLite in a Durable Object, and speed (another measurement ran on the computer, so the times
+here are only orders of size). libSQL over HTTP and Node 22 were tried in step 2.
+
+*Transactions, which decide the design:*
+
+| Driver | Drizzle's own `transaction()` | A statement from outside while one is open |
+| --- | --- | --- |
+| `node:sqlite`, `bun:sqlite` | **does not hold an `async` function.** The log is `begin`, `commit`, and then the insert. A function that wrote and then threw left its row, in both | is inside the transaction, for there is one connection: it is told "stored" and a rollback takes it away |
+| libSQL, a file | works, with savepoints | a read sees the state before; a write and a second transaction are refused with `SQLITE_BUSY`: of ten at once one got through |
+| libSQL, in memory | works | all are refused, with `TRANSACTION_ACTIVE` |
+| D1 | refused: "please use the state.storage.transaction()" for `begin`, `savepoint` and `exec` | - ; `batch()` is all or nothing |
+
+- **Waiting in the driver does not help inside one process.** With a `timeout` the driver waits synchronously, so the
+  transaction it waits for cannot go on: a 5 ms timer fired after 390 ms, and then came the same refusal.
+- **After a refusal libSQL's client keeps a broken connection**, until the garbage collector comes by. After writes that
+  were refused beside a transaction, 18 of 20 later writes failed with nothing else open. Without WAL a
+  refused write and then a read made the `commit` of the *open* transaction fail. `client.reconnect()` after a refusal
+  cleared it, 3 times out of 3.
+- **A transaction that reads first and writes later** (`deferred`, SQLite's default) is refused at once when someone else
+  wrote in between (517, `SQLITE_BUSY_SNAPSHOT`), whatever the timeout is. One that begins `immediate` never is.
+- **Savepoints** nest as in PostgreSQL. Two at once undo each other's work as there, so the checks of `savepoint()` stay.
+- **Between two processes** on one file `immediate` transactions lost no update. While the driver waited, one process
+  stood still for 1.7 s, and in another run 1 of about 1,100 failed. With `timeout: 0` and the waiting done by Hino,
+  asynchronously, the longest pause was 38 ms.
+
+*What the repository needs.* With only `getTableConfig` of `sqlite-core` in place of PostgreSQL's, everything worked on
+`node:sqlite`, libSQL and D1 except: `transaction()` as above, `count(where)` (`::int`), `updateMany` and `deleteMany`
+(a write inside `with`), `{ lock }` (no `for update`) and `checkHealth()` (no `execute`). With those changed and the
+queue below, 52 of the 64 tests of `repository.test.ts` and `additions.test.ts` passed on `node:sqlite`, and the 8 of
+`outlived.test.ts` on `node:sqlite` and libSQL, each in memory and in a file. The 12: four need `databaseErrors()` for
+SQLite or a parameter that PostgreSQL refuses; seven are about PostgreSQL itself or the trial's setup (isolation levels,
+microseconds, `int4`, PGlite, a class name); and one is a difference to document: **SQLite sorts `NULL` first,
+PostgreSQL last.**
+
+*Values.* A `timestamp_ms` column with the default `(unixepoch('subsec') * 1000)` holds whole milliseconds (200,000
+tried), so a cursor needs no text for it. `sql<number>` is a `bigint` on Drizzle's `node:sqlite` driver, which
+`JSON.stringify` refuses. SQLite refuses hardly any parameter: an id of 2^40 is a 404 and no 400. libSQL's client cuts a
+text at NUL when it reads.
+
+*Codes.* `node:sqlite` has `code: 'ERR_SQLITE_ERROR'` for everything and the number in `errcode`; libSQL has the number in
+`rawCode` and the name in `extendedCode`; D1 has only the message. Unique 2067, primary key 1555, foreign key 787, check 275,
+not null 1299, busy 5 and 517. A unique violation names its columns (`users.email`) or an index on an expression
+(`index 'users_lower'`), a check its name, and a foreign key **nothing**.
+
+*The outbox* was moved to SQLite in the copy. 75 of the 80 tests of `outbox.test.ts` and `given-up.test.ts` passed;
+three of the five others have PostgreSQL's SQL in the test, one replaces a method of PGlite, one asks for the code
+`42P01`. Rows are claimed with one `update ... where id in (...) returning`, which needs no `skip locked`, for there is
+one writer at a time. It reads both halves from the index (`explain query plan`) and took 1 ms among 200,000 rows. Two
+processes sent 3,000 messages, each once.
+
+*Decided, for the next steps:*
+
+- **D1 is left out**, by the rule above: it cannot keep `transaction()`, nor `afterCommit()` and the outbox, which rest
+  on it. All other methods worked, so a repository without `transaction()` is possible there. It is not built, because a
+  service would work or fail by its database. `defineDatabase` refuses a D1 database when it connects, and says why: the
+  types take it. D1 stays with Drizzle itself and its `batch()`. For SQLite on Workers there is libSQL over HTTP.
+  Drizzle's refusal names `state.storage.transaction()`, which is SQLite in a Durable Object: another database, and not
+  tried.
+- **A second entry, `hinojs/drizzle/sqlite`**, over the same code. The repository differs in six places, which become a
+  small object for each database; the types (`Db`, the table, the options) differ everywhere, and PostgreSQL's stay as
+  they are. The types of the second entry were tried: `with`, `columns`, filters and errors for wrong names work.
+- **One connection and one queue**, first come, first served. A transaction has the database to itself, and every
+  statement from outside waits, reads too, as in PGlite. 200 transactions at once that read, waited and wrote lost no
+  update, on each driver. The cost: a transaction that waits for something slow holds up every request, so the guide
+  says to keep that outside. Reads past an open transaction, on a second connection, come only when an application needs
+  them.
+- **`root` inside `transaction()` throws**, since it would wait for its own transaction for ever. On PostgreSQL it is
+  another connection.
+- **`node:sqlite` goes through a function of Hino's**, `nodeSqlite({ path, relations })`, made of
+  `drizzle-orm/sqlite-proxy` and `node:sqlite`. Every query is then a promise that can wait, and the types are those of
+  libSQL. It turns WAL on, gives safe integers as numbers, and leaves the waiting for another process to the queue. A
+  database of Drizzle's synchronous drivers is refused, by the types and when it connects. Bun needs nothing of its own:
+  it has `node:sqlite`, and the queue's trial passed there.
+- **libSQL is Drizzle's own driver.** For a file or memory (`client.protocol === 'file'`) the queue goes in front of the
+  client, and WAL is turned on. `reconnect()` follows a refusal, for a file only (point 3 below). Over HTTP there is no
+  queue. For a file, the guide names `nodeSqlite` first.
+- **Every transaction begins `immediate`**, with no option for it. So `{ lock }` is a plain read inside a transaction, where
+  nobody else can write, and still throws outside one. `retry` stays and covers the busy codes.
+
+*Settled after the review of step 1*, each with a script or a test:
+
+1. **Every statement and every transaction holds the queue alone.** There are no passes to count. When the driver says
+   busy, the turn is given back, Hino waits 1 to 50 ms without blocking, and asks again at the end of the queue. A
+   transaction is repeated so only while its function has not begun. `executeMultiple()` of a libSQL client is never
+   repeated: it stores each statement by itself, so a second run would store the first ones again. It is a
+   `DatabaseBusyError` that says a part may be stored. So is `sync()`, for what half a sync leaves is not known.
+2. **Nobody waits for ever.** `wait` of `defineDatabase()`, 10 seconds by default, covers the queue and the busy file
+   together. Then it is a `DatabaseBusyError`, a 503, and nothing was done. `retry` does not wait a second time. A
+   transaction that has the database for half as long is a warning in the log. `checkHealth()` never waits for a
+   transaction: it takes the queue at once when it is free, and otherwise asks nothing. It says up
+   while a transaction is within the limit, and down once one is over it, for then every query is refused. At shutdown
+   those who wait are refused at once. `root` where the context was lost waits until the limit, and its transaction is
+   rolled back.
+3. **Why `reconnect()`:** a prepared statement that libSQL's native driver refused is not reset. It lives until the
+   garbage collector comes, and keeps its old snapshot, so later writes on that connection are 517. With `exec()` this
+   did not happen, but the client prepares everything. `reconnect()` closes all connections of the client: an open
+   transaction loses its writes, loudly, and a database in memory loses its tables. So it is called for a file only,
+   after a busy code only, and while the queue is held, when there is no transaction. The client's methods that are
+   wrapped are checked by name; the peer range is `>=0.18.0`.
+4. **`synchronous` stays `full`** in `nodeSqlite`. With `normal` a power cut can undo a transaction whose message was
+   sent. The answer of `pragma journal_mode = wal` is checked, on both drivers; `wal: false` of `nodeSqlite` is for a
+   file system without it.
+5. **`nodeSqlite` has an entry of its own, `hinojs/drizzle/node-sqlite`.** `hinojs/drizzle/sqlite` imports no driver.
+   The repository on libSQL ran on Node 22.12, which has no `node:sqlite` without a flag, and on workerd. A test reads
+   the imports of each entry. `memoryDatabase()` for SQLite goes into `hinojs/drizzle/node-sqlite`, for it needs that
+   module.
+6. **libSQL over HTTP was tried**, with `libsql-server` (SQLite 3.47) in Docker, from Node and from a Worker on the
+   local workerd: transactions, savepoints, rollback and one connection for each request work, and the 56 shared tests
+   of the repository passed. What differs:
+   - An error has **only the name of the primary code** (`SQLITE_CONSTRAINT`, `SQLITE_BUSY`) and SQLite's message. No
+     `rawCode`.
+   - The server drops a transaction in which nothing was sent for about 10 seconds (`STREAM_EXPIRED`), and one that
+     others wait for after about 5 (`TRANSACTION_TIMEOUT`). Nothing of it is stored. Both are a 503.
+   - Reads go on beside a transaction and see the state before it. Writes wait on the server. 30 transactions at once
+     all came through, but took 4 seconds in one run and 46 in another. It is not for many writers.
+   - D1 is refused there too, tried with the D1 of workerd, and so are the synchronous drivers, at the first query of a
+     request.
+
+*Also from that review:*
+
+- **Codes** are read by the primary one, `code & 0xff`: 5 and 6 with all their kinds are a 503 (done in step 2). For
+  step 3: unique (2067, 1555, 2579) and foreign key (787) are a 409, a check (275) only when it is named, and every
+  other constraint (not null, trigger, datatype) stays a 500, as on PostgreSQL. Over HTTP the kind is read from the
+  message (`UNIQUE constraint failed: ...`).
+- **The keys of `databaseErrors()` in step 3 are the names of Drizzle's constraints**, `users_email_unique`, as on
+  PostgreSQL. SQLite's message has the columns, and `getTableConfig` gives the name for them: unique columns,
+  `unique()`, unique indexes and the primary key were tried. A check and an index on an expression are named by SQLite
+  itself. A foreign key cannot be named, and the types should say so.
+- **After each transaction** `node:sqlite` is asked whether one is still open: it is rolled back, and if that fails the
+  connection is closed with an error in the log. libSQL's client does that itself when a connection comes back to it.
+  When SQLite ends a transaction by itself (`raise(rollback)`, a full disk), the statements after it fail and are not
+  stored alone.
+- **An integer above 2^53** in a column of numbers is a `RangeError` on both drivers; `sql` on `node:sqlite` gives a
+  `bigint`. **Not solved:** inside `with` Drizzle reads JSON, and such a number is rounded without an error, on both
+  drivers. The guide has to say it.
+- `behavior` cannot be given: every transaction is `immediate`. One queue for each client, also for two `Database`s on
+  one client. `transaction()` of the libSQL client itself is refused, for it would be beside the queue.
+
+**Step 2 built on 2026-12-27**, not yet reviewed. `src/drizzle/core.ts` has the repository for both, `types.ts` its
+types, `index.ts` PostgreSQL's part with the same exports as before, `sqlite.ts` and `node-sqlite.ts` the two new
+entries, `gate.ts` the queue and `sqlite-codes.ts` the codes. **`nodeSqlite` needs Node 22.16**, 24 or Bun, and says so
+on an older one: 22.13 to 22.15 have a `node:sqlite` without `isTransaction` and `setReturnArrays`. libSQL runs from
+22.12. The tests of the repository run on five databases: `on-*.test.ts` import them for `node:sqlite` and libSQL, in
+memory and in a file. Of 64 tests 8 are skipped on SQLite: three are PostgreSQL's own, one is about its parameters, and
+four wait for step 3. Four others have a line that differs, such as where NULL sorts. `sqlite.test.ts` has the queue,
+other processes on the file, and what is refused. Not tried: an embedded replica of libSQL, `hinojs/drizzle/node-sqlite`
+on Deno, a file on a network, and a real power cut.
+
+**Step 3 built on 2026-12-27**, not yet reviewed. `databaseErrors()` of `sqlite.ts` reads the codes with
+`failedConstraint()` of `sqlite-codes.ts`, and `memoryDatabase()` is in `node-sqlite.ts`. The tests of the repository that
+waited for this run: 4 of 64 are still skipped on SQLite. Found while building:
+
+- **`on delete restrict` is code 1811**, a trigger's, with the message `FOREIGN KEY constraint failed`. It is a 409 like
+  787. Any other 1811 stays a 500.
+- **The names are not all in the table config.** Drizzle Kit writes a primary key of several columns as `memberships_pk`,
+  and `getName()` says `memberships_user_id_org_slug_pk`: both are keys. A column with `.unique()` without a name is
+  written without one, and its key is `users_email_unique`.
+- The tables are those of the relations of every `defineDatabase()` of the process. A constraint of another table, or an
+  index with `desc()`, has no name here: it is the plain 409.
+- `databaseErrors()` refuses a key that ends in `_fk` or `_fkey` by its type.
+- Not tried against `libsql-server`: the message of a constraint over HTTP. The test makes the error that step 1 saw.
+
+**Step 4 built on 2026-12-27**, not yet reviewed. `relay.ts` is the same for both databases, and what differs is SQL
+in `postgres.ts` and `sqlite.ts` of `src/outbox`. There is no new entry: the schema of the application has
+`sqliteOutboxTable()` of `hinojs/outbox` in place of `outboxTable()`, and the plugin is the same `outbox()`. A table
+of the other database is refused by the types and at the start. All 80 tests of `outbox.test.ts` and
+`given-up.test.ts` pass on `node:sqlite` in memory and on libSQL in a file, and `test/outbox/sqlite.test.ts` has what
+is SQLite's own.
+
+- **`autoincrement` is read from `sqlite_master`** when the app starts, and before each first look of a relay: the app
+  does not start, and `flush()` rejects. A table that is not there yet is asked about again before a message is taken.
+- **A sent message is deleted by its id and its `message_id`**, and so are the other writes of the relay.
+  `autoincrement` is not enough alone: a migration that makes the table anew counts from the ids that are in it, so an
+  outbox that was empty begins at 1 again, while a relay may still have the old message 1.
+- **Two processes on one file**: 300 messages were each sent once. With a queue that fails each tenth time and a
+  process that is killed, every committed message was sent and none that was rolled back. Deleting before the sending,
+  leaving out the claim, the check or the `message_id` each made a test fail.
+
+*For the guide:* a message is sent **at least once**, and a consumer has to know its id, as on PostgreSQL. What SQLite
+adds:
+
+- A relay's queries wait in the queue like all others. A claim lasts 60 seconds, and while a listener runs it is made
+  longer every 5. While a transaction has the file, nobody can take a message, for that is a write too. But **a
+  transaction that lasts for about 50 seconds or more keeps the relay from making a claim longer, or from deleting
+  what it has sent**. When it ends, another process may be first and send those messages again, with the same ids. One
+  process alone does not: it knows what it has taken. After `wait` the relay's query is refused, which is a line in
+  the log, and it tries again within 5 seconds.
+- `synchronous` is `full` on both drivers: with `normal` a power cut could undo a commit whose message was sent. Who
+  sets it otherwise on the connection gives that up.
+- The times are those of the computer's clock, which `unixepoch()` reads: processes on one file have the same one.
+- On Workers, over HTTP, messages are written and `flush()` in a `@Cron()` job sends them. The outbox tests pass
+  against `libsql-server` 0.24.33 with its data in memory (`test/outbox/on-libsql-server.test.ts`, with `LIBSQL_URL`),
+  and three processes on it sent each message once. On Docker's disk under Windows a write took 0.2 s to some
+  seconds, and tests ran out of time. The server has `synchronous` at `normal` and refuses to change it: the guide
+  names what a power cut can undo.
+
+*Changed by step 2:* `memoryDatabase()` of step 3 is `nodeSqlite` in memory with the migrator of `drizzle-orm/node-sqlite`
+on the same connection, which was tried. In step 4 the table's id **has to be `autoIncrement`**: without it SQLite gave
+the id of a deleted row to the next one, and a relay that reports late would delete a message that was never sent. **The
+outbox checks this when it starts**, in the table that is in the database, and refuses to start without it. "Never" is
+8640000000000000, the last date of JavaScript, and `power()` is not used, which D1 does not have. Step 5 has no example
+on D1; `docs/cloudflare.md` says why, and shows libSQL over HTTP. It also takes the lines for SQLite out of
+`test/examples-cover.test.ts`.
+
+**Step 5 built on 2026-12-27**, not yet reviewed. SQLite is a section of `docs/repositories.md` and of `docs/outbox.md`,
+with lines in `cloudflare.md`, `runtimes.md`, `comparison.md`, `database.md`, `concurrency.md` and the README, and
+`examples/sqlite` is an app on `node:sqlite`. From the review of step 3: a loosely typed map of `databaseErrors()` and the
+`changes` of `memoryDatabase()` are said in their doc comments and the guide, and a name with its kind that a server sends
+as `code` (`SQLITE_CONSTRAINT_UNIQUE`, `SQLITE_BUSY_SNAPSHOT`, `SQLITE_LOCKED_SHAREDCACHE`) is read by its prefix.
+`pnpm check:runtimes` runs `nodeSqlite` with a transaction, a rollback, a repository and the health check, and passed on
+Node 24, Bun 1.5.0 and Deno 2.9.10. `pnpm check:migrations` was not run.
+
 Not planned: MySQL. It has no `returning`, so the repository would need a second query for each write,
 and no application asked. It stays under "Still not planned".
 
-*Done when* the repository's tests pass on PostgreSQL and SQLite in CI, the outbox does or is refused
-with its reason, and step 5 of M40 uses the repository on D1 or says why not.
+*Done when* the repository's and the outbox's tests pass on PostgreSQL and on SQLite (`node:sqlite` and libSQL) in CI,
+and `docs/cloudflare.md` says why D1 is not there.
 
 **M44. The core of `hinojs/graphql`.** Added on 2026-12-26. An endpoint for GraphQL that is safe as it
 comes, in place of `@hono/graphql-server` and the 60 lines that `docs/graphql.md` has an application
@@ -3785,8 +4001,7 @@ tested on the version applications use.
 18. **M18**, then **M40** (Cloudflare), which starts from M18's smoke test on Workers.
 19. **M42** (retries, timeouts, a circuit breaker) needs nothing that is open and can come at any
     time; before M18 it must use nothing that is only on Node.
-20. **M43** (SQLite), after the final Drizzle 1.0 and step 1 of M40, and before step 5 of M40 if
-    Drizzle is out by then.
+20. **M43** (SQLite), after step 1 of M40. It no longer waits for the final Drizzle 1.0; its step 1 is done.
 21. **M44** (`hinojs/graphql`), done. It needs nothing that is open. It comes last of these, since no
     application uses GraphQL yet and the guide covers the need until one does; before M18 it must
     use nothing that is only on Node.

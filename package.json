@@ -1,6 +1,6 @@
 {
   "name": "hinojs",
-  "version": "0.53.2",
+  "version": "0.54.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -157,6 +157,14 @@
       "types": "./dist/drizzle/zod.d.ts",
       "import": "./dist/drizzle/zod.js"
     },
+    "./drizzle/sqlite": {
+      "types": "./dist/drizzle/sqlite.d.ts",
+      "import": "./dist/drizzle/sqlite.js"
+    },
+    "./drizzle/node-sqlite": {
+      "types": "./dist/drizzle/node-sqlite.d.ts",
+      "import": "./dist/drizzle/node-sqlite.js"
+    },
     "./outbox": {
       "types": "./dist/outbox/index.d.ts",
       "import": "./dist/outbox/index.js"
@@ -226,6 +234,7 @@
     "@fastify/busboy": "^3.2.7",
     "@hono/node-server": ">=1.13.0",
     "@hono/swagger-ui": ">=0.5.0",
+    "@libsql/client": ">=0.18.0",
     "@modelcontextprotocol/sdk": ">=1.32.0",
     "@opentelemetry/api": "^1.9.0",
     "aws4fetch": "^1.0.20",
@@ -252,6 +261,7 @@
     "@hono/graphql-server": "^0.7.4",
     "@hono/node-server": "^2.1.13",
     "@hono/swagger-ui": "^0.6.4",
+    "@libsql/client": "^0.18.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/context-async-hooks": "^3.2.0",
@@ -305,6 +315,9 @@
       "optional": true
     },
     "@hono/swagger-ui": {
+      "optional": true
+    },
+    "@libsql/client": {
       "optional": true
     },
     "@modelcontextprotocol/sdk": {

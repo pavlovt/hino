@@ -149,6 +149,8 @@ npx tsx examples/controllers/main.ts
 | read a row with its relations in one query                           | [orders](orders/app.ts)              |
 | choose indexes for a filtered list                                   | [orders](orders/schema.ts)           |
 | use the database, outbox, cache and rate limit together              | [orders](orders/README.md)           |
+| use SQLite, with repositories and the outbox, without a server       | [sqlite](sqlite/app.ts)              |
+| give the last seat to one of two who ask at the same time            | [sqlite](sqlite/app.ts)              |
 
 ### Work outside a request
 
@@ -202,8 +204,8 @@ What each one shows, and what it needs to start, is in the guide
 `errors`, `events`, `graphql`, `guards`, `helpdesk`, `i18n`, `idempotency`, `inheritance`, `instances`,
 `jobs`, `lifecycle`, `locks`, `mail`, `mcp`, `middleware`, `openapi`, `opentelemetry`,
 `orders`, `outbox`, `own-server`, `permissions`, `plugin`, `queues`, `rate-limiting`, `repository`,
-`resilience`, `shop`, `site`, `storage`, `streaming`, `tasks`, `testing`, `uploads`, `validation`,
-`versioning`, `webhooks`, `websockets`.
+`resilience`, `shop`, `site`, `sqlite`, `storage`, `streaming`, `tasks`, `testing`, `uploads`,
+`validation`, `versioning`, `webhooks`, `websockets`.
 
 `opentelemetry` has a `telemetry.ts` that starts the SDK, and needs two more packages,
 `@opentelemetry/api` and `@opentelemetry/sdk-node`. The example `graphql` needs one,
@@ -219,10 +221,10 @@ to try it in, `page.ts`.
 `migrate.ts` the migration, and it has a `package.json` of its own for its image. [Its
 README](deployment/README.md) lists the files.
 
-`drizzle`, `repository`, `outbox` and `orders` have more files: their tables, their Drizzle
-Kit configuration and their migrations. Their own READMEs list them
+`drizzle`, `repository`, `outbox`, `orders` and `sqlite` have more files: their tables, their
+Drizzle Kit configuration and their migrations. Their own READMEs list them
 ([drizzle](drizzle/README.md), [repository](repository/README.md), [outbox](outbox/README.md),
-[orders](orders/README.md)).
+[orders](orders/README.md), [sqlite](sqlite/README.md)).
 
 `better-auth` is a small project and not one file: `app.ts` has the account routes and the
 options, and the rest is in files of their own, which [its README](better-auth/README.md)

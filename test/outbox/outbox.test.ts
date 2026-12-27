@@ -1,12 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { inspect } from 'node:util'
-import { PGlite } from '@electric-sql/pglite'
 import { trace } from '@opentelemetry/api'
 import { eq, sql } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/pglite'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
-import { defineDatabase } from '../../src/drizzle/index.js'
 import {
   createEvent,
   EventBus,
@@ -23,12 +20,27 @@ import { bullmq } from '../../src/queue/bullmq.js'
 import { Consume, createQueue, type JobContext, Queues, queues } from '../../src/queue/index.js'
 import { createTestApp, type TestAppOptions } from '../../src/testing/index.js'
 import { idOf, parentOf, startSdk } from '../otel/sdk.js'
-import { createTables, gate, memoryLog, orders, outboxMessages, relations, spyQueue } from './fixture.js'
+import {
+  at,
+  CLAIM,
+  createTables,
+  DUE_IN,
+  defineDatabase,
+  NEVER,
+  newClient,
+  onServer,
+  onSqlite,
+  orders,
+  outboxMessages,
+  relations,
+  type TestClient,
+} from './database.js'
+import { gate, memoryLog, spyQueue } from './fixture.js'
 import { savepointTests } from './savepoints.js'
 
 // One database for the apps of a test: what a crashed app has left, another one finds.
-let client: PGlite
-const { Database, Repository } = defineDatabase(relations, () => drizzle({ client, relations }), {
+let client: TestClient
+const { Database, Repository } = defineDatabase(relations, () => client.drizzle(), {
   close: () => closeDatabase(),
 })
 let closeDatabase: () => unknown = () => {}
@@ -70,9 +82,9 @@ async function start(options: TestAppOptions & { queue?: ReturnType<typeof spyQu
 const rows = async () =>
   (await client.query<Record<string, any>>('select * from outbox_messages order by id')).rows
 const count = async (table: string) =>
-  (await client.query<{ n: number }>(`select count(*)::int as n from ${table}`)).rows[0]!.n
+  (await client.query<{ n: number }>(`select cast(count(*) as int) as n from ${table}`)).rows[0]!.n
 /** As if the time of every claim and every wait had passed. */
-const makeDue = () => client.query(`update outbox_messages set due_at = now() - interval '1 second'`)
+const makeDue = () => client.query(`update outbox_messages set due_at = ${at(-1)}`)
 
 /** Fakes the timers of the relay and not those that the test and the database use. */
 const realSetTimeout = setTimeout
@@ -85,10 +97,12 @@ async function until(what: () => unknown | Promise<unknown>) {
   }
 }
 const fakeTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+/** Over HTTP `fetch` leaves some of its own, with which it keeps its connections. */
+const expectNoTimers = () => onServer || expect(vi.getTimerCount()).toBe(0)
 
 beforeEach(async () => {
   closeDatabase = () => {}
-  client = new PGlite()
+  client = newClient()
   await client.exec(createTables)
 }, 60_000)
 afterEach(async () => {
@@ -176,7 +190,10 @@ describe('writing', () => {
     await shop.transaction(
       async () => {
         await box.add(Mails, { sku: `run ${++runs}` })
-        if (runs === 1) throw Object.assign(new Error('could not serialize access'), { code: '40001' })
+        if (runs === 1)
+          throw Object.assign(new Error('could not serialize access'), {
+            code: onSqlite ? 'SQLITE_BUSY' : '40001',
+          })
       },
       { retry: 2 },
     )
@@ -293,7 +310,7 @@ test('messages that cannot be written fail the transaction, with an error that h
   await client.exec('alter table outbox_messages rename to elsewhere')
   const error = await shop.place('secret').catch((error: unknown) => error)
   expect(error).toMatchObject({ message: expect.stringContaining('could not be written to the outbox') })
-  expect(inspect(error, { depth: 9 })).toContain('42P01')
+  expect(inspect(error, { depth: 9 })).toContain(onSqlite ? 'no such table' : '42P01')
   expect(inspect(error, { depth: 9 })).not.toContain('secret')
   expect(await count('orders')).toBe(0)
 })
@@ -426,11 +443,7 @@ describe('sending', () => {
     for (const sku of ['a', 'b']) await shop.place(sku)
     await box.flush()
     expect(await rows()).toMatchObject([{ payload: '{"sku":"bad"}', attempts: 1 }])
-    const wait = (
-      await client.query<{ s: number }>(
-        'select extract(epoch from due_at - now())::float8 s from outbox_messages',
-      )
-    ).rows[0]!.s
+    const wait = (await client.query<{ s: number }>(`select ${DUE_IN} s from outbox_messages`)).rows[0]!.s
     expect(wait).toBeGreaterThan(0)
     expect(wait).toBeLessThanOrEqual(1)
 
@@ -440,11 +453,7 @@ describe('sending', () => {
       await box.flush()
     }
     expect((await rows())[0]!.attempts).toBe(10)
-    const long = (
-      await client.query<{ s: number }>(
-        'select extract(epoch from due_at - now())::float8 s from outbox_messages',
-      )
-    ).rows[0]!.s
+    const long = (await client.query<{ s: number }>(`select ${DUE_IN} s from outbox_messages`)).rows[0]!.s
     expect(long).toBeGreaterThan(29)
     expect(long).toBeLessThanOrEqual(60)
     const logged = log.of('could not be sent')
@@ -462,9 +471,7 @@ describe('sending', () => {
     await writer.shop.transaction(async () => {
       for (let i = 0; i < 150; i++) await writer.box.add(Mails, { sku: 'bad' })
     })
-    await client.exec(
-      `update outbox_messages set attempts = 3, tried = true, due_at = now() - interval '1 hour'`,
-    )
+    await client.exec(`update outbox_messages set attempts = 3, tried = true, due_at = ${at(-3600)}`)
     await writer.shop.place('good')
     // It never answers, so what it has is the first look.
     const { queue } = await start({ queue: spyQueue(() => new Promise(() => {})) })
@@ -482,8 +489,8 @@ describe('sending', () => {
       for (let i = 0; i < 150; i++) await writer.box.add(Mails, { sku: 'new' })
     })
     // The claim has ended, later than the new ones were written.
-    await client.exec(`update outbox_messages set due_at = now() - interval '1 hour' where attempts = 0`)
-    await client.exec(`update outbox_messages set due_at = now() where attempts = 1`)
+    await client.exec(`update outbox_messages set due_at = ${at(-3600)} where attempts = 0`)
+    await client.exec(`update outbox_messages set due_at = ${at()} where attempts = 1`)
     const { queue } = await start({ queue: spyQueue(() => new Promise(() => {})) })
     await until(() => queue.added.length > 0)
     expect(queue.added.map(({ payload }) => payload.sku)).toContain('old')
@@ -513,13 +520,26 @@ describe('sending', () => {
 
   test('a look at the table reads its batch from the index, however much waits', async () => {
     await client.exec(`insert into outbox_messages (message_id, kind, name, payload, options, tried)
+      with recursive numbers(n) as (values (1) union all select n + 1 from numbers where n < 20000)
       select 'x' || n, 'job', 'mails', '{"sku":"tea"}', '{"attempts":1,"backoff":1}', n % 2 = 0
-      from generate_series(1, 20000) n; analyze outbox_messages`)
-    const query = vi.spyOn(client, 'query')
+      from numbers`)
+    // A libSQL server refuses it.
+    if (!onServer) await client.exec('analyze outbox_messages')
+    let claim: [text: string, params: unknown[]] | undefined
+    client.watch((...statement) => {
+      if (statement[0].startsWith(CLAIM)) claim ??= statement
+    })
     const { queue } = await start({ queue: spyQueue(() => new Promise(() => {})) })
     await until(() => queue.added.length > 0)
-    const [text, params] = query.mock.calls.find(([text]) => text.startsWith('with "again"'))!
-    query.mockRestore()
+    const [text, params] = claim!
+    if (onSqlite) {
+      const steps = (await client.query<{ detail: string }>(`explain query plan ${text}`, params)).rows
+      const plan = steps.map(({ detail }) => detail).join('\n')
+      expect(plan.match(/USING COVERING INDEX .* \(kind=\? AND tried=\? AND due_at<\?\)/g)).toHaveLength(2)
+      expect(plan).toMatch(/SEARCH outbox_messages USING INTEGER PRIMARY KEY/)
+      expect(plan).not.toMatch(/SCAN outbox_messages|ORDER BY/)
+      return
+    }
     const plan = (await client.query<{ 'QUERY PLAN': string }>(`explain ${text}`, params)).rows
       .map((row) => row['QUERY PLAN'])
       .join('\n')
@@ -562,7 +582,7 @@ describe('sending', () => {
     await shop.place('good')
     await shop.place('bad')
     await until(() => answers.length === 2)
-    await client.exec(`update outbox_messages set due_at = now() - interval '1 second'`)
+    await client.exec(`update outbox_messages set due_at = ${at(-1)}`)
     await vi.advanceTimersByTimeAsync(60_000)
     // Given up: it is due again after a wait.
     await until(async () => (await rows()).every((row) => row.due_at > new Date()))
@@ -649,14 +669,10 @@ describe('sending', () => {
     const first = await start({ queue: slow })
     await first.shop.place('tea')
     await until(() => slow.added.length === 1)
-    await client.query(`update outbox_messages set attempts = 2, due_at = now() + interval '50 seconds'`)
+    await client.query(`update outbox_messages set attempts = 2, due_at = ${at(50)}`)
     open()
     await first.box.flush()
-    const [row] = (
-      await client.query<{ s: number }>(
-        'select extract(epoch from due_at - now())::int s from outbox_messages',
-      )
-    ).rows
+    const [row] = (await client.query<{ s: number }>(`select ${DUE_IN} s from outbox_messages`)).rows
     expect(row!.s).toBeGreaterThan(40)
   })
 
@@ -721,7 +737,7 @@ describe('sending', () => {
   test('messages that stay are reported once a minute, whatever the reason', async () => {
     const log = memoryLog()
     await client.exec(`insert into outbox_messages (message_id, kind, name, options, created_at)
-      values ('x', 'nobody sends this', 'x', '{}', now() - interval '90 seconds')`)
+      values ('x', 'nobody sends this', 'x', '{}', ${at(-90)})`)
     fakeTimers()
     await start({ logger: log.logger })
     const tick = async () => {
@@ -947,12 +963,12 @@ describe('traces and context', () => {
     await until(async () => (await rows())[0]?.tried === true)
     await box.flush()
     // One that was tried, whose turn is moved on, one that is new, and one that was given up.
-    await client.query(`update outbox_messages set created_at = now() - interval '1 hour',
-      due_at = now() + interval '1 minute'`)
+    await client.query(`update outbox_messages set created_at = ${at(-3600)},
+      due_at = ${at(60)}`)
     await client.query(`insert into outbox_messages (message_id, kind, name, options, created_at, due_at, tried)
-      values ('n', 'job', 'mails', '{}', now() + interval '1 hour', now() + interval '1 hour', false),
-        ('b', 'broadcast', 'tick', '{}', now() - interval '10 minutes', now() - interval '10 minutes', false),
-        ('g', 'job', 'mails', '{}', now() - interval '1 day', 'infinity', true)`)
+      values ('n', 'job', 'mails', '{}', ${at(3600)}, ${at(3600)}, false),
+        ('b', 'broadcast', 'tick', '{}', ${at(-600)}, ${at(-600)}, false),
+        ('g', 'job', 'mails', '{}', ${at(-86400)}, ${NEVER}, true)`)
     expect(await gauge('count')).toEqual({ job: 2, emit: 0, broadcast: 1 })
     const age = await gauge('oldest_age')
     expect(age.job).toBeGreaterThanOrEqual(3600)
@@ -1009,7 +1025,7 @@ describe('closing', () => {
     await vi.advanceTimersByTimeAsync(200)
     await closing
     expect(await rows()).toHaveLength(1)
-    expect(vi.getTimerCount()).toBe(0)
+    expectNoTimers()
   })
 
   test('nothing is sent once the queues are closed; the message waits for the next start', async () => {
@@ -1064,7 +1080,7 @@ describe('closing', () => {
     await pause(30)
     vi.advanceTimersByTime(5_000)
     await app.close()
-    expect(vi.getTimerCount()).toBe(0)
+    expectNoTimers()
   })
 
   test.each([
@@ -1103,7 +1119,7 @@ describe('closing', () => {
       }
     }
     await expect(start({ providers: [Broken] })).rejects.toThrow('no boot')
-    expect(vi.getTimerCount()).toBe(0)
+    expectNoTimers()
   })
 })
 

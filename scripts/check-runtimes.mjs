@@ -1,7 +1,7 @@
 // Checks hinojs on the other runtimes, as docs/runtimes.md describes it. The files of test/runtimes
 // run against the packed library, with its compiled JavaScript, as a user gets it:
-//   - on Bun, Deno and Node: an app over `app.fetch` and a socket, every entry of the package, and
-//     the entries that need a Redis,
+//   - on Bun, Deno and Node: an app over `app.fetch` and a socket, every entry of the package, the
+//     repository layer on `node:sqlite`, and the entries that need a Redis,
 //   - the start files that the guide shows: a quiet stream, and SIGTERM during a request,
 //   - the handlers of AWS Lambda and Azure Functions, and Lambda's runtime interface emulator.
 // Run with `pnpm check:runtimes`. It needs Docker and the network, and takes a few minutes.
@@ -259,7 +259,7 @@ try {
   docker('run', '--detach', '--name', `${name}-redis`, '--network', name, REDIS)
 
   for (const runtime of Object.keys(runtimes)) {
-    for (const file of ['smoke', 'features', 'redis']) runFile(runtime, file)
+    for (const file of ['smoke', 'features', 'sqlite', 'redis']) runFile(runtime, file)
   }
   runFile('node', 'cloud')
 

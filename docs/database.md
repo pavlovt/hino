@@ -317,7 +317,8 @@ Everything above is Drizzle and one provider, and that is enough. When the same
 `findById`, `insert` and `update` are written in service after service, `hinojs/drizzle`
 has them as a base class: `class UserService extends Repository('users')`. It also gives
 every service one transaction without the `tx` argument, a contract for pages and an
-error mapper for the codes above. It is optional, for PostgreSQL, and described in
+error mapper for the codes above. It is optional, for PostgreSQL and, with
+`hinojs/drizzle/sqlite`, for [SQLite](repositories.md#sqlite), and described in
 [Repositories](repositories.md). Row locks, a version column and a transaction that is run
 again are in [Concurrency](concurrency.md).
 
@@ -336,6 +337,10 @@ The parts stay the same; the imports change.
 
 Set `dialect` in `drizzle.config.ts` to `postgresql`, `mysql` or `sqlite`. The error codes
 in `mapError` are the database's own, so they differ too.
+
+The `transaction()` of Drizzle's `node-sqlite` commits before an `async` function has done
+anything. For transactions that wait, use `nodeSqlite()` of
+[`hinojs/drizzle/node-sqlite`](repositories.md#sqlite) or libSQL.
 
 ## Drizzle 0.x
 

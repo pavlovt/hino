@@ -5,7 +5,8 @@ import { z } from 'zod'
 import type { DatabaseService } from '../../src/drizzle/index.js'
 import type { Outbox } from '../../src/outbox/index.js'
 import { createQueue } from '../../src/queue/index.js'
-import { gate, orders, type relations } from './fixture.js'
+import { orders, type relations } from './database.js'
+import { gate } from './fixture.js'
 
 const Mails = createQueue('mails', z.object({ sku: z.string() }))
 const bad = { sku: 7 as never }

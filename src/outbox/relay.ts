@@ -1,15 +1,16 @@
 import { AsyncResource } from 'node:async_hooks'
-import { and, asc, eq, inArray, lt, lte, notInArray, type SQL, sql } from 'drizzle-orm'
-import { unionAll } from 'drizzle-orm/pg-core'
+import { and, is, lt, lte, sql } from 'drizzle-orm'
+import { SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { OutboxCounts } from '../backlog.js'
 import type { Db } from '../drizzle/index.js'
 import { bare } from '../error-for-log.js'
 import type { LogFields, Logger } from '../logger.js'
+import { KINDS, type OutboxKind, type OutboxRow, type OutboxSql } from './dialect.js'
+import { postgres } from './postgres.js'
+import { sqlite } from './sqlite.js'
 import type { OutboxTable } from './table.js'
 
-const KINDS = ['job', 'emit', 'broadcast'] as const
-export type OutboxKind = (typeof KINDS)[number]
-export type OutboxRow = OutboxTable['$inferSelect']
+export type { OutboxKind, OutboxRow } from './dialect.js'
 
 /** How often the table is read for what no commit here announced, in milliseconds. */
 const POLL = 5_000
@@ -21,8 +22,6 @@ const ROOM = 100
 const LONGEST_WAIT = 60
 /** The same trouble is logged once in this time, and a message that waits longer is trouble. */
 const QUIET = 60_000
-/** Where the counting for the metrics stops, so that it costs the same however many wait. */
-const COUNTED = 10_000
 /** How long closing waits for what is on its way. */
 const DRAIN = 5_000
 
@@ -62,14 +61,12 @@ export interface GivenUp {
   failed?: { at: string; error: string }
 }
 
-/**
- * A message that was given up is due at the end of time: no look finds it, also not that of an instance
- * with an older version, and the table needs no column for it.
- */
-const NEVER = sql`'infinity'::timestamptz`
-export const isGivenUp = ({ dueAt }: OutboxTable, yes = true) =>
-  yes ? sql<boolean>`${dueAt} = ${NEVER}` : sql<boolean>`${dueAt} < ${NEVER}`
-export const sendAgain = { attempts: 0, dueAt: sql`clock_timestamp()` }
+export const dialectOf = (table: OutboxTable): OutboxSql => (is(table, SQLiteTable) ? sqlite : postgres)
+
+export const isGivenUp = (dialect: OutboxSql, { dueAt }: OutboxTable, yes = true) =>
+  // SQLite answers with 1 or 0.
+  (yes ? sql`${dueAt} = ${dialect.never}` : sql`${dueAt} < ${dialect.never}`).mapWith(Boolean)
+export const sendAgain = ({ now }: OutboxSql) => ({ attempts: 0, dueAt: now })
 
 /**
  * Sends the messages of the table. A message is taken with one statement, which moves its
@@ -78,10 +75,12 @@ export const sendAgain = { attempts: 0, dueAt: sql`clock_timestamp()` }
  */
 export class Relay {
   readonly #db: Db<any>
+  readonly #dialect: OutboxSql
   readonly #table: OutboxTable
   readonly #logger: Logger
   readonly #lanes: Lane[]
   readonly #maxAttempts: number
+  readonly #safe: () => Promise<void> | undefined
   /** The relay is not a part of the request whose commit woke it. */
   readonly #scope = new AsyncResource('hino.outbox')
   readonly #logged = new Map<string, { at: number; left: number }>()
@@ -104,7 +103,11 @@ export class Relay {
     logger: Logger,
     deliver: Partial<Record<OutboxKind, (row: OutboxRow) => Promise<void>>>,
     maxAttempts = Number.POSITIVE_INFINITY,
+    /** Waited for before each look: rejects for a table in which a message could be lost. */
+    safe: () => Promise<void> | undefined = () => undefined,
   ) {
+    this.#safe = safe
+    this.#dialect = dialectOf(table)
     this.#maxAttempts = maxAttempts
     this.#db = db
     this.#table = table
@@ -227,10 +230,8 @@ export class Relay {
   }
 
   /**
-   * One statement, so no transaction stays open. `skip locked` passes over what another relay
-   * is taking, and a row that was taken since is not due any more when its lock is given. Every
-   * row that is there is looked at, whatever its id: one whose transaction committed late is
-   * found like any other.
+   * Every row that is there is looked at, whatever its id: one whose transaction committed late is found
+   * like any other.
    *
    * Messages that were tried before get up to half of the room, and new ones the rest. So many
    * that always fail do not keep a new one waiting, and a flood of new ones does not keep those
@@ -238,39 +239,16 @@ export class Relay {
    * the cost is that of the batch and not of what waits.
    */
   async #claim(lane: Lane, room: number, half: number): Promise<OutboxRow[]> {
-    const table = this.#table
+    const safe = this.#safe()
+    if (safe) await safe
     const taken = [...lane.taken.keys()]
-    const due = (tried: boolean, limit: number) =>
-      this.#db
-        .select({ id: table.id })
-        .from(table)
-        .where(
-          and(
-            eq(table.kind, lane.kind),
-            eq(table.tried, tried),
-            // The same for the whole statement, which clock_timestamp() is not: so the index can use it.
-            lte(table.dueAt, sql`statement_timestamp()`),
-            // Its first sending still runs here, or has ended and could not be written down.
-            taken.length > 0 ? notInArray(table.id, taken) : undefined,
-          ),
-        )
-        .orderBy(asc(table.dueAt), asc(table.id))
-        .limit(limit)
-        .for('update', { skipLocked: true })
-    const again = this.#db.$with('again').as(due(true, half))
-    const fresh = this.#db.$with('fresh').as(due(false, room))
-    const rows: OutboxRow[] = await this.#db
-      .with(again, fresh)
-      .update(table)
-      .set({
-        attempts: sql`${table.attempts} + 1`,
-        tried: true,
-        dueAt: fromNow(sql`${CLAIM}::float8`),
-      })
-      // In this order, and no row of `fresh` is read or locked beyond the limit. An array, so that
-      // the rows are found by their key also where a join would read the whole table.
-      .where(sql`${table.id} = any(array(select id from again union all select id from fresh limit ${room}))`)
-      .returning()
+    const rows = await this.#dialect.claim(this.#db, this.#table, {
+      kind: lane.kind,
+      taken,
+      room,
+      half,
+      claim: CLAIM,
+    })
     return rows.sort((a, b) => a.id - b.id)
   }
 
@@ -372,31 +350,23 @@ export class Relay {
 
   async #note(outcomes: Outcome[]): Promise<void> {
     const table = this.#table
-    const sent = outcomes.filter((outcome) => outcome.sent).map(({ entry }) => entry.row.id)
+    const sent = outcomes.filter((outcome) => outcome.sent).map(({ entry }) => entry.row)
     const failed = outcomes.filter(({ sent, givenUp }) => !sent && !givenUp).map(({ entry }) => entry.row)
     // Whoever has it now: it is sent.
-    if (sent.length > 0) await this.#db.delete(table).where(inArray(table.id, sent))
+    if (sent.length > 0) await this.#db.delete(table).where(this.#dialect.sent(table, sent))
     for (const { entry, givenUp } of outcomes) {
       if (!givenUp) continue
       const options = JSON.stringify({ ...JSON.parse(entry.row.options), failed: givenUp })
       await this.#db
         .update(table)
-        .set({ dueAt: NEVER, options })
-        .where(this.#ours([entry.row]))
+        .set({ dueAt: this.#dialect.never, options })
+        .where(this.#dialect.ours(table, [entry.row]))
     }
     if (failed.length === 0) return
-    // Longer each time, and not the same for all that failed together.
-    const wait = sql`least(${LONGEST_WAIT}, power(2, least(${table.attempts}, 10) - 1)) * (0.5 + random() / 2)`
     await this.#db
       .update(table)
-      .set({ dueAt: fromNow(wait) })
-      .where(this.#ours(failed))
-  }
-
-  /** Rows that no other relay has taken since: each taking counts one attempt. */
-  #ours(rows: OutboxRow[]): SQL {
-    const pairs = rows.map((row) => sql`(${row.id}::bigint, ${row.attempts}::integer)`)
-    return sql`(${this.#table.id}, ${this.#table.attempts}) in (${sql.join(pairs, sql`, `)})`
+      .set({ dueAt: this.#dialect.fromNow(this.#dialect.wait(table, LONGEST_WAIT)) })
+      .where(this.#dialect.ours(table, failed))
   }
 
   /** A listener may take longer than a claim lasts, and its process is alive: the claim goes on. */
@@ -407,8 +377,8 @@ export class Relay {
     if (rows.length === 0) return
     await this.#db
       .update(this.#table)
-      .set({ dueAt: fromNow(sql`${CLAIM}::float8`) })
-      .where(this.#ours(rows))
+      .set({ dueAt: this.#dialect.fromNow(CLAIM) })
+      .where(this.#dialect.ours(this.#table, rows))
   }
 
   /** Says so when messages stay, whatever the reason is: also one that no error has told. */
@@ -417,13 +387,10 @@ export class Relay {
     this.#reported = performance.now()
     const { createdAt, dueAt } = this.#table
     const [found] = await this.#db
-      .select({
-        waiting: sql<number>`count(*)::int`,
-        oldest: sql<number>`extract(epoch from clock_timestamp() - min(${createdAt}))::int`,
-      })
+      .select(this.#dialect.waiting(this.#table))
       .from(this.#table)
       // Those that were given up wait for a person, and the log said so then.
-      .where(and(lte(createdAt, fromNow(sql`${-QUIET / 1000}::float8`)), lt(dueAt, NEVER)))
+      .where(and(lte(createdAt, this.#dialect.fromNow(-QUIET / 1000)), lt(dueAt, this.#dialect.never)))
     if (!found?.waiting) return
     this.#logger.warn('Outbox: messages are waiting to be sent', {
       waiting: found.waiting,
@@ -431,45 +398,18 @@ export class Relay {
     })
   }
 
-  /** What waits, for the metrics. What was given up does not. */
+  /**
+   * What waits, for the metrics. What was given up does not. Reads at most COUNTED new and as many tried rows
+   * of each kind, in the order of the index. A new row is due since it was written, so the first one is the
+   * oldest of all. Of tried ones the oldest is found among those that are read: with more of them it may be
+   * older still.
+   */
   async counts(): Promise<OutboxCounts[]> {
-    const counting = this.#count()
+    const counting = this.#dialect.counts(this.#db, this.#table)
     // Closing waits for it, and only the caller hears of an error.
     this.#counting = counting.catch(() => {})
     const found = await counting
     return KINDS.map((kind) => found.find((row) => row.kind === kind) ?? { kind, waiting: 0, age: 0 })
-  }
-
-  /**
-   * Reads at most COUNTED new and as many tried rows of each kind, in the order of the index. A new
-   * row is due since it was written, so the first one is the oldest of all. Of tried ones the
-   * oldest is found among those that are read: with more of them it may be older still.
-   */
-  async #count(): Promise<OutboxCounts[]> {
-    const { kind, tried, dueAt, createdAt } = this.#table
-    const first = (of: OutboxKind, again: boolean) =>
-      this.#db
-        .select({ kind, since: sql<Date>`${again ? createdAt : dueAt}`.as('since') })
-        .from(this.#table)
-        .where(and(eq(kind, of), eq(tried, again), lt(dueAt, NEVER)))
-        .orderBy(asc(dueAt))
-        .limit(COUNTED)
-    const waiting = unionAll(
-      first('job', false),
-      first('job', true),
-      first('emit', false),
-      first('emit', true),
-      first('broadcast', false),
-      first('broadcast', true),
-    ).as('waiting')
-    return this.#db
-      .select({
-        kind: waiting.kind,
-        waiting: sql<number>`least(count(*), ${COUNTED})::int`,
-        age: sql<number>`greatest(extract(epoch from clock_timestamp() - min(${waiting.since})), 0)::float8`,
-      })
-      .from(waiting)
-      .groupBy(waiting.kind)
   }
 
   /** Logs, and then counts for a while what it would have logged about the same thing. */
@@ -508,8 +448,6 @@ export class Relay {
 
 const isClosed = () =>
   new Error('hino: flush(): the app is closed. What is not sent is in the table, for the next start.')
-
-const fromNow = (seconds: SQL) => sql`clock_timestamp() + ${seconds} * interval '1 second'`
 
 async function atMost(ms: number, work: Promise<unknown>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined

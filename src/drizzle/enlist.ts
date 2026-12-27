@@ -13,5 +13,8 @@ export type Enlist = <T, Row>(
   write: (tx: Db<any>, rows: Row[]) => Promise<void>,
 ) => Promise<T>
 
-/** By the instance of `Database`. */
-export const enlisting = new WeakMap<object, Enlist>()
+/** The databases that the repository layer and the outbox know. */
+export type DatabaseName = 'PostgreSQL' | 'SQLite'
+
+/** By the instance of `Database`. `on` is the name of its {@link Dialect}, so that a table of another one is refused. */
+export const enlisting = new WeakMap<object, { enlist: Enlist; on: DatabaseName }>()

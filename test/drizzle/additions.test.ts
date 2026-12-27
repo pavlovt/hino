@@ -1,17 +1,11 @@
-// hinojs/drizzle, the additions of M26, on PostgreSQL in memory: a transaction that is run again,
-// row locks, a version column, writes by filter, batches, pages by number and the query logger.
-// What needs two connections at once is in server.test.ts.
+// hinojs/drizzle, the additions of M26: a transaction that is run again, row locks, a version column,
+// writes by filter, batches, pages by number and the query logger. On PostgreSQL in memory here, and on
+// SQLite in on-*.test.ts. What needs two connections at once is in server.test.ts.
 import { defineRelations, sql } from 'drizzle-orm'
 import { bigint, doublePrecision, integer, pgTable, real } from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/pglite'
 import { describe, expect, test } from 'vitest'
-import {
-  databaseErrors,
-  defineDatabase,
-  memoryDatabase,
-  queryLogger,
-  StaleRowError,
-} from '../../src/drizzle/index.js'
+import { defineDatabase as onPostgres, queryLogger, StaleRowError } from '../../src/drizzle/index.js'
 import { pageNumberQuery, pagesOf } from '../../src/drizzle/zod.js'
 import {
   type App,
@@ -23,9 +17,18 @@ import {
   type LogFields,
   NotFoundException,
 } from '../../src/index.js'
-import { createTables, relations } from './schema.js'
+import {
+  connect,
+  createTables,
+  databaseErrors,
+  defineDatabase,
+  emptyDatabase,
+  exec,
+  onSqlite,
+  relations,
+} from './database.js'
 
-const { Database, Repository } = defineDatabase(relations, () => drizzle({ relations }))
+const { Database, Repository } = defineDatabase(relations, () => connect())
 
 @Injectable()
 class AccountService extends Repository('accounts', { version: 'version' }) {}
@@ -40,15 +43,13 @@ class LogService extends Repository('logs') {}
 @Injectable()
 class TagService extends Repository('tags') {}
 
-type Client = { exec(text: string): Promise<unknown> }
-
 async function build(options: AppOptions = {}) {
   const app = await createApp({
     logger: false,
     ...options,
-    providers: [...(options.providers ?? []), await memoryDatabase(Database)],
+    providers: [...(options.providers ?? []), await emptyDatabase(Database)],
   })
-  await (app.get(Database).root as unknown as { $client: Client }).$client.exec(createTables)
+  await exec(app.get(Database).root, createTables)
   return app
 }
 
@@ -64,6 +65,8 @@ const thrown = async (fn: () => unknown) => {
 /** What the driver throws, wrapped as Drizzle wraps it. */
 const refusal = (code: string) =>
   new Error('Failed query', { cause: Object.assign(new Error('refused'), { code }) })
+/** What the database says to the transaction that lost: a serialization failure, or a file that is in use. */
+const LOST = onSqlite ? 'SQLITE_BUSY' : '40001'
 
 const user = (email: string) => ({ email, name: email.split('@')[0]!, passwordHash: 'x' })
 
@@ -79,7 +82,7 @@ describe('a transaction that is run again', () => {
         const attempt = ++attempts
         await users.insert(user(`attempt${attempt}@example.com`))
         users.afterCommit(() => committed.push(attempt))
-        if (attempt < 3) throw refusal(attempt === 1 ? '40001' : '40P01')
+        if (attempt < 3) throw refusal(attempt === 1 || onSqlite ? LOST : '40P01')
         return attempt
       },
       { retry: 3 },
@@ -99,11 +102,11 @@ describe('a transaction that is run again', () => {
     let attempts = 0
     const failing = async () => {
       attempts++
-      throw refusal('40001')
+      throw refusal(LOST)
     }
 
     const error = await thrown(() => users.transaction(failing, { retry: 2 }))
-    expect((error.cause as { code: string }).code).toBe('40001')
+    expect((error.cause as { code: string }).code).toBe(LOST)
     expect(attempts).toBe(3)
 
     attempts = 0
@@ -145,7 +148,7 @@ describe('a transaction that is run again', () => {
         await users.transaction(
           async () => {
             inner++
-            if (inner === 1) throw refusal('40001')
+            if (inner === 1) throw refusal(LOST)
           },
           { retry: 5 },
         )
@@ -161,14 +164,16 @@ describe('a transaction that is run again', () => {
     const app = await build()
     const database = app.get(Database)
 
-    const level = await database.transaction(
-      async (tx) => {
-        const result = await tx.execute(sql`show transaction_isolation`)
-        return (result as unknown as { rows: Array<{ transaction_isolation: string }> }).rows[0]
-      },
-      { isolationLevel: 'serializable', retry: 1 },
-    )
-    expect(level).toEqual({ transaction_isolation: 'serializable' })
+    if (!onSqlite) {
+      const level = await database.transaction(
+        async (tx) => {
+          const result = await tx.execute(sql`show transaction_isolation`)
+          return (result as unknown as { rows: Array<{ transaction_isolation: string }> }).rows[0]
+        },
+        { isolationLevel: 'serializable', retry: 1 },
+      )
+      expect(level).toEqual({ transaction_isolation: 'serializable' })
+    }
 
     const error = await thrown(() => database.transaction(async () => 1, { retry: -1 }))
     expect(error.message).toMatch(/`retry` is a whole number/)
@@ -181,10 +186,16 @@ describe('a transaction that is run again', () => {
     const map = databaseErrors()
     const status = (error: unknown) => (map(error, undefined as never) as HttpException | undefined)?.status
 
-    expect(status(refusal('40001'))).toBe(409)
-    expect(status(refusal('40P01'))).toBe(409)
-    expect(status(refusal('57014'))).toBe(503)
-    expect(status(refusal('55P03'))).toBe(503)
+    if (onSqlite) {
+      // Nobody loses a transaction to another one here: who cannot have the database is told that it is busy.
+      expect(status(refusal('SQLITE_BUSY'))).toBe(503)
+      expect(status(refusal('SQLITE_LOCKED'))).toBe(503)
+    } else {
+      expect(status(refusal('40001'))).toBe(409)
+      expect(status(refusal('40P01'))).toBe(409)
+      expect(status(refusal('57014'))).toBe(503)
+      expect(status(refusal('55P03'))).toBe(503)
+    }
     expect(status(new StaleRowError('accounts'))).toBe(409)
     expect(status(refusal('42601'))).toBeUndefined()
     // No detail names the table or a code.
@@ -307,8 +318,7 @@ describe('a version column', () => {
       b: doublePrecision().notNull(),
       c: bigint({ mode: 'number' }).notNull(),
     })
-    const Rows = defineDatabase(defineRelations({ rows }), () => drizzle())
-      .Repository as unknown as typeof define
+    const Rows = onPostgres(defineRelations({ rows }), () => drizzle()).Repository as unknown as typeof define
     for (const version of ['a', 'b']) {
       expect(() => Rows('rows', { version })).toThrow(/must hold a whole number/)
     }
@@ -503,7 +513,8 @@ describe('pages by number', () => {
 
     // Rows with the same order value keep their places, because the key breaks ties.
     const byLabel = await tags.paginateByOffset({ limit: 4, orderBy: 'label', direction: 'desc' })
-    expect(byLabel.items.map((tag) => tag.id)).toEqual([7, 4, 3, 2])
+    // NULL is the greatest value for PostgreSQL, and the least one for SQLite.
+    expect(byLabel.items.map((tag) => tag.id)).toEqual(onSqlite ? [4, 3, 2, 1] : [7, 4, 3, 2])
 
     const filtered = await tags.paginateByOffset({ limit: 10, where: { label: 'high' } })
     expect(filtered).toMatchObject({ total: 2, page: 1, pages: 1 })
@@ -557,7 +568,7 @@ describe('pages by number', () => {
 describe('queryLogger', () => {
   async function logged(options?: { params?: boolean }) {
     const lines: Array<[string, string, LogFields | undefined]> = []
-    const own = defineDatabase(relations, () => drizzle({ relations, logger: queryLogger(options) }))
+    const own = defineDatabase(relations, () => connect(queryLogger(options)))
 
     @Injectable()
     class Tags extends own.Repository('tags') {
@@ -572,7 +583,7 @@ describe('queryLogger', () => {
       providers: [own.Database, Tags],
     })
     const tags = app.get(Tags)
-    await (tags.database.root as unknown as { $client: Client }).$client.exec(createTables)
+    await exec(tags.database.root, createTables)
     lines.length = 0
     return { app, tags, lines }
   }
@@ -587,8 +598,8 @@ describe('queryLogger', () => {
     expect(queries.every(([level]) => level === 'debug')).toBe(true)
     const text = queries.map(([, , fields]) => String(fields?.sql))
     expect(text.some((query) => /^insert into "tags"/.test(query))).toBe(true)
-    // The lock of the test above, as PostgreSQL gets it.
-    expect(text.some((query) => /from "tags" where .* for update$/.test(query))).toBe(true)
+    // The lock of the test above, as PostgreSQL gets it. In SQLite the transaction is one.
+    expect(text.some((query) => /from "tags" where .* for update$/.test(query))).toBe(!onSqlite)
     expect(JSON.stringify(queries)).not.toContain('secret')
     expect(queries.every(([, , fields]) => !('params' in (fields ?? {})))).toBe(true)
     await app.close()

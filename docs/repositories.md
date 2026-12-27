@@ -8,7 +8,9 @@ It builds on [Database](database.md): the tables, Drizzle Kit and migrations are
 there and stay the same. The layer is optional. Without it, a service uses
 `inject(Database).db` as that guide shows.
 
-It is for PostgreSQL, and it is experimental while Drizzle 1.0 is a release candidate.
+It is for PostgreSQL, and for SQLite with `hinojs/drizzle/sqlite`. It is experimental while
+Drizzle 1.0 is a release candidate. The sections are written for PostgreSQL, and
+[SQLite](#sqlite) says what differs there.
 
 If you know Nest: there is still no `forFeature()` and no `@InjectRepository()`. A
 repository is a base class, and nothing is registered for a table.
@@ -626,9 +628,208 @@ class NoteController {
 }
 ```
 
+## SQLite
+
+`hinojs/drizzle/sqlite` is the same layer on SQLite: the same `defineDatabase()`, `Repository`,
+`transaction()`, `afterCommit()`, pages, writes by filter and version column, and the
+[outbox](outbox.md) works with it. The [SQLite example](../examples/sqlite/README.md) is an app
+on it. What differs is here. The section on [tenants](#one-database-for-several-tenants) uses
+row-level security, which SQLite does not have.
+
+### Install and connect
+
+```powershell
+pnpm add drizzle-orm@rc zod
+pnpm add -D drizzle-kit@rc
+```
+
+The tables are those of `sqliteTable()`, and the `dialect` of Drizzle Kit is `sqlite`:
+
+```ts
+// schema.ts
+import { defineRelations, sql } from 'drizzle-orm'
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+
+export const users = sqliteTable('users', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  email: text().notNull().unique(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`(unixepoch('subsec') * 1000)`),
+})
+
+export const relations = defineRelations({ users })
+```
+
+With the `node:sqlite` of Node 22.16, 24 or later, or of Bun, no other package is needed:
+
+```ts
+// database.ts
+import { createConfig, inject } from 'hinojs'
+import { nodeSqlite } from 'hinojs/drizzle/node-sqlite'
+import { defineDatabase } from 'hinojs/drizzle/sqlite'
+import { z } from 'zod'
+import { relations } from './schema.js'
+
+export const Env = createConfig(z.object({ DATABASE_FILE: z.string() }), { name: 'environment' })
+
+export const { Database, Repository } = defineDatabase(relations, () =>
+  nodeSqlite({ path: inject(Env).DATABASE_FILE, relations }),
+)
+```
+
+- `nodeSqlite` opens the file, or makes it, sets it to WAL with `synchronous` `full`, and turns
+  foreign keys on. Without `path` the database is in memory. `logger` takes `queryLogger()` of
+  `hinojs/drizzle/sqlite`, and `wal: false` is for a file system that cannot do WAL, such as one
+  of a network.
+- It is a function of Hino and not Drizzle's `drizzle-orm/node-sqlite`: that driver is
+  synchronous, and its `transaction()` commits before an `async` function has done anything.
+  Drizzle's synchronous drivers, `bun:sqlite` too, are refused by the types and when they
+  connect. On Bun use `nodeSqlite`.
+
+libSQL is the other driver, with Drizzle's own `drizzle-orm/libsql`: `pnpm add @libsql/client`,
+0.18 or later, which also runs on Node 22.12. Its `url` is a file (`file:app.db`), `:memory:` or
+a server (`libsql://...`):
+
+```ts
+import { drizzle } from 'drizzle-orm/libsql'
+import { defineDatabase } from 'hinojs/drizzle/sqlite'
+
+export const { Database, Repository } = defineDatabase(relations, () =>
+  drizzle({ connection: { url: 'file:app.db' }, relations }),
+)
+```
+
+For a file, take `nodeSqlite` when you can. libSQL is for a server, for
+[Cloudflare Workers](cloudflare.md#database) and for an older Node.
+
+### One writer, one queue
+
+SQLite takes one writer at a time, and `nodeSqlite`, or a libSQL client on a file or in memory,
+has one connection. So Hino puts every statement and every transaction into one queue, first
+come, first served:
+
+- **A transaction has the database to itself** until it ends. Every query outside of it waits,
+  reads too. So no query sees half of it, none slips into it, and two transactions cannot both
+  read a balance and both take from it.
+- **Keep what is slow and is not the database outside of `transaction()`**, such as a call to
+  another server or a mail. While it waits, every request that reads the database waits too.
+- A query waits for `wait` milliseconds, 10000 by default:
+  `defineDatabase(relations, connect, { wait: 5000 })`. Then it is refused with a
+  `DatabaseBusyError`, which `databaseErrors()` turns into a `503`, and nothing was done. The
+  error of a query is Drizzle's own, with the `DatabaseBusyError` as its `cause`. A transaction
+  that has the database for half as long is a warning in the log.
+- Another process on the same file is waited for in the same way. The process is not blocked
+  meanwhile: the driver does not wait, and Hino asks again after a few milliseconds.
+- Every transaction begins `immediate`, with no option for it, and there are no isolation
+  levels. `{ lock: 'update' }` is a plain read inside a transaction, and still throws outside
+  one, so a service moves over unchanged.
+- `retry` runs a transaction again when SQLite refused it for another one. It is rarely needed,
+  and a `DatabaseBusyError` has waited already and is not run again.
+- `root` inside `transaction()` throws, for it would wait for the transaction that it is in. Use
+  `db`. Code that lost the context of the transaction, such as a callback that was registered
+  outside of it, is not recognised: its query on `root` waits for `wait`, and fails.
+- At shutdown, those who wait are refused at once.
+- The health check never waits for a transaction. It asks the database when it is free, says
+  that it is up while a transaction is within `wait`, and down once one is over it, for then
+  every query is refused.
+
+### libSQL
+
+For a file and for memory the queue is in front of the client, and a file is set to WAL.
+
+- `execute()`, `batch()` and `migrate()` of the client take their turn. `transaction()` of the
+  client is refused, for it would be beside the queue: use that of the `Database`.
+- **`executeMultiple()` and `sync()` are not run again when the database is busy.** A script
+  stores each statement by itself, so a second run would store the first ones again, and what
+  half a sync leaves is not known. It is a `DatabaseBusyError` that says a part may be stored.
+
+Over HTTP there is no queue, and `wait` means nothing: the server decides.
+
+- Reads go on beside a transaction and see the state before it. Writes wait on the server.
+- The server ends a transaction in which nothing was sent for about 10 seconds, and one that
+  others wait for after about 5. Nothing of it is stored, and it is a `503`. So keep
+  transactions short.
+- It is not for many writers: 30 transactions at once all came through, and took 4 seconds in
+  one run and 46 in another. The disk of the server decides: with its data in memory they took
+  0.2 seconds.
+- With too many transactions at once the server answers `429`, and nothing of those is stored.
+- It has `synchronous` at `normal` and refuses to change it, so a power cut can undo the last
+  commits. That matters for the [outbox](outbox.md#on-sqlite), which works over HTTP.
+- An error has only SQLite's primary code and its message, which `databaseErrors()` reads.
+
+### What differs from PostgreSQL
+
+- **SQLite sorts `NULL` first, PostgreSQL last.** It matters for `orderBy` and
+  `paginateByOffset()`.
+- SQLite refuses hardly any parameter. An id of 2^40 is a `404` and no `400`, and a text is as long
+  as it is: say the limits in the schema of the route.
+- An integer above 2^53 in a column of numbers is a `RangeError`, and `sql` on `nodeSqlite` gives
+  a `bigint`, which `JSON.stringify` refuses. **Inside `with` such a number is rounded, without
+  an error**, on both drivers, for Drizzle reads those rows as JSON. Keep such a number in a
+  `text` column.
+- libSQL's client cuts a text at the character NUL when it reads it.
+- For a date, `integer({ mode: 'timestamp_ms' })` with the default
+  ``sql`(unixepoch('subsec') * 1000)` `` holds whole milliseconds, which a cursor keeps.
+
+### SQLite's errors
+
+```ts
+import { databaseErrors } from 'hinojs/drizzle/sqlite'
+
+const app = await createApp({
+  controllers: [UserController],
+  mapError: databaseErrors({ users_email_unique: 'That email is already registered' }),
+})
+```
+
+- A unique and a foreign-key violation are a `409`, also `on delete restrict`. A check constraint
+  is one when you name it here. Not null, a trigger of your own and a value of the wrong type
+  stay a `500`. A database that was not free in time is a `503`, an `InvalidCursorError` a `400`
+  and a `StaleRowError` a `409`.
+- The keys are Drizzle's names, as on PostgreSQL: a unique column (`users_email_unique`),
+  `unique()`, a unique index and the primary key (`memberships_pk`). A check and an index on an
+  expression are named by their own names. SQLite says which columns failed and Hino reads the
+  name from the table, so the table has to be in the relations of a `defineDatabase()`. A
+  constraint of another table, or an index with `desc()`, has no name here: it is the plain `409`.
+- **A foreign key cannot be named**, for SQLite does not say which one failed. The types refuse a
+  key that ends in `_fk` or `_fkey` in an object that is written in the call. In a map that is
+  typed loosely, such as `Record<string, string>`, **such an entry is dropped without a word**.
+
+### Testing on SQLite
+
+`memoryDatabase()` of `hinojs/drizzle/node-sqlite` puts SQLite in memory in the place of the
+connection, also when the application uses libSQL, and applies the committed migrations. It
+needs `node:sqlite`.
+
+```ts
+import { fileURLToPath } from 'node:url'
+import { memoryDatabase } from 'hinojs/drizzle/node-sqlite'
+import { createTestApp } from 'hinojs/testing'
+
+const migrations = fileURLToPath(new URL('./migrations', import.meta.url))
+
+const app = await createTestApp({
+  controllers: [UserController],
+  overrides: [await memoryDatabase(Database, { migrations })],
+})
+```
+
+A raw write without `returning()` resolves here with `changes`, as `node:sqlite` says it, and
+libSQL has `rowsAffected`. Code that reads one of them does not work with the other. Use
+`returning()`, or `updateMany()` and `deleteMany()`, which count on both.
+
+### Why not D1
+
+D1 has `batch()` and no transaction that stays open across `await`: it refuses `begin` and
+`savepoint`. So `transaction()`, `afterCommit()` and the outbox could not keep what they promise.
+The other methods worked in a trial, but a repository that works or fails by its database is not
+built: `defineDatabase()` refuses a D1 database when it connects. Use Drizzle itself with D1 and
+its `batch()`, or libSQL over HTTP. SQLite in a Durable Object is not supported.
+
 ## What it does not do
 
-- **MySQL and SQLite.** The types and `returning()` are PostgreSQL's.
+- **MySQL.** It has no `returning`, so each write would need a second query.
 - **Soft delete and a tenant filter as options.** A filter that must also reach nested
   `with` relations is easy to get wrong. [Soft delete](#soft-delete) and
   [tenants](#one-database-for-several-tenants) say what to do instead.

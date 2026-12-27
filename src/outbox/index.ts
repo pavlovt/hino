@@ -1,5 +1,5 @@
 // The transactional outbox: a job or an event is written to a table in the transaction that
-// writes the data, and sent once that has committed. For hinojs/drizzle, so for PostgreSQL.
+// writes the data, and sent once that has committed. For hinojs/drizzle and hinojs/drizzle/sqlite.
 import { randomUUID } from 'node:crypto'
 import { and, asc, getColumns, inArray, type SQL } from 'drizzle-orm'
 import type { App, Plugin } from '../app.js'
@@ -7,17 +7,27 @@ import type { Backlog } from '../backlog.js'
 import type { ClassProvider } from '../di/container.js'
 import { type Enlist, enlisting } from '../drizzle/enlist.js'
 import type { DatabaseService, Db } from '../drizzle/index.js'
+import type { DatabaseService as SqliteDatabaseService } from '../drizzle/sqlite.js'
 import { bare } from '../error-for-log.js'
 import { EventBus, type EventType } from '../events/index.js'
 import type { Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
 import { type AddOptions, type QueueDefinition, Queues, type StoreOptions } from '../queue/index.js'
 import type { AroundWork } from '../work.js'
-import { type GivenUp, isGivenUp, type OutboxKind, type OutboxRow, Relay, sendAgain } from './relay.js'
-import type { OutboxTable } from './table.js'
+import type { OutboxSql } from './dialect.js'
+import {
+  dialectOf,
+  type GivenUp,
+  isGivenUp,
+  type OutboxKind,
+  type OutboxRow,
+  Relay,
+  sendAgain,
+} from './relay.js'
+import type { OutboxTable, SqliteOutboxTable } from './table.js'
 
 export type { OutboxKind } from './relay.js'
-export { type OutboxTable, outboxTable } from './table.js'
+export { type OutboxTable, outboxTable, type SqliteOutboxTable, sqliteOutboxTable } from './table.js'
 
 export interface OutboxOptions {
   /** The `Database` that `defineDatabase()` returned. Its transactions are the ones that count. */
@@ -30,6 +40,14 @@ export interface OutboxOptions {
    * minute, so a number that outlasts an outage of a day is 2000.
    */
   maxAttempts?: number
+}
+
+/** For a database of `hinojs/drizzle/sqlite`. */
+export interface SqliteOutboxOptions extends Pick<OutboxOptions, 'maxAttempts'> {
+  /** The `Database` that `defineDatabase()` returned. Its transactions are the ones that count. */
+  database: Class<SqliteDatabaseService<any>>
+  /** The table of the application's schema: `sqliteOutboxTable()`. */
+  table: SqliteOutboxTable
 }
 
 /** A message that is written and not sent yet. */
@@ -49,12 +67,15 @@ export interface OutboxMessage {
 
 interface Link extends OutboxOptions {
   service: DatabaseService<any>
+  dialect: OutboxSql
   queues: Queues | undefined
   bus: EventBus | undefined
   around: AroundWork | undefined
   logger: Logger
   relay: Relay
   newRelay: () => Relay
+  /** Rejects with an {@link UnsafeTableError}, or because the table cannot be read. `undefined` once it is known. */
+  safe: () => Promise<void> | undefined
   onDemand: boolean
   enlist: Enlist
   /** Writes the messages of one transaction, right before it commits. */
@@ -68,7 +89,7 @@ interface Link extends OutboxOptions {
 
 type NewMessage = OutboxTable['$inferInsert']
 
-/** Rows in one statement. PostgreSQL takes 65535 parameters. */
+/** Rows in one statement. PostgreSQL takes 65535 parameters, and SQLite 32766. */
 const BATCH = 1_000
 
 /** The payload as the table and the queue hold it. `undefined` stays that, for an event without one. */
@@ -149,11 +170,11 @@ export class Outbox {
    * those alone, `{ failed: false }` the ones that wait.
    */
   async messages(only: { failed?: boolean } = {}): Promise<OutboxMessage[]> {
-    const { service, table } = this.#linked()
+    const { service, table, dialect } = this.#linked()
     const rows: (OutboxRow & { givenUp: boolean })[] = await service.db
-      .select({ ...getColumns(table), givenUp: isGivenUp(table) })
+      .select({ ...getColumns(table), givenUp: isGivenUp(dialect, table) })
       .from(table)
-      .where(only.failed === undefined ? undefined : isGivenUp(table, only.failed))
+      .where(only.failed === undefined ? undefined : isGivenUp(dialect, table, only.failed))
       .orderBy(asc(table.id))
       .limit(1000)
     return rows.map((row) => {
@@ -174,13 +195,13 @@ export class Outbox {
    * one. Resolves with how many there are, not when they are sent. Inside `transaction()` it is a part of it.
    */
   async retry(ids?: string | readonly string[]): Promise<number> {
-    const { service, table, relay, serving } = this.#linked()
+    const { service, table, dialect, relay, serving } = this.#linked()
     const which: SQL | undefined =
       ids === undefined ? undefined : inArray(table.messageId, typeof ids === 'string' ? [ids] : [...ids])
     const rows: { kind: string }[] = await service.db
       .update(table)
-      .set(sendAgain)
-      .where(and(isGivenUp(table), which))
+      .set(sendAgain(dialect))
+      .where(and(isGivenUp(dialect, table), which))
       .returning({ kind: table.kind })
     if (!this.held && serving) {
       service.afterCommit(() => {
@@ -203,6 +224,7 @@ export class Outbox {
         'hino: flush() inside transaction(): nothing of it is sent before the commit. Call it after.',
       )
     }
+    await refuseUnsafe(this.#linked().safe())
     // What runs on demand may be ended in the middle, and a relay would wait for that for ever. So each time
     // is a relay of its own, and what the last one had taken is due again after a while.
     await (this.#link!.onDemand ? this.#link!.newRelay() : relay).flush()
@@ -264,9 +286,16 @@ export class Outbox {
   /** @internal */
   _link(app: App, { database, table, maxAttempts }: OutboxOptions): void {
     const service = app.get(database)
-    const enlist = enlisting.get(service)
+    const dialect = dialectOf(table)
+    const { enlist, on } = enlisting.get(service) ?? {}
     if (!enlist) {
       throw new Error('hino: outbox({ database }) takes the `Database` class that defineDatabase() returned.')
+    }
+    if (on !== dialect.name) {
+      const make = on === 'SQLite' ? 'sqliteOutboxTable()' : 'outboxTable()'
+      throw new Error(
+        `hino: outbox({ table }) is a table of ${dialect.name}, and the database is ${on}. Use ${make}.`,
+      )
     }
     const queues = app.container.has(Queues) ? app.get(Queues) : undefined
     const bus = app.container.has(EventBus) ? app.get(EventBus) : undefined
@@ -294,7 +323,15 @@ export class Outbox {
         },
       }),
     }
-    const newRelay = () => new Relay(service.root, table, app.logger, deliver, maxAttempts)
+    let isSafe = !dialect.unsafe
+    const safe = () =>
+      isSafe
+        ? undefined
+        : dialect.unsafe!(service.root, table).then((why) => {
+            if (why) throw new UnsafeTableError(`hino: outbox(): ${why}`)
+            isSafe = true
+          })
+    const newRelay = () => new Relay(service.root, table, app.logger, deliver, maxAttempts, safe)
     const relay = newRelay()
     const write = async (tx: Db<any>, rows: NewMessage[]) => {
       try {
@@ -315,6 +352,8 @@ export class Outbox {
       database,
       table,
       service,
+      dialect,
+      safe,
       queues,
       bus,
       around,
@@ -332,9 +371,10 @@ export class Outbox {
   }
 
   /** @internal */
-  _start(): void {
+  async _start(): Promise<void> {
     if (this.held || !this.#link) return
-    const { relay, backlog, backlogs } = this.#link
+    const { relay, backlog, backlogs, safe } = this.#link
+    await refuseUnsafe(safe())
     relay.start()
     backlogs.add(backlog)
   }
@@ -349,12 +389,24 @@ export class Outbox {
   }
 }
 
+/** The table in the database is one in which a message could be deleted that was never sent. */
+class UnsafeTableError extends Error {}
+
+/** A table that cannot be read now is the relay's to report: it asks again before it takes a message. */
+async function refuseUnsafe(checking: Promise<void> | undefined): Promise<void> {
+  try {
+    if (checking) await checking
+  } catch (error) {
+    if (error instanceof UnsafeTableError) throw error
+  }
+}
+
 /**
  * Enables {@link Outbox}: `createApp({ plugins: [queues(), events(), outbox({ database: Database,
  * table: outboxMessages })] })`. It sends what was committed: at once, and what a crash has left
  * within seconds. Needs `queues()` for jobs and `events()` for events.
  */
-export function outbox(options: OutboxOptions): Plugin {
+export function outbox(options: OutboxOptions | SqliteOutboxOptions): Plugin {
   const { maxAttempts } = options
   if (maxAttempts !== undefined && (!Number.isInteger(maxAttempts) || maxAttempts < 1)) {
     throw new Error('hino: outbox(): `maxAttempts` is a whole number from 1.')
@@ -366,7 +418,7 @@ export function outbox(options: OutboxOptions): Plugin {
     setup(app) {
       const instance = app.get(Outbox)
       outboxes.set(app, instance)
-      instance._link(app, options)
+      instance._link(app, options as OutboxOptions)
     },
     start: (app) => outboxes.get(app)?._start(),
     startOnDemand(app) {

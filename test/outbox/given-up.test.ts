@@ -1,18 +1,26 @@
 // Messages that are given up after `maxAttempts`, and a relay whose table or queue does not answer.
-import { PGlite } from '@electric-sql/pglite'
-import { drizzle } from 'drizzle-orm/pglite'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { defineDatabase } from '../../src/drizzle/index.js'
 import { events } from '../../src/events/index.js'
 import type { App } from '../../src/index.js'
 import { Outbox, outbox, testOutbox } from '../../src/outbox/index.js'
 import { createQueue, queues } from '../../src/queue/index.js'
 import { createTestApp } from '../../src/testing/index.js'
-import { createTables, gate, memoryLog, outboxMessages, relations, spyQueue } from './fixture.js'
+import {
+  at,
+  CLAIM,
+  createTables,
+  defineDatabase,
+  NEVER,
+  newClient,
+  outboxMessages,
+  relations,
+  type TestClient,
+} from './database.js'
+import { gate, memoryLog, spyQueue } from './fixture.js'
 
-let client: PGlite
+let client: TestClient
 let onClose: () => unknown = () => {}
-const { Database } = defineDatabase(relations, () => drizzle({ client, relations }), {
+const { Database } = defineDatabase(relations, () => client.drizzle(), {
   close: () => onClose(),
 })
 const Mails = createQueue<{ sku: string }>('mails')
@@ -40,12 +48,11 @@ async function start(
   const add = (sku: string) => app.get(Database).transaction(() => box.add(Mails, { sku }))
   return { app, box, log, add }
 }
-const makeDue = () =>
-  client.query(`update outbox_messages set due_at = now() - interval '1 second' where due_at < 'infinity'`)
+const makeDue = () => client.query(`update outbox_messages set due_at = ${at(-1)} where due_at < ${NEVER}`)
 
 beforeEach(async () => {
   onClose = () => {}
-  client = new PGlite()
+  client = newClient()
   await client.exec(createTables)
 }, 60_000)
 afterEach(async () => {
@@ -149,9 +156,12 @@ test('many messages that always fail do not make the relay ask the table over an
   await app.get(Database).transaction(async () => {
     for (let n = 0; n < 200; n++) await box.add(Mails, { sku: 'good' })
   })
-  const query = vi.spyOn(client, 'query')
+  let claims = 0
+  client.watch((text) => {
+    if (text.startsWith(CLAIM)) claims++
+  })
   await box.flush()
-  const claims = query.mock.calls.filter(([text]) => String(text).includes('skip locked')).length
+  expect(claims).toBeGreaterThan(0)
   expect(claims).toBeLessThan(12)
   expect(await box.messages()).toHaveLength(200)
 })
@@ -160,12 +170,10 @@ test('flush() of a relay that does not run by itself says when the table did not
   const queue = spyQueue()
   const { box, add } = await start(queue)
   await add('a')
-  const query = client.query.bind(client)
   let broken = true
-  vi.spyOn(client, 'query').mockImplementation(((text: string, ...rest: []) => {
-    if (broken && String(text).startsWith('delete')) return Promise.reject(new Error('connection lost'))
-    return query(text, ...rest)
-  }) as never)
+  client.watch((text) => {
+    if (broken && text.startsWith('delete')) throw new Error('connection lost')
+  })
   const waited = await Promise.race([
     box.flush().then(
       () => 'fine',
@@ -192,10 +200,10 @@ test('a queue that answers after the app has closed makes no query any more', as
   await add('a')
   await vi.waitFor(() => expect(queue.added).toHaveLength(1))
   onClose = () => {
-    vi.spyOn(client, 'query').mockImplementation((() => {
+    client.watch(() => {
       after++
-      return Promise.reject(new Error('the pool is closed'))
-    }) as never)
+      throw new Error('the pool is closed')
+    })
   }
   const closing = app.close()
   let closed = false

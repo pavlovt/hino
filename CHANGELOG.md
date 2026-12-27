@@ -2,6 +2,26 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.54.0
+
+Added:
+
+- `hinojs/drizzle/sqlite`: the repository layer of `hinojs/drizzle` on SQLite, with the same `Database`, `Repository` and
+  `transaction()`. It takes `nodeSqlite()` of the new `hinojs/drizzle/node-sqlite` (Node 22.16, 24 or Bun), or
+  `drizzle-orm/libsql` for a file, in memory and over HTTP, also on Cloudflare Workers. In a file or in memory a transaction has
+  the database to itself, and other queries wait for `wait` milliseconds, 10000 by default: then it is a
+  `DatabaseBusyError`, a `503`. D1 and Drizzle's synchronous drivers are refused when they connect.
+- `databaseErrors()` of `hinojs/drizzle/sqlite` answers SQLite's constraints as that of PostgreSQL does: a unique and a
+  foreign-key violation are a `409`, and a check is one when it is named. A constraint gets its own error by Drizzle's
+  name, such as `users_email_unique`. A foreign key cannot be named, for SQLite does not say which one failed.
+- `hinojs/outbox` works on SQLite, with a database of `hinojs/drizzle/sqlite` and the table of the new
+  `sqliteOutboxTable()`: the same guarantees as on PostgreSQL, also with several processes on one file. The app does not start
+  when the id of the table in the database is not `autoincrement`, for a message could then be deleted that was never sent.
+- `memoryDatabase()` of `hinojs/drizzle/node-sqlite` puts SQLite in memory in the place of the application's database and
+  applies the migrations, for tests.
+- SQLite in the guides of [repositories](docs/repositories.md#sqlite) and the [outbox](docs/outbox.md#on-sqlite), with
+  why D1 is left out, and an example on `node:sqlite` in `examples/sqlite`.
+
 ## 0.53.2
 
 Fixed:

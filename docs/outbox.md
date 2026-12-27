@@ -7,7 +7,8 @@ order that was rolled back.
 With `this.afterCommit(() => this.queues.add(...))` one gap is left: when the process dies after
 the commit and before the job has reached Redis, or when Redis is down at that moment, the order is
 there and the job is lost. `hinojs/outbox` closes the gap. It works with the transactions of
-[`hinojs/drizzle`](repositories.md), so it is for PostgreSQL, and experimental as that is.
+[`hinojs/drizzle`](repositories.md), so it is for PostgreSQL and for [SQLite](#on-sqlite), and
+experimental as that is.
 
 ## Setting it up
 
@@ -20,6 +21,9 @@ import { outboxTable } from 'hinojs/outbox'
 
 export const outboxMessages = outboxTable()
 ```
+
+On SQLite the table is that of `sqliteOutboxTable()`, and everything else here is the same. A
+table of the other database is refused, by the types and at the start: see [On SQLite](#on-sqlite).
 
 The plugin gets the `Database` that `defineDatabase()` returned, and the table:
 
@@ -187,6 +191,45 @@ for the one before. Two transactions are sent as they commit, which is not the o
 When order matters, do not rely on the message. Let it carry the id, and let the consumer read the row
 as it is now; or let it carry a version, and refuse an older one than the row has.
 
+## On SQLite
+
+The plugin, `inject(Outbox)` and the guarantees are those of PostgreSQL, also with several
+processes on one file. The database is that of [`hinojs/drizzle/sqlite`](repositories.md#sqlite):
+
+```ts
+// schema.ts
+import { sqliteOutboxTable } from 'hinojs/outbox'
+
+export const outboxMessages = sqliteOutboxTable()
+```
+
+- **The id of the table has to be `autoincrement` in the database**, as Drizzle Kit writes it.
+  Without it SQLite gives the id of a deleted row to the next one, and a message could be deleted
+  that was never sent. The app does not start on such a table, and `flush()` rejects.
+- There is one writer at a time, so a message is taken with one `update`, and needs no row locks.
+- A relay's queries wait in the [queue](repositories.md#one-writer-one-queue) like all others. A
+  claim lasts 60 seconds, and while a listener runs it is made longer every 5. While a
+  transaction has the file, nobody can take or delete a message, for that is a write too. **A
+  transaction that lasts for about 50 seconds or more can make another process send messages
+  again**, with the same ids: the one that sent them could not make its claim longer or delete
+  them. One process alone does not, for it knows what it has taken. After `wait` the relay's query
+  is refused, which is a line in the log, and it tries again within 5 seconds.
+- A consumer has to be safe to run twice here too: see [At least once](#at-least-once).
+- `synchronous` is `full` on both drivers for a file. With `normal` a power cut could undo a
+  commit whose message was sent, so do not set it on the connection.
+- The times are those of the computer's clock. Processes on one file have the same one.
+- On Workers, over HTTP, messages are written, and `flush()` in a `@Cron()` job sends them: see
+  [Cloudflare Workers](cloudflare.md#outbox).
+
+It works on libSQL over HTTP too, tried with `libsql-server` 0.24, with several processes on one
+server. Two things differ from a file:
+
+- **A power cut or a crash of the server's machine can undo a commit whose message was sent.** The
+  server has `synchronous` at `normal` and refuses to change it. The message then tells of data
+  that is not there. When that must not happen, use a file or PostgreSQL.
+- The server ends a transaction that others wait for after about 5 seconds, so one cannot keep the
+  relay from its messages for long. See [SQLite](repositories.md#sqlite) for its other limits.
+
 ## When a message cannot be sent
 
 It stays, and is tried again: after about a second, then twice as long each time, up to a minute. It
@@ -212,6 +255,10 @@ messages wait. For a dashboard by queue and event, ask the table:
 select kind, name, due_at = 'infinity' as given_up, count(*), min(created_at) as oldest, max(attempts) as attempts
 from outbox_messages group by kind, name, given_up;
 ```
+
+On SQLite a message that was given up has `8640000000000000` as its `due_at`, the last date of
+JavaScript, and not `infinity`: write `due_at = 8640000000000000 as given_up`. The dates are
+milliseconds since 1970.
 
 A message that can never be sent, such as one for a queue that Redis has under another type, is deleted by hand:
 `delete from outbox_messages where message_id = '...'`.
@@ -300,6 +347,8 @@ test('a new user gets a welcome', async () => {
 })
 ```
 
+On SQLite `memoryDatabase()` is that of `hinojs/drizzle/node-sqlite`.
+
 Without `testOutbox()` the app sends as in production, and `await app.get(Outbox).flush()` waits until
 it has. Inside `transaction()` it rejects, for nothing is written yet. A rolled-back transaction is worth
 a test: `messages()` is empty after it.
@@ -307,6 +356,7 @@ a test: `messages()` is empty after it.
 ## Example
 
 The [outbox example](../examples/outbox/README.md) stores an order with its job and its event, and has a
-consumer that does a message once.
+consumer that does a message once. The [SQLite example](../examples/sqlite/README.md) has a job in the
+outbox of a database on SQLite.
 
 All the examples are described in [Examples](examples.md).

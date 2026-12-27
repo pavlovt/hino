@@ -111,10 +111,11 @@ live together; for one feature, take its example below.
 | [repository](../examples/repository/README.md) | The same app as drizzle on `hinojs/drizzle`, with sign-in: services that extend `Repository`, a transaction across services, an event after commit, pages by cursor and by number, and each note only for its owner, with a version against lost edits. | PostgreSQL with the migrations applied, `DATABASE_URL` and `JWT_SECRET` (32 characters or more). | [Repositories](repositories.md), [Concurrency](concurrency.md) |
 | [outbox](../examples/outbox/README.md) | An order whose receipt job and event are stored in its transaction and sent after the commit, and a consumer that does a message once though it comes twice. | PostgreSQL with the migrations applied, and `DATABASE_URL`. Set `REDIS_URL` for a queue that outlives the process. | [Outbox](outbox.md) |
 | [orders](../examples/orders/README.md) | Products, customers and orders with lines: a list with filters and a cursor, an order with its relations in one query, an order placed in a transaction with its job in the outbox, a cached read and a rate limit for each customer. | `JWT_SECRET` (32 characters or more). The database is in memory; with `DATABASE_URL` it is PostgreSQL with the migrations applied. Set `REDIS_URL` for several processes. | [Repositories](repositories.md), [Outbox](outbox.md), [Cache](cache.md) |
+| [sqlite](../examples/sqlite/README.md) | Workshops and bookings on SQLite: a transaction that gives the last seat once, a version against lost edits, pages by cursor, a job in the outbox, and what a transaction that waits does to the rest. | Node 22.16, 24 or Bun. The database is in memory; with `DATABASE_FILE` it is that file, with the migrations applied. | [Repositories](repositories.md#sqlite), [Outbox](outbox.md) |
 
-Each of the four has its tables in `schema.ts`, the connection in `database.ts`, a
+Each of the five has its tables in `schema.ts`, the connection in `database.ts`, a
 `drizzle.config.ts` and a `migrations` folder. Their tests run on PGlite, PostgreSQL in
-memory, so they need no database server.
+memory, or on SQLite in memory, so they need no database server.
 
 ## Work outside a request
 

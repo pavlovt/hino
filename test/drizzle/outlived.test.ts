@@ -1,30 +1,50 @@
-// Work that outlives its transaction, and savepoints that run at once. The first half runs on PGlite;
-// what a connection that was given back does to others needs a server with a pool: POSTGRES_URL.
-import { sql } from 'drizzle-orm'
+// Work that outlives its transaction, and savepoints that run at once, on PGlite and on SQLite. What a
+// connection that was given back does to others needs a server with a pool: POSTGRES_URL.
+import { type SQL, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { drizzle as pglite } from 'drizzle-orm/pglite'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { defineDatabase } from '../../src/drizzle/index.js'
+import { afterAll, afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { defineDatabase as onPostgres } from '../../src/drizzle/index.js'
+import { defineDatabase as inSqlite } from '../../src/drizzle/sqlite.js'
 import { type App, createApp, Injectable } from '../../src/index.js'
 import { Consume, createQueue, memoryQueue, Queues, queues } from '../../src/queue/index.js'
 import { gate } from '../outbox/fixture.js'
-import { relations, tags } from './schema.js'
+import * as postgresSchema from './schema.js'
+import { drivers, newFile, open, removeFiles } from './sqlite.connect.js'
+import * as sqliteSchema from './sqlite.schema.js'
 
 const url = process.env.POSTGRES_URL
 const over = 'the transaction is over'
 
-const kinds = [
+const { relations } = postgresSchema
+const kinds: [name: string, skip: boolean, connect: () => unknown, sqlite?: boolean][] = [
   ['PGlite', false, () => pglite({ relations })],
   // One connection, so that the next transaction gets the one that was given back.
   ['a PostgreSQL server', !url, () => drizzle({ connection: { connectionString: url!, max: 1 }, relations })],
-] as const
+  ...drivers.flatMap((driver): typeof kinds => [
+    [`${driver} in memory`, false, () => open(driver), true],
+    [`${driver} in a file`, false, () => open(driver, newFile()), true],
+  ]),
+]
+afterAll(removeFiles)
 
-describe.each(kinds)('a transaction that is over, on %s', (_name, skip, connect) => {
+describe.each(kinds)('a transaction that is over, on %s', (_name, skip, connect, sqlite) => {
   if (skip) {
     test.skip('needs POSTGRES_URL', () => {})
     return
   }
-  const { Database, Repository } = defineDatabase(relations, connect as () => ReturnType<typeof pglite>)
+  // The types are PostgreSQL's in both.
+  const defineDatabase = (sqlite ? inSqlite : onPostgres) as unknown as typeof onPostgres
+  const schema = (sqlite ? sqliteSchema : postgresSchema) as typeof postgresSchema
+  const { tags } = schema
+  const { Database, Repository } = defineDatabase(
+    schema.relations,
+    connect as () => ReturnType<typeof pglite<typeof relations>>,
+  )
+  const execute = (query: SQL) =>
+    sqlite
+      ? (database.root as unknown as { run(query: SQL): unknown }).run(query)
+      : database.root.execute(query)
   const Labels = createQueue<{ id: number }>('labels')
 
   @Injectable()
@@ -52,11 +72,11 @@ describe.each(kinds)('a transaction that is over, on %s', (_name, skip, connect)
     })
     database = app.get(Database)
     store = app.get(Tags)
-    await database.root.execute(sql`drop table if exists tags`)
-    await database.root.execute(sql`create table tags (id integer primary key, label text)`)
+    await execute(sql`drop table if exists tags`)
+    await execute(sql`create table tags (id integer primary key, label text)`)
   }, 60_000)
   afterEach(async () => {
-    await database.root.execute(sql`drop table tags`)
+    await execute(sql`drop table tags`)
     await app.close()
   })
 
@@ -144,7 +164,9 @@ describe.each(kinds)('a transaction that is over, on %s', (_name, skip, connect)
           await store.insert({ id: 3 })
         })
         if (fail) {
-          await expect(work).rejects.toThrow('PostgreSQL may have undone that work too')
+          await expect(work).rejects.toThrow(
+            `${sqlite ? 'SQLite' : 'PostgreSQL'} may have undone that work too`,
+          )
           expect(await ids()).toEqual([])
         } else {
           await work
