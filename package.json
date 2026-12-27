@@ -230,7 +230,7 @@
   "devDependencies": {
     "@anthropic-ai/sdk": "1.25.0",
     "@azure/functions": "^4.17.1",
-    "@better-auth/drizzle-adapter": "1.7.31",
+    "@better-auth/drizzle-adapter": "1.7.32",
     "@biomejs/biome": "^2.6.11",
     "@braceml/html": "^0.8.1",
     "@electric-sql/pglite": "^0.6.4",
@@ -254,7 +254,7 @@
     "@types/ws": "^8.18.2",
     "@vitest/coverage-v8": "^5.1.2",
     "aws4fetch": "^1.0.20",
-    "better-auth": "1.7.31",
+    "better-auth": "1.7.32",
     "brace-auth": "0.6.0",
     "bullmq": "^6.9.0",
     "croner": "^11.2.0",
