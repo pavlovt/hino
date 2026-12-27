@@ -2,6 +2,14 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.58.1
+
+Fixed:
+
+- `hinojs/client`: `gql.send(document, options)` for a document without variables compiled, and the options were sent as
+  the variables, so that a `fetch` given there was not used. It is now an error of the compiler, and the client throws
+  with what to write: `gql.send(document, {}, options)`. The same for `listen`.
+
 ## 0.58.0
 
 Added:

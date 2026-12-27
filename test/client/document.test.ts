@@ -131,6 +131,16 @@ describe('a client without the file of the schema', () => {
     expect(Object.keys(gql).sort()).toEqual(['listen', 'send'])
   })
 
+  test('options in the place of the variables are refused', async () => {
+    const gql = createGraphqlClient({ fetch })
+    const wrong = gql.send as (document: string, variables: object) => Promise<unknown>
+    await expect(wrong('query Q { a }', { fetch })).rejects.toThrow('Write send(document, {}, options).')
+    const stream = gql.listen as (document: string, variables: object) => AsyncIterable<unknown>
+    expect(() => stream('subscription S { a }', { signal: new AbortController().signal })).toThrow(
+      'Write listen(document, {}, options).',
+    )
+  })
+
   test('with no argument at all', () => {
     expect(Object.keys(createGraphqlClient()).sort()).toEqual(['listen', 'send'])
   })

@@ -1063,6 +1063,25 @@ a stream that was cut is opened again. In addition:
 - The variables can be left out when the document requires none.
 - With several operations in one document, `name` says which one is meant.
 - `send` with a subscription, or `listen` with a query or a mutation, throws before anything is sent.
+- The options are always the third argument. For a document without variables write `gql.send(SignOut, {}, { fetch })`:
+  options in the place of the variables are an error of the compiler, and of the client when it runs.
+
+A function that passes variables on takes their type from the document, with `VariablesOf` of gql.tada:
+
+```ts no-check
+import type { VariablesOf } from 'gql.tada'
+
+export const bookPage = (variables: VariablesOf<typeof BookPage>) => gql.send(BookPage, variables)
+```
+
+Two things that the types of gql.tada 1.11 get wrong, as seen on the store of `integrations/store`:
+
+- A list that the text asks for in two places, such as in a fragment and beside it, has the type `A[] & B[]`, and
+  `.map` over it loses fields. Ask for the list once.
+- `null` is accepted for a variable with a default, such as `$first: Int! = 20`, and the server refuses it.
+
+In SvelteKit, run `svelte-kit sync` before the commands of gql.tada, because they read `tsconfig.json`. `gql-tada check`
+does not read `.svelte` files: keep the queries in `.ts` files.
 
 Hino imports neither `graphql` nor `gql.tada`. It writes the text of a parsed document itself.
 

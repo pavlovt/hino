@@ -299,3 +299,17 @@ async function withoutSchema() {
   createGraphqlClient({ url: 'https://api.example.com' })
 }
 void withoutSchema
+
+// The options are never taken as the variables of a document that has none.
+{
+  // @ts-expect-error: the options in the place of the variables
+  gql.send(bare, held)
+  // @ts-expect-error: the same, written out
+  gql.send(bare, { fetch })
+  // @ts-expect-error: the same for a stream
+  gql.listen(bare, streamed)
+  // @ts-expect-error: and for a document whose variables are all optional
+  gql.send(loose, { fetch })
+  gql.send(bare, {}, held)
+  gql.send(bare, undefined, { fetch })
+}
