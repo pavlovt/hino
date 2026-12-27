@@ -1023,7 +1023,7 @@ It was tried with 0.7.4 and `graphql` 16.15 on 2026-12-26. What it leaves to the
 The [graphql example](../examples/graphql/app.ts) has `@Resolver()` classes with guards and roles on their fields and
 an open `login`, and a subscription that ends when the user signs out, with a test for a refused field, a hidden
 error, a refused form and a query that is too deep or
-costs too much. Its folder [`web`](../examples/graphql/web/books.ts) is a front end with typed queries. Started with
+costs too much. Its folder [`web`](https://github.com/pavlovt/hino/blob/main/examples/graphql/web/books.ts) is a front end with typed queries. Started with
 `NODE_ENV=development`, it has the GraphiQL page.
 
 All the examples are described in [Examples](examples.md).
