@@ -9,7 +9,6 @@ import { clientAddress, networkOf } from '../http/client-address.js'
 import { InternalServerErrorException } from '../http/exceptions.js'
 import { alreadyLogged } from '../http/logged.js'
 import { renewRequest, requestSignal } from '../http/request-scope.js'
-import { releaseIterator } from '../http/sse.js'
 import { needsProcess } from '../on-demand.js'
 
 type CallerId = string | number | null | undefined
@@ -256,6 +255,7 @@ export class Place {
   #stop: (() => void) | undefined
   #timer: ReturnType<typeof setTimeout> | undefined
   #left = false
+  readonly #removals: Array<Promise<unknown>> = []
 
   constructor(endpoint: Endpoint, c: Context, operation: string | undefined) {
     this.endpoint = endpoint
@@ -324,6 +324,23 @@ export class Place {
       operation: this.#operation ?? null,
       error: forLog(error),
     })
+  }
+
+  /** A `feed()` removes its listener, which may use what belongs to the request. */
+  removing(removal: Promise<unknown>): void {
+    this.#removals.push(removal)
+  }
+
+  /** Gives the place back, and settles when the source has finished. `Streams.release` bounds the wait. */
+  async finish(source: AsyncIterator<unknown> | undefined): Promise<void> {
+    // Before the source is told: one that waits for its next event ends by the signal.
+    this.leave()
+    try {
+      await source?.return?.()
+    } finally {
+      // A generator that was not reading its feed does not wait for it.
+      await Promise.all(this.#removals)
+    }
   }
 
   /** Gives the place back, and tells whatever still listens for the stream that it is over. */
@@ -451,9 +468,7 @@ export function streamText(
       }
     },
     async return() {
-      // Before the source is told: one that waits for its next event ends by the signal.
-      place.leave()
-      releaseIterator(source)
+      await place.finish(source)
       return DONE
     },
   }
@@ -494,7 +509,7 @@ export function feed<T>(
     const removing = remove
     remove = undefined
     try {
-      Promise.resolve(removing?.()).catch((error) => place.notRemoved(error))
+      place.removing(Promise.resolve(removing?.()).catch((error) => place.notRemoved(error)))
     } catch (error) {
       place.notRemoved(error)
     }

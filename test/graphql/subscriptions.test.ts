@@ -755,6 +755,149 @@ describe('the end', () => {
   })
 })
 
+describe('the request ends after the source', () => {
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  const schema = buildSchema('type Query { a: String } type Subscription { live: String }')
+  let resume = () => {}
+
+  /** `live` needs time in its `finally`, or for `deaf` waits for what no signal ends. */
+  function source(kind: 'slow' | 'deaf' | 'removal') {
+    @Resolver()
+    class Source {
+      private app = inject(App)
+
+      @Query()
+      a() {}
+
+      @Subscription()
+      async *live(_args: unknown, c: Context) {
+        this.app.resolve(Held, c)
+        const heard = feed<string>(
+          c,
+          (push) => {
+            listeners.add(push)
+            return async () => {
+              listeners.delete(push)
+              if (kind !== 'removal') return
+              await pause(20)
+              ran.push('finally')
+            }
+          },
+          { buffer: 1 },
+        )
+        try {
+          yield 'ready'
+          if (kind === 'deaf') await new Promise<void>((resolve) => (resume = resolve))
+          for await (const text of heard) {
+            if (text === 'throw') throw new Error('the source failed')
+            if (text === 'end') return
+            yield text
+          }
+        } finally {
+          if (kind !== 'removal') {
+            await pause(20)
+            ran.push('finally')
+          }
+        }
+      }
+    }
+    return { schema, resolvers: [Source] }
+  }
+
+  const ways: Array<[string, (app: App, stream: ReturnType<typeof reader>) => unknown]> = [
+    ['the client closes the body', (_app, stream) => stream.cancel()],
+    ['the app closes', (app) => app.close()],
+    ['disconnect()', (app) => app.get(Subscriptions).disconnect('ada')],
+    [
+      'the client is too slow',
+      () => {
+        for (let i = 0; i < 9; i++) say(`${i}`)
+      },
+    ],
+    ['the source throws', () => say('throw')],
+    ['the source ends', () => say('end')],
+  ]
+  const ada = { 'x-user': 'ada' }
+
+  test.each(ways)('%s', async (_name, end) => {
+    for (const kind of ['slow', 'removal'] as const) {
+      for (const settled of [false, true]) {
+        ran = []
+        const app = await start({ caller }, source(kind))
+        const stream = await open(app, ada)
+        // The source is at its `yield`, or waits for its next event.
+        if (settled) await pause(5)
+        await end(app, stream)
+        await vi.waitFor(() => expect(ran).toContain('request ended'))
+        expect(ran).toEqual(['finally', 'request ended'])
+      }
+    }
+  })
+
+  test('the client leaves by its signal', async () => {
+    const app = await start({}, source('slow'))
+    const controller = new AbortController()
+    await open(app, {}, { signal: controller.signal })
+    controller.abort()
+    await vi.waitFor(() => expect(ran).toContain('request ended'))
+    expect(ran).toEqual(['finally', 'request ended'])
+  })
+
+  test('the client leaves a real server', async () => {
+    const app = await start({}, source('slow'))
+    const server = await listen(app, { port: 0, hostname: '127.0.0.1', signals: false })
+    try {
+      const controller = new AbortController()
+      const response = await fetch(`http://127.0.0.1:${server.port}/graphql`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: EVENTS },
+        body: '{"query":"subscription { live }"}',
+        signal: controller.signal,
+      })
+      await reader(response).one()
+      controller.abort()
+      await vi.waitFor(() => expect(ran).toContain('request ended'))
+      expect(ran).toEqual(['finally', 'request ended'])
+    } finally {
+      await app.close()
+      server.close()
+    }
+  })
+
+  test('`maxAge`', async () => {
+    const app = await start({ maxAge: 60 }, source('slow'))
+    const stream = await open(app)
+    expect(await stream.rest()).toBe('')
+    await vi.waitFor(() => expect(ran).toContain('request ended'))
+    expect(ran).toEqual(['finally', 'request ended'])
+  })
+
+  test('a source that ignores the signal keeps the request for `streamGrace`, and nothing else', async () => {
+    const app = await start({ caller, max: 1 }, source('deaf'), { streamGrace: 300 })
+    const stream = await open(app, ada)
+    // One that is still at its `yield` would just end.
+    await pause(5)
+    const before = performance.now()
+    await app.get(Subscriptions).disconnect('ada')
+    // The client may come again at once, and there is a place for it.
+    expect(await stream.rest()).toBe('')
+    const again = await open(app, ada)
+    await pause(5)
+    expect(performance.now() - before).toBeLessThan(250)
+    expect(ran).toEqual([])
+    await vi.waitFor(() => expect(ran).toEqual(['request ended']))
+    expect(performance.now() - before).toBeGreaterThan(280)
+
+    const closing = performance.now()
+    await app.close()
+    expect(performance.now() - closing).toBeLessThan(1_000)
+    expect(await again.rest()).toBe('')
+    expect(ran).toEqual(['request ended', 'request ended'])
+    resume()
+    await vi.waitFor(() => expect(ran).toEqual(['request ended', 'request ended', 'finally']))
+  })
+})
+
 test('a comment is sent after a time of silence, and not while events come', async () => {
   vi.useFakeTimers()
   const app = await start({ heartbeat: 1_000 })

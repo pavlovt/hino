@@ -2,6 +2,26 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.56.0
+
+Added:
+
+- Types for a front end that asks GraphQL: `createGraphqlTypes()` of `hinojs/graphql` makes one file from the schema, and
+  `createGraphqlClient()` of `hinojs/client` takes a query as an object and gives a typed answer, for queries, mutations and
+  subscriptions, without a plugin: see [Types for the front end](docs/graphql.md#types-for-the-front-end).
+
+Fixed:
+
+- `onRequestEnd` of a request-scoped provider runs after the `finally` of a GraphQL subscription or an `@Sse()` handler, however the
+  stream ended. When a stream was cut, for example because the client left, it could run before, and what the
+  `finally` still used was already given back. A handler that does not end is waited for up to `streamGrace` milliseconds; then the
+  request ends without it. A listener that `feed()` removes asynchronously is waited for in the same way.
+- An application with `declaration: true` builds again when it exports what `defineDatabase()` returns, a repository of it,
+  or a `Get()` or `Socket()` decorator: TypeScript refused to write their types (TS2883), for some of the types had no name
+  that the package exports. `hinojs/drizzle` and `hinojs/drizzle/sqlite` now export `ColumnOf`, `Key`, `NumberColumnOf`,
+  `IdOf`, `Row`, `NewRow` and `TableOf`, and `hinojs` exports `HandlerInput` and `HandlerResult`. The repositories broke in
+  0.54.0.
+
 ## 0.55.0
 
 Added:

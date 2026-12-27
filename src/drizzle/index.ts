@@ -25,7 +25,22 @@ import { connections, type Dialect, define, defined, InvalidCursorError, StaleRo
 import type { ColumnOf, DatabaseServiceOf, Key, NumberColumnOf, RepositoryOf } from './types.js'
 
 export { InvalidCursorError, type QueryLoggerOptions, queryLogger, StaleRowError } from './core.js'
-export type { BatchOptions, NumberedPage, NumberedPageOptions, Page, PageOptions } from './types.js'
+// An application that exports what `defineDatabase` returns, with `declaration: true`, has these in its own
+// declarations: without a name here, TypeScript refuses to write them (TS2883).
+export type {
+  BatchOptions,
+  ColumnOf,
+  IdOf,
+  Key,
+  NewRow,
+  NumberColumnOf,
+  NumberedPage,
+  NumberedPageOptions,
+  Page,
+  PageOptions,
+  Row,
+  TableOf,
+} from './types.js'
 
 /**
  * A Drizzle database on PostgreSQL, whatever the driver: `drizzle-orm/node-postgres`,

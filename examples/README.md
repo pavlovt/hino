@@ -82,6 +82,7 @@ npx tsx examples/controllers/main.ts
 | refuse a GraphQL query that costs too much                           | [graphql](graphql/app.ts)            |
 | try GraphQL queries on a page while I develop (GraphiQL)             | [graphql](graphql/app.ts)            |
 | tell GraphQL clients what happens (subscriptions)                    | [graphql](graphql/app.ts)            |
+| ask GraphQL from a front end, with typed answers                     | [graphql](graphql/web/books.ts)      |
 
 ### Who may call what, and how often
 

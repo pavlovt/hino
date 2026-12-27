@@ -2,8 +2,24 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { TypedResponse } from 'hono'
 import type { SseId, SseMessage, SsePing } from '../http/sse.js'
 import type { SocketSchemas } from '../ws/index.js'
+import { ClientError, type FetchLike, isJson, mergeHeaders, problemIn, readEvents } from './shared.js'
 import { type ClientSocket, openSocket, type WebSocketClass } from './socket.js'
 
+export type { GraphqlCode } from '../graphql/codes.js'
+export {
+  createGraphqlClient,
+  type GraphqlCallOptions,
+  type GraphqlClient,
+  type GraphqlClientOptions,
+  type GraphqlDocument,
+  GraphqlError,
+  type GraphqlFault,
+  type GraphqlSchema,
+  type GraphqlStreamOptions,
+  type ResultOf,
+  type Selection,
+} from './graphql.js'
+export { ClientError } from './shared.js'
 export type { ClientSocket, WebSocketClass, WebSocketLike } from './socket.js'
 
 // This module has no runtime import from the rest of Hino, so it is safe to bundle for a browser.
@@ -133,7 +149,7 @@ export interface CallOptions {
  * For a route with `responses`: one `{ status, data }` for each declared status, so a check of
  * `status` narrows `data`. For every other route: what the handler returns.
  */
-type ResultOf<I, R> = '~schemas' extends keyof I
+type CallResult<I, R> = '~schemas' extends keyof I
   ? NonNullable<I['~schemas']> extends { responses: infer M }
     ? {
         [K in keyof M]: {
@@ -157,8 +173,8 @@ type SocketCall<F> = F extends (input: infer I, ...rest: any[]) => unknown
 
 type RequestCall<F> = F extends (input: infer I, ...rest: any[]) => infer R
   ? {} extends ClientInput<I>
-    ? (input?: ClientInput<I>, options?: CallOptions) => Promise<ResultOf<I, R>>
-    : (input: ClientInput<I>, options?: CallOptions) => Promise<ResultOf<I, R>>
+    ? (input?: ClientInput<I>, options?: CallOptions) => Promise<CallResult<I, R>>
+    : (input: ClientInput<I>, options?: CallOptions) => Promise<CallResult<I, R>>
   : never
 
 type ControllerClient<C> = { [M in keyof C as C[M] extends (...args: any[]) => any ? M : never]: Call<C[M]> }
@@ -167,8 +183,6 @@ type ControllerClient<C> = { [M in keyof C as C[M] extends (...args: any[]) => a
 export type Client<Api extends Record<string, ControllerClass>> = {
   [G in keyof Api]: ControllerClient<InstanceType<Api[G]>>
 }
-
-type FetchLike = (input: string, init: RequestInit) => Response | Promise<Response>
 
 export interface ClientOptions {
   /** For example `https://api.example.com`. Default: the page's own origin, with relative URLs. */
@@ -180,27 +194,6 @@ export interface ClientOptions {
   /** For `@Socket()` routes. Default: the global `WebSocket`, which browsers and Node have. */
   WebSocket?: WebSocketClass
 }
-
-/** A response with a status outside 200 to 299. `problem` is the problem document, when the server sent one. */
-export class ClientError extends Error {
-  override name = 'ClientError'
-
-  constructor(
-    readonly status: number,
-    readonly problem:
-      | { type?: string; title?: string; status?: number; detail?: string; [key: string]: unknown }
-      | undefined,
-    readonly response: Response,
-  ) {
-    super(problem?.detail ?? problem?.title ?? `Request failed with status ${status}`)
-  }
-}
-
-/** The problem document: an object, and nothing else that JSON can be. */
-const problemOf = (body: unknown): ClientError['problem'] =>
-  typeof body === 'object' && body !== null && !Array.isArray(body)
-    ? (body as ClientError['problem'])
-    : undefined
 
 /** What was given under a name, and not what every object has, such as `constructor`. */
 const given = <T>(from: Record<string, T> | undefined, name: string): T | undefined =>
@@ -292,65 +285,6 @@ function buildQuery(query: Record<string, unknown> = {}): string {
 }
 
 /**
- * Reads a `text/event-stream` body: yields the JSON data of each event, and throws a
- * `ClientError` for the `error` event that ends a stream which failed on the server.
- * `onEventId` hears each id: that of an event right before the event is yielded.
- */
-async function* readEvents(response: Response, onEventId: CallOptions['onEventId']): AsyncGenerator<unknown> {
-  if (!response.body) return
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-  // The line that has not ended yet, in the pieces it came in: joined once, however many they are.
-  let pieces: string[] = []
-  // A line ends with a carriage return at once. A line feed right behind it belongs to it.
-  let returned = false
-  let event = ''
-  let id: string | undefined
-  let data: string[] = []
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (value === '') continue
-      const text = returned && value.startsWith('\n') ? value.slice(1) : value
-      returned = value.endsWith('\r')
-      const [head, ...rest] = text.split(/\r\n?|\n/)
-      pieces.push(head!)
-      for (const next of rest) {
-        const line = pieces.join('')
-        pieces = [next]
-        if (line.startsWith('data:')) data.push(line.slice(line.charAt(5) === ' ' ? 6 : 5))
-        else if (line.startsWith('event:')) event = line.slice(6).trim()
-        else if (line.startsWith('id:')) id = line.slice(line.charAt(3) === ' ' ? 4 : 3)
-        if (line !== '') continue
-        // An empty line ends the event.
-        const ended = { event, id, data }
-        event = ''
-        id = undefined
-        data = []
-        // An id without data is no event, and still the position to resume from.
-        if (ended.data.length === 0) {
-          if (ended.id !== undefined) onEventId?.(ended.id)
-          continue
-        }
-        let parsed: unknown = ended.data.join('\n')
-        try {
-          parsed = JSON.parse(parsed as string)
-        } catch {}
-        if (ended.event === 'error') {
-          const problem = problemOf(parsed)
-          throw new ClientError(problem?.status ?? 500, problem, response)
-        }
-        if (ended.id !== undefined) onEventId?.(ended.id)
-        yield parsed
-      }
-    }
-  } finally {
-    // Leaving the loop early, with `break` or an error, closes the connection.
-    await reader.cancel().catch(() => {})
-  }
-}
-
-/**
  * A client whose methods are the controllers' methods:
  * `createClient<Api>(manifest, { baseUrl })`, then `await client.users.get({ params: { id: 1 } })`.
  * The types come from the controller classes (`import type`), the paths from the manifest.
@@ -409,14 +343,12 @@ export function createClient<Api extends Record<string, ControllerClass>>(
   ) => {
     const route = routeOf(group, name)
     const defaults = typeof options.headers === 'function' ? await options.headers() : options.headers
-    // Header names have no case, so a later `authorization` replaces an earlier `Authorization`.
-    // Left as they are, both would be sent, joined with a comma.
-    const headers: Record<string, string> = { accept: 'application/json, text/event-stream' }
-    for (const source of [defaults, route.headers, input.headers, callOptions.headers]) {
-      for (const [name, value] of Object.entries(source ?? {})) {
-        if (value !== undefined && value !== null) headers[name.toLowerCase()] = String(value)
-      }
-    }
+    const headers = mergeHeaders({ accept: 'application/json, text/event-stream' }, [
+      defaults,
+      route.headers,
+      input.headers,
+      callOptions.headers,
+    ])
     // A browser sends its own cookies and ignores this header; elsewhere this is how they travel.
     const cookie = buildCookie(input.cookies ?? {}, headers.cookie)
     if (cookie !== undefined) headers.cookie = cookie
@@ -440,20 +372,10 @@ export function createClient<Api extends Record<string, ControllerClass>>(
       init,
     )
     const type = response.headers.get('content-type') ?? ''
-    // Not `application/json-seq`. A comma stands between two of the header that were joined.
-    const isJson = /[/+]json\s*(?:[;,]|$)/i.test(type)
-    if (!response.ok) {
-      const body: unknown = isJson
-        ? await response
-            .clone()
-            .json()
-            .catch(() => undefined)
-        : undefined
-      throw new ClientError(response.status, problemOf(body), response)
-    }
+    if (!response.ok) throw new ClientError(response.status, await problemIn(response), response)
     if (type.startsWith('text/event-stream')) return readEvents(response, callOptions.onEventId)
     const empty = response.status === 204 || response.status === 205 || (route.withStatus && !type)
-    let data: unknown = empty ? undefined : await (isJson ? response.json() : response.text())
+    let data: unknown = empty ? undefined : await (isJson(response) ? response.json() : response.text())
     // Nothing, and nothing that says what it would have been: an empty response.
     if (data === '' && !type) data = undefined
     return route.withStatus ? { status: response.status, data } : data

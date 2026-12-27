@@ -149,6 +149,21 @@ room.send('say', { text: 'Hello' })
 What it sends and what `on` gets have the types of the route's schemas. When it connects again, and
 which tokens can be sent, is in [WebSockets](websockets.md#the-client).
 
+## GraphQL
+
+A [GraphQL endpoint](graphql.md) has a client of its own, `createGraphqlClient`, whose queries are objects. The type of the
+answer comes from a file that the server makes from the schema:
+
+```ts no-check
+import { createGraphqlClient } from 'hinojs/client'
+import { schema } from './graphql-schema.js'
+
+const gql = createGraphqlClient(schema, { baseUrl: 'https://api.example.com' })
+const { book } = await gql.query({ book: { $: { id: '7' }, title: true } })
+```
+
+See [Types for the front end](graphql.md#types-for-the-front-end).
+
 ## Errors
 
 A call throws a plain `Error`, before any request is made, when a path parameter is missing,

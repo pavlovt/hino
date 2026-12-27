@@ -458,8 +458,7 @@ graphql({ schema, resolvers: [Resolvers], introspection: config.env !== 'product
 ```
 
 No environment variable is read for it: a default that opens the schema where a variable is missing would fail
-the wrong way. A tool that makes types from the schema, such as GraphQL Code Generator or `gql.tada`, reads it
-from a file or from a server in development.
+the wrong way. A front end gets its types [from a file](#types-for-the-front-end).
 
 ### Rules of your own
 
@@ -625,7 +624,9 @@ the stream.
 ### What it holds
 
 A stream is one request until it ends: a request-scoped provider that holds a connection holds it as long, and
-`onRequestEnd` runs at the end. A [loader](batching.md) forgets its rows between two events, so each event reads what is
+`onRequestEnd` runs at the end, after the `finally` of the method. A method that does not hear the signal of the stream is waited for
+up to [`streamGrace`](streaming.md#request-scoped-providers) milliseconds, 2000 by default; then the request ends without it. Its
+client and its place in `max` and `maxPerCaller` do not wait. A [loader](batching.md) forgets its rows between two events, so each event reads what is
 there now.
 
 A client that comes again has missed what happened meanwhile, and nothing is replayed. Where that matters, give the
@@ -653,6 +654,174 @@ class ReviewResolvers {
 Not there: WebSockets (`graphql-ws`), the "single connection mode" of `graphql-sse`, and `GET`, so the browser's `EventSource`
 does not work either. A `@skip` or `@include` on the field of a subscription is refused. On Cloudflare Workers
 `disconnect()` reaches only the instance that it is called in, and `transport` stops the boot.
+
+## Types for the front end
+
+A front end asks with an object, and TypeScript knows what comes back. There is no plugin, no watcher and nothing to
+install besides `hinojs`:
+
+```ts no-check
+import { createGraphqlClient } from 'hinojs/client'
+import { schema } from './graphql-schema.js'
+
+const gql = createGraphqlClient(schema, { baseUrl: 'https://api.example.com' })
+
+const { book } = await gql.query({
+  book: { $: { id: '7' }, title: true, author: { name: true } },
+})
+// book: { title: string; author: { name: string } } | null
+```
+
+A field that the schema does not have, or an argument that is missing or of another type, is a compile error. Every
+argument is sent as a variable, so nothing that a user typed is in the text of the query.
+
+What a function that asks returns has the type as well. A `load` of SvelteKit that returns `{ book }` gives it to the
+page, with nothing written by hand.
+
+### The file of the schema
+
+`createGraphqlTypes()` returns the text of `graphql-schema.ts`, and a script of the server writes it:
+
+```ts
+// scripts/write-graphql-types.ts
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { printSchema } from 'graphql'
+import { createGraphqlTypes } from 'hinojs/graphql'
+import { schema } from '../src/schema.js'
+
+const write = (file: string, text: string) => {
+  // Only when it differs: a watcher would start the server again for the same text, without end.
+  if (!existsSync(file) || readFileSync(file, 'utf8') !== text) writeFileSync(file, text)
+}
+write('web/graphql-schema.ts', createGraphqlTypes(schema, { scalars: { DateTime: 'string' } }))
+write('web/schema.graphql', `${printSchema(schema)}\n`) // for other tools, see below
+```
+
+- **In one repository** run it when the schema changes, commit the file, and let a test compare the two, as
+  the [example](../examples/graphql/app.test.ts) does. The same schema gives the same text. Its lines are long, so name
+  the file in what your formatter leaves out.
+- **In two repositories** let the CI of the server commit the file to the other one, or publish it as a package. Or fetch
+  it with `curl` from a server in development, which has a controller for it:
+
+```ts
+@Controller('graphql-schema.ts')
+@Public()
+class SchemaFileController {
+  @Get()
+  file(_input: Input, c: Context) {
+    return c.text(createGraphqlTypes(schema, { scalars: { DateTime: 'string' } }))
+  }
+}
+
+const app = await createApp({ controllers: [...controllers, ...(development ? [SchemaFileController] : [])] })
+```
+
+**A scalar of your own** is `unknown` until `scalars` says what it is in JSON, as the text of a type. Nobody turns the
+value into another: a `DateTime` stays the string that was sent.
+
+**The file shows the schema.** The types are gone in the bundle, but the constant `schema` stays: the names of the types, of the
+fields that have arguments and of those that lead to an object, for the whole schema. So a [closed
+schema](#reading-the-schema) is not a secret from who has the page. No option leaves types out.
+
+A type cannot be named `Schema`, `GraphqlSchema` or like a word of TypeScript, such as `string`: the function stops
+and names it.
+
+### What a query looks like
+
+| In GraphQL | In the object |
+|---|---|
+| a field | `title: true` |
+| the fields of an object | `author: { name: true }` |
+| arguments | `$` beside the fields: `books: { $: { first: 3 }, title: true }`. For a plain value: `price: { $: { currency: 'EUR' } }` |
+| an alias, `latest: books` | `'latest:books': { title: true }` |
+| `... on Book` of a union or an interface | `$on: { Book: { title: true }, Author: { name: true } }`. With `__typename: true` a check of it narrows the type |
+| a fragment | a constant that is spread, see below |
+| `@include`, `@skip` | a value of `false`, `null` or `undefined` leaves the field out: `year: wide`. A `boolean` makes it optional in the answer |
+
+```ts no-check
+import type { ResultOf, Selection } from 'hinojs/client'
+import type { Book } from './graphql-schema.js'
+
+// `as const` keeps `true`, and `satisfies` checks the names.
+const card = { title: true, author: { name: true } } as const satisfies Selection<Book>
+type Card = ResultOf<Book, typeof card> // { title: string; author: { name: string } }
+
+const { latest, search } = await gql.query(
+  {
+    'latest:books': { $: { first: 3 }, ...card },
+    search: { $: { text: 'tolkien' }, __typename: true, $on: { Book: card, Author: { name: true } } },
+  },
+  { name: 'HomePage', signal },
+)
+```
+
+Two cases may not ask under one name for fields whose types differ, such as `String` and `String!`. GraphQL refuses that, and
+so does the compiler. Give one of them an alias: `'about:description': true`. A field with arguments that is asked for
+beside `$on` needs another name in a case too.
+
+Two mutations in one object run in the order of its keys. A subscription is one field.
+
+Some mistakes are not seen by the compiler, and the call throws before it sends anything: an alias that is not a name
+(`'a b:title'`), and an object whose fields are all left out by a `boolean` that is `false`. A selection of the type
+`Selection<Book>` itself, without `as const satisfies`, says nothing of what it asks for: every field of its answer is
+optional, and only the server sees a conflict in it.
+
+`name` is the name of the operation, in the log and the traces of the server. A call also takes `headers`, and
+`fetch`, such as the one that SvelteKit gives a `load`. `createGraphqlClient` takes the `baseUrl`, `headers` and `fetch` of
+[`createClient`](client.md#options), and `path` where the endpoint is not `/graphql`, with the app's prefix in it. The [limits](#limits-on-a-query) of the endpoint hold for these
+queries too, each alias counted.
+
+### When it fails
+
+| What happened | What the call does |
+|---|---|
+| A field failed or was refused | throws a `GraphqlError` with `errors`, the `data` of the others, and the `code` of the first error |
+| The same, with `{ partial: true }` | returns `{ data, errors }` |
+| The query did not run (`422`, `429`, ...) | throws a `GraphqlError`, with `partial` too |
+| A guard of the endpoint refused it (`401`, `403`) | throws a `ClientError` with the `problem`, [as a route does](client.md#errors) |
+| Something else answered | throws a `ClientError` |
+
+```ts no-check
+import { GraphqlError } from 'hinojs/client'
+
+try {
+  await gql.mutation({ addBook: { $: { input: { title: 'Dune' } }, id: true } })
+} catch (error) {
+  if (error instanceof GraphqlError && error.code === 'FORBIDDEN') showSignIn() // the editor knows the codes
+  else throw error
+}
+
+const { data, errors } = await gql.query({ me: true, books: { title: true } }, { partial: true })
+```
+
+### Subscriptions in the front end
+
+```ts no-check
+for await (const { reviewAdded } of gql.subscription({ reviewAdded: { $: { bookId: '7' }, stars: true } }, { signal })) {
+  show(reviewAdded.stars)
+}
+```
+
+Nothing is sent before the loop starts. It ends when the method on the server has ended, and `break` or the signal closes the
+stream. An event with an error throws, unless `partial` is set.
+
+When the server cuts the stream, the network fails or the endpoint answers `503`, the client asks again after a second, then
+two, up to thirty, and asks `headers` for a new token. `retry: false` turns that off. When the very first request gets no
+answer at all, that is thrown. **Events in between are
+missed**, so where that matters read the state again, or give the field an argument that [says from where](#what-it-holds).
+
+### Other clients and tools
+
+`gql.document('query', selection)` gives `{ query, variables }` and sends nothing, for a client with a cache of its own.
+TanStack Query needs no more than the call itself as its `queryFn`.
+
+What it costs to write a query as an object: one cannot be pasted from GraphiQL. If you would rather keep GraphQL's own text, both
+of these read `schema.graphql`, which the script above writes:
+
+- **GraphQL Code Generator** makes types from the text of each query, with a configuration of its own and a run after each change.
+- **gql.tada** reads the text inside the type checker, with a plugin in `tsconfig.json`. On 2026-12-27 its documentation
+  said that TypeScript 7 does not load such plugins: the editor then needs another language server, which did not run
+  on Windows, and `gql-tada check` runs beside `tsc`.
 
 ## A page to try queries in
 
@@ -745,8 +914,8 @@ same message, two versions are installed, and `pnpm why graphql` shows them.
   was. With [`hinojs/otel`](opentelemetry.md) the span of the request has `graphql.operation.type` and
   `graphql.operation.name`.
 - **Subscriptions are server-sent events only.** For messages in both directions use [`@Socket()`](websockets.md).
-- **No contract in Hino.** The schema is GraphQL's, so the OpenAPI document, the MCP tools and the typed client
-  do not have these operations. A client uses the schema itself.
+- **No contract in Hino.** The schema is GraphQL's, so the OpenAPI document, the MCP tools and `createClient`
+  do not have these operations. A front end has a [client of its own](#types-for-the-front-end) for them.
 - **`@Idempotent()`, `@RateLimit()`, `@BodyLimit()` and `@Use()`** are for controller routes. Guards, `@Roles()`
   and `@Public()` work [on a field](#guards-on-a-field) too.
 
@@ -793,7 +962,7 @@ It was tried with 0.7.4 and `graphql` 16.15 on 2026-12-26. What it leaves to the
 The [graphql example](../examples/graphql/app.ts) has `@Resolver()` classes with guards and roles on their fields and
 an open `login`, and a subscription that ends when the user signs out, with a test for a refused field, a hidden
 error, a refused form and a query that is too deep or
-costs too much. Started with
+costs too much. Its folder [`web`](../examples/graphql/web/books.ts) is a front end with typed queries. Started with
 `NODE_ENV=development`, it has the GraphiQL page.
 
 All the examples are described in [Examples](examples.md).
