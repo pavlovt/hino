@@ -51,6 +51,13 @@ test('every guide is in docs/README.md and in docs/llms.txt', () => {
   }
 })
 
+test('docs/README.md lists every guide once', () => {
+  const listed = [...read('docs/README.md').matchAll(/^- \[.+?\]\(([\w-]+)\.md\): ./gm)].map(
+    (match) => match[1],
+  )
+  expect(listed.toSorted()).toEqual(guides.toSorted())
+})
+
 test('docs/llms.txt is what scripts/llms.mjs writes', () => {
   expect(run('scripts/llms.mjs', '--check')).toEqual({ status: 0, output: '' })
 })

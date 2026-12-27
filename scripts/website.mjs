@@ -4,7 +4,8 @@
 //
 // It writes projects/hino/ there: a landing page, a page per file in docs/, the examples as
 // markdown, and llms.txt and llms-full.txt (built by scripts/llms.mjs). The
-// header, with the site's navigation, is taken from the site's home page. It fails if a
+// header, with the site's navigation, is taken from the site's home page, and the layout from
+// the site's docs.css, which every project's documentation shares. It fails if a
 // link in what it wrote leads nowhere. It publishes nothing.
 // Adapted from re-runes/scripts/website.mjs.
 
@@ -13,7 +14,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 import { createHighlighter } from 'shiki';
-import { exampleMarkdown, examples, llmsFull, llmsTxt } from './llms.mjs';
+import { exampleMarkdown, examples, llmsFull, llmsTxt, sections as readSections } from './llms.mjs';
 
 const COVER = 'hino.png?v=1';
 
@@ -28,7 +29,7 @@ const plain = (markdown) => markdown.replaceAll('`', '');
 
 const highlighter = await createHighlighter({
   themes: ['github-light', 'github-dark'],
-  langs: ['ts', 'json', 'jsonc', 'yaml', 'dockerfile', 'powershell', 'bash', 'markdown', 'sql'],
+  langs: ['ts', 'json', 'jsonc', 'yaml', 'dockerfile', 'powershell', 'bash', 'markdown', 'sql', 'graphql'],
 });
 
 function highlight(code, info) {
@@ -159,7 +160,7 @@ function document_(depth, title, description, body, path) {
 <meta property="og:image" content="${ORIGIN}covers/${COVER}">
 <meta name="twitter:card" content="summary">
 <link rel="stylesheet" href="${up}${style}">
-<link rel="stylesheet" href="${up}projects/hino/docs.css">
+<link rel="stylesheet" href="${up}docs.css">
 <script src="${up}theme.js" defer></script>
 </head>
 <body>
@@ -175,14 +176,8 @@ ${body}
 `;
 }
 
-// The sidebar is the index of docs/: its sections and their lists of pages.
-const sections = [];
-for (const line of read('docs/README.md').split('\n')) {
-  const section = /^## (.+)$/.exec(line)?.[1];
-  const entry = /^- \[(.+)\]\(([\w-]+)\.md\)$/.exec(line);
-  if (section) sections.push({ title: section, pages: [] });
-  else if (entry) sections.at(-1).pages.push({ title: entry[1], name: entry[2] });
-}
+// The sidebar is the index of docs/: its categories, their subcategories and the pages of each.
+const sections = readSections();
 // The changelog is the repository's CHANGELOG.md, not a file in docs/.
 const changelog = { title: 'Changelog', name: 'changelog' };
 sections.find((section) => section.title === 'Reference').pages.push(changelog);
@@ -191,20 +186,55 @@ const pages = sections.flatMap((section) => section.pages);
 // It links to the guides from the root of the repository, and the page is among the guides.
 const changelogMarkdown = () => read('CHANGELOG.md').replace(/\]\(docs\/([\w-]+\.md)/g, ']($1');
 
+/** The categories in a menu. Only the one with the current page is open; on the index, the first. */
 function sidebar(current) {
   const up = current === 'README' ? '' : '../';
-  return sections
+  const open = (sections.find(({ pages }) => pages.some(({ name }) => name === current)) ?? sections[0]).category;
+  const list = ({ group, pages }) =>
+    `${group ? `<p>${escape(group)}</p>\n` : ''}<ul>\n${pages
+      .map(
+        ({ title, name }) =>
+          `<li><a href="${up}${name}/"${name === current ? ' aria-current="page"' : ''}>${escape(plain(title))}</a></li>`,
+      )
+      .join('\n')}\n</ul>`;
+  return [...new Set(sections.map(({ category }) => category))]
     .map(
-      (section) =>
-        `<p>${escape(section.title)}</p>\n<ul>\n${section.pages
-          .map(
-            ({ title, name }) =>
-              `<li><a href="${up}${name}/"${name === current ? ' aria-current="page"' : ''}>${escape(plain(title))}</a></li>`,
-          )
-          .join('\n')}\n</ul>`,
+      (category) =>
+        `<details class="docs-group"${category === open ? ' open' : ''}>\n<summary>${escape(category)}</summary>\n${sections
+          .filter((section) => section.category === category)
+          .map(list)
+          .join('\n')}\n</details>`,
     )
     .join('\n');
 }
+
+/** Where a page is: its category and subcategory, as links to their lists on the index. */
+function path(name) {
+  const section = sections.find(({ pages }) => pages.some((page) => page.name === name));
+  if (!section) return '';
+  const links = [section.category, section.group]
+    .filter(Boolean)
+    .map((title) => `<a href="../#${anchor(title)}">${escape(title)}</a>`);
+  return `<nav class="docs-path" aria-label="Category">${links.join(' <span aria-hidden="true">›</span> ')}</nav>\n`;
+}
+
+/** The parts of a long page, before the first of them. The versions of the changelog are not parts. */
+function withContents(html, markdown, name) {
+  const parts = [...html.matchAll(/^<h2 id="([^"]*)">(.*?)<\/h2>$/gm)];
+  if (name === 'README' || name === 'changelog' || parts.length < 5 || markdown.split(/\s+/).length < 1000) return html;
+  const items = parts.map(([, id, title]) => `<li><a href="#${id}">${title.replace(/<\/?a\b[^>]*>/g, '')}</a></li>`);
+  const contents = `<nav class="docs-contents" aria-labelledby="on-this-page">\n<p id="on-this-page">On this page</p>\n<ul>\n${items.join('\n')}\n</ul>\n</nav>\n`;
+  return html.slice(0, parts[0].index) + contents + html.slice(parts[0].index);
+}
+
+// Runs right after the menu is parsed, so the page does not appear first with the menu at its top.
+const SHOW_CURRENT = `<script>
+{
+  const menu = document.querySelector('.docs-side');
+  const current = menu.querySelector('[aria-current="page"]');
+  if (current && current.offsetTop > menu.clientHeight * 0.8) menu.scrollTop = current.offsetTop - menu.clientHeight / 2;
+}
+</script>`;
 
 function docsPage(name) {
   const markdown = name === 'changelog' ? changelogMarkdown() : read(`docs/${name}.md`);
@@ -227,8 +257,9 @@ ${sidebar(name)}
 <nav class="docs-side" aria-label="Documentation">
 ${sidebar(name)}
 </nav>
+${SHOW_CURRENT}
 <main>
-${render(markdown, name)}${turns}
+${path(name)}${withContents(render(markdown, name), markdown, name)}${turns}
 </main>
 </div>`,
     name === 'README' ? 'projects/hino/docs/' : `projects/hino/docs/${name}/`,
@@ -298,35 +329,6 @@ ${sample('users.test.ts')}
   );
 }
 
-const STYLE = `/* Generated by hino/scripts/website.mjs. */
-.shiki { background: var(--code-bg) !important; }
-.docs h1 code, .docs h2 code, .docs h3 code { font-size: inherit; background: none; padding: 0; }
-.sample { margin: 1rem 0; }
-.sample figcaption { font: 0.8rem/1.4 ui-monospace, Consolas, monospace; color: var(--muted); padding: 0.3rem 1rem; border: 1px solid var(--border); border-bottom: 0; border-radius: 8px 8px 0 0; }
-.sample pre { margin: 0; border-radius: 0 0 8px 8px; }
-
-.wrap.docs { max-width: 76rem; display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2.5rem; align-items: start; }
-.docs main { min-width: 0; overflow-wrap: break-word; }
-.docs main img { display: block; max-width: 100%; height: auto; }
-.docs-side { padding-block: 2.5rem 2rem; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; font-size: 0.95rem; }
-.docs-side p, .docs-menu p { margin: 1.1rem 0 0.3rem; font-weight: 600; }
-.docs-side p:first-child { margin-top: 0; }
-.docs-side ul, .docs-menu ul { list-style: none; margin: 0; padding: 0; }
-.docs-side a, .docs-menu a { display: block; padding: 0.15rem 0; color: var(--muted); text-decoration: none; }
-.docs-side a:hover, .docs-menu a:hover, .docs-side a[aria-current="page"], .docs-menu a[aria-current="page"] { color: var(--text); }
-.docs-side a[aria-current="page"], .docs-menu a[aria-current="page"] { font-weight: 600; }
-.docs-menu { display: none; }
-.docs .turns { display: flex; justify-content: space-between; gap: 1rem; margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border); }
-
-@media (width < 52rem) {
-  .wrap.docs { display: block; }
-  .docs-side { display: none; }
-  .docs-menu { display: block; margin-top: 1rem; border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem 0.9rem; }
-  .docs-menu summary { cursor: pointer; font-weight: 600; }
-  .docs main { padding-top: 1.25rem; }
-}
-`;
-
 const written = new Map();
 function write(file, text) {
   const path = join(site, 'projects', 'hino', file);
@@ -335,7 +337,6 @@ function write(file, text) {
   written.set(path, text);
 }
 
-write('docs.css', STYLE);
 write('index.html', landing());
 write('docs/index.html', docsPage('README'));
 for (const { name } of pages) write(`docs/${name}/index.html`, docsPage(name));

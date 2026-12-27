@@ -15,14 +15,25 @@ const repo = fileURLToPath(new URL('../', import.meta.url))
 const read = (file) => readFileSync(join(repo, file), 'utf8').replaceAll('\r\n', '\n')
 const plain = (markdown) => markdown.replaceAll('`', '')
 
-/** The sections of docs/README.md with their pages: the order of everything that is generated. */
+/**
+ * The lists of docs/README.md: the order of everything that is generated. Each has the category it
+ * is in (`##`), its subcategory (`###`, or nothing) and its pages, with the line that says what a
+ * page is for.
+ */
 export function sections() {
   const found = []
+  let category
   for (const line of read('docs/README.md').split('\n')) {
-    const section = /^## (.+)$/.exec(line)?.[1]
-    const entry = /^- \[(.+)\]\(([\w-]+)\.md\)$/.exec(line)
-    if (section) found.push({ title: section, pages: [] })
-    else if (entry) found.at(-1).pages.push({ title: entry[1], name: entry[2] })
+    const [, marks, heading] = /^(##|###) (.+)$/.exec(line) ?? []
+    if (heading) {
+      if (marks === '##') category = heading
+      const group = marks === '###' ? heading : undefined
+      found.push({ title: group ? `${category}: ${group}` : heading, category, group, pages: [] })
+    } else if (line.startsWith('- ')) {
+      const entry = /^- \[(.+?)\]\(([\w-]+)\.md\): (.+)$/.exec(line)
+      if (!entry) throw new Error(`docs/README.md: not "- [Name](page.md): what it is for": ${line}`)
+      found.at(-1).pages.push({ title: entry[1], name: entry[2], about: entry[3] })
+    }
   }
   return found.filter((section) => section.pages.length)
 }
