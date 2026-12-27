@@ -6,6 +6,7 @@ packages:
   - nextjs
   - sveltekit
   - nuxt
+  - store
   - e2e
 
 allowBuilds:

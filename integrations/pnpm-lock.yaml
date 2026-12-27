@@ -204,7 +204,7 @@ importers:
         version: 1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)
       hinojs:
         specifier: ^0.53.2
-        version: 0.53.2(49fdf475cc133fb2aec9413d19f02bbb)
+        version: 0.53.2(0b4de76286508fa909feb13c123c3059)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -313,6 +313,52 @@ importers:
       vue-tsc:
         specifier: ^3.4.5
         version: 3.4.5(typescript@6.0.3)
+
+  store:
+    dependencies:
+      graphql:
+        specifier: ^16.15.0
+        version: 16.15.0
+      hinojs:
+        specifier: ^0.53.2
+        version: 0.53.2(7bb5cf6bef7ce141993df3edf0002b4d)
+      hono:
+        specifier: ^5.0.6
+        version: 5.0.6
+    devDependencies:
+      '@braceml/cli':
+        specifier: ^0.8.1
+        version: 0.8.1(react@19.3.1)(svelte-check@4.8.2(picomatch@4.0.7)(svelte@5.63.0)(typescript@7.1.2))(svelte@5.63.0)(typescript@7.1.2)(vue-tsc@3.4.5(typescript@7.1.2))(vue@3.5.48(typescript@7.1.2))
+      '@braceml/svelte':
+        specifier: ^0.8.1
+        version: 0.8.1(svelte@5.63.0)
+      '@sveltejs/adapter-node':
+        specifier: ^6.0.8
+        version: 6.0.8(@sveltejs/kit@3.7.0(@sveltejs/vite-plugin-svelte@7.4.0(svelte@5.63.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)))(svelte@5.63.0)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16))
+      '@sveltejs/kit':
+        specifier: ^3.7.0
+        version: 3.7.0(@sveltejs/vite-plugin-svelte@7.4.0(svelte@5.63.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)))(svelte@5.63.0)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16))
+      '@sveltejs/ts-content-mapper':
+        specifier: ^0.2.2
+        version: 0.2.2(svelte@5.63.0)(typescript@7.1.2)
+      '@sveltejs/vite-plugin-svelte':
+        specifier: ^7.4.0
+        version: 7.4.0(svelte@5.63.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16))
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      svelte:
+        specifier: ^5.63.0
+        version: 5.63.0
+      svelte-check:
+        specifier: ^4.8.2
+        version: 4.8.2(picomatch@4.0.7)(svelte@5.63.0)(typescript@7.1.2)
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vite:
+        specifier: ^8.4.6
+        version: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)
 
   sveltekit:
     dependencies:
@@ -558,6 +604,83 @@ packages:
 
   '@better-fetch/fetch@1.3.3':
     resolution: {integrity: sha512-U6SlDt/GUWtK2JAxS/NhdoYTEim+EL1G5byz2TUj83KjLZBUpYzb5SmX0aXaCnbGkAjFKnV/o/0+cyXMbEcqqg==}
+
+  '@braceml/angular@0.8.1':
+    resolution: {integrity: sha512-BFhsLVlUWy4TZg+xRFbdgj4LHF83UhpK9uyjvoZSIk3+PBmgbedlVqUx+1DyfzxMFx2fQYnSs/W3kCID1yEkZg==}
+    engines: {node: '>=20'}
+
+  '@braceml/astro@0.8.1':
+    resolution: {integrity: sha512-bp3K/gDgO3KqTNkl29dfkvrOjORfIRkoW9spZOyFTW/isSn749eYVbwpUx6azOesaeF42X7vfQWLFrbdpeFyDA==}
+    engines: {node: '>=20'}
+
+  '@braceml/cli@0.8.1':
+    resolution: {integrity: sha512-593gMEoPaHg88nUWRJDEr0tqXQtiK/1SChaVH5wn7O3Mj8rx2amRDthaGR2QARftgF2WmSpf6VHQWY920cDvzw==}
+    engines: {node: '>=20'}
+    hasBin: true
+    peerDependencies:
+      '@angular/compiler-cli': '>=17'
+      prettier-plugin-tailwindcss: '>=0.7.0'
+      svelte-check: '>=4'
+      typescript: '>=5'
+      vue-tsc: '>=2'
+    peerDependenciesMeta:
+      '@angular/compiler-cli':
+        optional: true
+      prettier-plugin-tailwindcss:
+        optional: true
+      svelte-check:
+        optional: true
+      typescript:
+        optional: true
+      vue-tsc:
+        optional: true
+
+  '@braceml/convert@0.8.1':
+    resolution: {integrity: sha512-CAl5mW0Ln1Vz9CU4kCJrcldwczXiSDfFMD1o06eZ5gih3k3DdcoMoA227j/cU86YFhYfH6Lhxd8utu8n0ckLTw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@angular/compiler': '>=17'
+      svelte: '>=5'
+      vue: '>=3.4'
+    peerDependenciesMeta:
+      '@angular/compiler':
+        optional: true
+      svelte:
+        optional: true
+      vue:
+        optional: true
+
+  '@braceml/core@0.8.1':
+    resolution: {integrity: sha512-BWVFqt10+ceKjF0tyXdUwvDFzKESoET1a6V4M6PwMAwBuxgIStdpEXabyKI4cqhMQbq6X9mIqoaosvztlpbpuQ==}
+    engines: {node: '>=20'}
+
+  '@braceml/html@0.8.1':
+    resolution: {integrity: sha512-jJgjCmqvHyAZt87O0ZsSppfJ67+ZAp01XLlw3Yz+ytaBjox/y/D1yDkvxHPAKvjdux8SHEc8bwUgjqPKePGPCw==}
+    engines: {node: '>=20'}
+
+  '@braceml/react@0.8.1':
+    resolution: {integrity: sha512-FabeZH0qw4/ydv+1qdNrmvVg08dHHS2q4v+27PbXPkkThAIGIEjZAiG8X9HAM3iPIfKoh6jN0ec63ACn+bQmEg==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      react: '>=18'
+
+  '@braceml/svelte@0.8.1':
+    resolution: {integrity: sha512-PyMWx4efAnkyVN5EgKZXird5cmIgZW3tdVpcf2sz3bmQvm/c03H+nuOJsb2J5f1sXk9wH+PVblHWeWuPRUkl2g==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      svelte: ^5.0.0
+    peerDependenciesMeta:
+      svelte:
+        optional: true
+
+  '@braceml/vue@0.8.1':
+    resolution: {integrity: sha512-T0LGvDV6o3MGggOZQIM3yxj+uYD8NqjQ2OfJl4IIBOCW1Rd7IADbLcbMY/N8eTLnVsNAfqLrqa5KltQDGMPLZA==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      vue: ^3.3.0
+    peerDependenciesMeta:
+      vue:
+        optional: true
 
   '@clack/core@1.6.0':
     resolution: {integrity: sha512-4GZynIB2IIe431odxesswvWTCP6orvqd6e2b07b3VFWBQRqUqIHc/EPIZwFoKS692QBp+ooPuXKaJV8g4kXuYA==}
@@ -2664,6 +2787,10 @@ packages:
     resolution: {integrity: sha512-mIteYONiEfc4xWf2F1WXovh1c8npzS00vNeiUPdwFF+QlVJni+gNvpQltLMQhob8rew/bWWc/bGTuUr0EUGt0w==}
     engines: {node: '>= 0.8'}
 
+  entities@6.0.1:
+    resolution: {integrity: sha512-aN97NXWF6AWBTahfVOIrB/NShkzi5H7F9r1s9mD3cDj4Ko5f2qhhVoYMibXF7GlLveb/D2ioWay8lxI97Ven3g==}
+    engines: {node: '>=0.12'}
+
   entities@7.0.1:
     resolution: {integrity: sha512-TWrgLOFUQTH994YUyl1yT4uyavY5nNB5muff+RtWaqNVCAK408b5ZnnbNAUEWLTCpum9w6arT70i1XdQ4UeOPA==}
     engines: {node: '>=0.12'}
@@ -2838,6 +2965,10 @@ packages:
 
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
+
+  graphql@16.15.0:
+    resolution: {integrity: sha512-32kz9FecohDiC/tgcViwnRXM7HFBVTPiW7pHO+DikKOI5KjhU/jNULOReXsrFqt2WAYbE9xFXsTffJw6iTO8qw==}
+    engines: {node: ^12.22.0 || ^14.16.0 || ^16.0.0 || >=17.0.0}
 
   gzip-size@7.0.0:
     resolution: {integrity: sha512-O1Ld7Dr+nqPnmGpdhzLmMTQ4vAsD+rHwMm1NLUmoUFFymBOMKxCCrtDxqdBRYXdeEPEi3SyoR4TizJLQrnKBNA==}
@@ -3374,6 +3505,9 @@ packages:
 
   package-manager-detector@1.10.0:
     resolution: {integrity: sha512-FlC7wr4YYRfVyk1E3u3qwi7Vh6qVvPowYkHQSDEoSKCN0o0F7w0TzNfJSBb/1rwEQbU3c96Exx/2vMYiCIx+wQ==}
+
+  parse5@7.3.0:
+    resolution: {integrity: sha512-IInvU7fabl34qmi9gY8XOVxhYyMyuH2xUNpb2q8/Y+7552KlejkRvqvD19nMoUW/uQGGbqNpA6Tufu5FL5BZgw==}
 
   parseurl@1.3.3:
     resolution: {integrity: sha512-CiyeOxFT/JZyN5m0z9PfXw4SCBJ6Sygz1Dpl0wqjlhDEGGBP1GnsUVEL0p63hoG1fcj3fHynXi9NYO4nWOL+qQ==}
@@ -4560,6 +4694,70 @@ snapshots:
       '@noble/hashes': 2.5.1
 
   '@better-fetch/fetch@1.3.3': {}
+
+  '@braceml/angular@0.8.1':
+    dependencies:
+      '@braceml/core': 0.8.1
+
+  '@braceml/astro@0.8.1(react@19.3.1)':
+    dependencies:
+      '@braceml/core': 0.8.1
+      '@braceml/react': 0.8.1(react@19.3.1)
+    transitivePeerDependencies:
+      - react
+
+  '@braceml/cli@0.8.1(react@19.3.1)(svelte-check@4.8.2(picomatch@4.0.7)(svelte@5.63.0)(typescript@7.1.2))(svelte@5.63.0)(typescript@7.1.2)(vue-tsc@3.4.5(typescript@7.1.2))(vue@3.5.48(typescript@7.1.2))':
+    dependencies:
+      '@braceml/angular': 0.8.1
+      '@braceml/astro': 0.8.1(react@19.3.1)
+      '@braceml/convert': 0.8.1(svelte@5.63.0)(vue@3.5.48(typescript@7.1.2))
+      '@braceml/core': 0.8.1
+      '@braceml/html': 0.8.1
+      '@braceml/react': 0.8.1(react@19.3.1)
+      '@braceml/svelte': 0.8.1(svelte@5.63.0)
+      '@braceml/vue': 0.8.1(vue@3.5.48(typescript@7.1.2))
+    optionalDependencies:
+      svelte-check: 4.8.2(picomatch@4.0.7)(svelte@5.63.0)(typescript@7.1.2)
+      typescript: 7.1.2
+      vue-tsc: 3.4.5(typescript@7.1.2)
+    transitivePeerDependencies:
+      - '@angular/compiler'
+      - react
+      - svelte
+      - vue
+
+  '@braceml/convert@0.8.1(svelte@5.63.0)(vue@3.5.48(typescript@7.1.2))':
+    dependencies:
+      '@babel/parser': 7.29.21
+      '@braceml/core': 0.8.1
+      parse5: 7.3.0
+    optionalDependencies:
+      svelte: 5.63.0
+      vue: 3.5.48(typescript@7.1.2)
+
+  '@braceml/core@0.8.1': {}
+
+  '@braceml/html@0.8.1':
+    dependencies:
+      '@braceml/core': 0.8.1
+
+  '@braceml/react@0.8.1(react@19.3.1)':
+    dependencies:
+      '@babel/parser': 7.29.21
+      '@braceml/core': 0.8.1
+      react: 19.3.1
+
+  '@braceml/svelte@0.8.1(svelte@5.63.0)':
+    dependencies:
+      '@braceml/core': 0.8.1
+    optionalDependencies:
+      svelte: 5.63.0
+
+  '@braceml/vue@0.8.1(vue@3.5.48(typescript@7.1.2))':
+    dependencies:
+      '@braceml/core': 0.8.1
+    optionalDependencies:
+      vue: 3.5.48(typescript@7.1.2)
 
   '@clack/core@1.6.0':
     dependencies:
@@ -5913,6 +6111,16 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
+  '@volar/language-service@2.5.0-alpha.3(typescript@7.1.2)':
+    dependencies:
+      '@volar/language-core': 2.5.0-alpha.3
+      vscode-languageserver-protocol: 3.17.5
+      vscode-languageserver-textdocument: 1.0.16
+      vscode-uri: 3.2.0
+    optionalDependencies:
+      typescript: 7.1.2
+    optional: true
+
   '@volar/source-map@2.5.0-alpha.3': {}
 
   '@volar/typescript@2.5.0-alpha.3(typescript@6.0.3)':
@@ -5923,6 +6131,16 @@ snapshots:
       vscode-uri: 3.2.0
     optionalDependencies:
       typescript: 6.0.3
+
+  '@volar/typescript@2.5.0-alpha.3(typescript@7.1.2)':
+    dependencies:
+      '@volar/language-core': 2.5.0-alpha.3
+      '@volar/language-service': 2.5.0-alpha.3(typescript@7.1.2)
+      path-browserify: 1.0.1
+      vscode-uri: 3.2.0
+    optionalDependencies:
+      typescript: 7.1.2
+    optional: true
 
   '@vue/babel-helper-vue-transform-on@2.0.1': {}
 
@@ -6422,6 +6640,8 @@ snapshots:
 
   encodeurl@2.0.3: {}
 
+  entities@6.0.1: {}
+
   entities@7.0.1: {}
 
   error-stack-parser-es@1.0.5: {}
@@ -6584,6 +6804,8 @@ snapshots:
 
   graceful-fs@4.2.12: {}
 
+  graphql@16.15.0: {}
+
   gzip-size@7.0.0:
     dependencies:
       duplexer: 0.1.2
@@ -6604,7 +6826,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  hinojs@0.53.2(49fdf475cc133fb2aec9413d19f02bbb):
+  hinojs@0.53.2(0b4de76286508fa909feb13c123c3059):
     dependencies:
       '@standard-schema/spec': 1.1.0
       hono: 5.0.6
@@ -6615,6 +6837,22 @@ snapshots:
       croner: 11.2.1
       drizzle-orm: 1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)
       esbuild: 0.28.2
+      graphql: 16.15.0
+      zod: 4.6.7
+
+  hinojs@0.53.2(7bb5cf6bef7ce141993df3edf0002b4d):
+    dependencies:
+      '@standard-schema/spec': 1.1.0
+      hono: 5.0.6
+    optionalDependencies:
+      '@braceml/html': 0.8.1
+      '@electric-sql/pglite': 0.6.4
+      '@hono/node-server': 2.2.0(hono@5.0.6)
+      better-auth: 1.7.31(@sveltejs/kit@3.7.0(@sveltejs/vite-plugin-svelte@7.4.0(svelte@5.63.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)))(svelte@5.63.0)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)))(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@7.1.2))
+      croner: 11.2.1
+      drizzle-orm: 1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)
+      esbuild: 0.28.2
+      graphql: 16.15.0
       zod: 4.6.7
 
   hono@5.0.6: {}
@@ -7277,6 +7515,10 @@ snapshots:
       rolldown: 1.6.0
 
   package-manager-detector@1.10.0: {}
+
+  parse5@7.3.0:
+    dependencies:
+      entities: 6.0.1
 
   parseurl@1.3.3: {}
 
@@ -8211,6 +8453,13 @@ snapshots:
       '@volar/typescript': 2.5.0-alpha.3(typescript@6.0.3)
       '@vue/language-core': 3.4.5
       typescript: 6.0.3
+
+  vue-tsc@3.4.5(typescript@7.1.2):
+    dependencies:
+      '@volar/typescript': 2.5.0-alpha.3(typescript@7.1.2)
+      '@vue/language-core': 3.4.5
+      typescript: 7.1.2
+    optional: true
 
   vue@3.5.48(typescript@6.0.3):
     dependencies:

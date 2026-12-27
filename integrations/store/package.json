@@ -1,0 +1,33 @@
+{
+  "name": "store",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
+  "scripts": {
+    "dev": "vite dev --port 3000",
+    "build": "vite build",
+    "start": "node build",
+    "typecheck": "braceml check"
+  },
+  "dependencies": {
+    "graphql": "^16.15.0",
+    "hinojs": "^0.53.2",
+    "hono": "^5.0.6"
+  },
+  "devDependencies": {
+    "@braceml/cli": "^0.8.1",
+    "@braceml/svelte": "^0.8.1",
+    "@sveltejs/adapter-node": "^6.0.8",
+    "@sveltejs/kit": "^3.7.0",
+    "@sveltejs/ts-content-mapper": "^0.2.2",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/node": "^26.6.12",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
