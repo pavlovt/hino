@@ -1,0 +1,5 @@
+# Page: every page, for the button in the header.
+# No variables, and an answer that is a plain value and no object.
+mutation SignOut {
+  signOut
+}

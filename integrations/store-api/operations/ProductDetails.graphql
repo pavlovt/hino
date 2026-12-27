@@ -1,0 +1,72 @@
+# Page: a product, /products/[slug]
+# Deep, with three lists of objects and a list by cursor under one object.
+query ProductDetails($slug: String!, $reviews: Int! = 5) {
+  viewer {
+    id
+  }
+  product(slug: $slug) {
+    ...ProductCard
+    description
+    category {
+      slug
+      name
+      parent {
+        slug
+        name
+      }
+    }
+    photos {
+      id
+      url
+      alt
+      width
+      height
+    }
+    variants {
+      id
+      sku
+      price
+      stock
+      options {
+        name
+        value
+      }
+    }
+    reviewCount
+    reviews(first: $reviews) {
+      ...Reviews
+    }
+    related {
+      ...ProductCard
+    }
+  }
+}
+
+fragment ProductCard on Product {
+  id
+  slug
+  name
+  badge
+  priceFrom
+  inStock
+  rating
+  photo {
+    url
+    alt
+  }
+}
+
+fragment Reviews on ReviewPage {
+  items {
+    id
+    rating
+    title
+    text
+    createdAt
+    author {
+      id
+      name
+    }
+  }
+  next
+}

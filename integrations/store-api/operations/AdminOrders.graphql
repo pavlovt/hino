@@ -1,0 +1,24 @@
+# Page: the orders of everybody, for an admin, /admin/orders
+# One field three times. Two of them ask for a number only, with `first: 0`.
+query AdminOrders($status: [OrderStatus!]! = [PAID], $first: Int! = 20, $after: String) {
+  admin {
+    unpaid: orders(status: [PENDING], first: 0) {
+      total
+    }
+    toShip: orders(status: PAID, first: 0) {
+      total
+    }
+    orders(status: $status, first: $first, after: $after) {
+      items {
+        id
+        status
+        placedAt
+        total
+        customer {
+          name
+        }
+      }
+      next
+    }
+  }
+}

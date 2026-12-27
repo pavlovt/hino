@@ -1,0 +1,11 @@
+# Page: a product, for an admin, for the button beside a photo.
+mutation RemovePhoto($id: ID!) {
+  removePhoto(id: $id) {
+    id
+    photos {
+      id
+      url
+      alt
+    }
+  }
+}

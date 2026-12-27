@@ -1,0 +1,17 @@
+# Page: a new account, /sign-up
+mutation SignUp($input: SignUpInput!) {
+  signUp(input: $input) {
+    viewer {
+      ...ViewerFields
+    }
+    cart {
+      itemCount
+    }
+  }
+}
+
+fragment ViewerFields on Viewer {
+  id
+  name
+  role
+}

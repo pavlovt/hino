@@ -1,0 +1,15 @@
+# Page: an order, for an admin, for the button "Shipped".
+mutation ShipOrder($id: ID!) {
+  shipOrder(id: $id) {
+    ...OrderStateFields
+  }
+}
+
+fragment OrderStateFields on Order {
+  id
+  status
+  history {
+    status
+    at
+  }
+}

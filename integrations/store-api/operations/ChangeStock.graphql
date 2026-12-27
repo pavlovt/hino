@@ -1,0 +1,12 @@
+# Page: the products and their stock, for an admin, for the button "Change stock".
+# The answer is a list and no object, and can be null.
+mutation ChangeStock($changes: [StockChange!]!) {
+  changeStock(changes: $changes) {
+    id
+    stock
+    product {
+      id
+      inStock
+    }
+  }
+}

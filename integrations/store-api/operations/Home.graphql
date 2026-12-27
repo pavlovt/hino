@@ -1,0 +1,38 @@
+# Page: the home page, /
+# One field under two names, and a list by cursor inside a list.
+query Home($perCategory: Int! = 4) {
+  newest: products(first: 8) {
+    items {
+      ...ProductCard
+    }
+  }
+  bestRated: products(sort: RATING, filter: { minRating: 4, inStock: true }, first: 8) {
+    items {
+      ...ProductCard
+      reviewCount
+    }
+  }
+  categories {
+    slug
+    name
+    products(sort: RATING, first: $perCategory) {
+      items {
+        ...ProductCard
+      }
+    }
+  }
+}
+
+fragment ProductCard on Product {
+  id
+  slug
+  name
+  badge
+  priceFrom
+  inStock
+  rating
+  photo {
+    url
+    alt
+  }
+}

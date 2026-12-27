@@ -1,0 +1,19 @@
+# Page: a product, for the button "Add to cart".
+# Two fragments on the same cart, and `$quantity` with a default that can be left out.
+mutation AddToCart($variantId: ID!, $quantity: Int = 1) {
+  addToCart(variantId: $variantId, quantity: $quantity) {
+    ...CartTotals
+    lines {
+      ... on ProductLine {
+        id
+        quantity
+      }
+    }
+  }
+}
+
+fragment CartTotals on Cart {
+  itemCount
+  subtotal
+  total
+}

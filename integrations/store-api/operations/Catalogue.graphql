@@ -1,0 +1,57 @@
+# Page: the catalogue, /products and /categories/[slug]
+# An input object, an enum with a default, and parts that are asked for only sometimes.
+query Catalogue(
+  $category: String! = ""
+  $inCategory: Boolean!
+  $filter: ProductFilter
+  $sort: ProductSort! = NEWEST
+  $first: Int = 24
+  $after: String
+  $nextPage: Boolean! = false
+) {
+  category(slug: $category) @include(if: $inCategory) {
+    ...CategoryIntro @skip(if: $nextPage)
+    products(filter: $filter, sort: $sort, first: $first, after: $after) {
+      ...ProductCards
+      total @skip(if: $nextPage)
+    }
+  }
+  products(filter: $filter, sort: $sort, first: $first, after: $after) @skip(if: $inCategory) {
+    ...ProductCards
+    total @skip(if: $nextPage)
+  }
+}
+
+fragment CategoryIntro on Category {
+  name
+  description
+  parent {
+    slug
+    name
+  }
+  children {
+    slug
+    name
+  }
+}
+
+fragment ProductCards on ProductPage {
+  items {
+    ...ProductCard
+  }
+  next
+}
+
+fragment ProductCard on Product {
+  id
+  slug
+  name
+  badge
+  priceFrom
+  inStock
+  rating
+  photo {
+    url
+    alt
+  }
+}

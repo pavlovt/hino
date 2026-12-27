@@ -1,0 +1,26 @@
+# Page: a product, for an admin, for the button "Save".
+# Two mutations in one operation. They run one after the other, and the first stays done when the second
+# fails. In `$changes` a field that is null is not the same as one that is left out.
+mutation SaveProduct(
+  $id: ID!
+  $changes: ProductChanges!
+  $variants: [VariantInput!]! = []
+  $withVariants: Boolean!
+) {
+  product: updateProduct(id: $id, changes: $changes) {
+    id
+    slug
+    name
+    badge
+    published
+  }
+  withVariants: saveVariants(productId: $id, variants: $variants) @include(if: $withVariants) {
+    id
+    priceFrom
+    variants {
+      id
+      sku
+      price
+    }
+  }
+}

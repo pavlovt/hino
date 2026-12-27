@@ -1,0 +1,11 @@
+# Page: an order of the account, for paying it again.
+mutation PayOrder($id: ID!, $paymentToken: String!) {
+  payOrder(id: $id, paymentToken: $paymentToken) {
+    id
+    status
+    payment {
+      id
+      status
+    }
+  }
+}

@@ -1,0 +1,20 @@
+# Page: the orders of the account, /account/orders
+# A list of an enum as a variable, which can be null.
+query Orders($status: [OrderStatus!], $after: String) {
+  viewer {
+    orders(status: $status, after: $after) {
+      items {
+        id
+        status
+        placedAt
+        total
+        items {
+          name
+          quantity
+        }
+      }
+      next
+      total
+    }
+  }
+}

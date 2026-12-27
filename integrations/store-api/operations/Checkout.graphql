@@ -1,0 +1,15 @@
+# Page: the checkout, for the button "Order and pay".
+# `payment` can fail while `order` is there. An input object in an input object, and a Money in it.
+mutation Checkout($input: CheckoutInput!) {
+  checkout(input: $input) {
+    order {
+      id
+      status
+      total
+    }
+    payment {
+      id
+      status
+    }
+  }
+}

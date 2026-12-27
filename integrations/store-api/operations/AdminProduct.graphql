@@ -1,0 +1,48 @@
+# Page: a product, for an admin, /admin/products/[id] and /admin/products/new
+# Without an id only the list for the form is asked for. `$id` has a default, since `@include` does not
+# make a variable optional.
+query AdminProduct($id: ID! = "", $edit: Boolean!) {
+  categories {
+    ...CategoryChoice
+    children {
+      ...CategoryChoice
+    }
+  }
+  admin {
+    product(id: $id) @include(if: $edit) {
+      ...ProductForm
+    }
+  }
+}
+
+fragment CategoryChoice on Category {
+  id
+  name
+}
+
+fragment ProductForm on Product {
+  id
+  slug
+  name
+  description
+  badge
+  published
+  category {
+    id
+  }
+  photos {
+    id
+    url
+    alt
+  }
+  variants {
+    id
+    sku
+    price
+    stock
+    options {
+      name
+      value
+    }
+  }
+}

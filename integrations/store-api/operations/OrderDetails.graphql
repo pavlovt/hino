@@ -1,0 +1,57 @@
+# Page: an order of the account, /account/orders/[id]
+# A field that can be null in each level: the caller, the order, its payment, and a product that is gone.
+query OrderDetails($id: ID!) {
+  viewer {
+    order(id: $id) {
+      ...OrderFields
+    }
+  }
+}
+
+fragment OrderFields on Order {
+  id
+  status
+  placedAt
+  note
+  discount
+  total
+  history {
+    status
+    at
+  }
+  payment {
+    id
+    status
+    amount
+  }
+  address {
+    ...AddressFields
+  }
+  items {
+    id
+    name
+    quantity
+    unitPrice
+    total
+    options {
+      name
+      value
+    }
+    product {
+      slug
+      photo {
+        url
+        alt
+      }
+    }
+  }
+}
+
+fragment AddressFields on Address {
+  name
+  street
+  extra
+  postcode
+  city
+  country
+}

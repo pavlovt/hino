@@ -1,0 +1,24 @@
+# Page: the products and their stock, for an admin, /admin/products
+# Scalars that can be null and have no default, where null means "do not filter".
+query AdminProducts($text: String, $maxStock: Int, $published: Boolean, $after: String) {
+  admin {
+    products(text: $text, maxStock: $maxStock, published: $published, after: $after) {
+      items {
+        id
+        name
+        published
+        category {
+          name
+        }
+        variants {
+          id
+          sku
+          price
+          stock
+        }
+      }
+      next
+      total
+    }
+  }
+}

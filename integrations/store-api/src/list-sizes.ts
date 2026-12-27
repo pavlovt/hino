@@ -1,0 +1,24 @@
+/**
+ * How long each list can be, for `cost.fields` of `graphql()`. An argument `first` has a largest value in
+ * `most`. A number is a limit that the store keeps by itself. Why each has its value: SCHEMA.md
+ */
+export const listSizes = {
+  'Query.products': { size: 'first', most: 48, list: 'items' },
+  'Query.suggestions': { size: 'first', most: 10 },
+  'Query.categories': { size: 12 },
+  'Category.children': { size: 12 },
+  'Category.products': { size: 'first', most: 48, list: 'items' },
+  'Product.photos': { size: 8 },
+  'Product.variants': { size: 20 },
+  'Product.reviews': { size: 'first', most: 20, list: 'items' },
+  'Product.related': { size: 'first', most: 8 },
+  'Variant.options': { size: 3 },
+  'Cart.lines': { size: 30 },
+  'Viewer.orders': { size: 'first', most: 20, list: 'items' },
+  'Order.history': { size: 4 },
+  'Order.items': { size: 30 },
+  'OrderItem.options': { size: 3 },
+  'Admin.products': { size: 'first', most: 50, list: 'items' },
+  'Admin.orders': { size: 'first', most: 50, list: 'items' },
+  'Mutation.changeStock': { size: 50 },
+}

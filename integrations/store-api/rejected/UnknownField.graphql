@@ -1,0 +1,10 @@
+# Expect: Cannot query field "colour" on type "Variant".
+# Page: none. It is wrong on purpose: the check must refuse it, for this reason and no other.
+query UnknownField($slug: String!) {
+  product(slug: $slug) {
+    variants {
+      id
+      colour
+    }
+  }
+}

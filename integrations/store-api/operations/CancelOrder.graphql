@@ -1,0 +1,16 @@
+# Page: an order of the account, for the button "Cancel".
+# The changed order comes back with all that the page shows of its state.
+mutation CancelOrder($id: ID!) {
+  cancelOrder(id: $id) {
+    ...OrderStateFields
+  }
+}
+
+fragment OrderStateFields on Order {
+  id
+  status
+  history {
+    status
+    at
+  }
+}

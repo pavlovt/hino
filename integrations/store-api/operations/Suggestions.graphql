@@ -1,0 +1,18 @@
+# Page: every page, for the search box in the header.
+# A union. `description` can be null in one type and not in the other, so it needs two names.
+query Suggestions($text: String!) {
+  suggestions(text: $text) {
+    __typename
+    ... on Product {
+      slug
+      name
+      description
+      priceFrom
+    }
+    ... on Category {
+      slug
+      name
+      about: description
+    }
+  }
+}

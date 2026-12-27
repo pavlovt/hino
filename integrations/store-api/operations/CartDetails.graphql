@@ -1,0 +1,43 @@
+# Page: the cart, /cart
+# An interface: fields of the interface itself, and an inline fragment for each type.
+query CartDetails {
+  cart {
+    ...CartTotals
+    lines {
+      __typename
+      id
+      total
+      ... on ProductLine {
+        quantity
+        unitPrice
+        problem
+        variant {
+          id
+          stock
+          options {
+            name
+            value
+          }
+          product {
+            slug
+            name
+            photo {
+              url
+              alt
+            }
+          }
+        }
+      }
+      ... on VoucherLine {
+        code
+        label
+      }
+    }
+  }
+}
+
+fragment CartTotals on Cart {
+  itemCount
+  subtotal
+  total
+}

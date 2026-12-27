@@ -1,0 +1,25 @@
+# Page: a product, for the button "More reviews" and the choice of the stars.
+# `$first` and `$minRating` can be left out: the schema has a default, and the query has none.
+query ProductReviews($slug: String!, $minRating: Int, $first: Int, $after: String) {
+  product(slug: $slug) {
+    reviews(minRating: $minRating, first: $first, after: $after) {
+      ...Reviews
+      total
+    }
+  }
+}
+
+fragment Reviews on ReviewPage {
+  items {
+    id
+    rating
+    title
+    text
+    createdAt
+    author {
+      id
+      name
+    }
+  }
+  next
+}

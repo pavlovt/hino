@@ -1,0 +1,18 @@
+# Page: the sign-in, /sign-in
+# Two plain variables and no input object. The answer has the cart after it was joined.
+mutation SignIn($email: String!, $password: String!) {
+  signIn(email: $email, password: $password) {
+    viewer {
+      ...ViewerFields
+    }
+    cart {
+      itemCount
+    }
+  }
+}
+
+fragment ViewerFields on Viewer {
+  id
+  name
+  role
+}

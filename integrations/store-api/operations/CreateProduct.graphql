@@ -1,0 +1,7 @@
+# Page: a new product, for an admin, /admin/products/new
+# Lists of input objects in lists of input objects.
+mutation CreateProduct($input: ProductInput!) {
+  createProduct(input: $input) {
+    id
+  }
+}

@@ -1,0 +1,53 @@
+# Page: the checkout, /checkout
+# `lines` is asked for twice, in a fragment and beside it, and the answer has both together. A named
+# fragment is on the interface, and a voucher has no inline fragment of its own.
+query CheckoutDetails {
+  viewer {
+    name
+    email
+    lastAddress {
+      ...AddressFields
+    }
+  }
+  cart {
+    ...CartSummary
+    lines {
+      id
+      ... on ProductLine {
+        problem
+      }
+    }
+  }
+}
+
+fragment AddressFields on Address {
+  name
+  street
+  extra
+  postcode
+  city
+  country
+}
+
+fragment CartSummary on Cart {
+  itemCount
+  subtotal
+  total
+  lines {
+    ...LineSummary
+  }
+}
+
+fragment LineSummary on CartLine {
+  __typename
+  total
+  ... on ProductLine {
+    quantity
+    variant {
+      sku
+      product {
+        name
+      }
+    }
+  }
+}

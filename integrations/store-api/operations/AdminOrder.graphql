@@ -1,0 +1,61 @@
+# Page: an order, for an admin, /admin/orders/[id]
+query AdminOrder($id: ID!) {
+  admin {
+    order(id: $id) {
+      ...OrderFields
+      customer {
+        id
+        name
+        email
+      }
+    }
+  }
+}
+
+fragment OrderFields on Order {
+  id
+  status
+  placedAt
+  note
+  discount
+  total
+  history {
+    status
+    at
+  }
+  payment {
+    id
+    status
+    amount
+  }
+  address {
+    ...AddressFields
+  }
+  items {
+    id
+    name
+    quantity
+    unitPrice
+    total
+    options {
+      name
+      value
+    }
+    product {
+      slug
+      photo {
+        url
+        alt
+      }
+    }
+  }
+}
+
+fragment AddressFields on Address {
+  name
+  street
+  extra
+  postcode
+  city
+  country
+}

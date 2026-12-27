@@ -1,0 +1,188 @@
+# The schema of the store
+
+The schema is in `src/type-defs.ts`, and each query and mutation of the pages is a file in `operations/`.
+There are no resolvers yet: they are step 5 of M49. What is said below about cookies, joining and limits is
+what the resolvers have to do.
+
+To check every operation against the schema, from the root of the repository:
+
+```sh
+pnpm exec tsx integrations/store-api/scripts/check-operations.ts
+```
+
+It also prints the cost, the depth and the number of root fields of each operation, by Hino's own rules. The
+cost is for the variables in `scripts/samples.ts`. A file in `rejected/` is wrong on purpose, and the check
+fails when it is not refused with the error that its first line names.
+
+## Decisions
+
+### What went wrong is in `errors`
+
+A mutation that fails throws one of Hino's exceptions. The client reads it in `errors`, and there is no union
+of a result and its errors in the schema. The reasons:
+
+- `docs/graphql.md` says it so: a resolver throws what a handler throws, and a field that can fail is nullable.
+- The store finds out how well that works on a form. This is one purpose of M49.
+- A union for each mutation would be some fifteen more types, and an error that nobody planned would still be
+  in `errors`. A page would have to read both.
+
+So every mutation can be null, and so can each field of `Query` that looks something up. One field that fails
+does not take the others with it.
+
+The price: the schema does not say which errors there are, so no type can come from it. So the store
+adds two extensions of its own to `code`, always the same:
+
+| Extension | What it is | Example |
+|---|---|---|
+| `code` | Hino's own, by the status | `CONFLICT` |
+| `reason` | which of several errors with this code | `SOLD_OUT` |
+| `issues` | what is wrong on a form: the path from the argument, and a text | `[{ "path": "input.address.postcode", "message": "..." }]` |
+
+The reasons that the pages need:
+
+| Mutation | `code` | `reason` |
+|---|---|---|
+| any with a form | `UNPROCESSABLE` | none, but `issues` |
+| `signUp` | `CONFLICT` | `EMAIL_TAKEN` |
+| `signIn` | `UNAUTHENTICATED` | `WRONG_PASSWORD`, also for an email that is not known |
+| `addToCart` | `CONFLICT` | `SOLD_OUT`, `CART_FULL` |
+| `applyVoucher` | `NOT_FOUND`, `CONFLICT` | `NO_SUCH_VOUCHER`, `VOUCHER_USED` |
+| `checkout` | `CONFLICT` | `CART_EMPTY`, `SOLD_OUT`, `TOTAL_CHANGED` |
+| `checkout`, on `payment`, and `payOrder` | `UNPROCESSABLE` | `PAYMENT_REFUSED` |
+| `payOrder`, `cancelOrder`, `shipOrder` | `CONFLICT` | `WRONG_STATE` |
+| `addReview` | `FORBIDDEN`, `CONFLICT` | `NOT_BOUGHT`, `REVIEWED_BEFORE` |
+| `createProduct`, `updateProduct`, `saveVariants` | `CONFLICT` | `SLUG_TAKEN`, `SKU_TAKEN` |
+| `changeStock` | `CONFLICT` | `NOT_ENOUGH` |
+
+A value of the wrong type is another case. GraphQL refuses the whole request with a `422`, there is no `data`,
+and there are no `issues`. The page has to turn the text of a number field into a number first.
+
+### The checkout can fail in half
+
+`checkout` answers with `order` and `payment`. The order is stored first, and then the payment is started. When
+the payment is refused, `order` is there, `payment` is null, and the error has the path
+`["checkout", "payment"]`. The cart is empty then and the order waits. Its page has a form for `payOrder`.
+
+`SaveProduct` fails in half in another way: it has two mutations in one operation, and the first stays done.
+
+The payment is faked. `paymentToken` stands for what the form of a provider gives: `pays` is paid a moment
+later, `fails` starts and then fails, and `refused` is refused at once. The state is `OPEN` until then, so the
+page of the order asks again with `OrderState`.
+
+`expectedTotal` is the total that the customer saw. If a price has changed since, nothing is ordered.
+
+### Who the caller is
+
+The catalogue is for everybody, and there is one endpoint. So its guard lets everybody in, and only finds out
+who it is. `viewer` is null without a sign-in, and that is no error, since the header asks for it on each page.
+
+- **The account.** `signIn` and `signUp` set the cookie of the session, `signOut` removes it. They are mutations
+  and not routes, since `signIn` also joins the cart and answers with it. One request can hold several tries
+  under several names, so the resolver has to count the tries.
+- **The cart without a sign-in.** The first `addToCart` makes a cart and sets a second cookie, with a long random
+  token. The cookie is `HttpOnly`, `Secure` and `SameSite=Lax`, and stays for 30 days. The database keeps a hash
+  of the token. The cart has no id in the schema and no mutation takes one, so nobody can ask for the cart of
+  somebody else. The id of a line is looked up in the cart of the caller only.
+- **The sign-in joins them.** Lines of the same variant are added up, but not over the stock. A voucher is taken
+  over when the cart of the account has none. Then the cart of the cookie is deleted, and so is the cookie.
+  After `signOut` the cart stays with the account.
+- **The checkout needs an account.** Without one it is `UNAUTHENTICATED`, and the page sends the caller to the
+  sign-in.
+- **The admin.** What an admin reads is under one field, `Query.admin`, so it is checked in one place. Its
+  mutations are fields of `Mutation`, since only those run one after the other. Each checks the role by itself.
+  An order of somebody else is `NOT_FOUND` for a customer.
+
+### Money and time
+
+`Money` is a whole number of cents, as in `examples/shop`. There is one currency, `Query.currency`. `DateTime`
+is ISO 8601 text in UTC. `buildSchema` makes scalars that take every value, so step 5 has to give both their
+own `parseValue` and `serialize`. Until then the check does not see a wrong `Money`.
+
+### Lists by cursor
+
+A list that can be long is a page: `{ items, next, total }`. `next` is text that the client does not look into:
+the values that the list is sorted by, the id of the last item, and the name of the order. It goes back as
+`after`. A cursor of another order is a `BAD_REQUEST`. A row that is added or removed does not move the next
+page, as it does with page numbers. There is no way back, only the browser's own.
+
+It is not the connection of Relay (`edges`, `node`, `pageInfo`): no page needs a cursor for each item.
+
+`first: 0` is allowed. It is how a page asks for `total` alone.
+
+### How long each list can be
+
+These are in `src/list-sizes.ts`, for the option `cost`. `first` has a default in the schema and a largest value:
+
+| List | Default | Most | Why |
+|---|---|---|---|
+| `Query.products`, `Category.products` | 24 | 48 | a grid of 2, 3 or 4 columns is full with both |
+| `Query.suggestions` | 6 | 10 | what fits under a search box |
+| `Product.reviews` | 5 | 20 | long texts, and each has an author |
+| `Product.related` | 4 | 8 | one row or two |
+| `Viewer.orders` | 10 | 20 | each order has its items |
+| `Admin.products`, `Admin.orders` | 20 | 50 | an admin works through long lists |
+
+The other lists have no `first`. The store itself must not let them get longer, or the cost is counted too low:
+
+| List | Most |
+|---|---|
+| `Query.categories`, `Category.children` | 12 |
+| `Product.photos` | 8 |
+| `Product.variants` | 20 |
+| `Variant.options`, `OrderItem.options` | 3 |
+| `Cart.lines`, `Order.items` | 30 |
+| `Order.history` | 4 |
+| `Mutation.changeStock` | 50 |
+
+### What step 5 can set
+
+On 2026-12-27 the most that an operation needs is a cost of 1725, a depth of 6 and 4 root fields.
+`AdminProducts` is the expensive one: 20 products with 20 variants each. The next is `Home` with 701.
+
+## The operations
+
+A fragment is written again in each file that uses it. The check fails when two of the same name differ.
+
+| Operation | Page | The case that it covers |
+|---|---|---|
+| `Layout` | every page | four root fields, and a `viewer` and a `cart` that can be null |
+| `Home` | the home page | one field under two names, a list by cursor inside a list, an input object written in the query |
+| `Catalogue` | the catalogue, a category | an input object and an enum as variables, `@include` and `@skip` on fields and on a fragment, a fragment in a fragment, a nullable variable with a default where the schema wants a value |
+| `Suggestions` | the search box | a union with `__typename`, and two names for a field that can be null in one type only |
+| `ProductDetails` | a product | several lists under one object, the same fragment in two places, `Float`, `DateTime` |
+| `ProductReviews` | a product, more reviews | nullable variables without a default, where the schema has one. They must be left out: null is refused |
+| `CartDetails` | the cart | an interface with an inline fragment for each type, and an enum that can be null |
+| `CheckoutDetails` | the checkout | a named fragment on the interface, one type without a fragment, and one list asked for twice |
+| `Orders` | the orders of the account | a list of an enum that can be null, a list by cursor under the caller |
+| `OrderDetails` | an order of the account | null on four levels, a fragment in a fragment |
+| `OrderState` | the same, while a payment is open | the smallest query for a type that others ask more of |
+| `AdminProducts` | the admin's products | `Int`, `Boolean` and `String` that can be null, and the highest cost |
+| `AdminProduct` | the admin's form for a product | `@include` on a field that needs a variable, a default for an `ID!` |
+| `AdminOrders` | the admin's orders | one field three times, `first: 0`, one value where a list is wanted, a list with a default |
+| `AdminOrder` | an order for the admin | a shared fragment with more fields beside it |
+| `SignUp` | a new account | an input object with plain values |
+| `SignIn` | the sign-in | plain variables, and a part of the answer that can be null without an error |
+| `SignOut` | the header | no variables, and a plain value as the answer |
+| `AddToCart` | a product | a default that can be left out, an item of a list that can be `{}` |
+| `ChangeCart` | the cart | a list of input objects |
+| `ApplyVoucher` | the cart | a type of which only `__typename` is asked for |
+| `Checkout` | the checkout | one field of two that can fail, an input object in another, a `Money` as input |
+| `PayOrder` | an order of the account | the changed object comes back |
+| `CancelOrder` | an order of the account | the changed object, through a fragment that `ShipOrder` has too |
+| `AddReview` | a product | from the new object back to the one that it changed |
+| `CreateProduct` | the admin's new product | lists of input objects in lists of input objects, defaults inside input objects |
+| `SaveProduct` | the admin's form for a product | two mutations under names of their own, `@include` on one, null against left out |
+| `RemovePhoto` | the admin's form for a product | the changed object with a list |
+| `ChangeStock` | the admin's products | an answer that is a list and can be null |
+| `ShipOrder` | an order for the admin | a mutation for one role |
+
+A photo is not uploaded by a mutation. The admin sends it to a plain route with `hinojs/upload`, and the page
+then asks for the product again.
+
+## What waits for M45
+
+- **Part 4, guards on a field.** `Variant.supplierPrice`, for an admin only. A comment in the type marks the
+  place. `Query.admin` and the mutations of the admin then get their role from a guard, and not from code in
+  each resolver.
+- **Part 5, subscriptions.** `Variant.stock` on the page of a product, when somebody else buys it. A comment
+  marks the field, and another the place of `type Subscription`.

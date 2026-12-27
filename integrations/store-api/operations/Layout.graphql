@@ -1,0 +1,19 @@
+# Page: every page, for the header.
+query Layout {
+  currency
+  viewer {
+    name
+    role
+  }
+  cart {
+    itemCount
+  }
+  categories {
+    slug
+    name
+    children {
+      slug
+      name
+    }
+  }
+}

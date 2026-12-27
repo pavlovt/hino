@@ -1,0 +1,22 @@
+# Page: the cart, for its one form with every quantity, and for removing a line.
+# A list of input objects as a variable.
+mutation ChangeCart($changes: [CartLineChange!]!) {
+  changeCart(changes: $changes) {
+    ...CartTotals
+    lines {
+      __typename
+      id
+      total
+      ... on ProductLine {
+        quantity
+        problem
+      }
+    }
+  }
+}
+
+fragment CartTotals on Cart {
+  itemCount
+  subtotal
+  total
+}

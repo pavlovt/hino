@@ -1,0 +1,16 @@
+# Page: a product, for the form "Write a review".
+# From the new review back to its product, whose average has changed.
+mutation AddReview($input: ReviewInput!) {
+  addReview(input: $input) {
+    id
+    rating
+    title
+    text
+    createdAt
+    product {
+      id
+      rating
+      reviewCount
+    }
+  }
+}

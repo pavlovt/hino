@@ -1,0 +1,22 @@
+# Page: the cart, for the field "Voucher".
+# Only one of the two types is asked for more than its name: the other is `{ __typename }`.
+mutation ApplyVoucher($code: String!) {
+  applyVoucher(code: $code) {
+    ...CartTotals
+    lines {
+      __typename
+      ... on VoucherLine {
+        id
+        code
+        label
+        total
+      }
+    }
+  }
+}
+
+fragment CartTotals on Cart {
+  itemCount
+  subtotal
+  total
+}
