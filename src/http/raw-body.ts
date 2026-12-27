@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import { keptBytes, limitIfUnlimited, putRequest } from './body-limit.js'
+import { copyRequest } from './copy-request.js'
 
 const KEPT = new WeakMap<Context, Promise<Uint8Array>>()
 
@@ -56,7 +57,7 @@ async function read(c: Context): Promise<Uint8Array> {
     }
   }
   // As if nobody had read it: for whatever reads `c.req.raw` afterwards.
-  const request = new Request(c.req.raw, { body: bytes })
+  const request = copyRequest(c.req.raw, { body: bytes })
   putRequest(c, request)
   return bytes
 }

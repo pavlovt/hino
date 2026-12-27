@@ -1,5 +1,6 @@
 import type { Context, Handler, MiddlewareHandler } from 'hono'
 import { keepAddress } from './client-address.js'
+import { copyRequest } from './copy-request.js'
 import { discard, MOST } from './discard.js'
 import { PayloadTooLargeException } from './exceptions.js'
 
@@ -309,7 +310,7 @@ function count(
     { highWaterMark: 0 },
   )
   // `duplex` is what `fetch` asks for with a body that is a stream; the DOM types lack it.
-  const request = new Request(c.req.raw, { body: counted, duplex: 'half' } as RequestInit)
+  const request = copyRequest(c.req.raw, { body: counted, duplex: 'half' } as RequestInit)
   if (used) {
     // Reads the empty piece, which is there already, and nothing of the body.
     const first = request.body!.getReader()

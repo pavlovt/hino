@@ -5,6 +5,7 @@ import type { App } from '../app.js'
 import { forLog } from '../error-for-log.js'
 import type { EventTransport } from '../events/index.js'
 import { clientAddress, isFromProxy, networkOf } from '../http/client-address.js'
+import { copyRequest } from '../http/copy-request.js'
 import {
   ForbiddenException,
   HttpException,
@@ -275,7 +276,7 @@ export class Hub implements SocketsHost {
     if (token && !headers.has('authorization')) headers.set('authorization', `Bearer ${token}`)
     // What reads the headers from here on finds the token in one place, as in any request.
     headers.set('sec-websocket-protocol', BEARER)
-    c.req.raw = new Request(c.req.raw, { headers })
+    c.req.raw = copyRequest(c.req.raw, { headers })
   }
 
   /** In place of the route's method: calls it, and answers the upgrade. */

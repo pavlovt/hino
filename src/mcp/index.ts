@@ -12,6 +12,7 @@ import {
 import type { Context, MiddlewareHandler } from 'hono'
 import type { App, Plugin } from '../app.js'
 import { bodyLimited, checkBodyLimit } from '../http/body-limit.js'
+import { copyRequest } from '../http/copy-request.js'
 import type { MethodDecorator } from '../http/decorators.js'
 import type { RouteInfo } from '../http/router.js'
 import { createMetaKey, type MemberContext, setMemberMeta } from '../metadata.js'
@@ -297,7 +298,7 @@ export function mcp(options: McpOptions): Plugin {
           const { raw, bodyCache } = c.req
           // Middleware has read the body through `c.req`, which keeps it: the SDK reads the request.
           const kept = raw.bodyUsed && Object.keys(bodyCache).length > 0
-          const request = kept ? new Request(raw, { body: await c.req.arrayBuffer() }) : raw
+          const request = kept ? copyRequest(raw, { body: await c.req.arrayBuffer() }) : raw
           return await transport.handleRequest(request)
         } finally {
           await server.close()

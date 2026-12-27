@@ -3,6 +3,7 @@ import type { Context } from 'hono'
 import { background } from '../background.js'
 import { forLog } from '../error-for-log.js'
 import { putRequest } from '../http/body-limit.js'
+import { copyRequest } from '../http/copy-request.js'
 import {
   BadRequestException,
   ConflictException,
@@ -115,7 +116,7 @@ async function bodyOf(c: Context): Promise<Uint8Array<ArrayBuffer>> {
   if (raw.bodyUsed) return new Uint8Array(await c.req.arrayBuffer())
   if (!raw.body) return new Uint8Array()
   const body = await raw.arrayBuffer()
-  const request = new Request(raw, { body })
+  const request = copyRequest(raw, { body })
   putRequest(c, request)
   return new Uint8Array(body)
 }

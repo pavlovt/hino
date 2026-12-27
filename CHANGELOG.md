@@ -2,6 +2,14 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.53.2
+
+Fixed:
+
+- Hino takes a request that only behaves like a `Request`, as Nuxt gives it to a route. Before, a request with a body but
+  no `Content-Length`, such as a `DELETE`, answered `500` with `Failed to parse URL from [object Request]`, and so did
+  `rawBody()` and `@Idempotent()`. See the guide for [Nuxt](docs/nuxt.md#the-route).
+
 ## 0.53.1
 
 The same code as 0.53.0. Of that version only `create-hinojs` reached npm, so a new project could not install `hinojs`.

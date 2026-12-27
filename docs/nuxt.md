@@ -31,19 +31,12 @@ package with the API can use version 7.
 import { defineHandler } from 'nuxt/server'
 import { tracker } from 'tracker-api'
 
-export default defineHandler(async ({ req }) => {
-  const { method, headers, body, signal } = req
-  const request = body ? new Request(req.url, { method, headers, body, signal, duplex: 'half' } as RequestInit) : req
-  return (await tracker()).fetch(request)
-})
+export default defineHandler(async (event) => (await tracker()).fetch(event.req))
 ```
 
-The request is made again from its parts for a reason. When it has a body, `event.req` is a stand-in that behaves like a
-`Request`, but `new Request(event.req)` refuses it. Hino does that to limit the size of a body. If you pass `event.req` as it is, most
-requests work, and one without a `Content-Length`, such as a `DELETE`, answers `500` with
-`Failed to parse URL from [object Request]`.
-
-Pass the `signal` on too. It tells Hino that the visitor has left, which ends a live stream.
+This needs Hino 0.53.2 or newer. For a request with a body, `event.req` is a stand-in that behaves like a `Request`, and
+`new Request(event.req)` refuses it. Older versions of Hino answer some requests with `500` because of that, for example a
+`DELETE`. Your own code meets the same limit: read from `event.req`, and do not copy it.
 
 ## The client
 
@@ -232,7 +225,7 @@ pnpm --filter tracker-nuxt start
 
 | What you see | Why |
 | --- | --- |
-| `Failed to parse URL from [object Request]` | The route passes `event.req` on as it is. |
+| `Failed to parse URL from [object Request]` | Hino is older than 0.53.2, or your own code calls `new Request(event.req)`. |
 | Server code or a database driver in the browser's bundle | Something in `app/` imports `tracker-api` and not `tracker-api/client`. |
 | Signed in in the browser, and signed out in the first answer of the server | The `fetch` of the server does not set the cookie. |
 | A page shows the record of the page before | The key of `useAsyncData` does not contain the id. |
