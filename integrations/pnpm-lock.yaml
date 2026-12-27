@@ -203,8 +203,8 @@ importers:
         specifier: 1.0.0-rc.6
         version: 1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)
       hinojs:
-        specifier: ^0.52.0
-        version: 0.52.0(49fdf475cc133fb2aec9413d19f02bbb)
+        specifier: ^0.53.2
+        version: 0.53.2(49fdf475cc133fb2aec9413d19f02bbb)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -2850,8 +2850,8 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  hinojs@0.52.0:
-    resolution: {integrity: sha512-Vf5kLQL5L/ESMRGei6YKVMzmESH2vtRUY/g6QNUyM8Db038nVVGTe42tB+xLuNDjC+nJ/od3oev8ma0atQ6zCg==}
+  hinojs@0.53.2:
+    resolution: {integrity: sha512-/+3l1wyJq/7W6amntzdPX0uhvuBodilwSxkXhDMYDtkSUR2fxJgZe27CC+EBVlxu/BybAZdT87Kb6a9SfJf2PA==}
     engines: {node: '>=22.12'}
     peerDependencies:
       '@braceml/html': '>=0.8.0'
@@ -6604,7 +6604,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  hinojs@0.52.0(49fdf475cc133fb2aec9413d19f02bbb):
+  hinojs@0.53.2(49fdf475cc133fb2aec9413d19f02bbb):
     dependencies:
       '@standard-schema/spec': 1.1.0
       hono: 5.0.6

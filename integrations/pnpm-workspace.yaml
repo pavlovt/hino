@@ -17,4 +17,4 @@ allowBuilds:
   vue-demi: false
 
 minimumReleaseAgeExclude:
-  - hinojs@0.52.0
+  - hinojs@0.53.2
