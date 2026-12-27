@@ -1,5 +1,6 @@
 import type { Plugin } from '../app.js'
 import { background } from '../background.js'
+import { providedBy } from '../di/decorators.js'
 import { inject } from '../di/inject.js'
 import { forLog } from '../error-for-log.js'
 import { ConflictException, HttpException, ServiceUnavailableException } from '../http/exceptions.js'
@@ -338,6 +339,7 @@ export class Locks {
     }
   }
 }
+providedBy(Locks, 'locks', 'hinojs/lock')
 
 export interface LocksOptions {
   /**

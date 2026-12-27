@@ -144,6 +144,7 @@ next, and Hino checks that.
 - After the end of the request `get()` rejects. Await what it returns before the handler returns. On an
   [`@Sse()` stream](streaming.md) the request ends with the stream, which can be long: `clear()` before each round
   reads new rows.
+- In a mutation of [GraphQL](#in-graphql) the rows are kept for one field of `Mutation`, not for the request.
 - A [job](jobs.md), a queue consumer and a [command](tasks.md) have no request, and so no loader. They have
   the whole list in most cases: read it with one query.
 
@@ -186,6 +187,11 @@ class Resolvers {
   }
 }
 ```
+
+The fields of `Mutation` run one after the other, and every loader forgets its rows before each: in
+`mutation { a: raisePrice { price } b: raisePrice { price } }`, `b` reads the price that it wrote and not the one that `a` read. Inside
+of one field the keys are collected as always. A method that asks a loader, writes, and asks again still calls `clear(key)`
+after the write. The fields of a query share the rows.
 
 The endpoint itself is in [GraphQL](graphql.md).
 

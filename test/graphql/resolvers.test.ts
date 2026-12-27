@@ -13,7 +13,7 @@ import {
   Subscription,
 } from '../../src/graphql/index.js'
 import {
-  type App,
+  App,
   Controller,
   createApp,
   Injectable,
@@ -23,6 +23,7 @@ import {
   Scope,
   UseGuards,
 } from '../../src/index.js'
+import { Loader } from '../../src/loader/index.js'
 
 const TEXT = `
   interface Named { name: String }
@@ -431,4 +432,80 @@ test('two decorators of a field on one method', () => {
     }
     return Two
   }).toThrow('the method a has @Query() and @Mutation()')
+})
+
+describe('a loader in a mutation', () => {
+  let prices = new Map<string, number>()
+  let calls: Array<readonly string[]> = []
+
+  @Injectable({ scope: Scope.REQUEST })
+  class Prices extends Loader<string, number> {
+    protected load(ids: readonly string[]) {
+      calls.push([...ids])
+      return new Map(ids.map((id) => [id, prices.get(id)!]))
+    }
+  }
+
+  @Resolver('Item')
+  class Items {
+    private app = inject(App)
+
+    @Query()
+    items() {
+      return [{ id: 'x' }, { id: 'y' }]
+    }
+    @Mutation()
+    raise() {
+      for (const [id, price] of prices) prices.set(id, price + 1)
+      return this.items()
+    }
+    @ResolveField()
+    price(item: { id: string }, _args: unknown, c: Context) {
+      return this.app.resolve(Prices, c).get(item.id)
+    }
+  }
+
+  const ITEMS = `
+    type Item { id: ID!, price: Int }
+    type Query { items: [Item] }
+    type Mutation { raise: [Item], own: [Item] }
+  `
+  /** `own` has a `resolve` in the schema, which Hino's table is not asked for. */
+  async function start() {
+    prices = new Map([
+      ['x', 1],
+      ['y', 10],
+    ])
+    calls = []
+    const schema = buildSchema(ITEMS)
+    schema.getMutationType()!.getFields().own!.resolve = () => {
+      for (const [id, price] of prices) prices.set(id, price + 1)
+      return [{ id: 'x' }, { id: 'y' }]
+    }
+    return createApp({ logger: false, plugins: [graphql({ schema, resolvers: [Items] })] })
+  }
+  const both = (x: number, y: number) => [{ price: x }, { price: y }]
+
+  test('forgets its rows before each root field, and still collects inside of one', async () => {
+    const app = await start()
+    expect(
+      await ask(
+        app,
+        'mutation { a: raise { price } b: own { price } ... on Mutation { c: raise { price } } }',
+      ),
+    ).toEqual({ data: { a: both(2, 11), b: both(3, 12), c: both(4, 13) } })
+    expect(calls).toEqual([
+      ['x', 'y'],
+      ['x', 'y'],
+      ['x', 'y'],
+    ])
+  })
+
+  test('keeps them for the whole of a query', async () => {
+    const app = await start()
+    expect(await ask(app, '{ a: items { price } b: items { price } }')).toEqual({
+      data: { a: both(1, 10), b: both(1, 10) },
+    })
+    expect(calls).toEqual([['x', 'y']])
+  })
 })

@@ -10,6 +10,10 @@ export interface InjectableMeta {
 
 export const INJECTABLE = createMetaKey<InjectableMeta>('injectable')
 
+/** On a class that a plugin of Hino provides: the plugin and its entry, for the error without it. */
+/** Which plugin provides a class of Hino's own, by the class: a subclass of it is the application's. */
+export const PROVIDERS = new WeakMap<object, { plugin: string; entry: string }>()
+
 /** The Hono `Context` of the current request. Only available to request-scoped providers. */
 export const CONTEXT = createToken<Context>('CONTEXT')
 
@@ -255,6 +259,14 @@ export class Container {
       return new Error(
         `hino: ${tokenName(token)} is a list of providers (\`multi: true\`)${this.#trail()}. ` +
           `Use injectAll(${tokenName(token)}), which returns an array.`,
+      )
+    }
+    // Not inherited: a subclass of the application is its own, and asks for its own decorator.
+    const from = isClass(token) ? PROVIDERS.get(token) : undefined
+    if (from) {
+      return new Error(
+        `hino: no provider for ${tokenName(token)}${this.#trail()}. The ${from.plugin}() plugin provides it: ` +
+          `add \`${from.plugin}()\` of ${from.entry} to \`plugins\`.`,
       )
     }
     return new Error(

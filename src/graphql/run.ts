@@ -4,6 +4,7 @@ import {
   execute,
   GraphQLError,
   type GraphQLFieldResolver,
+  type GraphQLResolveInfo,
   type GraphQLSchema,
   Kind,
   type OperationDefinitionNode,
@@ -14,6 +15,7 @@ import {
   validate,
 } from 'graphql'
 import type { Context } from 'hono'
+import { renewRequest } from '../http/request-scope.js'
 import { guardField } from './fields.js'
 import { depthLimit, noIntrospection, rootFieldLimit } from './limits.js'
 import { noted, noteValue, runnable } from './purpose.js'
@@ -46,6 +48,14 @@ export type Checked =
 /** What `parse` says of a text with more than `maxTokens` tokens. It has no code or class of its own. */
 const TOO_MANY_TOKENS = /^Syntax Error: Document contains more tha\w \d+ tokens\./
 
+/**
+ * The fields of `Mutation` run one after the other so that each sees what the one before it wrote. So the loaders
+ * forget their rows before each, and still collect inside of it.
+ */
+function renewForMutation(c: Context, info: GraphQLResolveInfo): void {
+  if (info.path.prev === undefined && info.operation.operation === 'mutation') renewRequest(c)
+}
+
 /** The longest text of a query that is kept, in characters: a parsed query is many times its text. */
 const LONGEST_KEPT = 8 * 1024
 
@@ -53,6 +63,15 @@ const LONGEST_KEPT = 8 * 1024
 export function createRunner(options: RunOptions) {
   const { schema, table, sources, maxDepth, maxRootFields, maxTokens, introspection } = options
   const running = runnable(schema)
+  // A schema with a `resolve` of its own runs as a copy, so this does not change what was given.
+  for (const field of Object.values(running.getMutationType()?.getFields() ?? {})) {
+    const own = field.resolve
+    if (!own) continue
+    field.resolve = (source, args, c, info) => {
+      renewForMutation(c, info)
+      return own(source, args, c, info)
+    }
+  }
   const rules: ValidationRule[] = [
     ...specifiedRules,
     ...(maxDepth === false ? [] : [depthLimit(maxDepth)]),
@@ -69,6 +88,7 @@ export function createRunner(options: RunOptions) {
 
   // Asked only for a field that has no `resolve` in the schema.
   const fieldResolver: GraphQLFieldResolver<unknown, Context> = (source, args, c, info) => {
+    renewForMutation(c, info)
     try {
       const own = table.get(info.parentType.name)?.get(info.fieldName)
       return noteValue(own ? own(source, args, c, info) : defaultFieldResolver(source, args, c, info))

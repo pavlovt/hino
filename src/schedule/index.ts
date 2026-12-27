@@ -1,4 +1,5 @@
 import type { App, Plugin } from '../app.js'
+import { providedBy } from '../di/decorators.js'
 import { forLog } from '../error-for-log.js'
 import type { MethodDecorator } from '../http/decorators.js'
 import { type HeldLock, LockAbortedError, LockHeldError, Locks } from '../lock/index.js'
@@ -596,6 +597,7 @@ export class Scheduler {
     }
   }
 }
+providedBy(Scheduler, 'schedule', 'hinojs/schedule')
 
 const wantsLock = (definition: JobDefinition) =>
   definition.kind === 'cron' && (definition.options.lock === true || definition.options.lock === 'exclusive')

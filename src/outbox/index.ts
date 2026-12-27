@@ -5,6 +5,7 @@ import { and, asc, getColumns, inArray, type SQL } from 'drizzle-orm'
 import type { App, Plugin } from '../app.js'
 import type { Backlog } from '../backlog.js'
 import type { ClassProvider } from '../di/container.js'
+import { providedBy } from '../di/decorators.js'
 import { type Enlist, enlisting } from '../drizzle/enlist.js'
 import type { DatabaseService, Db } from '../drizzle/index.js'
 import type { DatabaseService as SqliteDatabaseService } from '../drizzle/sqlite.js'
@@ -388,6 +389,7 @@ export class Outbox {
     await relay.stop()
   }
 }
+providedBy(Outbox, 'outbox', 'hinojs/outbox')
 
 /** The table in the database is one in which a message could be deleted that was never sent. */
 class UnsafeTableError extends Error {}

@@ -13,10 +13,11 @@ what a comparison with NestJS, AdonisJS and Fastify found missing. 0.23.1 and 0.
 fixes and the additions that a second audit and a review named (`AUDIT.md`, `REVIEW.md`); what
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
 0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
-audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. M40 is Cloudflare. Open: M38 (performance), M41 (against other frameworks),
-M43 (the repository layer and the outbox on SQLite), M45 (`hinojs/graphql` past its core), M46
-(performance of error answers, uploads and events), M47 (ready for 1.0), M48 (other ORMs) and M49 (a
-store with SvelteKit, BraceML and GraphQL), which comes before M47 and M48.
+audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. M40 is Cloudflare. M38 (performance), M41 (against other
+frameworks), M43 (the repository layer and the outbox on SQLite), M45 (`hinojs/graphql` past its core; its
+example project is the store of M49) and M46 (performance of error answers, uploads and events) were
+finished on 2026-12-27. Open: M47 (ready for 1.0), M48 (other ORMs) and M49 (a store with SvelteKit,
+BraceML and GraphQL), which comes before M47 and M48.
 Both packages are on npm since 2026-12-26, from 0.47.0 on. The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -102,6 +103,7 @@ The version follows the milestones:
 | 0.54.0 | M43 |
 | 0.55.0 | Parts 4 and 5 of M45, guards on GraphQL fields and subscriptions |
 | 0.56.0 | Part 7 of M45, GraphQL types for the front end |
+| 0.56.1 | M46, the rest of M38, and fixes that the store of M49 asked for |
 
 M21 has no version of its own.
 
@@ -2464,6 +2466,13 @@ larger batches of the relay.
 and the commands, and the numbers of `pnpm bench` anew. CI checks the number of statements, which
 is the same on every machine; it does not check times, which are not.
 
+*Step 5 done on 2026-12-27, and M38 with it.* The numbers of `pnpm bench` were taken anew on 0.56.1, on a
+machine with other work going on; three runs agreed within 3 points. `docs/performance.md` has both applications and the outbox. CI counted the statements
+of each repository and outbox operation already (`test/drizzle/statements.test.ts`), and now those of each
+request of `examples/orders` too. Not measured: plain Hono on the CMS with 100,000 posts, since its `main`
+had moved to Hino by then. The benchmark of the CMS takes plain Hono from `main` by name, which is still to
+be changed in its own repository.
+
 *Done when* both applications can be measured with one command each, `examples/orders` is in the
 examples and passes in CI, and each idea of steps 3 and 4 is either released with its numbers
 before and after, or dropped with the numbers that say why.
@@ -3735,6 +3744,12 @@ already.
 *Step 6.* A client that goes away, a client that does not read and `close()` must still end both
 waits of an event. The benchmark profiles only requests, so the events need a profile of their own.
 
+*Step 6 is dropped, on 2026-12-27.* The profile: 90.7% in Node's sockets and streams, 3.3% in Hono, 2.8%
+in Hino. Encoding without a promise and writing the frame without Hono's `writeSSE()` took the promises
+per event and client from 33 to 24 (plain Hono: 22) and saved a median of 3.5% of the CPU time in 40
+alternating pairs, 2 to 3% of it confirmed in one process. That is under the 5% that would pay for a
+copy of Hono's framing.
+
 *Step 7.* Two causes are possible and are told apart first. The constructor copies its options with
 `...rest`: the fix changes nothing that can be seen. The stack trace is captured: the fix switches the
 capture off around Hino's own `throw new ValidationException`, so that the stack is one line, which
@@ -3749,6 +3764,13 @@ parameters. Their cost is Hono's or Node's, or too small to matter.
 
 *Done when* every step has its number before and after, or is dropped with the number that says why,
 and `docs/benchmarks.md` says what changed.
+
+*Done on 2026-12-27, as 0.56.1.* Measured 0.56.0 against 0.56.1 with other work going on, the runs
+alternating, ten rounds of each. Step 1: the measurements in `bench/run.ts` and `bench/profile-frames.ts`.
+Step 2 (0.49.0): no measurable difference today, 42,495 thrown errors a second with the check and 42,814
+without. Step 3: 4% to 7% less CPU time for a 404, a thrown and an invalid body, within the spread of the
+rounds. Step 4: 68 to 97 uploads a second, past the 90 that the step asked for. Step 5 stays out. Step 6
+is dropped, see above. Step 7 is dropped: the stack trace costs 1.6 µs of about 39 µs, 4%.
 
 **M47. Ready for 1.0.** Added on 2026-12-27, from a check of 0.53.1 against what a 1.0 promises. No
 feature is missing. What is missing is the evidence that the interface can be frozen, and a statement of

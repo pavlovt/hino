@@ -38,6 +38,28 @@ This needs Hino 0.53.2 or newer. For a request with a body, `event.req` is a sta
 `new Request(event.req)` refuses it. Older versions of Hino answer some requests with `500` because of that, for example a
 `DELETE`. Your own code meets the same limit: read from `event.req`, and do not copy it.
 
+### The address of the visitor
+
+For a [rate limit](rate-limiting.md) or `clientAddress(c)`, add the address of the connection to `X-Forwarded-For`, as a proxy does:
+
+```ts no-check
+// server/api/[...path].ts
+import { defineHandler, getRequestIP } from 'nuxt/server'
+import { tracker } from 'tracker-api'
+
+export default defineHandler(async (event) => {
+  const { headers } = event.req
+  const from = [headers.get('x-forwarded-for'), getRequestIP(event)].filter(Boolean).join(', ')
+  headers.set('x-forwarded-for', from)
+  return (await tracker()).fetch(event.req)
+})
+```
+
+The API has `trustProxy: 1`, and one more for each proxy in front of Nuxt: the last address is the one that Nuxt saw, and what a
+visitor wrote stands before it and is not read. Do the same in the middleware of the next part, with
+`request.headers.set('x-forwarded-for', from)`, or all pages share one count. Leave out `xForwardedFor: true` of
+`getRequestIP()`: it takes the first address, which a visitor can write.
+
 ## The client
 
 The Vue part of the app must not import server code, or the database would end up in the browser's bundle. So a server middleware puts a `fetch`

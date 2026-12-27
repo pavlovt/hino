@@ -1,6 +1,6 @@
 // Large uploads: the parts of a multipart body as they arrive, without holding a file in memory.
 // @fastify/busboy finds the parts, which hostile input makes the hard half. This is the bridge
-// from the request's web stream to an async iterator, and the one place where everything ends:
+// from the request's stream to an async iterator, and the one place where everything ends:
 // a limit, a client that went away, a form that is cut short, a handler that stops early.
 import type { Readable } from 'node:stream'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
@@ -12,6 +12,7 @@ import {
   PayloadTooLargeException,
   UnsupportedMediaTypeException,
 } from '../http/exceptions.js'
+import { ownBody } from './own-body.js'
 
 /** A content type, with its parameters if it has some, that can be a header or be stored. */
 const TYPE = /^(?=.{3,255}$)[\w!#$&^.+-]+\/[\w!#$&^.+-]+(?: *;[ -~]*)?$/
@@ -109,7 +110,9 @@ export async function* uploadParts(
     throw new UnsupportedMediaTypeException('This route takes multipart/form-data')
   }
   const { raw } = c.req
-  if (raw.bodyUsed || raw.body?.locked) {
+  // Before anything asks for `raw.body`, which would make the web streams that this saves.
+  const take = ownBody(c)
+  if (!take && (raw.bodyUsed || raw.body?.locked)) {
     throw new Error(
       'hino: uploadParts() found the request body read already. Remove the `body` schema of the route, ' +
         'and whatever else reads the body in front of the handler.',
@@ -133,9 +136,9 @@ export async function* uploadParts(
   } catch (cause) {
     throw notAForm(cause)
   }
-  if (!raw.body) throw notAForm()
+  const reader = take ? take() : raw.body?.getReader()
+  if (!reader) throw notAForm()
 
-  const reader = raw.body.getReader()
   let arrived: UploadPart[] = []
   let next = 0
   const open = new Set<Readable>()

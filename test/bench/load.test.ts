@@ -253,5 +253,5 @@ test('a profile is shared out by file, and a built-in function belongs to its ca
     { name: 'Hino', share: 40 },
     { name: '(garbage collector)', share: 20 },
   ])
-  expect(functions[0]).toEqual({ name: 'handler', at: 'D:/app/dist/app.js:1', share: 40 })
+  expect(functions[0]).toEqual({ name: 'handler', at: 'D:/app/dist/app.js:1', share: 40, group: 'Hino' })
 })

@@ -1,5 +1,8 @@
+import { PGlite } from '@electric-sql/pglite'
+import { drizzle } from 'drizzle-orm/pglite'
+import { migrate } from 'drizzle-orm/pglite/migrator'
 import type { App } from 'hinojs'
-import { memoryDatabase } from 'hinojs/drizzle'
+import { defineDatabase, memoryDatabase } from 'hinojs/drizzle'
 import { Outbox, testOutbox } from 'hinojs/outbox'
 import { memoryQueue, Queues } from 'hinojs/queue'
 import { createTestApp } from 'hinojs/testing'
@@ -7,7 +10,7 @@ import { sign } from 'hono/jwt'
 import { expect, test } from 'vitest'
 import { AuthEnv, ConfirmOrder, OrderService, options, ProductService } from './app.js'
 import { Database, migrations } from './database.js'
-import { customers, orders, products } from './schema.js'
+import { customers, orders, products, relations } from './schema.js'
 
 const JWT_SECRET = 'a-secret-of-32-characters-for-tests'
 
@@ -152,6 +155,42 @@ test('a product comes from the cache, and an order has the price of the table', 
   const placed = await as(app, 1, '/orders', { lines: [{ productId: 1, quantity: 1 }] })
   expect(await placed.json()).toMatchObject({ total: 500 })
   expect((await app.request('/products/99')).status).toBe(404)
+  await app.close()
+})
+
+// Counted and not timed: these numbers are the same on every machine. PGlite's driver sends `begin` and
+// `commit` past the logger, so on a server an order that is placed has two more.
+test('no request sends more statements than it needs', async () => {
+  let sent = 0
+  const db = drizzle({ client: new PGlite(), relations, logger: { logQuery: () => void sent++ } })
+  await migrate(db, { migrationsFolder: migrations })
+  const { Database: Counted } = defineDatabase(relations, () => db)
+  const app = await createTestApp({
+    ...options({ queue: memoryQueue() }),
+    overrides: [
+      { provide: Database, useClass: Counted },
+      { provide: AuthEnv, useValue: { JWT_SECRET } },
+      testOutbox(),
+    ],
+  })
+  await db.insert(customers).values({ name: 'Ada', email: 'ada@example.com' })
+  await db.insert(products).values([
+    { sku: 'tea', name: 'Tea', price: 450 },
+    { sku: 'cup', name: 'Cup', price: 1200 },
+  ])
+  const statements = async (path: string, body?: unknown) => {
+    sent = 0
+    expect((await as(app, 1, path, body)).ok).toBe(true)
+    return sent
+  }
+
+  // The products of the lines, the order, its lines and the message of its job, however many lines.
+  expect(await statements('/orders', teaAndCup)).toBe(4)
+  expect(await statements('/orders')).toBe(1)
+  expect(await statements('/orders?status=placed&limit=1')).toBe(1)
+  expect(await statements('/orders/1')).toBe(1)
+  expect(await statements('/products/1')).toBe(1)
+  expect(await statements('/products/1')).toBe(0) // from the cache
   await app.close()
 })
 

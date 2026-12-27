@@ -1,11 +1,13 @@
 import { Validator } from '@seriousme/openapi-schema-validator'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from 'hono'
-import { describe, expect, test } from 'vitest'
+import { requestId } from 'hono/request-id'
+import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 import { ClientError, createClient } from '../../src/client/index.js'
 import { createClientManifest } from '../../src/client/manifest.js'
 import {
+  type App,
   Controller,
   createApp,
   Get,
@@ -605,14 +607,21 @@ describe('the request ends after the handler', () => {
     await expectOrder()
   })
 
-  test('the app closes, also while the client does not read', async () => {
-    for (const path of ['waits', 'flood']) {
-      const app = await slow(100)
-      await app.request(`/slow/${path}`)
-      await tick(5)
-      await app.close()
-      await expectOrder()
-    }
+  test('the app closes', async () => {
+    const app = await slow(100)
+    await app.request('/slow/waits')
+    await tick(5)
+    await app.close()
+    await expectOrder()
+  })
+
+  test('the app closes while the client does not read: the grace is over, and nothing more is waited', async () => {
+    const app = await slow(100)
+    await app.request('/slow/flood')
+    await tick(5)
+    await app.close()
+    for (let i = 0; i < 200 && log.length < 2; i++) await tick(5)
+    expect(log).toEqual(['session ended', 'finally'])
   })
 
   test('the handler throws, its first event is refused, or the request is a HEAD', async () => {
@@ -682,5 +691,194 @@ describe('streams in the client and in OpenAPI', () => {
     expect(media.schema).toEqual({ type: 'string' })
     expect(media['x-event-schema']).toBeDefined()
     expect((await new Validator().validate(structuredClone(document))).valid).toBe(true)
+  })
+})
+
+describe('a `finally` that never settles, or fails', () => {
+  const never = () => new Promise<never>(() => {})
+
+  @Controller('stuck')
+  class StuckController {
+    @Sse()
+    @Get('waits')
+    async *waits({ signal }: Input) {
+      try {
+        yield 'first'
+        if (!signal.aborted) await new Promise((resolve) => signal.addEventListener('abort', resolve))
+      } finally {
+        await never()
+      }
+    }
+
+    @Sse()
+    @Get('flood')
+    async *flood() {
+      try {
+        while (true) yield 'x'.repeat(64 * 1024)
+      } finally {
+        await never()
+      }
+    }
+
+    @Sse()
+    @Get('goes-on')
+    async *goesOn() {
+      try {
+        while (true) {
+          yield 'more'
+          await tick(5)
+        }
+      } finally {
+        await never()
+      }
+    }
+
+    @Sse()
+    @Get('late')
+    async *late({ signal }: Input) {
+      try {
+        yield 'first'
+        if (!signal.aborted) await new Promise((resolve) => signal.addEventListener('abort', resolve))
+        await tick(300)
+        yield 'late'
+      } finally {
+        await never()
+      }
+    }
+  }
+
+  test.each(['waits', 'flood', 'goes-on', 'late'])(
+    'close() takes `streamGrace` once, not twice: %s',
+    async (path) => {
+      const app = await createApp({ controllers: [StuckController], logger: false, streamGrace: 400 })
+      const response = await app.request(`/stuck/${path}`)
+      // A client that reads, but for the one that does not.
+      if (path !== 'flood') void response.text()
+      await tick(20)
+      const before = performance.now()
+      await app.close()
+      const took = performance.now() - before
+      expect(took).toBeGreaterThan(380)
+      expect(took).toBeLessThan(700)
+    },
+  )
+
+  test('with `streamGrace: 0`, a HEAD does not wait', async () => {
+    const app = await createApp({ controllers: [StuckController], logger: false, streamGrace: 0 })
+    expect((await app.request('/stuck/waits', { method: 'HEAD' })).status).toBe(200)
+  })
+
+  const fails = () => {
+    throw new Error('cannot give back')
+  }
+
+  @Controller('broken')
+  class BrokenController {
+    @Sse()
+    @Get('later', { response: z.number() })
+    async *later() {
+      try {
+        yield 1
+        yield 'no number' as never
+      } finally {
+        fails()
+      }
+    }
+
+    @Sse()
+    @Get('first', { response: z.number() })
+    async *first() {
+      try {
+        yield 'no number' as never
+      } finally {
+        fails()
+      }
+    }
+
+    @Sse()
+    @Get('flood')
+    async *flood() {
+      try {
+        while (true) yield 'x'.repeat(64 * 1024)
+      } finally {
+        fails()
+      }
+    }
+  }
+
+  const ways: Array<[string, (app: App) => Promise<unknown>]> = [
+    ['a later event is refused', async (app) => (await app.request('/broken/later')).text()],
+    ['the first event is refused', async (app) => app.request('/broken/first')],
+    ['the request is a HEAD', async (app) => app.request('/broken/later', { method: 'HEAD' })],
+    [
+      'the client leaves',
+      async (app) => {
+        const response = await app.request('/broken/flood')
+        await tick(20)
+        await response.body!.cancel()
+      },
+    ],
+    [
+      'the app closes',
+      async (app) => {
+        await app.request('/broken/flood')
+        await tick(20)
+        await app.close()
+      },
+    ],
+  ]
+
+  test.each(ways)(
+    'what `finally` throws is logged with the logger of the request: %s',
+    async (_name, end) => {
+      const errors: Array<{ message: string; fields: unknown }> = []
+      const logger: LoggerLike = {
+        debug() {},
+        info() {},
+        warn() {},
+        error: (message, fields) => void errors.push({ message, fields }),
+      }
+      const app = await createApp({
+        controllers: [BrokenController],
+        middleware: [requestId()],
+        logger,
+        streamGrace: 50,
+      })
+      await end(app)
+      await vi.waitFor(() =>
+        expect(errors).toContainEqual({
+          message: 'A stream failed while it was ended',
+          fields: expect.objectContaining({
+            requestId: expect.any(String),
+            error: expect.objectContaining({ message: 'cannot give back' }),
+          }),
+        }),
+      )
+    },
+  )
+
+  test('a later event that is refused closes the stream before the `finally` has finished', async () => {
+    const hold = gate()
+    let finished = false
+    @Controller()
+    class SlowEndController {
+      @Sse()
+      @Get('slow-end', { response: z.number() })
+      async *slowEnd() {
+        try {
+          yield 1
+          yield 'no number' as never
+        } finally {
+          await hold.opened
+          finished = true
+        }
+      }
+    }
+    // Longer than the test may take: a stream that waits for the `finally` fails it.
+    const app = await createApp({ controllers: [SlowEndController], logger: false, streamGrace: 60_000 })
+    expect(await (await app.request('/slow-end')).text()).toContain('event: error')
+    expect(finished).toBe(false)
+    hold.open()
+    await vi.waitFor(() => expect(finished).toBe(true))
   })
 })

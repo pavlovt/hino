@@ -119,6 +119,22 @@ opening the page, so what somebody may see or change is decided in Hino, for eac
 example, somebody who is not a member of a project gets a `404` from the API, and the page
 shows "Not found" with that status.
 
+### The address of the visitor
+
+A `Request` does not say who sent it. So behind `app.fetch(request)`, [`clientAddress(c)`](rate-limiting.md#the-clients-address) is
+`undefined`, and all visitors share one count of a [rate limit](rate-limiting.md). The limiter logs a warning once.
+
+The framework knows the address. Pass it on in `X-Forwarded-For`, and let the app believe that header:
+
+```ts no-check
+createApp({ ...options, trustProxy: 1 })
+```
+
+What a visitor wrote in that header must not count, so the route replaces it or adds the real address at its end. How, and which
+number is right behind a proxy, is different in each: [SvelteKit](sveltekit.md#the-address-of-the-visitor),
+[Next.js](nextjs.md#the-address-of-the-visitor), [Nuxt](nuxt.md#the-address-of-the-visitor). Calls from a page on the server need
+the header too, or all pages share one count.
+
 ### Two body limits
 
 An upload through a form action passes the framework first and Hino second, and each has a limit. The

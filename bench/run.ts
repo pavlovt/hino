@@ -3,6 +3,7 @@
 // `otel()` plugin, without an SDK unless one is loaded with `--import`.
 import {
   type CanActivate,
+  ConflictException,
   Controller,
   createApp,
   type ExecutionContext,
@@ -13,6 +14,7 @@ import {
 } from 'hinojs'
 import { otel } from 'hinojs/otel'
 import { Hono } from 'hono'
+import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 
 const Note = z.object({ text: z.string().min(1), tags: z.array(z.string()).default([]) })
@@ -33,6 +35,21 @@ plain.get(
     await next()
   },
   (c) => c.json({ ok: true }),
+)
+
+// The errors as problem-like JSON, as hino answers them. The default of plain Hono is a text,
+// and a line in the console for each 500.
+plain.get('/conflict', () => {
+  throw new HTTPException(409)
+})
+plain.get('/broken', () => {
+  throw new Error('broken')
+})
+plain.notFound((c) => c.json({ title: 'Not Found', status: 404 }, 404))
+plain.onError((error, c) =>
+  error instanceof HTTPException
+    ? c.json({ title: 'Conflict', status: error.status }, error.status)
+    : c.json({ title: 'Internal Server Error', status: 500 }, 500),
 )
 
 // --- hino ---
@@ -61,6 +78,16 @@ class BenchController {
   secret() {
     return { ok: true }
   }
+
+  @Get('conflict')
+  conflict() {
+    throw new ConflictException()
+  }
+
+  @Get('broken')
+  broken() {
+    throw new Error('broken')
+  }
 }
 
 const hino = await createApp({
@@ -70,8 +97,10 @@ const hino = await createApp({
 })
 
 const NOTE = '{"text":"hello","tags":["a","b"]}'
-const note = (headers: Record<string, string>) =>
-  new Request('http://localhost/notes', { method: 'POST', headers, body: NOTE })
+const note = (headers: Record<string, string>, body = NOTE) =>
+  new Request('http://localhost/notes', { method: 'POST', headers, body })
+// No text, which the schema refuses.
+const INVALID = '{"text":"","tags":["a","b"]}'
 
 type Fetch = (request: Request) => Response | Promise<Response>
 const cases: Array<{ name: string; request: () => Request; status: number }> = [
@@ -92,6 +121,20 @@ const cases: Array<{ name: string; request: () => Request; status: number }> = [
     name: 'GET, guarded',
     request: () => new Request('http://localhost/private', { headers: { authorization: TOKEN } }),
     status: 200,
+  },
+  { name: 'GET, no route (404)', request: () => new Request('http://localhost/nothing'), status: 404 },
+  {
+    name: 'GET, thrown 409',
+    request: () => new Request('http://localhost/conflict'),
+    status: 409,
+  },
+  // With `logger: false`, so the error is written nowhere.
+  { name: 'GET, error (500)', request: () => new Request('http://localhost/broken'), status: 500 },
+  {
+    name: 'POST, invalid body (400)',
+    request: () =>
+      note({ 'content-type': 'application/json', 'content-length': String(INVALID.length) }, INVALID),
+    status: 400,
   },
 ]
 

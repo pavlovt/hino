@@ -9,6 +9,7 @@ import {
   GraphQLString,
 } from 'graphql'
 import type { Context } from 'hono'
+import { requestId } from 'hono/request-id'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   createEvent,
@@ -870,6 +871,44 @@ describe('the request ends after the source', () => {
     expect(await stream.rest()).toBe('')
     await vi.waitFor(() => expect(ran).toContain('request ended'))
     expect(ran).toEqual(['finally', 'request ended'])
+  })
+
+  test('what the `finally` of a source throws is logged with the logger of the request', async () => {
+    @Resolver()
+    class Broken {
+      @Query()
+      a() {}
+
+      @Subscription()
+      async *live() {
+        try {
+          while (true) yield 'x'.repeat(64 * 1024)
+        } finally {
+          // biome-ignore lint/correctness/noUnsafeFinally: what is tested
+          throw new Error('cannot give back')
+        }
+      }
+    }
+    const log = lines()
+    const app = await start(
+      {},
+      { schema, resolvers: [Broken] },
+      { logger: log.logger, middleware: [requestId()] },
+    )
+    // Not read, so the source is at its `yield` when the client leaves.
+    const response = await ask(app, 'subscription { live }')
+    await pause(20)
+    await response.body!.cancel()
+    await vi.waitFor(() =>
+      expect(log.of('error')).toContainEqual({
+        level: 'error',
+        message: 'A stream failed while it was ended',
+        fields: expect.objectContaining({
+          requestId: expect.any(String),
+          error: expect.objectContaining({ message: 'cannot give back' }),
+        }),
+      }),
+    )
   })
 
   test('a source that ignores the signal keeps the request for `streamGrace`, and nothing else', async () => {

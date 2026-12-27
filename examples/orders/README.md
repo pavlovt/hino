@@ -5,15 +5,15 @@ and a rate limit in one small API. The guides are [Repositories](../../docs/repo
 [Outbox](../../docs/outbox.md), [Cache](../../docs/cache.md) and
 [Rate limiting](../../docs/rate-limiting.md).
 
-| File                | What it is                                                                      |
-| ------------------- | ------------------------------------------------------------------------------- |
-| `schema.ts`         | the tables, their relations, and the indexes with the query that each is for    |
-| `drizzle.config.ts` | for Drizzle Kit only                                                            |
-| `migrations/`       | written by `drizzle-kit generate`, committed, never edited by hand              |
-| `database.ts`       | `defineDatabase()`: the `Database` provider and the `Repository` base class     |
-| `app.ts`            | the routes, the services and the job                                            |
-| `app.test.ts`       | the routes, the job, a refused order, pages, the cache and the limit, on PGlite |
-| `main.ts`           | starts the app                                                                  |
+| File                | What it is                                                                     |
+| ------------------- | ------------------------------------------------------------------------------ |
+| `schema.ts`         | the tables, their relations, and the indexes with the query that each is for   |
+| `drizzle.config.ts` | for Drizzle Kit only                                                           |
+| `migrations/`       | written by `drizzle-kit generate`, committed, never edited by hand             |
+| `database.ts`       | `defineDatabase()`: the `Database` provider and the `Repository` base class    |
+| `app.ts`            | the routes, the services and the job                                           |
+| `app.test.ts`       | the routes, the job, pages, the cache, the limit and the statements, on PGlite |
+| `main.ts`           | starts the app                                                                 |
 
 | Route               | What it does                                                                           |
 | ------------------- | -------------------------------------------------------------------------------------- |

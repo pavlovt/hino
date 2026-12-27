@@ -716,7 +716,13 @@ One event is sent to 1,000 clients that are connected: less is better.
 
 **Hino is behind Express, Fastify and Hono here**, and ties with Nest. It takes 17.0 ms of processor time for one event to all, Hono
 15.3 ms and Express 11.4 ms. Express also needs less than half of the memory for each client; its events are written by
-hand to Node's response. There is no CPU profile of the events, so we do not know where Hino's time goes.
+hand to Node's response.
+
+A CPU profile of the server, taken on 2026-12-27 with Node 26.15.1, shows where the time goes: 90.7% in
+Node's sockets and streams (writing to the sockets alone is 63.8%), 3.3% in Hono, 2.8% in Hino. The best
+change found, writing each event's text in Hino and not through Hono's `writeSSE()`, saved about 3% of the
+CPU time in 40 alternating pairs of runs. That is too little to keep a copy of Hono's framing in step with
+Hono, so it was not made.
 
 ## Where Hino is behind
 
@@ -724,15 +730,35 @@ hand to Node's response. There is no CPU profile of the events, so we do not kno
 |---|---:|---:|---|---|
 | A thrown error | 30,742 | Fastify, 53,875 | a copy for the log, also without a log | yes, without a log |
 | Upload in memory | 36.1 | Fastify, 88.1 | `formData()` copies the body | perhaps; until then use `uploadParts()` |
-| Upload as it comes | 70.5 | Fastify, 106 | from Node's stream to a web stream | not known |
+| Upload as it comes | 70.5 | Fastify, 106 | from Node's stream to a web stream | done in 0.56.1, see below |
 | Five middleware | 53,108 | Fastify, 64,887 | Hono's middleware, as we guess | not in Hino |
 | Small JSON body | 42,185 | Fastify, 49,625 | the adapter for Node, as we guess | not in Hino |
 | Invalid body | 28,832 | Fastify, 31,983 | not found | not known |
 | 1 MB as a stream | 1,486 | Express, 1,732 | not found | not known |
-| CPU for an event to 1,000 clients | 17.0 ms | Express, 11.4 ms | no profile of it | not known |
+| CPU for an event to 1,000 clients | 17.0 ms | Express, 11.4 ms | Node's sockets and streams, 91% of the profile | about 3%, not taken |
 
 This table has only differences that the rule shows. The p99 of a row and of an order is a tie by it, and Hino has the highest median
 in both: see [Latency](#latency).
+
+### Since these were measured
+
+Two rows changed in 0.56.1. Measured on 2026-12-27, 0.56.0 against 0.56.1, `hino` alone, ten rounds of
+each, on a machine with other work going on (16% busy at the median), so compare the two columns with each
+other and not with the tables above.
+
+| | 0.56.0 | 0.56.1 | |
+|---|---:|---:|---|
+| `uploadParts()`, uploads a second | 68 | 97 | +41%, and no overlap between the rounds |
+| `uploadParts()`, CPU time of one, ms | 20.1 | 14.6 | -28% |
+| 404, a second | 50,657 | 52,448 | CPU time 4% less, within the spread |
+| A thrown error, a second | 40,125 | 43,034 | CPU time 6% less, within the spread |
+| Invalid body, a second | 26,543 | 26,930 | CPU time 7% less, within the spread |
+
+The uploads are faster because `uploadParts()` now reads Node's own request where nothing else has touched
+the body. The error answers give the server a plain object of headers. Two other ideas were measured and
+left: not making the log's copy of an error where no log is written shows no difference now (42,495 a
+second with the check, 42,814 without), and throwing a `ValidationException` without its stack trace would
+save 1.6 µs of about 39 µs, 4%, and take the stack from `renderProblem`.
 
 ## What this means for a choice
 

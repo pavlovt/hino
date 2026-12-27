@@ -2,6 +2,36 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.56.1
+
+Changed:
+
+- A problem document of an error without headers of its own, such as a 404, a 500 or a failed validation,
+  is handed to the server with a plain object of headers, which costs `@hono/node-server` less. The same
+  headers arrive; on Node `Content-Length` is now the last of them.
+- `uploadParts()` reads the body from Node's own request, without the web streams around it, where nothing else has
+  touched the body and no limit has to count it. Limits, back pressure and a client that goes away work as before, and
+  everywhere else, as on other runtimes and over HTTP/2, the body comes through the web stream as it did.
+
+Fixed:
+
+- `app.close()` waits `streamGrace` once for `@Sse()` and GraphQL streams, and no longer up to twice as long: a `finally` gets
+  what is left of the grace period, and nothing once it is over.
+- What `return()` of a stream's source throws, for example from a `finally`, is logged with the logger of the request, and
+  no longer swallowed.
+- `@Sse()`: a stream whose later event the response schema refuses is closed at once, not after the handler's `finally`.
+- Injecting `Queues`, `EventBus`, `Cache`, `Locks`, `Scheduler`, `Storage`, `Outbox` or `Sockets` without its plugin names the
+  missing plugin, and no longer advises to decorate a class of Hino.
+- GraphQL: a [loader](docs/batching.md#in-graphql) kept its rows between two fields of one mutation, so the second got what was there
+  before the first wrote. Loaders now forget their rows before each field of `Mutation`. A query is as before.
+- `mail()` without `queues()` stops the boot with the name of the missing plugin, and no longer with the advice to decorate a
+  class of Hino.
+- Guides: who the caller is in [several mutations at once](docs/graphql.md#guards-on-a-field), `subscriptions.caller` on a
+  [`@Public()` field](docs/graphql.md#a-subscription-without-a-guard), the functions of a [scalar](docs/graphql.md#errors),
+  `__typename` for a union or an interface, the [visitor's address](docs/web-frameworks.md#the-address-of-the-visitor) inside
+  SvelteKit, Next.js and Nuxt, and [counting tries](docs/rate-limiting.md#counting-in-a-service), since better-auth does not
+  count calls of `auth.api`.
+
 ## 0.56.0
 
 Added:
