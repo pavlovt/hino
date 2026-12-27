@@ -1,22 +1,29 @@
-import type { ExecutionResult, GraphQLError, GraphQLFormattedError } from 'graphql'
+import type { DocumentNode, ExecutionResult, GraphQLError, GraphQLFormattedError } from 'graphql'
 import { type Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { App } from '../app.js'
 import { inject } from '../di/inject.js'
 import { forLog } from '../error-for-log.js'
 import { bodyLimited } from '../http/body-limit.js'
+import { TooManyRequestsException } from '../http/exceptions.js'
+import { isAsyncIterable, openEventStream, releaseIterator } from '../http/sse.js'
 import { OPERATION } from '../operation.js'
 import { costCheck } from './cost.js'
 import { errorsOf, type GraphqlCode, hiddenIn, refusalOf } from './errors.js'
 import type { GraphqlOptions } from './index.js'
-import { isPromise } from './purpose.js'
+import { subscriptionHasField } from './limits.js'
+import { isPromise, noted } from './purpose.js'
 import { createRunner, type GraphqlRequest, operationOf } from './run.js'
+import { COMMENT, COMPLETE, Endpoint, nextEvent, streamText, subscriptionSettings } from './subscriptions.js'
 import { assertSchema, collectFields } from './table.js'
 
 const JSON_TYPE = 'application/json'
 /** The media type that the GraphQL over HTTP specification adds. */
 const RESPONSE_TYPE = 'application/graphql-response+json'
 const ANSWERS = [RESPONSE_TYPE, JSON_TYPE, 'application/*', '*/*']
+const EVENTS_TYPE = 'text/event-stream'
+
+const takesJson = (accepted: Set<string>) => ANSWERS.some((type) => accepted.has(type))
 
 /** The refusals that say that somebody is trying what they should not. */
 const PROBING = new Set<string>([
@@ -64,6 +71,11 @@ function readRequest(body: Record<string, unknown>): GraphqlRequest | string {
   return { query, operationName, variables }
 }
 
+/** The requests whose client takes a stream of events and no JSON. */
+const ONLY_EVENTS = new WeakSet<Context>()
+/** What such a client gets as an event. The others are not about the query, and it tries some of them again. */
+const AS_EVENT = new Set([200, 400, 422])
+
 /** Answers with GraphQL's own shape in every case, since a GraphQL client reads `errors`. */
 function answer(
   c: Context,
@@ -71,6 +83,14 @@ function answer(
   body: { data?: unknown; errors?: readonly GraphQLFormattedError[] },
   headers: Record<string, string> = {},
 ): Response {
+  if (AS_EVENT.has(status) && ONLY_EVENTS.has(c)) {
+    // The client of `graphql-sse` takes any other status for a network error, and asks again.
+    return c.body(nextEvent(body) + COMPLETE, 200, {
+      ...headers,
+      'content-type': EVENTS_TYPE,
+      'cache-control': 'no-cache',
+    })
+  }
   const type = acceptedBy(c.req.header('accept')).has(RESPONSE_TYPE)
     ? RESPONSE_TYPE
     : `${JSON_TYPE}; charset=utf-8`
@@ -90,14 +110,19 @@ export function createRouter(options: GraphqlOptions): Hono {
   const app = inject(App)
   const { schema } = options
   assertSchema(schema)
+  const settings = subscriptionSettings(options.subscriptions)
+  if (settings && !schema.getSubscriptionType()) {
+    throw new Error('hinojs/graphql: `subscriptions` is on, and the schema has no Subscription type.')
+  }
+  const endpoint = settings && new Endpoint(app, settings)
   const runner = createRunner({
     schema,
-    table: collectFields(schema, options.resolvers ?? [], app),
+    ...collectFields(schema, options, app),
     maxDepth: options.maxDepth ?? 8,
     maxRootFields: options.maxRootFields ?? 10,
     maxTokens: options.maxTokens ?? 2_000,
     introspection: options.introspection === true,
-    validationRules: options.validationRules ?? [],
+    validationRules: [...(endpoint ? [subscriptionHasField] : []), ...(options.validationRules ?? [])],
     cache: options.cache ?? 200,
   })
   const describeErrors = errorsOf(app, schema)
@@ -123,13 +148,82 @@ export function createRouter(options: GraphqlOptions): Hono {
     return answer(c, status, { errors: refusals })
   }
 
+  /** Answers a subscription that passed every check: with a stream, or with why there is none. */
+  const stream = async (
+    endpoint: Endpoint,
+    c: Context,
+    document: DocumentNode,
+    request: GraphqlRequest,
+    name: string | undefined,
+  ): Promise<Response> => {
+    const place = endpoint.take(c, name)
+    if (!place) {
+      return refuse(c, 503, 'Too many open subscriptions', 'UNAVAILABLE', { 'retry-after': '5' })
+    }
+    const settled = app._streams.starting()
+    let source: AsyncIterator<ExecutionResult> | undefined
+    let opened = false
+    try {
+      try {
+        app._streams.prepare(c)
+      } catch {
+        return refuse(c, 503, 'The server is shutting down', 'UNAVAILABLE')
+      }
+      const result = await runner.subscribe(document, request, c, async () => {
+        if (!(await place.admit())) throw new TooManyRequestsException()
+      })
+      if (isAsyncIterable(result)) source = result[Symbol.asyncIterator]()
+      // A field with `subscribe` in the schema has not asked for its place yet.
+      if (place.refused || (source && !(await place.admit()))) {
+        return refuse(c, 429, 'Too many open subscriptions', 'TOO_MANY_REQUESTS')
+      }
+      if (!source) {
+        const { errors = [] } = result as ExecutionResult
+        // With a path it is what a guard or the method threw, and not a mistake in the query.
+        if (!errors.some(({ path }) => path)) return refuseAll(c, 422, errors, name)
+        return answer(c, 200, { data: null, errors: describeErrors(errors, c, document, name) })
+      }
+      const events = streamText(
+        source,
+        c,
+        place,
+        endpoint.settings.heartbeat,
+        ({ data, errors }) =>
+          errors ? { errors: describeErrors(errors, c, document, name), data } : { data },
+        // Only the application's own code can make the source fail.
+        (error) => {
+          const thrown = noted(error ?? new Error('The source of the subscription threw nothing')) as Error
+          return { data: null, errors: describeErrors([thrown], c, document, name) }
+        },
+      )
+      const response = openEventStream(c, {
+        iterator: events,
+        open: (to) => to.write(COMMENT),
+        send: (to, text) => to.write(text as string),
+        opened: (stop) => place.opened(stop),
+        streams: app._streams,
+        logger: app.logger,
+      })
+      opened = true
+      return response
+    } finally {
+      if (!opened) {
+        place.leave()
+        if (source) releaseIterator(source)
+      }
+      settled()
+    }
+  }
+
   const handle = async (c: Context): Promise<Response> => {
     if (!isJson(c.req.header('content-type'))) {
       return refuse(c, 415, 'Send the query as application/json, in UTF-8')
     }
     const accepted = acceptedBy(c.req.header('accept'))
-    if (!ANSWERS.some((type) => accepted.has(type))) {
-      return refuse(c, 406, `The answer is ${RESPONSE_TYPE} or ${JSON_TYPE}`)
+    const takesEvents = endpoint !== undefined && accepted.has(EVENTS_TYPE)
+    if (!takesJson(accepted)) {
+      if (!takesEvents) return refuse(c, 406, `The answer is ${RESPONSE_TYPE} or ${JSON_TYPE}`)
+      ONLY_EVENTS.add(c)
     }
     let body: unknown
     try {
@@ -150,12 +244,14 @@ export function createRouter(options: GraphqlOptions): Hono {
     const name = operation?.name?.value
     if (operation) OPERATION.set(c, { type: operation.operation, name })
     if (checked.errors) return refuseAll(c, checked.document ? 422 : 400, checked.errors, name)
-    if (operation?.operation === 'subscription') {
-      return refuse(c, 400, 'This endpoint has no subscriptions')
-    }
+    const subscribes = operation?.operation === 'subscription'
+    if (subscribes && !endpoint) return refuse(c, 400, 'This endpoint has no subscriptions')
+    // By its name: a client that takes anything would wait for the end of an answer that has none.
+    if (subscribes && !takesEvents) return refuse(c, 406, `The answer to a subscription is ${EVENTS_TYPE}`)
     // Without an operation nothing runs: `execute` says that it is not there.
     const refusal = operation && overCost?.(checked.document, operation, request.variables)
     if (refusal) return refuseAll(c, 422, [refusal], name)
+    if (subscribes && endpoint) return stream(endpoint, c, checked.document, request, name)
 
     const running = runner.execute(checked.document, request, c)
     const result: ExecutionResult = isPromise(running) ? await running : running

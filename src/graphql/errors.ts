@@ -33,6 +33,7 @@ export type GraphqlCode =
   | 'INTROSPECTION'
   | 'COST'
   | 'ARGUMENT_TOO_LARGE'
+  | 'UNAVAILABLE'
 
 const CODES: Record<number, GraphqlCode> = {
   401: 'UNAUTHENTICATED',
@@ -202,6 +203,11 @@ export function errorsOf(app: App, schema: GraphQLSchema): DescribeErrors {
       if (known && (isOnPurpose(known) || isOnPurpose(original))) return known.toJSON()
 
       const node = known?.nodes?.[0]
+      // Of GraphQL's own errors only one about an argument is at a value in the query, and not at the field:
+      // a variable is `null`, say. The client chose it.
+      if (known && original instanceof GraphQLError && node && node.kind !== Kind.FIELD) {
+        return { ...known.toJSON(), extensions: { code: 'BAD_REQUEST' satisfies GraphqlCode } }
+      }
       const field = node?.kind === Kind.FIELD ? nameOf(node, document) : undefined
       const logger = lines.child({ field, operation: operation ?? null })
       return {

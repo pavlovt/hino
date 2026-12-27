@@ -1,11 +1,13 @@
 /**
- * GraphQL behind a guard, with resolvers that are a service, errors that do not leak, and limits on
- * how deep a query may go and on what it may cost.
+ * GraphQL with a guard for each field, resolvers that are methods of a class, errors that do not leak, limits
+ * on how deep a query may go and on what it may cost, and a subscription.
  *
  * Guide: docs/graphql.md
  *
- * Not like Nest: there is no `@Resolver()`, `@Query()` or `GraphQLModule`. The schema is GraphQL's own,
- * and a resolver is a method that gets the Hono context as its second argument.
+ * Not like Nest: there is no `GraphQLModule`, `@Args()` or `@Context()`. The schema is GraphQL's own, a
+ * method gets `(args, c, info)`, and a `@ResolveField()` method the object in front of them. A guard on a
+ * field runs once for a request, not for each row. What a `@Subscription()` method yields is the value of the
+ * field, and not `{ reviewAdded: review }`.
  */
 import { buildSchema } from 'graphql'
 import {
@@ -14,13 +16,26 @@ import {
   createApp,
   createContextKey,
   type ExecutionContext,
-  ForbiddenException,
   Injectable,
   inject,
   NotFoundException,
+  Public,
+  ROLES_KEY,
+  Roles,
   UnauthorizedException,
+  UseGuards,
 } from 'hinojs'
-import { graphql } from 'hinojs/graphql'
+import { createEvent, EventBus, events, memoryTransport } from 'hinojs/events'
+import {
+  feed,
+  graphql,
+  Mutation,
+  Query,
+  ResolveField,
+  Resolver,
+  Subscription,
+  Subscriptions,
+} from 'hinojs/graphql'
 import type { Context } from 'hono'
 
 interface User {
@@ -31,18 +46,46 @@ interface User {
 export const CurrentUser = createContextKey<User>('user')
 
 @Injectable()
-export class AuthGuard implements CanActivate {
+export class Sessions {
   private users = new Map<string, User>([
-    ['token-of-ada', { name: 'ada', roles: ['admin'] }],
+    ['token-of-ada', { name: 'ada', roles: ['librarian'] }],
     ['token-of-bob', { name: 'bob', roles: [] }],
   ])
 
-  canActivate(context: ExecutionContext) {
-    const token = context.c.req.header('authorization')?.replace(/^Bearer /, '')
-    const user = token ? this.users.get(token) : undefined
+  private ended = new Set<string>()
+
+  find = (token = '') => (this.ended.has(token) ? undefined : this.users.get(token))
+
+  end = (name: string) => this.ended.add(`token-of-${name}`)
+
+  open(name: string, password: string) {
+    const token = `token-of-${name}`
+    if (!this.users.has(token) || password !== `password-of-${name}`) {
+      throw new UnauthorizedException('Wrong name or password')
+    }
+    this.ended.delete(token)
+    return token
+  }
+}
+
+@Injectable()
+export class AuthGuard implements CanActivate {
+  private sessions = inject(Sessions)
+
+  canActivate({ c }: ExecutionContext) {
+    const user = this.sessions.find(c.req.header('authorization')?.replace(/^Bearer /, ''))
     if (!user) throw new UnauthorizedException('Sign in first')
-    CurrentUser.set(context.c, user)
+    CurrentUser.set(c, user)
     return true
+  }
+}
+
+/** The same guard as for a route. `RolesGuard` of `hinojs/auth` is one that is ready. */
+@Injectable()
+export class RolesGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    const needed = context.getMetadata<string[]>(ROLES_KEY)
+    return !needed || needed.some((role) => CurrentUser.get(context.c).roles.includes(role))
   }
 }
 
@@ -56,95 +99,208 @@ const typeDefs = `
     id: ID!
     title: String!
     author: Author!
+    borrower: String
+  }
+
+  type Review {
+    bookId: ID!
+    stars: Int!
+    text: String
   }
 
   type Query {
-    me: String!
-    books(first: Int = 10): [Book!]!
+    version: String
+    me: String
+    books(first: Int = 10): [Book!]
     book(id: ID!): Book
     stock(id: ID!): Int
   }
 
   type Mutation {
+    login(name: String!, password: String!): String
+    logout: Boolean
+    addReview(bookId: ID!, stars: Int!, text: String): Review
     addBook(title: String!, author: String!): Book
     removeBook(id: ID!): Boolean
   }
+
+  type Subscription {
+    reviewAdded(bookId: ID!): Review
+  }
 `
+
+interface Book {
+  id: string
+  title: string
+  writer: string
+  borrower: string | null
+}
 
 @Injectable()
 export class Library {
-  private rows = [
-    { id: '1', title: 'Emma', author: 'Jane Austen' },
-    { id: '2', title: 'Persuasion', author: 'Jane Austen' },
+  private rows: Book[] = [
+    { id: '1', title: 'Emma', writer: 'Jane Austen', borrower: 'bob' },
+    { id: '2', title: 'Persuasion', writer: 'Jane Austen', borrower: null },
   ]
 
-  all = () => this.rows.map((row) => this.book(row))
+  page = (first: number) => this.rows.slice(0, first)
+  by = (writer: string) => this.rows.filter((row) => row.writer === writer)
 
   find(id: string) {
     const row = this.rows.find((row) => row.id === id)
     if (!row) throw new NotFoundException(`No book ${id}`)
-    return this.book(row)
+    return row
   }
 
-  add(title: string, author: string) {
-    const row = { id: String(this.rows.length + 1), title, author }
+  add(title: string, writer: string) {
+    const row = { id: String(this.rows.length + 1), title, writer, borrower: null }
     this.rows.push(row)
-    return this.book(row)
+    return row
   }
 
   remove(id: string) {
     this.find(id)
     this.rows = this.rows.filter((row) => row.id !== id)
   }
+}
 
-  // `books` is a function, so it runs only for a query that asks for it.
-  private book(row: { id: string; title: string; author: string }): object {
-    return {
-      id: row.id,
-      title: row.title,
-      author: {
-        name: row.author,
-        books: () =>
-          this.rows.filter((other) => other.author === row.author).map((other) => this.book(other)),
-      },
+/** Fields of `Query` and `Mutation`, and those of `Book` that are not in the row. */
+@Resolver('Book')
+export class BookResolvers {
+  private library = inject(Library)
+
+  @Query('me')
+  whoAmI(_args: unknown, c: Context) {
+    return CurrentUser.get(c).name
+  }
+
+  @Query()
+  books({ first }: { first: number }) {
+    return this.library.page(first)
+  }
+
+  @Query()
+  book({ id }: { id: string }) {
+    return this.library.find(id)
+  }
+
+  @Query()
+  stock(): number {
+    throw new Error('connect ECONNREFUSED postgres://shop:secret@10.0.0.5/shop')
+  }
+
+  @Mutation()
+  addBook({ title, author }: { title: string; author: string }) {
+    return this.library.add(title, author)
+  }
+
+  @Mutation()
+  @Roles('librarian')
+  removeBook({ id }: { id: string }) {
+    this.library.remove(id)
+    return true
+  }
+
+  // For a query with many books this runs for each: see examples/batching for one call.
+  @ResolveField()
+  author(book: Book) {
+    return { name: book.writer }
+  }
+
+  // `fieldGuards` are for the fields of Query and Mutation, so this one names the guard that reads the role.
+  @ResolveField()
+  @UseGuards(RolesGuard)
+  @Roles('librarian')
+  borrower(book: Book) {
+    return book.borrower
+  }
+}
+
+@Resolver('Author')
+export class AuthorResolvers {
+  private library = inject(Library)
+
+  @ResolveField()
+  books(author: { name: string }) {
+    return this.library.by(author.name)
+  }
+}
+
+interface Review {
+  bookId: string
+  stars: number
+  text?: string
+}
+
+const ReviewAdded = createEvent<Review>('review.added')
+
+@Resolver()
+export class ReviewResolvers {
+  private bus = inject(EventBus)
+  private library = inject(Library)
+
+  @Mutation()
+  async addReview(review: Review) {
+    this.library.find(review.bookId)
+    // With `events({ transport })` every instance hears it, and so do the subscriptions that it has open.
+    await this.bus.broadcast(ReviewAdded, review)
+    return review
+  }
+
+  // The guards of the field run once, at the start. `feed()` stops listening when the stream ends.
+  @Subscription()
+  async *reviewAdded({ bookId }: { bookId: string }, c: Context) {
+    for await (const review of feed<Review>(c, (push) => this.bus.on(ReviewAdded, push))) {
+      if (review.bookId === bookId) yield review
     }
   }
 }
 
-/**
- * The fields of `Query` and `Mutation`: each is answered by the method of its name, which gets the
- * arguments of the field and the Hono context.
- */
-@Injectable()
-export class Resolvers {
-  private library = inject(Library)
+@Resolver()
+export class SessionResolvers {
+  private sessions = inject(Sessions)
+  private subscriptions = inject(Subscriptions)
 
-  me = (_: unknown, c: Context) => CurrentUser.get(c).name
-  books = ({ first }: { first: number }) => this.library.all().slice(0, first)
-  book = ({ id }: { id: string }) => this.library.find(id)
+  /** No guard runs for an event, so what the user still has open is cut here. */
+  @Mutation()
+  async logout(_args: unknown, c: Context) {
+    const { name } = CurrentUser.get(c)
+    this.sessions.end(name)
+    await this.subscriptions.disconnect(name)
+    return true
+  }
+}
 
-  stock = (): number => {
-    throw new Error('connect ECONNREFUSED postgres://shop:secret@10.0.0.5/shop')
+/** What everybody may ask for. */
+@Resolver()
+@Public()
+export class OpenResolvers {
+  private sessions = inject(Sessions)
+
+  @Query()
+  version() {
+    return '1.4.0'
   }
 
-  addBook = ({ title, author }: { title: string; author: string }) => this.library.add(title, author)
-
-  removeBook = ({ id }: { id: string }, c: Context) => {
-    if (!CurrentUser.get(c).roles.includes('admin'))
-      throw new ForbiddenException('Only an admin removes books')
-    this.library.remove(id)
-    return true
+  @Mutation()
+  login({ name, password }: { name: string; password: string }) {
+    return this.sessions.open(name, password)
   }
 }
 
 export const optionsFor = (development: boolean) =>
   ({
-    guards: [AuthGuard],
     plugins: [
+      events(),
       // It takes JSON by `POST` only, hides what is not for the client, and logs it.
       graphql({
         schema: buildSchema(typeDefs),
-        resolvers: [Resolvers],
+        resolvers: [BookResolvers, AuthorResolvers, ReviewResolvers, SessionResolvers, OpenResolvers],
+        // No guard in front of the endpoint, since `login` is behind it: each field has its own.
+        public: true,
+        fieldGuards: [AuthGuard, RolesGuard],
+        // For one instance. With more, `redisTransport()` carries `disconnect()` and the events to all.
+        subscriptions: { caller: (c) => CurrentUser.get(c).name, transport: memoryTransport() },
         maxDepth: 6,
         // A field costs 1, and a list what is asked of each item, as many times as it has items.
         cost: {
@@ -156,6 +312,7 @@ export const optionsFor = (development: boolean) =>
         ui: development && 'graphiql',
       }),
     ],
+    // Every field of Query, Mutation and Subscription has a guard or `@Public()`, or the app does not start.
     requireGuards: true,
   }) satisfies AppOptions
 

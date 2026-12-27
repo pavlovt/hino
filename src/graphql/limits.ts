@@ -104,6 +104,35 @@ export function rootFieldLimit(most: number): ValidationRule {
   })
 }
 
+/**
+ * A validation rule: `@skip` and `@include` are not for the field of a subscription. Without its one field
+ * `subscribe()` of `graphql` 16 throws a `TypeError`, which would be an error of the server.
+ */
+export const subscriptionHasField: ValidationRule = (context) => ({
+  OperationDefinition(node) {
+    if (node.operation !== 'subscription') return
+    const followed = new Set<string>()
+    const check = (set: SelectionSetNode | undefined): void => {
+      for (const selection of set?.selections ?? []) {
+        const directive = selection.directives?.find(({ name }) => /^(?:skip|include)$/.test(name.value))
+        if (directive) {
+          context.reportError(
+            new GraphQLError(`@${directive.name.value} is not for the field of a subscription`, {
+              nodes: directive,
+            }),
+          )
+        }
+        if (selection.kind === Kind.INLINE_FRAGMENT) check(selection.selectionSet)
+        else if (selection.kind === Kind.FRAGMENT_SPREAD && !followed.has(selection.name.value)) {
+          followed.add(selection.name.value)
+          check(context.getFragment(selection.name.value)?.selectionSet)
+        }
+      }
+    }
+    check(node.selectionSet)
+  },
+})
+
 /** GraphQL's own rule against reading the schema, whose errors get the code `INTROSPECTION`. */
 export const noIntrospection: ValidationRule = (context) =>
   NoSchemaIntrospectionCustomRule(

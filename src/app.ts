@@ -204,7 +204,8 @@ export interface AppOptions {
   logger?: LoggerLike | false
   /**
    * Fail at boot when a route has neither a guard nor `@Public()`. The same holds for a
-   * router in `mount`: it needs `guards`, the app's `guards`, or `public: true`.
+   * router in `mount`: it needs `guards`, the app's `guards`, or `public: true`. And for a field of a
+   * `@Resolver()` class, where the endpoint of `hinojs/graphql` is `public: true`.
    */
   requireGuards?: boolean
   /**
@@ -342,7 +343,8 @@ export class App {
   readonly container: Container
   readonly logger: Logger
   readonly #plugins: readonly Plugin[]
-  readonly #streams: Streams
+  /** @internal The open streams of the app: `hinojs/graphql` adds its subscriptions. */
+  readonly _streams: Streams
   readonly #streamGrace: number
   /** The app's `versioning` option: where a request names the API version it wants. */
   readonly versioning: Versioning | undefined
@@ -354,6 +356,10 @@ export class App {
   _serving = true
   /** @internal Set by `createApp` before any plugin runs. */
   _onDemand = false
+  /** @internal The app's `requireGuards` option. Set by `createApp` before any plugin runs. */
+  _requireGuards = false
+  /** @internal The `@Resolver()` classes: `hinojs/graphql` adds them while its router is made. */
+  readonly _fieldClasses = new Set<Class>()
   /** @internal What the platform of an on-demand app can do. Set by its plugin in `setup`. */
   _platform: Platform | undefined
   /**
@@ -404,7 +410,7 @@ export class App {
     this.container = container
     this.logger = logger
     this.#plugins = plugins
-    this.#streams = streams
+    this._streams = streams
     this.#streamGrace = streamGrace
   }
 
@@ -517,7 +523,7 @@ export class App {
    * before you close the app.
    */
   endStreams(): Promise<void> {
-    return this.#streams.end(this.#streamGrace)
+    return this._streams.end(this.#streamGrace)
   }
 
   /**
@@ -813,6 +819,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   const app = new App(hono, container, logger, plugins, streams, options.streamGrace ?? 2_000, versioning)
   app._serving = options.serve !== false
   app._onDemand = options.serve === 'on-demand'
+  app._requireGuards = options.requireGuards === true
 
   container.register({ provide: Logger, useValue: logger })
   container.register({ provide: App, useValue: app })
@@ -1242,7 +1249,9 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       const cls = (instance as object | null | undefined)?.constructor
       return typeof cls === 'function' ? [cls as Class] : []
     })
-    assertOnRoutes(new Set([...container.classes().map(({ cls }) => cls), ...made]), controllers)
+    assertOnRoutes(new Set([...container.classes().map(({ cls }) => cls), ...made]), controllers, [
+      ...app._fieldClasses,
+    ])
     for (const instance of [...container.instances()]) {
       if (instance !== app) await (instance as Hooks).onApplicationBootstrap?.()
     }
@@ -1254,7 +1263,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     container.watch((cls, scope) => {
       if (warned.has(cls)) return
       warned.add(cls)
-      const wrong = offRoute(cls, controllers)
+      const wrong = offRoute(cls, controllers, [...app._fieldClasses])
       if (wrong) logger.warn(wrong)
       const missed = [
         ...(scope === Scope.DEFAULT && typeof cls.prototype?.onApplicationBootstrap === 'function'

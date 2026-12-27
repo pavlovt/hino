@@ -100,6 +100,20 @@ export function whenRequestEnds(c: Context, done: Done, logger: Logger): void {
   scope.released.push(done)
 }
 
+const renewals = new WeakMap<Context, Array<() => void>>()
+
+/** Calls `run` when the request goes on to its next event: for what keeps rows that would grow old. */
+export function onRenew(c: Context, run: () => void): void {
+  const runs = renewals.get(c)
+  if (runs) runs.push(run)
+  else renewals.set(c, [run])
+}
+
+/** Between two events of a stream whose request reads for each of them anew. */
+export function renewRequest(c: Context): void {
+  for (const run of renewals.get(c) ?? []) run()
+}
+
 const signals = new WeakMap<Context, AbortSignal>()
 
 /** Gives a request a signal of its own, which `input.signal` then returns. */

@@ -174,12 +174,119 @@ export interface SseDeps {
 const STOPPED = Symbol('stopped')
 const PROBLEM_500 = JSON.stringify({ type: 'about:blank', title: 'Internal Server Error', status: 500 })
 
-function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+export function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
   return (
     typeof value === 'object' &&
     value !== null &&
     typeof (value as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function'
   )
+}
+
+/** What {@link openEventStream} sends, and where it comes from. */
+interface EventStream {
+  /** Each value goes to `send`. Its `return()` is called once, at the end, and not awaited. */
+  iterator: AsyncIterator<unknown>
+  /** Sends what is there before the iterator is asked. */
+  open?: ((stream: SSEStreamingApi) => Promise<unknown>) | undefined
+  send(stream: SSEStreamingApi, value: unknown): Promise<unknown>
+  /** The data of the `error` event for what the iterator threw. Without it none is sent. */
+  failed?(error: unknown): Promise<string>
+  /** Nothing follows `open`. */
+  ended?: boolean | undefined
+  /** Gets what ends the stream at once, also while the client does not read. */
+  opened?(stop: () => void): void
+  streams: Streams
+  logger: Logger
+}
+
+/**
+ * `return()` runs a generator's `finally`. It is not awaited: a generator that waits for
+ * something that never settles would keep the stream open.
+ */
+export function releaseIterator(iterator: AsyncIterator<unknown>): void {
+  try {
+    void background(Promise.resolve(iterator.return?.())).catch(() => {})
+  } catch {}
+}
+
+/** Answers with a stream of what an iterator gives. {@link Streams.prepare} was called for the request. */
+export function openEventStream(c: Context, events: EventStream): Response {
+  const { iterator, streams } = events
+  const controller = streams.controllerOf(c)
+  // What the handler reads as `input.signal`: the stream's own abort, or the app's.
+  const signal = requestSignal(c)
+  let stopped = false
+  let wake: (() => void) | undefined
+  const stop = () => {
+    stopped = true
+    wake?.()
+  }
+  /**
+   * Waits for `promise`, or for `stop()`. One waiter at a time, held in `wake`: racing a
+   * promise that lives as long as the stream would keep every event's callback alive.
+   */
+  const orStopped = <T>(promise: Promise<T>): Promise<T | typeof STOPPED> =>
+    new Promise((resolve, reject) => {
+      wake = () => resolve(STOPPED)
+      promise.then(resolve, reject)
+      if (stopped) resolve(STOPPED)
+    })
+  let finish!: () => void
+  const done = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  streams.add({ controller, stop, done })
+  // The client went away: nothing can be sent any more, so there is nothing to wait for.
+  const request = c.req.raw.signal
+  request.addEventListener('abort', stop, { once: true })
+  if (request.aborted) stop()
+  events.opened?.(stop)
+
+  // The request is over when the stream is, not when this response object is returned.
+  holdRequest(c)
+
+  return streamSSE(c, async (stream) => {
+    stream.onAbort(() => {
+      controller.abort()
+      stop()
+    })
+    let failure: unknown
+    try {
+      // Bounded as the other events are: a client that does not read must not keep `close()` waiting.
+      if (events.open && (await orStopped(events.open(stream))) === STOPPED) stream.abort()
+      while (!events.ended && !stopped) {
+        const step = await orStopped(iterator.next())
+        if (step === STOPPED || step.done) break
+        const sent = await orStopped(events.send(stream, step.value))
+        if (sent === STOPPED) {
+          // The client is not reading, or the schema does not answer. Closing would wait for the
+          // client; this drops what is queued.
+          stream.abort()
+          break
+        }
+      }
+    } catch (error) {
+      // After an abort, an error is how most handlers notice that they should stop.
+      if (!signal.aborted) {
+        failure = error
+        if (events.failed) {
+          const told = stream.writeSSE({ event: 'error', data: await events.failed(error) })
+          // A client that is not reading must not keep the stream, and so `close()`, waiting.
+          if ((await orStopped(told.catch(() => {}))) === STOPPED) stream.abort()
+        }
+      }
+    } finally {
+      request.removeEventListener('abort', stop)
+      releaseIterator(iterator)
+      try {
+        const ending = releaseRequest(c, failure, events.logger)
+        if (ending) await ending
+      } finally {
+        // Whatever happened, `close()` waits for this.
+        finish()
+      }
+    }
+  })
 }
 
 /**
@@ -224,7 +331,7 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
   }
 
   /** `writeSSE` always writes a `data:` line, which an id without an event and a ping must not have. */
-  const send = (stream: SSEStreamingApi, message: Awaited<ReturnType<typeof encode>>): Promise<unknown> =>
+  const write = (stream: SSEStreamingApi, message: Awaited<ReturnType<typeof encode>>): Promise<unknown> =>
     typeof message === 'string' ? stream.write(message) : stream.writeSSE(message)
 
   const respond = async (c: Context, value: unknown): Promise<Response> => {
@@ -235,13 +342,6 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
       )
     }
     const iterator = value[Symbol.asyncIterator]()
-    // `return()` runs a generator's `finally`. It is not awaited: a generator that waits for
-    // something that never settles would keep the stream open.
-    const release = () => {
-      try {
-        void background(Promise.resolve(iterator.return?.())).catch(() => {})
-      } catch {}
-    }
 
     // Read before the response starts: what the handler throws before its first event is
     // still an ordinary HTTP error, and the first event is checked against the schema.
@@ -251,93 +351,30 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
       try {
         opening = await encode(first.value)
       } catch (error) {
-        release()
+        releaseIterator(iterator)
         throw error
       }
     }
 
-    const controller = streams.controllerOf(c)
-    // What the handler reads as `input.signal`: the stream's own abort, or the app's.
-    const signal = requestSignal(c)
-    let stopped = false
-    let wake: (() => void) | undefined
-    const stop = () => {
-      stopped = true
-      wake?.()
-    }
-    /**
-     * Waits for `promise`, or for `stop()`. One waiter at a time, held in `wake`: racing a
-     * promise that lives as long as the stream would keep every event's callback alive.
-     */
-    const orStopped = <T>(promise: Promise<T>): Promise<T | typeof STOPPED> =>
-      new Promise((resolve, reject) => {
-        wake = () => resolve(STOPPED)
-        promise.then(resolve, reject)
-        if (stopped) resolve(STOPPED)
-      })
-    let finish!: () => void
-    const done = new Promise<void>((resolve) => {
-      finish = resolve
-    })
     // Before the stream counts as open: a header that cannot be set throws.
     for (const [header, headerValue] of headers) c.header(header, headerValue)
     // Nobody would read the stream, and so nobody would end it. The first event was needed for the
     // status, which is that of a GET; the handler goes no further.
     if (c.req.method === 'HEAD') {
-      controller.abort()
-      release()
+      streams.controllerOf(c).abort()
+      releaseIterator(iterator)
       c.header('content-type', 'text/event-stream')
       c.header('cache-control', 'no-cache')
       return c.body(null)
     }
-    streams.add({ controller, stop, done })
-    // The client went away: nothing can be sent any more, so there is nothing to wait for.
-    const request = c.req.raw.signal
-    request.addEventListener('abort', stop, { once: true })
-    if (request.aborted) stop()
-
-    // The request is over when the stream is, not when this response object is returned.
-    holdRequest(c)
-
-    return streamSSE(c, async (stream) => {
-      stream.onAbort(() => {
-        controller.abort()
-        stop()
-      })
-      let failure: unknown
-      try {
-        // Bounded as the other events are: a client that does not read must not keep `close()` waiting.
-        if (opening && (await orStopped(send(stream, opening))) === STOPPED) stream.abort()
-        while (!first.done && !stopped) {
-          const step = await orStopped(iterator.next())
-          if (step === STOPPED || step.done) break
-          const sent = await orStopped(encode(step.value).then((message) => send(stream, message)))
-          if (sent === STOPPED) {
-            // The client is not reading, or the schema does not answer. Closing would wait for the
-            // client; this drops what is queued.
-            stream.abort()
-            break
-          }
-        }
-      } catch (error) {
-        // After an abort, an error is how most handlers notice that they should stop.
-        if (!signal.aborted) {
-          failure = error
-          const told = stream.writeSSE({ event: 'error', data: await problemOf(error, c) })
-          // A client that is not reading must not keep the stream, and so `close()`, waiting.
-          if ((await orStopped(told.catch(() => {}))) === STOPPED) stream.abort()
-        }
-      } finally {
-        request.removeEventListener('abort', stop)
-        release()
-        try {
-          const ending = releaseRequest(c, failure, logger)
-          if (ending) await ending
-        } finally {
-          // Whatever happened, `close()` waits for this.
-          finish()
-        }
-      }
+    return openEventStream(c, {
+      iterator,
+      open: opening ? (stream) => write(stream, opening) : undefined,
+      send: (stream, event) => encode(event).then((message) => write(stream, message)),
+      failed: (error) => problemOf(error, c),
+      ended: first.done,
+      streams,
+      logger,
     })
   }
 

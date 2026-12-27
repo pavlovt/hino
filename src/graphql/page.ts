@@ -29,11 +29,138 @@ const FILES = {
 
 const quoted = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 
+/** Asks for one answer. */
+const ASKS = (endpoint: string) => `  const fetcher = async (request, options) => {
+    // Set, not added: a "Content-Type" that was typed too would make a list of two.
+    const headers = new Headers(options?.headers)
+    headers.set('content-type', 'application/json')
+    headers.set('accept', 'application/json')
+    const response = await fetch(${endpoint}, {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      body: JSON.stringify(request),
+    })
+    const text = await response.text()
+    try {
+      return JSON.parse(text)
+    } catch {
+      return { status: response.status, body: text }
+    }
+  }`
+
+/**
+ * The same, and a subscription as an async iterable. That is no async generator: the stop button of GraphiQL
+ * calls `return()`, and a generator that waits for the next event would hear it only with that event.
+ */
+const ASKS_AND_LISTENS = (
+  endpoint: string,
+) => String.raw`  const send = (request, options, accept, signal) => {
+    // Set, not added: a "Content-Type" that was typed too would make a list of two.
+    const headers = new Headers(options?.headers)
+    headers.set('content-type', 'application/json')
+    headers.set('accept', accept)
+    return fetch(${endpoint}, {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      body: JSON.stringify(request),
+      signal,
+    })
+  }
+  const read = async (response) => {
+    const text = await response.text()
+    try {
+      return JSON.parse(text)
+    } catch {
+      return { status: response.status, body: text }
+    }
+  }
+  const isSubscription = (request) => {
+    // Read from what is sent: the parsed copy that GraphiQL passes can be of the text before the last keys.
+    let definitions = []
+    try {
+      definitions = GraphiQL.GraphQL.parse(request.query).definitions
+    } catch {
+      // The server says what is wrong with it.
+    }
+    const operations = definitions.filter(({ kind }) => kind === 'OperationDefinition')
+    const asked = request.operationName
+      ? operations.find(({ name }) => name?.value === request.operationName)
+      : operations[0]
+    return asked?.operation === 'subscription'
+  }
+  const listen = (request, options) => {
+    const controller = new AbortController()
+    const decoder = new TextDecoder()
+    const done = { value: undefined, done: true }
+    let reader
+    let text = ''
+    let over = false
+    const last = (value) => {
+      over = true
+      return { value, done: false }
+    }
+    const nextOf = async () => {
+      if (!reader) {
+        const response = await send(request, options, 'text/event-stream, application/json', controller.signal)
+        const isStream = response.headers.get('content-type')?.startsWith('text/event-stream')
+        if (!isStream) return last(await read(response))
+        reader = response.body.getReader()
+      }
+      while (true) {
+        const end = text.indexOf('\n\n')
+        if (end === -1) {
+          const chunk = await reader.read()
+          if (chunk.done) {
+            return last({ errors: [{ message: 'The stream ended. Run the subscription again.' }] })
+          }
+          text += decoder.decode(chunk.value, { stream: true })
+          continue
+        }
+        // A comment is a block without an event.
+        const lines = text.slice(0, end).split('\n')
+        text = text.slice(end + 2)
+        if (lines.includes('event: complete')) {
+          over = true
+          return done
+        }
+        const data = lines.find((line) => line.startsWith('data: '))
+        if (lines.includes('event: next') && data) return { value: JSON.parse(data.slice(6)), done: false }
+      }
+    }
+    return {
+      [Symbol.asyncIterator]() {
+        return this
+      },
+      async next() {
+        if (over) return done
+        try {
+          const step = await nextOf()
+          return controller.signal.aborted ? done : step
+        } catch (error) {
+          if (controller.signal.aborted) return done
+          over = true
+          throw error
+        }
+      },
+      async return() {
+        over = true
+        controller.abort()
+        return done
+      },
+    }
+  }
+  const fetcher = async (request, options) =>
+    isSubscription(request)
+      ? listen(request, options)
+      : read(await send(request, options, 'application/json'))`
+
 /**
  * The page. It holds no data: GraphiQL asks the endpoint, with the cookies that the browser has for it and the
  * headers that are typed into its "Headers" tab.
  */
-function graphiqlPage(endpoint: string, assets: string | undefined): string {
+function graphiqlPage(endpoint: string, assets: string | undefined, listens: boolean): string {
   const from = ({ url, hash }: { url: string; hash: string }): string => {
     if (assets === undefined) return `"${url}" integrity="${hash}" crossorigin="anonymous"`
     return `"${quoted(assets.replace(/\/+$/, ''))}/${url.slice(url.lastIndexOf('/') + 1)}"`
@@ -53,24 +180,7 @@ function graphiqlPage(endpoint: string, assets: string | undefined): string {
 <script src=${from(FILES.reactDom)}></script>
 <script src=${from(FILES.graphiql)}></script>
 <script>
-  const fetcher = async (request, options) => {
-    // Set, not added: a "Content-Type" that was typed too would make a list of two.
-    const headers = new Headers(options?.headers)
-    headers.set('content-type', 'application/json')
-    headers.set('accept', 'application/json')
-    const response = await fetch(${JSON.stringify(endpoint).replace(/</g, '\\u003c')}, {
-      method: 'POST',
-      headers,
-      credentials: 'same-origin',
-      body: JSON.stringify(request),
-    })
-    const text = await response.text()
-    try {
-      return JSON.parse(text)
-    } catch {
-      return { status: response.status, body: text }
-    }
-  }
+${(listens ? ASKS_AND_LISTENS : ASKS)(JSON.stringify(endpoint).replace(/</g, '\\u003c'))}
   ReactDOM.createRoot(document.getElementById('graphiql')).render(
     React.createElement(GraphiQL, { fetcher, defaultEditorToolsVisibility: true }),
   )
@@ -91,6 +201,17 @@ function guardedBy(app: App, page: string): string | undefined {
   })
 }
 
+/** Where the endpoint with this `path` is, under the app's prefix. Known once the routers are mounted. */
+export function endpointOf(app: App, path: string): string {
+  // Every mounted path starts with the same prefix, so of those that end like this one it is the shortest.
+  const [endpoint = joinPath(path)] = app
+    .mounts()
+    .map((mount) => mount.path)
+    .filter((each) => each.endsWith(joinPath(path)))
+    .sort((a, b) => a.length - b.length)
+  return endpoint
+}
+
 /** Adds the page of the option `ui`, or stops the boot where it would show nothing or too much. */
 export function addPage(app: App, path: string, options: GraphqlOptions): void {
   if (!options.ui) return
@@ -107,12 +228,7 @@ export function addPage(app: App, path: string, options: GraphqlOptions): void {
         '`uiInProduction: true` if everybody may read the schema.',
     )
   }
-  // Every mounted path starts with the same prefix, so of those that end like this one it is the shortest.
-  const [endpoint = joinPath(path)] = app
-    .mounts()
-    .map((mount) => mount.path)
-    .filter((each) => each.endsWith(joinPath(path)))
-    .sort((a, b) => a.length - b.length)
+  const endpoint = endpointOf(app, path)
   const page = joinPath(options.ui)
   if (page === endpoint || page.startsWith(`${endpoint}/`)) {
     throw new Error(
@@ -128,6 +244,6 @@ export function addPage(app: App, path: string, options: GraphqlOptions): void {
         'covers all paths, give the app a `prefix`: the page is outside of that.',
     )
   }
-  const html = graphiqlPage(endpoint, options.uiAssets)
+  const html = graphiqlPage(endpoint, options.uiAssets, Boolean(options.subscriptions))
   app.hono.get(page, (c) => c.html(html))
 }

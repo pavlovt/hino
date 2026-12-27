@@ -34,7 +34,13 @@ export {
 } from './decorators.js'
 export { EventLog, type EventLogReadOptions, EventLogs, type EventLogsOptions } from './event-log.js'
 export * from './exceptions.js'
-export { type CanActivate, ExecutionContext, type GuardFunction, type GuardLike } from './guards.js'
+export {
+  type CanActivate,
+  ExecutionContext,
+  type ExecutionField,
+  type GuardFunction,
+  type GuardLike,
+} from './guards.js'
 export type { Middleware, MiddlewareLike } from './middleware.js'
 export { keepRawBody, rawBody } from './raw-body.js'
 export type { OnRequestEnd } from './request-scope.js'

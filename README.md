@@ -126,8 +126,8 @@ const response = await app.request('/users/1') // no server needed
 - **Pages.** `@Render('home')` makes a route a server-rendered page from a
   [BraceML](https://github.com/pavlovt/braceml) view, with error pages, beside the API
   routes of the same app. Every view is compiled at boot.
-- **GraphQL.** `graphql()` puts an endpoint behind the same guards, with services as resolvers. Errors are
-  logged and hidden, and depth, size and reading the schema are limited unless you say otherwise. A query can be
+- **GraphQL.** `graphql()` puts an endpoint behind the same guards, with services or decorated classes as
+  resolvers; a field can have guards, roles and `@Public()` of its own. Errors are logged and hidden, and depth, size and reading the schema are limited unless you say otherwise. A query can be
   refused by its cost, and a GraphiQL page can be switched on for development ([guide](docs/graphql.md)).
 - **Tools for AI agents.** `@Tool()` makes a route a tool, and `mcp()` serves the tools
   over the Model Context Protocol. A tool call is a request to the route, so its guards,

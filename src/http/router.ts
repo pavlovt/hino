@@ -13,7 +13,6 @@ import {
   getMemberMeta,
   getMembersWith,
   getOwnClassMeta,
-  type MetaKey,
   memberLevels,
   ownLevel,
 } from '../metadata.js'
@@ -419,12 +418,16 @@ function together<T>(lists: readonly (readonly T[])[], decorator: '@UseGuards' |
 const headersOf = (levels: readonly ReadonlyMap<symbol, unknown>[]): Array<[name: string, value: string]> =>
   levels.flatMap((level) => (level.get(HEADERS) as Array<[name: string, value: string]> | undefined) ?? [])
 
+/** What `hinojs/graphql` puts on a method that answers a field. By its name: the core does not import its plugins. */
+const GRAPHQL_FIELD = createMetaKey<unknown>('graphqlField')
+
 /**
  * Whether a method's own decorators decide who gets in, so that a base method's `@Public()` is not
- * theirs: a guard, metadata, or a route, which is another door than the one that was opened.
+ * theirs: a guard, metadata, or a route or a field, which is another door than the one that was opened.
  */
 const saysAccess = (member: ReadonlyMap<symbol, unknown> | undefined): boolean =>
-  member !== undefined && (member.has(CUSTOM) || member.has(GUARDS) || member.has(ROUTES))
+  member !== undefined &&
+  (member.has(CUSTOM) || member.has(GUARDS) || member.has(ROUTES) || member.has(GRAPHQL_FIELD))
 
 /**
  * Stops the boot for `@Public()` on a method or a class where `@Roles()` was said for the same place
@@ -509,6 +512,41 @@ function memberCustomOf(levels: readonly ReadonlyMap<symbol, unknown>[]): Map<un
   return custom
 }
 
+/** @internal The guards and the metadata of a class, for all of its methods. */
+export const classAccess = (cls: Class) => ({
+  guards: together(collectClassMeta(cls, GUARDS), '@UseGuards', cls.name),
+  custom: classCustomOf(cls),
+})
+
+/** @internal Who may call a method by a request: what a class, its bases and the method itself say. */
+export interface Access {
+  /** The guards of the class, then of the method. Of a public one only those that prove who sent the request. */
+  readonly guards: GuardLike[]
+  readonly metadata: ReadonlyMap<unknown, unknown>
+  readonly public: boolean
+}
+
+/** @internal The same for a route and for a field of `hinojs/graphql`. */
+export function accessOf(cls: Class, name: string | symbol, whole = classAccess(cls)): Access {
+  const levels = memberLevels(cls, name)
+  const where = `${cls.name}.${String(name)}`
+  const memberCustom = memberCustomOf(levels)
+  const metadata = new Map([...whole.custom, ...memberCustom])
+  const memberGuards = together(
+    levels.map((level) => (level.get(GUARDS) as GuardLike[] | undefined) ?? []),
+    '@UseGuards',
+    where,
+  )
+  const own = [...whole.guards, ...memberGuards]
+  if (metadata.get(IS_PUBLIC_KEY) !== true) return { guards: own, metadata, public: false }
+  // A member's `@Public()` takes off the class's guards, as it is meant to; not its own.
+  const wholeClass = whole.custom.get(IS_PUBLIC_KEY) === true
+  assertNotTakenOff(wholeClass ? own : memberGuards, '@Public()', where)
+  assertRolesNotTakenOff(wholeClass ? metadata : memberCustom, cls, name)
+  if (!wholeClass) assertOpenOnPurpose(cls, name)
+  return { guards: own.filter((guard) => SENDER_GUARDS.has(guard)), metadata, public: true }
+}
+
 /** Reads a controller's decorators into route table rows. Creates no instances. */
 export function collectRoutes(controller: Class, settings: RouteSettings): RouteInfo[] {
   const meta = getClassMeta(controller, CONTROLLER)
@@ -517,9 +555,8 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
       `hino: ${controller.name} is listed in \`controllers\` but has no @Controller() decorator.`,
     )
   }
-  const classGuards = together(collectClassMeta(controller, GUARDS), '@UseGuards', controller.name)
+  const whole = classAccess(controller)
   const classMiddleware = together(collectClassMeta(controller, MIDDLEWARE), '@Use', controller.name)
-  const classCustom = classCustomOf(controller)
   const classLimit = getClassMeta(controller, BODY_LIMIT)
   const { versioning } = settings
   const routes: RouteInfo[] = []
@@ -527,15 +564,6 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
   for (const [name, definitions] of getMembersWith(controller, ROUTES)) {
     const handler = controller.prototype[name]
     const levels = memberLevels(controller, name)
-    const listed = <T>(key: MetaKey<T[]>, decorator: '@UseGuards' | '@Use'): T[] =>
-      together(
-        levels.map((level) => (level.get(key) as T[] | undefined) ?? []),
-        decorator,
-        `${controller.name}.${String(name)}`,
-      )
-    const memberCustom = memberCustomOf(levels)
-    const metadata = new Map([...classCustom, ...memberCustom])
-    const isPublic = metadata.get(IS_PUBLIC_KEY) === true
     const explicitStatus = getMemberMeta(controller, name, HTTP_CODE)
     const view = getMemberMeta(controller, name, RENDER)
     const stream = getMemberMeta(controller, name, SSE)
@@ -547,16 +575,8 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
     const socket = getMemberMeta(controller, name, SOCKET)
     const kind = socket ? 'socket' : stream ? 'sse' : view !== undefined ? 'view' : 'json'
     checkSocket(`${controller.name}.${String(name)}`, controller, name, kind, definitions)
-    const memberGuards = listed(GUARDS, '@UseGuards')
-    const own = [...classGuards, ...memberGuards]
-    if (isPublic) {
-      // A member's `@Public()` takes off the class's guards, as it is meant to; not its own.
-      const wholeClass = classCustom.get(IS_PUBLIC_KEY) === true
-      assertNotTakenOff(wholeClass ? own : memberGuards, '@Public()', `${controller.name}.${String(name)}`)
-      assertRolesNotTakenOff(wholeClass ? metadata : memberCustom, controller, name)
-      if (!wholeClass) assertOpenOnPurpose(controller, name)
-    }
-    const guards = isPublic ? own.filter((guard) => SENDER_GUARDS.has(guard)) : [...settings.guards, ...own]
+    const access = accessOf(controller, name, whole)
+    const guards = access.public ? access.guards : [...settings.guards, ...access.guards]
     const senders = guards.flatMap((guard) => SENDER_GUARDS.get(guard) ?? [])
     const described: Pick<InnerRoute, 'problems' | 'requestHeaders'> =
       senders.length === 0
@@ -578,6 +598,12 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
           'with `once`, which would take the delivery for done before the work is. Answer without a stream.',
       )
     }
+    const memberMiddleware = () =>
+      together(
+        levels.map((level) => (level.get(MIDDLEWARE) as MiddlewareLike[] | undefined) ?? []),
+        '@Use',
+        `${controller.name}.${String(name)}`,
+      )
     let place: string | undefined
     const routeLimit = getMemberMeta(controller, name, BODY_LIMIT) ?? classLimit
     checkBodyLimit(routeLimit, `@BodyLimit() on ${controller.name}.${String(name)}`)
@@ -620,12 +646,12 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
           handler,
           schemas: definition.schemas,
           guards,
-          middleware: [...classMiddleware, ...listed(MIDDLEWARE, '@Use')],
+          middleware: [...classMiddleware, ...memberMiddleware()],
           kind,
           view,
           version,
           bodyLimit: limit === false ? undefined : limit,
-          public: isPublic,
+          public: access.public,
           // A stream has begun by the time its status is sent, so a POST that streams is a 200.
           // A page is a 200 unless `@HttpCode()` says otherwise, also after a POST.
           status:
@@ -635,7 +661,7 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
           emptyStatus: explicitStatus ?? 204,
           headers: headersOf(levels),
           redirect: getMemberMeta(controller, name, REDIRECT),
-          metadata,
+          metadata: access.metadata,
           ...described,
           ...(place === undefined ? {} : { place }),
         } satisfies InnerRoute)
@@ -818,7 +844,8 @@ const ABOUT_ROUTES: ReadonlyArray<(level: ReadonlyMap<symbol, unknown>) => strin
   (level) => (level.has(createMetaKey('rateLimit')) ? '@RateLimit()' : undefined),
   (level) => (level.has(createMetaKey('idempotent')) ? '@Idempotent()' : undefined),
 ]
-const aboutRoutes = (level: ReadonlyMap<symbol, unknown>): string | undefined => {
+/** @internal The first of these decorators that a class or a method has, as it is written. */
+export const aboutRoutes = (level: ReadonlyMap<symbol, unknown>): string | undefined => {
   for (const find of ABOUT_ROUTES) {
     const found = find(level)
     if (found) return found
@@ -826,18 +853,29 @@ const aboutRoutes = (level: ReadonlyMap<symbol, unknown>): string | undefined =>
   return undefined
 }
 
+/** What a class of `hinojs/graphql` needs, behind each message of {@link offRoute}. */
+const FOR_A_FIELD =
+  ' For a GraphQL field: `@Resolver()` on the class, `@Query()`, `@Mutation()` or `@ResolveField()` on the ' +
+  'method, and the class in `resolvers` of graphql().'
+
 /**
  * What is wrong when a class has a guard, or another decorator for routes, where no request comes
- * by: on a method that is no route, or in a class that is no controller. Whoever wrote it believes
+ * by: on a method that is no route and no GraphQL field, or in a class that is no controller and not
+ * in `resolvers`. Whoever wrote it believes
  * that a call of the method is checked. What a base class has is left to it, since each subclass
  * chooses which of its methods are routes.
  */
-export function offRoute(cls: AbstractClass, controllers: readonly Class[]): string | undefined {
+export function offRoute(
+  cls: AbstractClass,
+  controllers: readonly Class[],
+  resolvers: readonly Class[] = [],
+): string | undefined {
   const level = ownLevel(cls)
   if (!level) return undefined
-  // The controllers that it is, or is a base class of.
-  const heirs = controllers.filter((controller) => classLevels(controller).includes(level))
-  if (heirs.length === 0) {
+  // The controllers and the resolvers that it is, or is a base class of.
+  const heirsIn = (list: readonly Class[]) => list.filter((one) => classLevels(one).includes(level))
+  const [routed, answering] = [heirsIn(controllers), heirsIn(resolvers)]
+  if (routed.length + answering.length === 0) {
     const places = [[cls.name, level.own] as const].concat(
       [...level.members].map(([name, member]) => [`${cls.name}.${String(name)}`, member] as const),
     )
@@ -847,26 +885,32 @@ export function offRoute(cls: AbstractClass, controllers: readonly Class[]): str
       return (
         `${where} has ${decorator}, but ${cls.name} is no controller of this app, so it would do nothing: ` +
         'only a request to a route is checked, and not a call of a method. Put it on the route, or list the ' +
-        'class in `controllers`.'
+        `class in \`controllers\`.${FOR_A_FIELD}`
       )
     }
     return undefined
   }
   for (const [name, member] of level.members) {
     const decorator = aboutRoutes(member)
-    if (!decorator || heirs.some((heir) => getMemberMeta(heir, name, ROUTES))) continue
+    if (!decorator) continue
+    if (routed.some((heir) => getMemberMeta(heir, name, ROUTES))) continue
+    if (answering.some((heir) => getMemberMeta(heir, name, GRAPHQL_FIELD))) continue
     return (
       `${cls.name}.${String(name)} has ${decorator}, but it is no route, so it would do nothing: only a request ` +
       'to a route is checked, and not a call of the method. Add the decorator of a route, such as @Get(), or ' +
-      `remove ${decorator}.`
+      `remove ${decorator}.${FOR_A_FIELD}`
     )
   }
   return undefined
 }
 
-export function assertOnRoutes(classes: Iterable<AbstractClass>, controllers: readonly Class[]): void {
+export function assertOnRoutes(
+  classes: Iterable<AbstractClass>,
+  controllers: readonly Class[],
+  resolvers: readonly Class[] = [],
+): void {
   for (const cls of classes) {
-    const wrong = offRoute(cls, controllers)
+    const wrong = offRoute(cls, controllers, resolvers)
     if (wrong) throw new Error(`hino: ${wrong}`)
   }
 }
@@ -912,7 +956,8 @@ export interface RouterDeps {
   beforeStop: (drain: () => Promise<void>) => void
 }
 
-function compileGuard(guard: GuardLike, container: Container): GuardFunction {
+/** @internal */
+export function compileGuard(guard: GuardLike, container: Container): GuardFunction {
   const boot = SENDER_GUARDS.get(guard)?.boot
   if (boot) return boot(container)
   if (typeof guard !== 'function') return (context) => guard.canActivate(context)

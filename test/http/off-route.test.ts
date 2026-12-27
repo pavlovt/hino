@@ -1,14 +1,18 @@
 // A guard on a method that no request comes by does nothing, and must not look as if it did.
+import { buildSchema } from 'graphql'
 import { expect, test } from 'vitest'
 import { definePermissions } from '../../src/auth/index.js'
 import { events, OnEvent } from '../../src/events/index.js'
+import { graphql, Query, Resolver } from '../../src/graphql/index.js'
 import { Idempotent, idempotency } from '../../src/idempotency/index.js'
 import {
   BodyLimit,
   type CanActivate,
+  type Class,
   Controller,
   createDecorator,
   createToken,
+  type ExecutionContext,
   Get,
   Injectable,
   inject,
@@ -261,4 +265,45 @@ test('a controller is checked before anything is created', async () => {
   }
   await expect(createTestApp({ controllers: [Orders] })).rejects.toThrow(/Orders\.remove has/)
   expect(created).toBe(0)
+})
+
+test('on a field of a @Resolver() class it stays, and elsewhere in such a class it stops the boot', async () => {
+  const endpoint = (...resolvers: Class[]) =>
+    graphql({ schema: buildSchema('type Query { a: String }'), resolvers, public: true })
+  @Resolver()
+  class Fields {
+    @Query()
+    @UseGuards(Nobody)
+    a() {}
+  }
+  @Resolver()
+  class Helper {
+    @Query()
+    a() {}
+    @UseGuards(Nobody)
+    remove() {}
+  }
+  await createTestApp({ plugins: [endpoint(Fields)] })
+  const forAField = /For a GraphQL field: `@Resolver\(\)` on the class.*`resolvers` of graphql\(\)\.$/
+  const off = createTestApp({ plugins: [endpoint(Helper)] })
+  await expect(off).rejects.toThrow(/^hino: Helper\.remove has @UseGuards\(Nobody\), but it is no route/)
+  await expect(off).rejects.toThrow(forAField)
+  const unlisted = createTestApp({ providers: [Fields] })
+  await expect(unlisted).rejects.toThrow(/^hino: Fields\.a has .*is no controller of this app/)
+  await expect(unlisted).rejects.toThrow(forAField)
+})
+
+test('a guard of a route is told of no field', async () => {
+  let field: unknown = 'not asked'
+  @Controller()
+  class Some {
+    @Get()
+    @UseGuards((context: ExecutionContext) => {
+      field = context.field
+      return true
+    })
+    get() {}
+  }
+  await (await createTestApp({ controllers: [Some] })).request('/')
+  expect(field).toBeUndefined()
 })

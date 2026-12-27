@@ -100,6 +100,7 @@ The version follows the milestones:
 | 0.52.0 | Part 2 of M45, request batching |
 | 0.53.0 | Parts 1 and 3 of M45, GraphiQL and query cost |
 | 0.54.0 | M43 |
+| 0.55.0 | Parts 4 and 5 of M45, guards on GraphQL fields and subscriptions |
 
 M21 has no version of its own.
 
@@ -3185,7 +3186,8 @@ Still open:
 - The names `graphql.operation.name` and `graphql.operation.type` are those of OpenTelemetry's conventions, where
   they are in development and may still change.
 - A mistake of the client that GraphQL finds only while the query runs, such as `null` in a variable with a
-  default for an argument that is not nullable, is answered and logged as an internal error of that field.
+  default for an argument that is not nullable, was an internal error of that field. Since part 5 of M45 it is
+  `BAD_REQUEST`, and not logged.
 - `hinojs/graphql` works on `workerd`. It has a check in `test/runtimes/features.ts` for Bun and Deno, which CI
   runs.
 - A mounted router without a guard and without middleware never ended its request scope. Fixed in 0.52.0.
@@ -3350,6 +3352,22 @@ refused at boot or run once for the field and not for each row; `@Use()`, `@Rate
 `@Idempotent()` on a field, each allowed, or refused at boot with the reason, and none ignored; and
 the permissions of M36 for a field.
 
+*Part 4 is done, on 2026-12-27, as 0.55.0*, together with part 5, which builds on it. The design is
+`docs-design-graphql-fields.md`, with the reason for each decision; its last section says what the build
+changed. The code is `src/graphql/decorators.ts` and `src/graphql/fields.ts`, with
+`test/graphql/resolvers.test.ts` and `test/graphql/field-guards.test.ts`. Settled:
+
+- The classes only answer a schema that stays GraphQL's own. The field of another type is `@ResolveField()`.
+- A guard runs once for a request and a field, for 1,000 rows and for every alias, and gets no arguments.
+- `fieldGuards` are the guards of all root fields, for an endpoint that is `public: true` because of a `login`.
+  The guards of the app are not copied to fields.
+- `@Use()`, `@RateLimit()`, `@Idempotent()`, `@BodyLimit()` and a webhook's signature stop the boot, each with the
+  reason. `@Permission()` works as it is.
+- The guards and the metadata of a field are computed by `accessOf` in `src/http/router.ts`, the code that a
+  route uses, so the two cannot differ.
+- With `requireGuards`, the fields of a `public: true` endpoint are checked once a class has `@Resolver()`. An
+  endpoint of 0.53 with `public: true` and plain classes starts as before.
+
 *Part 5, subscriptions.* A subscription is a field that answers many times. Two ways to carry it, and
 the design chooses one to build first:
 
@@ -3365,6 +3383,24 @@ instances from what M17 and M33 already carry between them. To settle: guards at
 happens when a session ends meanwhile, as M33 settled for sockets; the limits on subscriptions for
 each connection and each user; what a client that reconnects has missed; and the end of every
 iterator at shutdown.
+
+*Part 5 is done, on 2026-12-27, as 0.55.0*: built, reviewed, and seen in a browser in GraphiQL. The design is
+`docs-design-graphql-subscriptions.md`, with the reason for each decision; its last section says what the build
+changed. The code is `src/graphql/subscriptions.ts`, with `test/graphql/subscriptions.test.ts`. Settled:
+
+- Server-sent events on the endpoint itself, in the distinct connections mode of `graphql-sse`, off by default.
+  Not built: `graphql-ws`, the single connection mode, `GET`, replay.
+- `@Sse()` and a subscription share one loop, `openEventStream` in `src/http/sse.ts`.
+- What a method yields is the value of the field. Guards run once, at the start.
+- Rights that are withdrawn: `maxAge` and `Subscriptions.disconnect(caller)`, which cut without `complete`, so that
+  the client comes again and the guards see it. `caller` is asked after the guards of the field, since with
+  `public: true` they are what finds the user.
+- A `Loader` forgets its rows between two events.
+
+Still to do: look at the GraphiQL page with a subscription in a browser; run the check in
+`test/runtimes/features.ts` on Bun and Deno; try it on `workerd`; try the real `graphql-sse` client against it; and in
+part 7 check that `readEvents` of `hinojs/client` takes `complete` with its empty `data:`, which it now yields as an
+empty string.
 
 *Part 6, a schema from Hino's contracts.* The idea: a route already has schemas for its input and its
 answer, and the OpenAPI document is made from them through Standard JSON Schema, so a GraphQL schema

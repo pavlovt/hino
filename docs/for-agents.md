@@ -55,6 +55,7 @@ Where to go for common tasks:
 | Job and data stored together | [outbox](outbox.md) | `examples/outbox` |
 | Upload and download files | [uploads](uploads.md) | `examples/uploads` |
 | Live updates to a browser | [streaming](streaming.md) | `examples/streaming` |
+| GraphQL, guards on a field | [graphql](graphql.md) | `examples/graphql` |
 | Rate limit | [rate-limiting](rate-limiting.md) | `examples/rate-limiting` |
 | Run on Cloudflare Workers | [cloudflare](cloudflare.md) | `examples/cloudflare` |
 | Payment made once | [idempotency](idempotency.md) | `examples/idempotency` |
@@ -531,6 +532,46 @@ class ChatController {
 - In a test, `connect(app, '/chat')` of `hinojs/testing`.
 
 See [WebSockets](websockets.md) and `examples/websockets`.
+
+## GraphQL: `@Args()`, `@Context()`, `@Parent()`
+
+```ts no-check
+// Nest
+@Resolver(() => Book)
+class BookResolver {
+  @Query(() => [Book])
+  books(@Args('first') first: number, @Context() context: any) {}
+
+  @ResolveField(() => Author)
+  author(@Parent() book: Book) {}
+}
+```
+
+What happens: it does not compile. `@Resolver()`, `@Query()` and `@ResolveField()` of `hinojs/graphql` take a
+name and not a function, and there are no decorators on parameters. The classes do not make the schema either:
+it is text for `buildSchema`, or a `GraphQLSchema`.
+
+```ts
+import { Query, ResolveField, Resolver } from 'hinojs/graphql'
+
+@Resolver('Book')
+class BookResolvers {
+  private library = inject(Library)
+
+  @Query() // (args, c, info)
+  books(args: { first: number }, c: Context) {
+    return this.library.page(args.first)
+  }
+
+  @ResolveField() // (parent, args, c, info): the object first, also when the arguments are not needed
+  author(book: Book, _args: unknown, c: Context) {
+    return this.library.authorOf(book, c)
+  }
+}
+```
+
+The class goes into `resolvers` of `graphql()`. A guard on a field runs once for a request, not for each row, and
+does not get the arguments. See [GraphQL](graphql.md#guards-on-a-field) and `examples/graphql`.
 
 ## Other Nest packages
 

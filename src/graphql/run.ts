@@ -9,17 +9,20 @@ import {
   type OperationDefinitionNode,
   parse,
   specifiedRules,
+  subscribe,
   type ValidationRule,
   validate,
 } from 'graphql'
 import type { Context } from 'hono'
+import { guardField } from './fields.js'
 import { depthLimit, noIntrospection, rootFieldLimit } from './limits.js'
 import { noted, noteValue, runnable } from './purpose.js'
-import type { FieldTable } from './table.js'
+import type { EventSources, FieldTable } from './table.js'
 
 export interface RunOptions {
   schema: GraphQLSchema
   table: FieldTable
+  sources: EventSources
   maxDepth: number | false
   maxRootFields: number | false
   maxTokens: number | false
@@ -48,7 +51,7 @@ const LONGEST_KEPT = 8 * 1024
 
 /** Parses, validates and runs queries. What does not depend on the query is decided here, once. */
 export function createRunner(options: RunOptions) {
-  const { schema, table, maxDepth, maxRootFields, maxTokens, introspection } = options
+  const { schema, table, sources, maxDepth, maxRootFields, maxTokens, introspection } = options
   const running = runnable(schema)
   const rules: ValidationRule[] = [
     ...specifiedRules,
@@ -113,6 +116,33 @@ export function createRunner(options: RunOptions) {
         operationName: request.operationName,
         fieldResolver,
         hideSuggestions,
+      })
+    },
+
+    /**
+     * The results of a subscription, or one result without `data` when there is no stream. `admit` is called
+     * once the guards of the field have passed, and rejects when the stream may not be opened.
+     */
+    subscribe(document: DocumentNode, request: GraphqlRequest, c: Context, admit: () => Promise<void>) {
+      return subscribe({
+        schema: running,
+        document,
+        contextValue: c,
+        variableValues: request.variables,
+        operationName: request.operationName,
+        fieldResolver,
+        hideSuggestions,
+        // Asked only for a field that has no `subscribe` in the schema.
+        subscribeFieldResolver: async (source, args, _c, info) => {
+          const { row, resolver } = sources.get(info.fieldName)!
+          try {
+            await guardField(row, c)
+            await admit()
+            return await noteValue(resolver(source, args, c, info))
+          } catch (error) {
+            throw noted(error)
+          }
+        },
       })
     },
   }

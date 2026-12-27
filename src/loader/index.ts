@@ -4,7 +4,7 @@ import { Injectable } from '../di/decorators.js'
 import { creatingScope, inject } from '../di/inject.js'
 import { Scope } from '../di/tokens.js'
 import { forLog } from '../error-for-log.js'
-import type { OnRequestEnd } from '../http/request-scope.js'
+import { type OnRequestEnd, onRenew } from '../http/request-scope.js'
 import { Logger } from '../logger.js'
 
 /** A key that was asked for, and what its callers wait for. */
@@ -80,6 +80,8 @@ export abstract class Loader<K, V> {
     this.#c = inject(CONTEXT)
     this.#logger = inject(Logger)
     inject(LoaderEnd).add(() => this.#end())
+    // A subscription of GraphQL is one request for as long as it is open.
+    onRenew(this.#c, () => this.clear())
   }
 
   /**

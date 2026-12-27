@@ -103,6 +103,10 @@ may have them on a method that only some subclasses make a route. Not seen are a
 method no subclass makes a route, and a class that Hino never creates; a service that is first created after the boot
 is a warning in the log.
 
+**A field of GraphQL is the one other place.** Guards, `@Roles()`, `@Permission()` and `@Public()` work on a
+`@Resolver()` class and its methods. There `context.field` is the type and the name of the field, and on a route
+it is `undefined`: see [Guards on a field](graphql.md#guards-on-a-field).
+
 ## Public routes
 
 `@Public()` on a route or a controller means no guards run for it. The one exception is
