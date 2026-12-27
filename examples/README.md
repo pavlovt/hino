@@ -203,8 +203,8 @@ What each one shows, and what it needs to start, is in the guide
 `versioning`, `webhooks`, `websockets`.
 
 `opentelemetry` has a `telemetry.ts` that starts the SDK, and needs two more packages,
-`@opentelemetry/api` and `@opentelemetry/sdk-node`. `graphql` needs two as well,
-`@hono/graphql-server` and `graphql`.
+`@opentelemetry/api` and `@opentelemetry/sdk-node`. The example `graphql` needs one,
+`graphql`.
 
 `site` has a `views` folder with its BraceML files beside its other files, and `websockets` has the page
 to try it in, `page.ts`.

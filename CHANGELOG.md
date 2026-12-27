@@ -2,6 +2,16 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.51.0
+
+Added:
+
+- `hinojs/graphql`: `graphql({ schema, resolvers })` adds a GraphQL endpoint behind the guards of the app, with
+  services as resolvers. It takes JSON by `POST` only, limits the size, the tokens, the depth and the fields of a query, keeps
+  the schema closed unless `introspection` says otherwise, and sends and logs what a resolver throws as an error of a
+  route. It needs `graphql` 16.15 or a later 16. The [guide](docs/graphql.md) has the statuses and the codes.
+- `otel()` puts the type and the name of a GraphQL operation on the span of its request.
+
 ## 0.50.0
 
 Added:

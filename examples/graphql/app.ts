@@ -1,27 +1,13 @@
 /**
- * GraphQL: `@hono/graphql-server` mounted behind a guard, with resolvers that are a service,
- * errors that do not leak, and a limit on how deep a query may go.
+ * GraphQL behind a guard, with resolvers that are a service, errors that do not leak, and a limit on
+ * how deep a query may go.
  *
  * Guide: docs/graphql.md
  *
- * Not like Nest: there is no `@Resolver()`, `@Query()` or `GraphQLModule`. The schema is
- * GraphQL's own, the endpoint is a Hono router in `mount`, and a resolver is a method that
- * gets the Hono context as its second argument.
+ * Not like Nest: there is no `@Resolver()`, `@Query()` or `GraphQLModule`. The schema is GraphQL's own,
+ * and a resolver is a method that gets the Hono context as its second argument.
  */
-import { graphqlServer } from '@hono/graphql-server'
-import {
-  type ASTVisitor,
-  buildSchema,
-  defaultFieldResolver,
-  type FragmentDefinitionNode,
-  GraphQLError,
-  GraphQLObjectType,
-  type GraphQLSchema,
-  Kind,
-  NoSchemaIntrospectionCustomRule,
-  type SelectionSetNode,
-  type ValidationContext,
-} from 'graphql'
+import { buildSchema } from 'graphql'
 import {
   type AppOptions,
   type CanActivate,
@@ -29,15 +15,13 @@ import {
   createContextKey,
   type ExecutionContext,
   ForbiddenException,
-  HttpException,
   Injectable,
   inject,
-  Logger,
   NotFoundException,
   UnauthorizedException,
 } from 'hinojs'
-import { type Context, Hono, type MiddlewareHandler } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
+import { graphql } from 'hinojs/graphql'
+import type { Context } from 'hono'
 
 interface User {
   name: string
@@ -128,8 +112,8 @@ export class Library {
 }
 
 /**
- * The fields of `Query` and `Mutation`. GraphQL calls each with the arguments of the field
- * and with the Hono context, which `graphqlServer` passes on.
+ * The fields of `Query` and `Mutation`: each is answered by the method of its name, which gets the
+ * arguments of the field and the Hono context.
  */
 @Injectable()
 export class Resolvers {
@@ -153,94 +137,10 @@ export class Resolvers {
   }
 }
 
-const codes: Record<number, string> = { 401: 'UNAUTHENTICATED', 403: 'FORBIDDEN', 404: 'NOT_FOUND' }
-
-/**
- * GraphQL sends the message of whatever a resolver throws to the client, and logs nothing.
- * This wraps every resolver of the schema: one of Hino's exceptions below 500 keeps its
- * message and gets a code, anything else is logged and answered as "Internal error".
- */
-export function hideErrors(schema: GraphQLSchema, logger: Logger): GraphQLSchema {
-  for (const type of Object.values(schema.getTypeMap())) {
-    if (!(type instanceof GraphQLObjectType) || type.name.startsWith('__')) continue
-    for (const field of Object.values(type.getFields())) {
-      const resolve = field.resolve ?? defaultFieldResolver
-      field.resolve = async (source, args, context, info) => {
-        try {
-          return await resolve(source, args, context, info)
-        } catch (error) {
-          if (error instanceof GraphQLError) throw error
-          if (error instanceof HttpException && error.status < 500) {
-            throw new GraphQLError(error.message, {
-              extensions: { code: codes[error.status] ?? 'BAD_REQUEST', status: error.status },
-            })
-          }
-          logger.error('A GraphQL resolver failed', { field: `${type.name}.${field.name}`, error })
-          throw new GraphQLError('Internal error', { extensions: { code: 'INTERNAL' } })
-        }
-      }
-    }
-  }
-  return schema
-}
-
-/** A validation rule: a query whose fields are nested deeper than `most` is refused before it runs. */
-export function depthLimit(most: number) {
-  return (context: ValidationContext): ASTVisitor => {
-    const fragments = new Map<string, FragmentDefinitionNode>()
-    for (const definition of context.getDocument().definitions) {
-      if (definition.kind === Kind.FRAGMENT_DEFINITION) fragments.set(definition.name.value, definition)
-    }
-    // `inside` holds the fragments on the way down, so a fragment that spreads itself ends.
-    const depthOf = (set: SelectionSetNode | undefined, inside: ReadonlySet<string>): number => {
-      let depth = 0
-      for (const selection of set?.selections ?? []) {
-        if (selection.kind === Kind.FIELD) {
-          depth = Math.max(depth, 1 + depthOf(selection.selectionSet, inside))
-        } else if (selection.kind === Kind.INLINE_FRAGMENT) {
-          depth = Math.max(depth, depthOf(selection.selectionSet, inside))
-        } else if (!inside.has(selection.name.value)) {
-          const fragment = fragments.get(selection.name.value)
-          depth = Math.max(depth, depthOf(fragment?.selectionSet, new Set(inside).add(selection.name.value)))
-        }
-      }
-      return depth
-    }
-    return {
-      OperationDefinition(node) {
-        const depth = depthOf(node.selectionSet, new Set())
-        if (depth > most) {
-          context.reportError(new GraphQLError(`The query is ${depth} fields deep, and ${most} is the most`))
-        }
-      },
-    }
-  }
-}
-
-/** A form can be posted from any site with the user's cookies, so only JSON is taken. */
-const jsonOnly: MiddlewareHandler = async (c, next) => {
-  if (!c.req.header('content-type')?.startsWith('application/json')) {
-    return c.json({ errors: [{ message: 'Send the query as application/json' }] }, 415)
-  }
-  await next()
-}
-
-/** The router is made at boot, when the services exist, so it can `inject()`. */
-function graphqlRouter(options: { introspection: boolean }) {
-  const resolvers = inject(Resolvers)
-  const server = graphqlServer({
-    // A schema for each app: `hideErrors` changes the one it is given.
-    schema: hideErrors(buildSchema(typeDefs), inject(Logger)),
-    rootResolver: () => resolvers,
-    validationRules: [depthLimit(6), ...(options.introspection ? [] : [NoSchemaIntrospectionCustomRule])],
-  })
-  // The app's `bodyLimit` does not cover a mounted router. Only POST: a query in the URL is in every log.
-  return new Hono().post('/', bodyLimit({ maxSize: 100 * 1024 }), jsonOnly, server)
-}
-
 export const options = {
   guards: [AuthGuard],
-  mount: [{ path: 'graphql', router: () => graphqlRouter({ introspection: false }) }],
+  // The plugin takes JSON by `POST` only, hides what is not for the client, and logs it.
+  plugins: [graphql({ schema: buildSchema(typeDefs), resolvers: [Resolvers], maxDepth: 6 })],
   requireGuards: true,
 } satisfies AppOptions
 

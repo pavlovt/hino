@@ -1,49 +1,28 @@
 # GraphQL
 
-Hino has no GraphQL module, and does not plan one. Hono has a middleware for it,
-[`@hono/graphql-server`](https://github.com/honojs/middleware/tree/main/packages/graphql-server),
-and Hino mounts it behind its guards, with resolvers that use its services. This page shows
-how, says what the middleware leaves open, and has the few functions that close it.
+`graphql()` of `hinojs/graphql` adds a GraphQL endpoint behind the app's guards. Its resolvers are
+services, its errors go the way of a route's errors, and a query has limits.
 
-It was tried with `@hono/graphql-server` 0.7.4 and `graphql` 16.15 on 2026-12-26. The
-[graphql example](../examples/graphql/app.ts) is everything on this page as one app with a
-test.
+It calls the package `graphql` itself, version 16.15 or a later 16, which you install beside Hino:
 
 ```sh
-pnpm add @hono/graphql-server graphql@16
+pnpm add graphql@16
 ```
 
-Install the major version of `graphql` that the middleware depends on, which is 16 for 0.7.
-`graphql` refuses a schema that another copy of itself has made, so the application and the
-middleware must load the same one.
+Another version stops the boot, 17 too. Without the package, Node says
+`Cannot find package 'graphql'` when `hinojs/graphql` is imported.
 
-## What works as it is, and what does not
+The [graphql example](../examples/graphql/app.ts) is most of this page as one app with a test. For
+[`@hono/graphql-server`](#the-other-way-honographql-server) in its place, see the end.
 
-| | |
-|---|---|
-| The endpoint behind Hino's guards | works, with `mount` |
-| Services in resolvers | work: the router is made at boot and can `inject()` |
-| The signed-in user in a resolver | works: a resolver gets the Hono context |
-| A refusal by a guard | a problem document with `401` or `403`, before GraphQL runs |
-| An error thrown in a resolver | **its message goes to the client, and nothing is logged** |
-| A field that is not nullable and fails | **the whole answer is a `500`** |
-| A query sent as an HTML form | **accepted**, so another site can post one with the user's cookies |
-| Depth or cost of a query | **no limit** |
-| Reading the schema (introspection) | **open** |
-| Subscriptions | not there; use [`@Sse()`](streaming.md) or [`@Socket()`](websockets.md) |
-| The OpenAPI document, MCP tools, the typed client | do not see it: they are made from controllers |
+## The endpoint
 
-So it needs no wrapper to run, and it needs four small pieces of your own before it meets
-the public: errors, forms, limits and the body size. They are below, about 60 lines together.
-
-## Mount it
-
-A Hono router goes in [`mount`](controllers.md#a-router-behind-guards), where guards run
-before it. Give `router` as a function: it runs once at boot, when the services exist.
+The schema is GraphQL's own: from `buildSchema`, as here, or a `GraphQLSchema` that any library made.
+Hino does not change it.
 
 ```ts
-import { graphqlServer } from '@hono/graphql-server'
 import { buildSchema } from 'graphql'
+import { graphql } from 'hinojs/graphql'
 
 const typeDefs = `
   type Book {
@@ -62,35 +41,39 @@ const typeDefs = `
   }
 `
 
-function graphqlRouter() {
-  const resolvers = inject(Resolvers)
-  const server = graphqlServer({
-    schema: buildSchema(typeDefs),
-    rootResolver: () => resolvers,
-  })
-  return new Hono().post('/', server)
-}
-
 const app = await createApp({
   controllers,
   guards: [AuthGuard],
-  mount: [{ path: 'graphql', router: graphqlRouter }],
+  plugins: [graphql({ schema: buildSchema(typeDefs), resolvers: [Resolvers] })],
   requireGuards: true,
 })
 ```
 
-The app's guards run first, then those of the mount (`guards: [AdminGuard]`), and
-`public: true` runs none. `app.mounts()` lists the endpoint with its guards; `app.routes()`
-does not, since it is no controller route.
+The endpoint is `POST /graphql`, under the app's `prefix`. It is a router in
+[`mount`](controllers.md#a-router-behind-guards): the app's guards run first, then those of the option
+`guards`, and `public: true` runs none. `app.mounts()` lists it with its guards; `app.routes()` does not,
+since it is no controller route.
 
-Only `POST` is registered. The middleware also answers `GET` with the query in the URL, where
-every log and proxy keeps it.
+| Option | Default | |
+|---|---|---|
+| `schema` | | a `GraphQLSchema` |
+| `resolvers` | none | the classes that answer the fields of `Query` and `Mutation` |
+| `path` | `graphql` | where the endpoint is. An app can have several, each with a path of its own |
+| `guards`, `public` | the app's guards | who may use it |
+| `bodyLimit` | 102400 | the largest body in bytes. The app's `bodyLimit` does not cover a mounted router |
+| `maxDepth` | 8 | how deep the fields of a query may be nested |
+| `maxRootFields` | 10 | how many fields of `Query` or `Mutation` one operation may ask for: see [below](#many-operations-in-one-request) |
+| `maxTokens` | 2000 | how many tokens the text of a query may have |
+| `introspection` | `false` | whether a caller may read the schema |
+| `validationRules` | none | rules of your own, which refuse a query before it runs |
+| `cache` | 200 | how many parsed and validated queries are kept by their text. One longer than 8 KiB is not kept |
+
+`false` turns a limit or the cache off.
 
 ## Resolvers are a service
 
-`rootResolver` returns the object whose methods answer the fields of `Query` and `Mutation`.
-Make it a class, and it injects like any other. GraphQL calls a method with the arguments of
-the field, and then with the Hono context:
+A class in `resolvers` answers the fields of `Query` and `Mutation` that have the name of one of its
+methods. A method gets the arguments of the field, the Hono context, and GraphQL's `info`:
 
 ```ts
 import type { Context } from 'hono'
@@ -113,65 +96,61 @@ class Resolvers {
 }
 ```
 
-- **Who the caller is:** a guard of the mount sets it with a key from `createContextKey`, as
-  for a controller, and the resolver reads it from the context. See
-  [Guards](guards.md).
-- **Who may do what:** guards decide for the endpoint as a whole. `@Roles()` and `@Public()`
-  belong to controller routes and do not reach a field, so a field that not everybody may
-  ask for checks in its resolver, as `removeBook` does.
+- **Who the caller is:** a guard sets it with a key from `createContextKey`, as for a controller, and the
+  resolver reads it from the context. See [Guards](guards.md).
+- **Who may do what:** guards decide for the endpoint as a whole. `@Roles()` and `@Public()` belong to
+  controller routes and do not reach a field, so a field that not everybody may ask for checks in its
+  resolver, as `removeBook` does.
 - **Arguments** are checked by GraphQL against the schema. Hino's schemas are not involved.
-- **Fields of other types**, such as `Book.author`, are read from the object that the
-  resolver returned. Where one is a function, GraphQL calls it, and only for a query that
-  asks for it.
+- **Fields of other types**, such as `Book.author`, are read from the object that the resolver returned.
+  Where one is a function, GraphQL calls it as `(args, c, info)`, and only for a query that asks for it.
+- **The class is a singleton.** It reaches a request-scoped service with `app.resolve(Token, c)`, where
+  `app` is `inject(App)`.
+
+What would go wrong in a request stops the boot, with the name of the field: a field of `Query`, `Mutation`
+or `Subscription` that nothing answers, a field that two classes answer, a method whose name is a field of
+both `Query` and `Mutation`, a method for a field that has a resolver in the schema already, and a schema
+that is not valid.
+
+## What is answered
+
+| The request | Status | `extensions.code` |
+|---|---|---|
+| A guard refuses it | `401`, `403`: a problem document, since GraphQL was not reached | |
+| It is not a `POST` | `405` | `BAD_REQUEST` |
+| The body is over `bodyLimit` | `413` | `TOO_LARGE` |
+| It is not `application/json` in UTF-8 | `415` | `BAD_REQUEST` |
+| `Accept` takes no type that the endpoint has | `406` | `BAD_REQUEST` |
+| The body is not a JSON object | `400` | `BAD_REQUEST` |
+| The query has a syntax error | `400` | `BAD_REQUEST` |
+| The query has more than `maxTokens` tokens | `400` | `TOO_LARGE` |
+| There is no `query`, or a part of the request has the wrong type | `422` | `BAD_REQUEST` |
+| The query does not fit the schema | `422` | `BAD_REQUEST` |
+| The query is over another limit | `422` | `TOO_DEEP`, `TOO_MANY_FIELDS`, `INTROSPECTION` |
+| The operation is not in the query, or a variable has the wrong type | `422` | `BAD_REQUEST` |
+| It is a subscription | `400` | `BAD_REQUEST` |
+| **The query ran** | **`200`**, with `errors` beside `data` when fields failed, also when `data` is `null` | see [Errors](#errors) |
+
+Everything but a guard's refusal has the shape that a GraphQL client reads, `{ "errors": [...] }`. The type
+of the answer is `application/graphql-response+json` when the request's `Accept` names it, else
+`application/json`. The statuses are the same for both.
+
+These are the rules of the draft of [GraphQL over HTTP](https://http-spec.graphql.org/draft/), as it was on
+2026-12-27, but for one: when some fields failed, the draft recommends the status `294`. That number is not
+registered, and a proxy, a monitor or a client need not know it, so the endpoint answers `200`. The errors are
+in the body.
+
+Not taken, and why:
+
+- **A query in the URL.** Every log and proxy keeps the URL, and a link on another site could ask for it.
+- **A form.** A page of another site can post one with the user's cookies, and a mutation would run. It cannot
+  send `application/json` without asking first.
+- **A list of operations.** One request could carry a thousand queries past every limit.
 
 ## Errors
 
-GraphQL catches what a resolver throws and answers `200` with the error's message in
-`errors`. Hino never sees the error: it is not logged, and a message of a driver, with a
-host name or a password in it, reaches the client as it is.
-
-`hideErrors` wraps every resolver of the schema. One of Hino's exceptions below `500` keeps
-its message and gets a code that a client can test. Anything else is logged and answered as
-"Internal error":
-
-```ts
-import { defaultFieldResolver, GraphQLError, GraphQLObjectType, type GraphQLSchema } from 'graphql'
-
-const codes: Record<number, string> = { 401: 'UNAUTHENTICATED', 403: 'FORBIDDEN', 404: 'NOT_FOUND' }
-
-function hideErrors(schema: GraphQLSchema, logger: Logger): GraphQLSchema {
-  for (const type of Object.values(schema.getTypeMap())) {
-    if (!(type instanceof GraphQLObjectType) || type.name.startsWith('__')) continue
-    for (const field of Object.values(type.getFields())) {
-      const resolve = field.resolve ?? defaultFieldResolver
-      field.resolve = async (source, args, context, info) => {
-        try {
-          return await resolve(source, args, context, info)
-        } catch (error) {
-          if (error instanceof GraphQLError) throw error
-          if (error instanceof HttpException && error.status < 500) {
-            throw new GraphQLError(error.message, {
-              extensions: { code: codes[error.status] ?? 'BAD_REQUEST', status: error.status },
-            })
-          }
-          logger.error('A GraphQL resolver failed', { field: `${type.name}.${field.name}`, error })
-          throw new GraphQLError('Internal error', { extensions: { code: 'INTERNAL' } })
-        }
-      }
-    }
-  }
-  return schema
-}
-```
-
-```ts no-check
-schema: hideErrors(buildSchema(typeDefs), inject(Logger)),
-```
-
-It changes the schema it is given, so build a schema for each app, as above, and not one for
-the module.
-
-A `NotFoundException` in `book` is then answered so:
+A resolver throws what a handler throws. GraphQL puts an error in the place of the field, and answers the
+other fields:
 
 ```json
 {
@@ -182,101 +161,96 @@ A `NotFoundException` in `book` is then answered so:
 }
 ```
 
-**Make a field that can fail nullable.** When a field marked `!` fails, GraphQL has nothing
-to put in its place and gives up its parent, up to `data` itself, and the middleware answers
-an answer without `data` with a `500`. A missing book would then look like a broken server
-to every monitor. That is why the schema above has `book(id: ID!): Book` and not `Book!`.
+| Thrown | What the client gets |
+|---|---|
+| One of Hino's exceptions below `500` | its message and its own extensions, with `code` and `status` |
+| An error that [`mapError`](errors.md) of the app or a plugin turns into one | the same |
+| A `GraphQLError` that a resolver throws | the error as it is: it is a message for the client |
+| Anything else | `Internal error` with the code `INTERNAL`. The error is in the log |
 
-What the middleware refuses itself (a query with a syntax error, an unknown field) is a
-`400` with `errors`, and it writes the error to `console.error`, not to Hino's logger. That
-cannot be switched off.
+The codes are `BAD_REQUEST`, `UNAUTHENTICATED` (401), `FORBIDDEN` (403), `NOT_FOUND` (404), `CONFLICT` (409),
+`UNPROCESSABLE` (422), `TOO_MANY_REQUESTS` (429) and `INTERNAL`, and those of the limits. The type
+`GraphqlCode` has them. `code` and `status` replace extensions of these names that an exception has.
 
-## Only JSON, and a body limit
+The line in the log is that of an error in a route, with the request's id, and with `field` (`Query.book`)
+and `operation`. When many rows of a list fail, ten lines are written, and one more says how many there were
+besides. A query over a limit is a `warn`. One with a mistake in it is not logged.
 
-The middleware reads a query from `application/x-www-form-urlencoded` too. A form on any
-site can post that with the user's cookies, and a mutation would run. With tokens in a header
-this does no harm; with cookies it is CSRF. Take JSON only, which a form cannot send:
+"Anything else" includes what GraphQL itself says of a value that a resolver returned, such as
+`Int cannot represent non-integer value`: the value is in that message. To tell the two kinds of `GraphQLError`
+apart, a schema with resolvers of its own runs as a copy, so `info.schema` is not the object that you gave,
+and neither are its object, interface and union types: compare them by `name`, not with `===`.
 
-```ts
-import type { MiddlewareHandler } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
+**A scalar of your own** that throws for a value of the client is a `422`. The client is told which value and
+which type; the message of the scalar's error is only in the log, as a `warn`, unless it is a `GraphQLError` or
+one of Hino's exceptions below `500`.
 
-const jsonOnly: MiddlewareHandler = async (c, next) => {
-  if (!c.req.header('content-type')?.startsWith('application/json')) {
-    return c.json({ errors: [{ message: 'Send the query as application/json' }] }, 415)
-  }
-  await next()
-}
-
-const router = new Hono().post('/', bodyLimit({ maxSize: 100 * 1024 }), jsonOnly, server)
-```
-
-The app's `bodyLimit` does not cover a mounted router, so the router has Hono's.
+**Make a field that can fail nullable.** When a field marked `!` fails, GraphQL has nothing to put in its
+place and gives up its parent, up to `data` itself. The status stays `200`, but the client loses the fields
+that did not fail. That is why the schema above has `book(id: ID!): Book` and not `Book!`.
 
 ## Limits on a query
 
-One request can ask for books, their authors, the authors' books, and so on, as deep as it
-likes. `validationRules` takes rules that refuse a query before it runs. This one counts how
-deep the fields are nested, through fragments too:
+One request can ask for books, their authors, the authors' books, and so on, as deep as it likes.
+`maxDepth` refuses that before it runs. Fragments are followed, and fields that start with `__` are not
+counted.
 
-```ts
-import {
-  type ASTVisitor,
-  type FragmentDefinitionNode,
-  GraphQLError,
-  Kind,
-  type SelectionSetNode,
-  type ValidationContext,
-} from 'graphql'
+### Many operations in one request
 
-function depthLimit(most: number) {
-  return (context: ValidationContext): ASTVisitor => {
-    const fragments = new Map<string, FragmentDefinitionNode>()
-    for (const definition of context.getDocument().definitions) {
-      if (definition.kind === Kind.FRAGMENT_DEFINITION) fragments.set(definition.name.value, definition)
-    }
-    // `inside` holds the fragments on the way down, so a fragment that spreads itself ends.
-    const depthOf = (set: SelectionSetNode | undefined, inside: ReadonlySet<string>): number => {
-      let depth = 0
-      for (const selection of set?.selections ?? []) {
-        if (selection.kind === Kind.FIELD) {
-          depth = Math.max(depth, 1 + depthOf(selection.selectionSet, inside))
-        } else if (selection.kind === Kind.INLINE_FRAGMENT) {
-          depth = Math.max(depth, depthOf(selection.selectionSet, inside))
-        } else if (!inside.has(selection.name.value)) {
-          const fragment = fragments.get(selection.name.value)
-          depth = Math.max(depth, depthOf(fragment?.selectionSet, new Set(inside).add(selection.name.value)))
-        }
-      }
-      return depth
-    }
-    return {
-      OperationDefinition(node) {
-        const depth = depthOf(node.selectionSet, new Set())
-        if (depth > most) {
-          context.reportError(new GraphQLError(`The query is ${depth} fields deep, and ${most} is the most`))
-        }
-      },
-    }
-  }
+A field can be asked for many times under different names, and each runs:
+
+```graphql
+mutation {
+  a: login(email: "ada@example.com", password: "one") { token }
+  b: login(email: "ada@example.com", password: "two") { token }
 }
 ```
 
-```ts no-check
-import { NoSchemaIntrospectionCustomRule } from 'graphql'
+For a [rate limit](rate-limiting.md) this is one request with two tries. So one operation may ask for 10 fields
+of `Query` or `Mutation`, counted with their aliases and through fragments. `maxRootFields` changes that, and
+`false` turns it off. A limit of 5 requests a minute is then 50 tries, not 5: for a sign-in, set
+`maxRootFields` lower, count the tries in the resolver, or leave the sign-in in a controller with
+`@RateLimit()`.
 
-graphqlServer({
-  schema,
-  rootResolver: () => resolvers,
-  // In production nobody reads the schema from the endpoint.
-  validationRules: [depthLimit(6), ...(production ? [NoSchemaIntrospectionCustomRule] : [])],
-})
+### What the limits do not cover
+
+**Depth is not cost.** A flat query for a list of a million rows passes. Limit lists in the resolvers, with a
+`first` argument that has a largest value. A [rate limit](rate-limiting.md) covers the endpoint as it covers a
+route, but it counts requests, and each may hold many operations' worth of work.
+
+### Reading the schema
+
+**The schema is closed.** Nobody reads it from the endpoint, and an error does not suggest the name of a field
+that was nearly right. Open it where you develop:
+
+```ts
+graphql({ schema, resolvers: [Resolvers], introspection: config.env !== 'production' })
 ```
 
-Depth is not cost: a flat query for a list of a million rows passes. Limit lists in the
-resolvers, with a `first` argument that has a largest value. A
-[rate limit](rate-limiting.md) on the endpoint counts requests, and each may hold many
-operations' worth of work.
+No environment variable is read for it: a default that opens the schema where a variable is missing would fail
+the wrong way. A tool that makes types from the schema, such as GraphQL Code Generator or `gql.tada`, reads it
+from a file or from a server in development.
+
+### Rules of your own
+
+They go in `validationRules`, as GraphQL's `validate` takes them. `extensions.code` of the
+error is sent:
+
+```ts
+import { GraphQLError, type ValidationRule } from 'graphql'
+
+const noAliases: ValidationRule = (context) => ({
+  Field(node) {
+    if (!node.alias) return
+    context.reportError(new GraphQLError('No aliases', { nodes: node, extensions: { code: 'NO_ALIASES' } }))
+  },
+})
+
+graphql({ schema, resolvers: [Resolvers], validationRules: [noAliases] })
+```
+
+A rule sees the query and not the variables, and it is not asked again for a text that passed and is in the
+`cache`. So it must not depend on the request.
 
 ## Testing
 
@@ -292,38 +266,71 @@ const response = await app.request('/graphql', {
 expect(await response.json()).toEqual({ data: { books: [{ title: 'Emma' }] } })
 ```
 
-**Vitest needs one line.** `graphql` 16 has a CommonJS build and an ES build. Vite gives your
-test the ES one and Node gives the middleware the other, and the first query fails with
-"Cannot use GraphQLSchema from another module or realm". Let Vite load the middleware as
-well:
+**Vitest needs one line.** `graphql` 16 has a CommonJS build and an ES build. Vite gives your files the ES one
+and Node gives `hinojs` the other, and the boot stops because the schema was made by another copy of `graphql`.
+Let Vite load Hino as well:
 
 ```ts no-check
 // vitest.config.ts
 export default defineConfig({
-  test: { server: { deps: { inline: ['@hono/graphql-server'] } } },
+  test: { server: { deps: { inline: ['hinojs'] } } },
 })
 ```
 
-Started with `node` or `tsx`, both get the same build and nothing is needed.
+Started with `node` or `tsx`, both get the same build and nothing is needed. If the boot stops there with the
+same message, two versions are installed, and `pnpm why graphql` shows them.
 
 ## What stays different from a controller
 
-- **One route for everything.** The access log, a trace and a rate limit see
-  `POST /graphql`, whatever the operation was.
-- **Errors are not problem documents.** A refusal by a guard is one, since it comes before
-  GraphQL. Everything after is `{ "errors": [...] }`, mostly with `200`.
-- **No contract in Hino.** The schema is GraphQL's, so the OpenAPI document, the MCP tools
-  and the typed client do not have these operations. A client uses the schema itself.
+- **One route for everything.** The access log and a rate limit see `POST /graphql`, whatever the operation
+  was. With [`hinojs/otel`](opentelemetry.md) the span of the request has `graphql.operation.type` and
+  `graphql.operation.name`.
+- **No subscriptions.** Use [`@Sse()`](streaming.md) or [`@Socket()`](websockets.md).
+- **No contract in Hino.** The schema is GraphQL's, so the OpenAPI document, the MCP tools and the typed client
+  do not have these operations. A client uses the schema itself.
 - **`@Idempotent()`, `@RateLimit()`, `@Use()` and `@Roles()`** are for controller routes.
-  What they do for a route is done here on the router as middleware, or in the resolver.
 
 When an application has a handful of operations for its own front end, controllers with the
-[typed client](client.md) give the same types with all of Hino around them. GraphQL earns
-its place where clients you do not write choose their own fields.
+[typed client](client.md) give the same types with all of Hino around them. GraphQL earns its place where
+clients you do not write choose their own fields.
+
+## The other way: @hono/graphql-server
+
+Hono has a middleware for GraphQL,
+[`@hono/graphql-server`](https://github.com/honojs/middleware/tree/main/packages/graphql-server). A router with
+it goes in `mount`, and gets the same guards and services:
+
+```ts
+import { graphqlServer } from '@hono/graphql-server'
+import { buildSchema } from 'graphql'
+import { bodyLimit } from 'hono/body-limit'
+
+function graphqlRouter() {
+  const resolvers = inject(Resolvers)
+  const server = graphqlServer({ schema: buildSchema(typeDefs), rootResolver: () => resolvers })
+  return new Hono().post('/', bodyLimit({ maxSize: 100 * 1024 }), server)
+}
+
+const app = await createApp({
+  guards: [AuthGuard],
+  mount: [{ path: 'graphql', router: graphqlRouter }],
+})
+```
+
+It was tried with 0.7.4 and `graphql` 16.15 on 2026-12-26. What it leaves to the application:
+
+| | `@hono/graphql-server` | `hinojs/graphql` |
+|---|---|---|
+| An error thrown in a resolver | its message goes to the client, and nothing is logged | hidden and logged |
+| A field that is not nullable and fails | the whole answer is a `500` | `200` with `errors` |
+| A query that is refused | also written to `console.error`, which cannot be switched off | in the access log |
+| A query sent as an HTML form | accepted, so another site can post one with the user's cookies | refused |
+| Depth of a query | no limit; `depthLimit()` of `hinojs/graphql` fits its `validationRules` | `maxDepth` |
+| Reading the schema | open; `NoSchemaIntrospectionCustomRule` of `graphql` closes it | closed |
 
 ## Example
 
-The [graphql example](../examples/graphql/app.ts) has the endpoint behind a guard, the
-resolvers as a service, `hideErrors`, `depthLimit` and the JSON check, with a test for each.
+The [graphql example](../examples/graphql/app.ts) has the endpoint behind a guard and the resolvers as a
+service, with a test for a hidden error, a refused form and a query that is too deep.
 
 All the examples are described in [Examples](examples.md).

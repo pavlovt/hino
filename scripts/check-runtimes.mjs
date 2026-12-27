@@ -48,6 +48,7 @@ const PACKAGES = [
   'croner',
   'drizzle-orm',
   'esbuild',
+  'graphql',
   'hono',
   'ioredis',
   'nodemailer',

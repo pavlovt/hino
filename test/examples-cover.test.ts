@@ -40,6 +40,7 @@ const NOT_SHOWN: Record<string, string> = {
   'hinojs/queue MemoryQueueAdapter': 'the class behind memoryQueue()',
   'hinojs/better-auth BetterAuth': 'betterAuthToken() is the typed way to the same token',
   'hinojs/brace-auth BraceAuth': 'braceAuthToken() is the typed way to the same token',
+  'hinojs/graphql depthLimit': 'for another GraphQL server: graphql() has the option maxDepth',
 }
 
 const root = fileURLToPath(new URL('..', import.meta.url))

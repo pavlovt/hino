@@ -7,7 +7,7 @@ out of date, please [open an issue](https://github.com/pavlovt/hino/issues).
 
 | | Version compared | First on npm | Downloads in a week | Runtime dependencies |
 |---|---|---|---:|---:|
-| Hino | 0.50.0 | 2026 | new | 1, and Hono as a peer |
+| Hino | 0.51.0 | 2026 | new | 1, and Hono as a peer |
 | NestJS (`@nestjs/core`) | 12.7.6 | 2017 | 23.9 million | 6, and its peers |
 | Fastify | 5.12.10 | 2016 | 24.7 million | 15 |
 | Express | 5.3.0 | 2010 | 204.7 million | 28 |
@@ -151,7 +151,7 @@ app.get('/users/:id', async (req, res) => {
 | Uploads | yes | yes | `@fastify/multipart` | `multer` | yes |
 | Server-sent events | yes | yes | `@fastify/sse` | by hand | yes |
 | WebSockets | yes, `ws` | `@nestjs/websockets`, Socket.IO or `ws` | `@fastify/websocket` | library | yes; on Node with `ws` |
-| GraphQL | Hono's middleware, with a [guide](graphql.md) | `@nestjs/graphql` | library (`mercurius`) | library | `@hono/graphql-server` |
+| GraphQL | [yes](graphql.md), without subscriptions | `@nestjs/graphql` | library (`mercurius`) | library | `@hono/graphql-server` |
 
 ### Access
 
@@ -202,7 +202,7 @@ slow with an unexpected error and with a large upload that is held in memory. Th
 ### NestJS instead of Hino
 
 - The project is large, will live for years, or has several teams.
-- You need GraphQL, microservice transports, durable workflows or Socket.IO.
+- You need GraphQL from decorated classes or with subscriptions, microservice transports, durable workflows or Socket.IO.
 - You want to hire people who know the framework, or to buy support.
 
 Hino instead of NestJS: you like Nest's way of working, and want it without modules, on standard decorators,
@@ -238,5 +238,6 @@ without assembling them.
 
 ## What Hino does not have
 
-GraphQL of its own (Hono's middleware is mounted: see [GraphQL](graphql.md)), microservice transports, Socket.IO, durable workflows, a repository layer for MySQL or SQLite,
+GraphQL subscriptions and GraphQL schemas made from classes ([GraphQL](graphql.md) is there without them), microservice
+transports, Socket.IO, durable workflows, a repository layer for MySQL or SQLite,
 code generators, a stable 1.0, and a community.

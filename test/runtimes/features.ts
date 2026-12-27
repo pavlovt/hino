@@ -8,7 +8,8 @@ import { PGlite } from '@electric-sql/pglite'
 import { defineRelations, sql } from 'drizzle-orm'
 import { integer, pgTable, text } from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/pglite'
-import { Controller, createApp, Get, type Input, Post, Public, UseGuards } from 'hinojs'
+import { buildSchema } from 'graphql'
+import { Controller, createApp, Get, Injectable, type Input, Post, Public, UseGuards } from 'hinojs'
 import { SignedIn } from 'hinojs/auth'
 import { jwtAuth } from 'hinojs/auth/jwt'
 import { braceml } from 'hinojs/braceml'
@@ -16,6 +17,7 @@ import { Cache, cache } from 'hinojs/cache'
 import { createClient } from 'hinojs/client'
 import { createClientManifest } from 'hinojs/client/manifest'
 import { defineDatabase } from 'hinojs/drizzle'
+import { graphql } from 'hinojs/graphql'
 import { defineMessages, i18n } from 'hinojs/i18n'
 import { Idempotent, idempotency } from 'hinojs/idempotency'
 import { Locks, locks } from 'hinojs/lock'
@@ -322,6 +324,25 @@ await check('use hinojs/i18n: the language of a request', async () => {
   const app = await createApp({ controllers: [Greeting], plugins: [i18n(messages)], ...off })
   const response = await app.request('/greeting', { headers: { 'accept-language': 'de' } })
   equal(await response.json(), { text: 'Hallo' })
+  await app.close()
+})
+
+@Injectable()
+class Resolvers {
+  hello = ({ name }: { name: string }) => `Hello ${name}`
+}
+
+await check('use hinojs/graphql: a query, and one that is refused', async () => {
+  const schema = buildSchema('type Query { hello(name: String!): String }')
+  const app = await createApp({ plugins: [graphql({ schema, resolvers: [Resolvers] })], ...off })
+  const ask = (query: string) =>
+    app.request('/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query }),
+    })
+  equal(await (await ask('{ hello(name: "Ada") }')).json(), { data: { hello: 'Hello Ada' } })
+  equal((await ask('{ __schema { types { name } } }')).status, 422)
   await app.close()
 })
 

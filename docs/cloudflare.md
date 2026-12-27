@@ -160,6 +160,7 @@ It warns, and goes on, about what works worse than it looks:
 | `hinojs/mail/smtp` | works, one pool for each invocation; tried without TLS only |
 | `hinojs/mcp` | works: a tool called over HTTP |
 | `hinojs/i18n` | works |
+| `hinojs/graphql` | works: a query is answered, and one that asks for the schema is refused |
 | `hinojs/resilience` | works: a call that hangs is ended and made again. It uses timers and `AbortSignal` alone. A circuit breaker counts for one isolate |
 | `hinojs/otel` | works with an SDK of your own, see [Traces](#traces) |
 | `hinojs/client`, `hinojs/client/manifest` | work: to call a Worker, and inside one |

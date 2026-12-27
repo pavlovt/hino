@@ -78,15 +78,19 @@ test('any other error is logged and hidden', async () => {
     data: { stock: null },
     errors: [{ message: 'Internal error', path: ['stock'], extensions: { code: 'INTERNAL' } }],
   })
-  expect(error).toHaveBeenCalledWith('A GraphQL resolver failed', {
-    field: 'Query.stock',
-    error: expect.objectContaining({ message: expect.stringContaining('ECONNREFUSED') }),
-  })
+  expect(error).toHaveBeenCalledTimes(1)
+  expect(error).toHaveBeenCalledWith(
+    'Unhandled error',
+    expect.objectContaining({
+      field: 'Query.stock',
+      error: expect.objectContaining({ message: expect.stringContaining('ECONNREFUSED') }),
+    }),
+  )
 })
 
 test('a query that is too deep, or that asks for the schema, is refused before it runs', async () => {
   const deep = await ask('{ books { author { books { author { books { author { name } } } } } } }')
-  expect(deep.status).toBe(400)
+  expect(deep.status).toBe(422)
   expect(deep.body.errors[0]?.message).toBe('The query is 7 fields deep, and 6 is the most')
 
   const byFragments = await ask(`
@@ -94,9 +98,9 @@ test('a query that is too deep, or that asks for the schema, is refused before i
     fragment a on Book { author { books { ...b } } }
     fragment b on Book { author { books { author { name } } } }
   `)
-  expect(byFragments.status).toBe(400)
+  expect(byFragments.status).toBe(422)
 
-  expect((await ask('{ __schema { types { name } } }')).status).toBe(400)
+  expect((await ask('{ __schema { types { name } } }')).status).toBe(422)
 })
 
 test('only JSON is taken, so a form of another site cannot post a mutation', async () => {

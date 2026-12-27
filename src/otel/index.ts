@@ -22,6 +22,7 @@ import type { Context, Next } from 'hono'
 import type { App, Plugin } from '../app.js'
 import { clientAddress } from '../http/client-address.js'
 import { sentStatus } from '../http/socket.js'
+import { OPERATION } from '../operation.js'
 import { type CallWatcher, watchCalls } from '../resilience/watch.js'
 import type { Work } from '../work.js'
 import { reportBacklogs } from './backlogs.js'
@@ -108,6 +109,17 @@ function fail(span: Span, type: string): void {
   // No description and no exception event, for the same reason. The log line has the error.
   span.setStatus({ code: SpanStatusCode.ERROR })
   span.setAttribute('error.type', type)
+}
+
+/**
+ * Says on the span of a request to `hinojs/graphql` which operation it was. The names are those of the
+ * conventions, where they are in development.
+ */
+function setOperation(c: Context, span: Span): void {
+  const operation = OPERATION.find(c)
+  if (!operation) return
+  span.setAttribute('graphql.operation.type', operation.type)
+  if (operation.name !== undefined) span.setAttribute('graphql.operation.name', operation.name)
 }
 
 /**
@@ -236,6 +248,7 @@ export function otel(options: OtelOptions = {}): Plugin {
       if (status !== undefined) labels['http.response.status_code'] = status
       if (failure !== undefined) labels['error.type'] = failure
       safely(() => {
+        setOperation(c, span)
         if (status !== undefined) span.setAttribute('http.response.status_code', status)
         if (failure !== undefined) fail(span, failure)
       })
@@ -336,7 +349,10 @@ export function otel(options: OtelOptions = {}): Plugin {
       })
       // It has read the headers too, and the baggage in them is no more to be trusted here.
       const kept = safely(() => trusts(c)) === true ? active : propagation.deleteBaggage(active)
-      return context.with(kept.setValue(IN_REQUEST, true), next)
+      const { span } = outside
+      return context.with(kept.setValue(IN_REQUEST, true), next).then(() => {
+        if (span) safely(() => setOperation(c, span))
+      })
     },
 
     async aroundWork(work, run) {

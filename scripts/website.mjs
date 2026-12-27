@@ -287,7 +287,7 @@ ${sample('users.test.ts')}
     <li><strong><a href="docs/openapi/">OpenAPI 3.1</a></strong> generated from the same route schemas, with a Swagger UI page.</li>
     <li><strong><a href="docs/client/">A typed client</a></strong> whose calls are checked against the controllers.</li>
     <li><strong><a href="docs/performance/">Close to plain Hono:</a></strong> 91% of its speed or more in the repository's in-process benchmark, because the work is done at boot.</li>
-    <li><strong><a href="docs/graphql/">GraphQL</a></strong> next to the routes, with <code>@hono/graphql-server</code>.</li>
+    <li><strong><a href="docs/graphql/">GraphQL</a></strong> behind the same guards, with services as resolvers and limits that are on by default: <code>hinojs/graphql</code>.</li>
     <li><strong><a href="docs/deployment/">Behind a load balancer</a></strong>, on Kubernetes and on a <a href="docs/instances/#redis-cluster">Redis Cluster</a>.</li>
     <li><strong><a href="docs/runtimes/">Bun, Deno, AWS Lambda and Azure Functions</a></strong> besides Node, with limits that the guide lists. The Azure Functions handler was called on Node, not on an Azure host.</li>
     <li><strong><a href="docs/cloudflare/">Cloudflare Workers:</a></strong> tried on Cloudflare's runtime on a developer's machine, not on a real account.</li>

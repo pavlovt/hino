@@ -14,8 +14,9 @@ fixes and the additions that a second audit and a review named (`AUDIT.md`, `REV
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
 0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
 audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. M40 is Cloudflare. Open: M38 (performance), M41 (against other frameworks),
-M42 (retries, timeouts and a circuit breaker), M43 (the repository layer and the outbox on SQLite),
-M44 (the core of `hinojs/graphql`) and M45 (`hinojs/graphql` past its core).
+M42 (retries, timeouts and a circuit breaker), M43 (the repository layer and the outbox on SQLite)
+and M45 (`hinojs/graphql` past its core). M44 (the core of `hinojs/graphql`) is written and waits for its
+first run of the tests and its review.
 Both packages are on npm since 2026-12-26, from 0.47.0 on. The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -91,6 +92,7 @@ The version follows the milestones:
 | 0.48.0 | M40 |
 | 0.49.0 | The small open items of finished milestones |
 | 0.50.0 | M42 |
+| 0.51.0 | M44 |
 
 M21 has no version of its own.
 
@@ -2908,6 +2910,66 @@ made from Hino's contracts.
 limits, the two faults above have a test each, and the guide shows `hinojs/graphql` first and
 `@hono/graphql-server` as the other way.
 
+**Done on 2026-12-27, as 0.51.0.** It was written while measurements kept the computer quiet, and run
+afterwards. The design is in `docs-design-graphql.md`.
+
+Step 1 settled: `graphql()` is a plugin whose only content is one entry in `mount`. That needs nothing new in
+the core, and M45 can add to it without a change in how an application writes the endpoint. A resolver gets
+`(args, c, info)`, and the schema that is given stays as it is: `execute` gets a `fieldResolver` that looks in a
+table made at boot.
+
+What differs from the plan or the design, and why:
+
+- **Introspection is off everywhere** unless `introspection: true`, not only in production. The core does not
+  know what production is, a Worker has no `NODE_ENV`, and a missing variable would open the schema.
+- **The depth rule measures each fragment once.** The rule of the example followed every spread again, so 60
+  fragments that spread one another twice were 2^60 steps, within every other limit.
+- **An error with a list in `path`** is passed on by `graphql` as if it were its own, with its message and
+  without `originalError`. The design sends what has no `originalError` as it is, which would show such a
+  message to the client. Whatever is not a `GraphQLError` is hidden.
+- **The body limit is Hino's own** (`bodyLimited`, as `hinojs/brace-auth` uses it) and not Hono's: it also counts
+  a body that a middleware has replaced or unpacked.
+- **Ten lines for a request** are counted by a logger in between, warnings too, and not by giving
+  `_resolveError` a silent logger from the eleventh error on: an error below 500 writes no line, and must not
+  use one up.
+- **A field of `Subscription`** needs a `subscribe` in the schema or a method, and not a `resolve`: `resolve`
+  there only shapes an event. Its method is not in the table, since M45 gives it to `subscribeFieldResolver`.
+- **A `GraphQLError` is for the client only when the application threw it.** GraphQL throws the same class for a
+  value that a scalar or an enum cannot write, with the value in the message. What resolvers throw is noted
+  where they are called. A schema with functions of its own (`resolve`, `isTypeOf`, `resolveType`) is copied at
+  boot, and the functions of the copy are wrapped, so the one that was given stays as it is. The copy keeps the
+  order of the schema: the second review found that `lexicographicSortSchema`, used at first, sorts the types of
+  a union and so changes which `isTypeOf` wins. For that the `fieldResolver` is always there, also with an empty
+  table.
+- **`maxRootFields`, 10 by default**, with the code `TOO_MANY_FIELDS`: aliases put many sign-ins into one request
+  of the rate limit.
+- **The error of an application's scalar** for a value of the client is a `warn` in the log, and its message is
+  cut from the answer.
+- **A query text over 8 KiB is not cached**, and `graphql` before 16.15 stops the boot.
+- **The statuses are those of the GraphQL over HTTP draft** (https://http-spec.graphql.org/draft/, read on
+  2026-12-27 through a summary): `400` for what cannot be read, `422` for a request that can be read and is wrong,
+  for both media types. The design had `400` for both kinds. One recommendation is not followed: `294` when `data`
+  comes with `errors`. The number is not registered, so the answer stays `200`.
+- **No `WeakMap<App, ...>`:** M44 keeps nothing about an app outside of its router.
+- **One more file**, `src/graphql/table.ts`, for the checks at boot and the table.
+- **The peer range is `^16.15.0`**, the version whose sources were read. The first 16 with `maxTokens` and
+  `hideSuggestions` could not be looked up; an older one would ignore them without a word. Lower it when the
+  changelog of `graphql` was read.
+- **`@hono/graphql-server` stays a development dependency:** the guide shows it as the other way, and
+  `check:guides` compiles that block.
+
+Still open:
+
+- The names `graphql.operation.name` and `graphql.operation.type` are those of OpenTelemetry's conventions, where
+  they are in development and may still change.
+- A mistake of the client that GraphQL finds only while the query runs, such as `null` in a variable with a
+  default for an argument that is not nullable, is answered and logged as an internal error of that field.
+- `hinojs/graphql` works on `workerd`. It has a check in `test/runtimes/features.ts` for Bun and Deno, which CI
+  runs.
+- With `public: true` and no middleware in the app, nothing ends the request scope of a mounted router, so
+  `onRequestEnd` of a service that a resolver reached with `app.resolve()` does not run. It is so for every
+  public router in `mount`. Part 2 of M45 has it as its first thing to verify.
+
 **M45. `hinojs/graphql` past its core.** Added on 2026-12-26: the six things that M44 left out, and
 two added later on the same day: types for the front end, and a whole project as an example. Each
 part is a release of its own and none holds up another, except where the order below says so. All of
@@ -3348,7 +3410,7 @@ tested on the version applications use.
     time; before M18 it must use nothing that is only on Node.
 20. **M43** (SQLite), after the final Drizzle 1.0 and step 1 of M40, and before step 5 of M40 if
     Drizzle is out by then.
-21. **M44** (`hinojs/graphql`) needs nothing that is open. It comes last of these, since no
+21. **M44** (`hinojs/graphql`), written, not yet run. It needs nothing that is open. It comes last of these, since no
     application uses GraphQL yet and the guide covers the need until one does; before M18 it must
     use nothing that is only on Node.
 22. **M45** (`hinojs/graphql` past its core), after M44, its parts in their own order. Part 5 over

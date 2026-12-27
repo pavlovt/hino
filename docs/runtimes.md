@@ -45,6 +45,7 @@ Workers has its own page: [Cloudflare Workers](cloudflare.md).
 | `hinojs/mail`, with `memoryMail()` | yes | yes | yes | not tried |
 | `hinojs/mail/smtp` | yes | loads | loads | not tried |
 | `hinojs/i18n` | yes | yes | yes | not tried |
+| `hinojs/graphql` | yes | not tried | not tried | not tried |
 | `hinojs/drizzle`, on PGlite | yes | yes | yes | not tried |
 | `hinojs/drizzle/zod`, `hinojs/drizzle/factory` | yes | loads | loads | not tried |
 | `hinojs/braceml` | yes | limit: boot tried, no page | limit: boot tried, no page | not tried |

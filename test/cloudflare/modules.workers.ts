@@ -10,7 +10,7 @@ import { root } from './harness.js'
 
 // brace-auth on PostgreSQL needs a server: POSTGRES_URL, as for data.workers.ts.
 const postgres = process.env.POSTGRES_URL
-const CASES = ['auth', 'jwt', 'jwks', 'brace', 'brace-pg', 'otel', 'client', 'factory', 'plain']
+const CASES = ['auth', 'jwt', 'jwks', 'brace', 'brace-pg', 'otel', 'client', 'factory', 'graphql', 'plain']
 const collected: string[] = []
 let outside: Server
 let server: any
@@ -107,6 +107,18 @@ it('i18n: the language of the request', async () => {
 
 it('resilience: a call that hangs is ended and made again', async () => {
   expect((await ask('plain', '/again')).body).toEqual({ answer: 2, ended: true, circuit: 'closed' })
+})
+
+it('graphql: a query, and one that is refused', async () => {
+  const query = (text: string) =>
+    ask(
+      'graphql',
+      '/graphql',
+      { 'content-type': 'application/json' },
+      { method: 'POST', body: JSON.stringify({ query: text }) },
+    )
+  expect((await query('{ hello(name: "Ada") }')).body).toEqual({ data: { hello: 'Hello Ada' } })
+  expect((await query('{ __schema { types { name } } }')).status).toBe(422)
 })
 
 it('mcp: a tool called over HTTP', async () => {

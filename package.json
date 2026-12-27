@@ -1,6 +1,6 @@
 {
   "name": "hinojs",
-  "version": "0.50.0",
+  "version": "0.51.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -184,6 +184,10 @@
     "./i18n": {
       "types": "./dist/i18n/index.d.ts",
       "import": "./dist/i18n/index.js"
+    },
+    "./graphql": {
+      "types": "./dist/graphql/index.d.ts",
+      "import": "./dist/graphql/index.js"
     }
   },
   "scripts": {
@@ -226,6 +230,7 @@
     "croner": ">=9.0.0",
     "drizzle-orm": ">=1.0.0-rc.6",
     "esbuild": ">=0.21.0",
+    "graphql": "^16.15.0",
     "hono": "^5.0.0",
     "nodemailer": ">=11.1.0",
     "ws": ">=8.17.1",
@@ -320,6 +325,9 @@
       "optional": true
     },
     "esbuild": {
+      "optional": true
+    },
+    "graphql": {
       "optional": true
     },
     "nodemailer": {

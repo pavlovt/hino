@@ -92,6 +92,7 @@ instrumented clients are its children.
 | A [WebSocket](websockets.md) | the span is that of the upgrade, with the status 101. Each message has a span in a trace of its own, `socket.message /chat/:room say`: the connection may be hours old |
 | A `Response` with a stream of your own | the span ends when the handler has returned it |
 | A tool call over [MCP](mcp.md) | a span inside that of the request to `/mcp`, of the kind internal. It is not counted as a request |
+| A query over [GraphQL](graphql.md) | the span has `graphql.operation.type` and `graphql.operation.name`, and is named `POST /graphql` like any route |
 
 **With `@opentelemetry/instrumentation-http`** there is a server span before the request
 reaches Hino. Hino then starts none: it gives that span the route's name and `http.route`, and

@@ -50,6 +50,7 @@ const MODULES = [
   { from: 'hinojs/mail' },
   { from: 'hinojs/mail/smtp' },
   { from: 'hinojs/i18n' },
+  { from: 'hinojs/graphql' },
   { from: 'hinojs/otel' },
   { from: 'hinojs/client' },
   { from: 'hinojs/client/manifest' },

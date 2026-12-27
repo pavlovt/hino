@@ -13,7 +13,8 @@ import { drizzle as postgres } from 'drizzle-orm/node-postgres'
 import { pgTable, text as pgText, serial } from 'drizzle-orm/pg-core'
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { createSelectSchema } from 'drizzle-orm/zod'
-import { App, Controller, Get, type Input, inject } from 'hinojs'
+import { buildSchema } from 'graphql'
+import { App, Controller, Get, Injectable, type Input, inject } from 'hinojs'
 import { auth, callerKey, SignedIn } from 'hinojs/auth'
 import { jwtAuth } from 'hinojs/auth/jwt'
 import { braceAuthPlugin, userKey } from 'hinojs/brace-auth'
@@ -23,6 +24,7 @@ import { Bindings, createWorker } from 'hinojs/cloudflare'
 import { defineDatabase } from 'hinojs/drizzle'
 import { assertRow, factory } from 'hinojs/drizzle/factory'
 import { pageOf, pageQuery } from 'hinojs/drizzle/zod'
+import { graphql } from 'hinojs/graphql'
 import { defineMessages, i18n } from 'hinojs/i18n'
 import { mcp, Tool } from 'hinojs/mcp'
 import { otel } from 'hinojs/otel'
@@ -104,6 +106,13 @@ class Things {
     return { items: [{ id: 1, name: 'one', secret: 'x' }], nextCursor: null }
   }
 }
+
+// --- hinojs/graphql
+@Injectable()
+class Resolvers {
+  hello = ({ name }: { name: string }) => `Hello ${name}`
+}
+const schema = buildSchema('type Query { hello(name: String!): String }')
 
 // --- hinojs/client, and its manifest, inside a Worker
 @Controller('items')
@@ -242,6 +251,8 @@ export default createWorker((env) => {
     case 'otel':
       traced(env.COLLECTOR)
       return { controllers: [Things], plugins: [otel(), mcp({ name: 'test', version: '1.0.0' })] }
+    case 'graphql':
+      return { plugins: [graphql({ schema, resolvers: [Resolvers] })] }
     case 'client':
       return { controllers: [ItemController, CallerController] }
     case 'factory':
