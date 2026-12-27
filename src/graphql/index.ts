@@ -6,9 +6,12 @@ import type { Plugin } from '../app.js'
 import { checkBodyLimit } from '../http/body-limit.js'
 import type { GuardLike } from '../http/guards.js'
 import type { Class } from '../metadata.js'
+import type { CostOptions } from './cost.js'
 import { checkLimit } from './limits.js'
+import { addPage } from './page.js'
 import { createRouter } from './request.js'
 
+export type { CostOptions, FieldCost } from './cost.js'
 export type { GraphqlCode } from './errors.js'
 export { depthLimit } from './limits.js'
 
@@ -37,12 +40,30 @@ export interface GraphqlOptions {
   maxRootFields?: number | false
   /** Most tokens in the text of a query. Default 2000. `false` for none. */
   maxTokens?: number | false
+  /** What a query may cost, by the fields and the sizes of the lists that it asks for. Default: no limit. */
+  cost?: CostOptions
   /** Lets a caller read the schema. Default `false`. */
   introspection?: boolean
   /** More rules of GraphQL's `validate`, after the specified ones and Hino's. */
   validationRules?: ValidationRule[]
   /** How many validated queries are kept by their text, up to 8 KiB each. Default 200. `false` for none. */
   cache?: number | false
+  /**
+   * Path of a GraphiQL page to try queries in, for example `graphiql`. It is outside the app's prefix and
+   * its guards, and needs `introspection: true`. Default: no page.
+   */
+  ui?: string | false
+  /**
+   * Where the page gets `react.production.min.js`, `react-dom.production.min.js`, `graphiql.min.js` and
+   * `graphiql.min.css` from: a path or URL without the names, for example `/graphiql-files`. Default: one
+   * fixed version of each from jsDelivr, which the browser runs only when it is unchanged.
+   */
+  uiAssets?: string
+  /**
+   * Allows `ui` where `NODE_ENV` is exactly `production`. Without it the boot stops there. Where the variable
+   * is not set, as on Workers, nothing stops: set `ui` in development only.
+   */
+  uiInProduction?: boolean
 }
 
 /**
@@ -60,5 +81,6 @@ export function graphql(options: GraphqlOptions): Plugin {
   return {
     name: `graphql:${path}`,
     mount: [{ path, router: () => createRouter(options), guards: options.guards, public: options.public }],
+    setup: (app) => addPage(app, path, options),
   }
 }

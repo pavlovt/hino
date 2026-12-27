@@ -66,6 +66,8 @@ since it is no controller route.
 | `maxTokens` | 2000 | how many tokens the text of a query may have |
 | `introspection` | `false` | whether a caller may read the schema |
 | `validationRules` | none | rules of your own, which refuse a query before it runs |
+| `cost` | none | what an operation may cost: see [below](#what-a-query-costs) |
+| `ui`, `uiAssets`, `uiInProduction` | no page | a [page to try queries in](#a-page-to-try-queries-in) |
 | `cache` | 200 | how many parsed and validated queries are kept by their text. One longer than 8 KiB is not kept |
 
 `false` turns a limit or the cache off.
@@ -128,7 +130,7 @@ that is not valid.
 | The query has more than `maxTokens` tokens | `400` | `TOO_LARGE` |
 | There is no `query`, or a part of the request has the wrong type | `422` | `BAD_REQUEST` |
 | The query does not fit the schema | `422` | `BAD_REQUEST` |
-| The query is over another limit | `422` | `TOO_DEEP`, `TOO_MANY_FIELDS`, `INTROSPECTION` |
+| The query is over another limit | `422` | `TOO_DEEP`, `TOO_MANY_FIELDS`, `INTROSPECTION`, `COST`, `ARGUMENT_TOO_LARGE` |
 | The operation is not in the query, or a variable has the wrong type | `422` | `BAD_REQUEST` |
 | It is a subscription | `400` | `BAD_REQUEST` |
 | **The query ran** | **`200`**, with `errors` beside `data` when fields failed, also when `data` is `null` | see [Errors](#errors) |
@@ -216,9 +218,64 @@ of `Query` or `Mutation`, counted with their aliases and through fragments. `max
 
 ### What the limits do not cover
 
-**Depth is not cost.** A flat query for a list of a million rows passes. Limit lists in the resolvers, with a
-`first` argument that has a largest value. A [rate limit](rate-limiting.md) covers the endpoint as it covers a
+**Depth is not cost.** A flat query for a list of a million rows passes, unless you set a limit on the
+[cost](#what-a-query-costs), which is off by default. A [rate limit](rate-limiting.md) covers the endpoint as it covers a
 route, but it counts requests, and each may hold many operations' worth of work.
+
+### What a query costs
+
+`cost` adds up a query before it runs, and refuses one that is too expensive:
+
+```ts
+graphql({
+  schema,
+  resolvers: [Resolvers],
+  cost: {
+    max: 1000,
+    fields: {
+      'Query.books': { size: 'first', most: 100 }, // the argument `first` says how many, 100 at most
+      'Author.books': { size: 20 }, // about 20 for each author
+      'Query.report': { weight: 50 }, // expensive by itself
+    },
+  },
+})
+```
+
+A field costs its `weight`, 1 unless you say otherwise, and what is asked under it. For a list, what is asked
+under it counts as often as the list has items:
+
+```graphql
+{
+  books(first: 50) {     # 1 + 50 × 22 = 1101
+    author {             # 1 + 21 = 22
+      books { title }    # 1 + 20 × 1 = 21
+    }
+  }
+}
+```
+
+The answer is a `422` with `{ "code": "COST", "cost": 1101, "max": 1000 }` in `extensions`, and the log has a
+`warn`. A test with a low `max` shows what the queries of your own front end cost.
+
+- **`size`** is a number, or the name of an `Int` argument. The value comes from the query, its variables, or the
+  default in the schema. When there is none, or it is negative, the query is refused, since nothing says how
+  long the list is. Of several, as in `size: ['first', 'last']`, the largest counts.
+- **`most`** is the largest value of that argument. More is refused with `ARGUMENT_TOO_LARGE`. The resolver need
+  not check it again, but it must use the argument: Hino does not count what a resolver returns.
+- **`list`** is for a field that returns a page and not the list itself. With
+  `type BookPage { items: [Book!]!, next: String }`, write `{ size: 'first', most: 100, list: 'items' }`; for the
+  connections of Relay, `list: ['edges', 'nodes']`.
+- **Every list of objects needs a size**, and so does a list of strings, numbers or enums whose field has an `Int`
+  argument, or the boot stops and names those without one. `listSize: 10` beside `max` gives the rest of them a
+  size. Any other list of plain values costs its weight, however long it is: give it a `size` if it can be long.
+- **What counts how:** an alias is a field of its own. An item of a list costs 1 at least. Of an interface or a
+  union the most expensive type counts, so `fields` names the fields of object types only. What `@skip` and
+  `@include` leave out is free, and so are fields that start with `__`. A field that is asked for twice, for
+  example by two fragments, counts twice, though GraphQL answers it once, so the cost may be too high. It is
+  too low where a list is longer than the size that you gave, or has none.
+
+Where the size is in an input object, such as `page: { first: 10 }`, give the largest size as a number. The
+[rate limit](rate-limiting.md) counts requests and does not know their cost.
 
 ### Reading the schema
 
@@ -253,6 +310,61 @@ graphql({ schema, resolvers: [Resolvers], validationRules: [noAliases] })
 
 A rule sees the query and not the variables, and it is not asked again for a text that passed and is in the
 `cache`. So it must not depend on the request.
+
+## A page to try queries in
+
+`ui` is the path of a [GraphiQL](https://github.com/graphql/graphiql) page, with the documentation of the schema
+and completion. It reads the schema from the endpoint, so it needs `introspection`:
+
+```ts
+const development = config.env !== 'production'
+
+graphql({ schema, resolvers: [Resolvers], introspection: development, ui: development && 'graphiql' })
+```
+
+The page is `GET /graphiql`, outside the app's `prefix`. It is a plain Hono route: no guard runs for it, since a
+browser that opens a page cannot send a token, and `app.plainRoutes()` lists it. It holds no data. What it asks
+goes to the endpoint, through its guards.
+
+The page must be outside of what guards cover, or the boot stops: a path under a mounted router with guards, and with
+[`guardUnknownPaths`](guards.md) every path under the app's `prefix` or a guarded controller. An app with
+`guards`, `guardUnknownPaths` and no `prefix` has no place for the page.
+
+How the caller is known at the endpoint:
+
+- **With a cookie** nothing is to do, when the page and the endpoint have the same origin. Sign in, then open
+  the page.
+- **With a token**, type it as JSON under "Headers", below the query: `{ "authorization": "Bearer ..." }`. The
+  schema is read again with it by the button "Re-fetch GraphQL schema". The token is not kept when the page is closed,
+  unless you turn that on in the settings of GraphiQL.
+
+**Setting `ui` in development only, as above, is what keeps the page and the schema out of production.** There is a
+second check, which is no guarantee: where `NODE_ENV` is exactly `production`, the boot stops when `ui` is set.
+Workers, Deno, Bun or a container need not have that variable, and then nothing stops. `uiInProduction: true` turns the
+check off, for an API whose schema is public.
+
+The page loads GraphiQL and React from jsDelivr: fixed versions, with an `integrity` that lets the browser
+run them only unchanged. To serve them yourself, for a network without internet or a strict
+`Content-Security-Policy`, put these four files into one folder and say where it is:
+
+```text
+https://cdn.jsdelivr.net/npm/graphiql@4.1.2/graphiql.min.js
+https://cdn.jsdelivr.net/npm/graphiql@4.1.2/graphiql.min.css
+https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js
+https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js
+```
+
+```ts
+import { serveStatic } from '@hono/node-server/serve-static'
+
+graphql({ schema, resolvers: [Resolvers], introspection: true, ui: 'graphiql', uiAssets: '/graphiql-files' })
+
+// After createApp, with the files in public/graphiql-files:
+app.hono.use('/graphiql-files/*', serveStatic({ root: './public' }))
+```
+
+The page has an inline script and inline styles, which such a policy has to allow, and the fonts and images of
+GraphiQL are `data:` URLs in its style sheet: `font-src data:` and `img-src data:`.
 
 ## Testing
 
@@ -333,6 +445,7 @@ It was tried with 0.7.4 and `graphql` 16.15 on 2026-12-26. What it leaves to the
 ## Example
 
 The [graphql example](../examples/graphql/app.ts) has the endpoint behind a guard and the resolvers as a
-service, with a test for a hidden error, a refused form and a query that is too deep.
+service, with a test for a hidden error, a refused form and a query that is too deep or costs too much. Started with
+`NODE_ENV=development`, it has the GraphiQL page.
 
 All the examples are described in [Examples](examples.md).

@@ -14,9 +14,8 @@ fixes and the additions that a second audit and a review named (`AUDIT.md`, `REV
 of them was left alone is under 0.24.0 in "Open items from finished milestones". 0.25.0 to
 0.29.0 came from moving brace-cms onto Hino and have no milestone. M37 fixed what the
 audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. M40 is Cloudflare. Open: M38 (performance), M41 (against other frameworks),
-M42 (retries, timeouts and a circuit breaker), M43 (the repository layer and the outbox on SQLite)
-and M45 (`hinojs/graphql` past its core). M44 (the core of `hinojs/graphql`) is written and waits for its
-first run of the tests and its review.
+M43 (the repository layer and the outbox on SQLite), M45 (`hinojs/graphql` past its core) and M46
+(performance of error answers, uploads and events).
 Both packages are on npm since 2026-12-26, from 0.47.0 on. The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -94,6 +93,7 @@ The version follows the milestones:
 | 0.50.0 | M42 |
 | 0.51.0 | M44 |
 | 0.52.0 | Part 2 of M45, request batching |
+| 0.53.0 | Parts 1 and 3 of M45, GraphiQL and query cost |
 
 M21 has no version of its own.
 
@@ -3053,6 +3053,56 @@ the query is refused with a `400` that names its cost and the limit. To settle: 
 are written, a directive in the schema or a table beside it, and whether the cost of an answered
 query is given to the rate limit (M27), so that a caller pays by cost and not by request. Checked
 against a library that does this already before anything is written.
+
+*Part 1 is done, on 2026-12-27, as 0.53.0.* It is
+`src/graphql/page.ts` with `test/graphql/page.test.ts`, and the options `ui`, `uiAssets` and `uiInProduction`.
+
+- **GraphiQL 4.1.2 and React 18.3.1, not the current GraphiQL 6.1.2.** Looked up on 2026-12-27 in the npm registry
+  and in the CDN example of GraphiQL
+  (https://raw.githubusercontent.com/graphql/graphiql/main/examples/graphiql-cdn/index.html). That example loads
+  modules of 6.1.1 that esm.sh builds, through an import map with `integrity`. The two of them that were fetched
+  (`react@19.3.1` and `graphiql@6.1.1?standalone`) are two or three lines that import the real file from another URL,
+  which has no `integrity` in the map, so the browser would not check the code that runs. 4.1.2 (2025-06-06) is the
+  last release of GraphiQL 4, whose package has one file for a script tag; the packages of 5.2.2 and 6.1.2 have none.
+  Its README calls that build deprecated. React 19 has no such file either, and GraphiQL 4 takes 18.
+- The files, with the hashes in `page.ts` computed from what jsDelivr sent; unpkg sent the same bytes:
+  `graphiql@4.1.2/graphiql.min.js` (1066442 bytes) and `graphiql.min.css` (418449),
+  `react@18.3.1/umd/react.production.min.js` (10751), `react-dom@18.3.1/umd/react-dom.production.min.js` (131835).
+- **The page has a fetcher of its own**, of a few lines, and not `GraphiQL.createFetcher`: that one is made for
+  subscriptions and parts of answers, which the endpoint does not have.
+- A page on the path of the endpoint, or under it, stops the boot: the guards of the endpoint would answer.
+  So does one behind other guards, of a mounted router or of `guardUnknownPaths`, whose paths the app keeps in
+  `_guardedPlaces` for it (found by the review).
+- **The stop in production is a second check and no guarantee**: many places have no `NODE_ENV`. The guide says so.
+- **Seen in a browser**, on the example: the page draws, a query is answered with the token typed under "Headers",
+  and the schema is read with it after "Re-fetch GraphQL schema". The page under a strict `Content-Security-Policy`
+  was not tried. Look at GraphiQL 6 again when it can be loaded as files that are checked.
+
+*Part 3 is done, on 2026-12-27, as 0.53.0.* It is
+`src/graphql/cost.ts` with `test/graphql/cost.test.ts`, and the option `cost`. To settle was: the weights are in a table beside the schema, and
+the cost is not given to the rate limit, which has no call to charge more than one. Compared first with
+`graphql-query-complexity` (https://github.com/slicknode/graphql-query-complexity, `src/QueryComplexity.ts` on
+`master`) and with IBM's cost directives
+(https://github.com/IBM/graphql-specs, `docs/cost-spec.html`), both read on 2026-12-27. What came from them, or
+differs from the design:
+
+- **`list`**, which is `sizedFields` of IBM: `first` is an argument of the field that returns a page, and the list is
+  in the page. Without it no list by cursor could have its size from the query.
+- **Several arguments in `size`**, and the largest counts, as IBM says for `first` and `last`.
+- `@skip` and `@include` are followed with the variables, and of an interface or a union the most expensive type
+  counts, as in both. As IBM has it, a weight is not written on a field of an interface. The library adds up a
+  fragment at every spread and stops at a number of nodes; here each set of fields is added up once for a type.
+- **An item costs 1 at least**, and a page at least its size. By the design `books(first: 1000000) { __typename }`
+  cost 1.
+- **A negative size is refused**, and so is a missing one: a negative limit is none at all for some databases.
+- **The status is `422`** and not `400` as above: M44 settled that for a query that can be read and is refused.
+- Weights on arguments and types, and sizes in input objects, are left out: a number is the way there.
+- A field that two fragments ask for counts twice, as in the library. The cost is then too high.
+- **A list of plain values needs a size when its field has an `Int` argument** (found by the review): `tags(first: 1000000)`
+  cost 1. Without such an argument it costs its weight, or most schemas would not boot; the guide says so.
+- A refusal does not name an argument that the caller did not write, since the schema may be closed.
+- With `cost` on, the variables are read twice, once more by `execute`. The extra reading of three takes about
+  2 µs, where running a query of 20 rows without a database takes 38 µs.
 
 *Part 4, decorated resolvers and guards on a field.* The largest part. Today a resolver is a method
 of an injectable class, and guards decide for the endpoint as a whole; a field that not everybody

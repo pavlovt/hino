@@ -365,6 +365,8 @@ export class App {
   _closeFailed = false
   /** @internal The sockets of the app: set by the `sockets()` plugin when a route has one. */
   _sockets: SocketsHost | undefined
+  /** @internal The paths under which `guardUnknownPaths` asks guards, before a plugin's `setup` runs. */
+  _guardedPlaces: readonly string[] = []
   /** @internal The app's `validateResponses` option. */
   _validateResponses = true
   /** @internal What an error comes to, with the app's `mapError`. Set before the routes are registered. */
@@ -1202,6 +1204,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       if (settings.guards.length > 0) {
         places.push(placeRoute(joinPath(settings.prefix), NoController, settings.guards, '(no route)'))
       }
+      app._guardedPlaces = places.map((place) => place.path)
       for (const place of places.sort((a, b) => bySpecificity(a.path, b.path))) {
         const once = guarding(place).map(
           (handler): MiddlewareHandler =>

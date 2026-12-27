@@ -1,0 +1,178 @@
+import { runInNewContext } from 'node:vm'
+import { buildSchema, getIntrospectionQuery } from 'graphql'
+import { Hono } from 'hono'
+import { afterEach, expect, test, vi } from 'vitest'
+import { type GraphqlOptions, graphql } from '../../src/graphql/index.js'
+import {
+  type App,
+  type AppOptions,
+  type CanActivate,
+  Controller,
+  createApp,
+  type ExecutionContext,
+  Get,
+  Injectable,
+  UnauthorizedException,
+  UseGuards,
+} from '../../src/index.js'
+
+@Injectable()
+class Resolvers {
+  hello = () => 'Hello'
+}
+
+@Injectable()
+class NeedsToken implements CanActivate {
+  canActivate({ c }: ExecutionContext) {
+    if (c.req.header('authorization') !== 'Bearer ada') throw new UnauthorizedException('Sign in first')
+    return true
+  }
+}
+
+const start = (options: Partial<GraphqlOptions> = {}, appOptions: AppOptions = {}) =>
+  createApp({
+    logger: false,
+    ...appOptions,
+    plugins: [
+      graphql({
+        schema: buildSchema('type Query { hello: String }'),
+        resolvers: [Resolvers],
+        introspection: true,
+        ui: 'graphiql',
+        ...options,
+      }),
+    ],
+  })
+
+const loaded = (html: string) => html.match(/<(?:script src|link)[^>]*>/g)!
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
+test('there is no page unless it is asked for', async () => {
+  for (const ui of [undefined, false] as const) {
+    const app = await start({ ui, introspection: false })
+    expect(app.plainRoutes()).toEqual([])
+    expect((await app.request('/graphiql')).status).toBe(404)
+  }
+})
+
+test('the page loads fixed versions that the browser checks, or what the app serves', async () => {
+  const response = await (await start()).request('/graphiql')
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-type')).toContain('text/html')
+  const usual = loaded(await response.text())
+  expect(usual).toHaveLength(4)
+  for (const tag of usual) {
+    expect(tag).toMatch(
+      /"https:\/\/cdn\.jsdelivr\.net\/npm\/[a-z-]+@\d+\.\d+\.\d+\/[^"]+" integrity="sha384-[^"]{64}" crossorigin="anonymous"/,
+    )
+  }
+
+  const app = await start({ uiAssets: '/files/' })
+  const own = loaded(await (await app.request('/graphiql')).text()).join()
+  for (const name of [
+    'graphiql.min.css',
+    'react.production.min.js',
+    'react-dom.production.min.js',
+    'graphiql.min.js',
+  ]) {
+    expect(own).toContain(`"/files/${name}"`)
+  }
+  expect(own).not.toMatch(/integrity|https:/)
+})
+
+interface Props {
+  fetcher(request: object, options?: object): Promise<unknown>
+}
+
+/** Runs the script of the page, and gives the function that GraphiQL asks with. */
+async function fetcherOf(app: App) {
+  const html = await (await app.request('/graphiql')).text()
+  const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!
+  const sent: RequestInit[] = []
+  const rendered: Props[] = []
+  runInNewContext(script, {
+    JSON,
+    Headers,
+    fetch: (url: string, init: RequestInit) => {
+      sent.push(init)
+      return Promise.resolve(app.request(url, init))
+    },
+    document: { getElementById: () => ({}) },
+    GraphiQL: 'GraphiQL',
+    React: { createElement: (_: string, props: Props) => props },
+    ReactDOM: { createRoot: () => ({ render: (props: Props) => void rendered.push(props) }) },
+  })
+  return { ask: rendered[0]!.fetcher, sent }
+}
+
+test('the page asks the endpoint, under the prefix, with the headers that were typed', async () => {
+  const app = await start(
+    { path: 'admin/graphql' },
+    {
+      prefix: 'api',
+      guards: [NeedsToken],
+      requireGuards: true,
+      mount: [{ path: 'other/admin/graphql', router: new Hono() }],
+    },
+  )
+  // The page itself has no guard: a browser that opens it cannot send a token.
+  const { ask, sent } = await fetcherOf(app)
+  expect(await ask({ query: '{ hello }' })).toMatchObject({ status: 401, detail: 'Sign in first' })
+  const headers = { Authorization: 'Bearer ada', 'Content-Type': 'text/plain' }
+  expect(await ask({ query: '{ hello }' }, { headers })).toEqual({ data: { hello: 'Hello' } })
+  expect(await ask({ query: getIntrospectionQuery() }, { headers })).toMatchObject({
+    data: { __schema: { queryType: { name: 'Query' } } },
+  })
+  expect(sent.every(({ credentials }) => credentials === 'same-origin')).toBe(true)
+  expect(app.plainRoutes()).toEqual([{ method: 'GET', path: '/graphiql' }])
+})
+
+test('without introspection the page stops the boot', async () => {
+  await expect(start({ introspection: false })).rejects.toThrow('needs `introspection: true`')
+  await expect(start({ introspection: undefined })).rejects.toThrow('needs `introspection: true`')
+})
+
+test('in production it stops the boot, unless the option allows it', async () => {
+  vi.stubEnv('NODE_ENV', 'production')
+  await expect(start()).rejects.toThrow('NODE_ENV is `production`')
+  expect((await (await start({ uiInProduction: true })).request('/graphiql')).status).toBe(200)
+  await expect(start({ ui: false })).resolves.toBeDefined()
+})
+
+test('a page behind guards stops the boot', async () => {
+  @Controller('admin/:part')
+  @UseGuards(NeedsToken)
+  class Admin {
+    @Get()
+    list() {}
+  }
+  const unknown = { guards: [NeedsToken], guardUnknownPaths: true }
+  await expect(start({}, unknown)).rejects.toThrow('guards run for every path under /,')
+  await expect(start({ ui: 'api/graphiql' }, { ...unknown, prefix: 'api' })).rejects.toThrow('under /api,')
+  const admin = { controllers: [Admin], guardUnknownPaths: true }
+  await expect(start({ ui: 'admin/x/graphiql' }, admin)).rejects.toThrow('under /admin/:part,')
+  const mount = [{ path: 'tools', router: new Hono(), guards: [NeedsToken] }]
+  await expect(start({ ui: 'tools/graphiql' }, { mount })).rejects.toThrow('under /tools,')
+
+  // Outside of them it is answered.
+  for (const [options, appOptions] of [
+    [{}, { ...unknown, prefix: 'api' }],
+    [{ ui: 'admin' }, admin],
+    [{}, { mount }],
+    [{}, { guards: [NeedsToken] }],
+  ] as Array<[Partial<GraphqlOptions>, AppOptions]>) {
+    const app = await start(options, appOptions)
+    expect((await app.request(`/${options.ui ?? 'graphiql'}`)).status).toBe(200)
+  }
+})
+
+test('a page on the path of the endpoint stops the boot', async () => {
+  for (const ui of ['graphql', '/graphql/', 'graphql/ui']) {
+    await expect(start({ ui })).rejects.toThrow('the endpoint at /graphql takes that path')
+  }
+  // The endpoint is somewhere else then.
+  expect((await (await start({ ui: 'graphql' }, { prefix: 'api' })).request('/graphql')).status).toBe(200)
+})

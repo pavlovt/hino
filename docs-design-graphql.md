@@ -323,6 +323,10 @@ a page cannot send a token. The page holds no data; it calls the endpoint with `
 is a string made at boot. `app.plainRoutes()` lists it, and the guide says so for the applications
 that test that list.
 
+**Corrected on 2026-12-27**, while it was built: the page is GraphiQL 4.1.2 with React 18, the last versions that
+are single files. The current GraphiQL is modules of a CDN whose real code no `integrity` covers. A `ui` on the
+path of the endpoint, or under it, stops the boot. PLAN.md has the versions and the sources.
+
 ### Part 2: batching
 
 **Decision: Hino's own `Loader`, in `hinojs/graphql`, no dependency.** It is about 80 lines, the
@@ -406,6 +410,10 @@ graphql({
   a validation rule, because a rule does not see the variables and its result would be cached.
   Fragments are added up once each.
 - Over `max`: `400` with `extensions: { code: 'COST', cost, max }`, and a `warn` in the log.
+
+**Corrected on 2026-12-27**, after IBM's cost directives and `graphql-query-complexity` were read: `size` may name
+several arguments, `list` names the lists of a page that have the size, an item costs 1 at least, a negative or
+missing size is refused, and the status is `422`. PLAN.md has the reasons.
 
 Before anything is written, the rule is compared with one library that does it (see the list at the
 end), for cases this design may miss: `@skip`, abstract types (take the most expensive case), and

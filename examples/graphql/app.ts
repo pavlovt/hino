@@ -1,6 +1,6 @@
 /**
- * GraphQL behind a guard, with resolvers that are a service, errors that do not leak, and a limit on
- * how deep a query may go.
+ * GraphQL behind a guard, with resolvers that are a service, errors that do not leak, and limits on
+ * how deep a query may go and on what it may cost.
  *
  * Guide: docs/graphql.md
  *
@@ -60,7 +60,7 @@ const typeDefs = `
 
   type Query {
     me: String!
-    books: [Book!]!
+    books(first: Int = 10): [Book!]!
     book(id: ID!): Book
     stock(id: ID!): Int
   }
@@ -120,7 +120,7 @@ export class Resolvers {
   private library = inject(Library)
 
   me = (_: unknown, c: Context) => CurrentUser.get(c).name
-  books = () => this.library.all()
+  books = ({ first }: { first: number }) => this.library.all().slice(0, first)
   book = ({ id }: { id: string }) => this.library.find(id)
 
   stock = (): number => {
@@ -137,11 +137,28 @@ export class Resolvers {
   }
 }
 
-export const options = {
-  guards: [AuthGuard],
-  // The plugin takes JSON by `POST` only, hides what is not for the client, and logs it.
-  plugins: [graphql({ schema: buildSchema(typeDefs), resolvers: [Resolvers], maxDepth: 6 })],
-  requireGuards: true,
-} satisfies AppOptions
+export const optionsFor = (development: boolean) =>
+  ({
+    guards: [AuthGuard],
+    plugins: [
+      // It takes JSON by `POST` only, hides what is not for the client, and logs it.
+      graphql({
+        schema: buildSchema(typeDefs),
+        resolvers: [Resolvers],
+        maxDepth: 6,
+        // A field costs 1, and a list what is asked of each item, as many times as it has items.
+        cost: {
+          max: 500,
+          fields: { 'Query.books': { size: 'first', most: 50 }, 'Author.books': { size: 20 } },
+        },
+        // GraphiQL at `/graphiql`: type {"authorization": "Bearer token-of-ada"} under "Headers".
+        introspection: development,
+        ui: development && 'graphiql',
+      }),
+    ],
+    requireGuards: true,
+  }) satisfies AppOptions
+
+export const options = optionsFor(process.env.NODE_ENV === 'development')
 
 export const buildApp = () => createApp(options)

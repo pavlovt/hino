@@ -31,6 +31,8 @@ export type GraphqlCode =
   | 'TOO_MANY_FIELDS'
   | 'TOO_LARGE'
   | 'INTROSPECTION'
+  | 'COST'
+  | 'ARGUMENT_TOO_LARGE'
 
 const CODES: Record<number, GraphqlCode> = {
   401: 'UNAUTHENTICATED',

@@ -2,6 +2,16 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.53.0
+
+Added:
+
+- `graphql({ ui: 'graphiql' })`: a [GraphiQL page](docs/graphql.md#a-page-to-try-queries-in) to try queries in. It needs
+  `introspection: true`, and where `NODE_ENV` is `production` it stops the boot unless `uiInProduction` is set. `uiAssets`
+  is for files that the app serves itself.
+- `graphql({ cost })`: a [limit on the cost of a query](docs/graphql.md#what-a-query-costs), from a weight for each field
+  and the size of each list. An argument such as `first` gets a largest value.
+
 ## 0.52.0
 
 Added:

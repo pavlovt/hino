@@ -6,6 +6,7 @@ import { inject } from '../di/inject.js'
 import { forLog } from '../error-for-log.js'
 import { bodyLimited } from '../http/body-limit.js'
 import { OPERATION } from '../operation.js'
+import { costCheck } from './cost.js'
 import { errorsOf, type GraphqlCode, hiddenIn, refusalOf } from './errors.js'
 import type { GraphqlOptions } from './index.js'
 import { isPromise } from './purpose.js'
@@ -23,6 +24,8 @@ const PROBING = new Set<string>([
   'TOO_MANY_FIELDS',
   'TOO_LARGE',
   'INTROSPECTION',
+  'COST',
+  'ARGUMENT_TOO_LARGE',
 ] satisfies GraphqlCode[])
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -98,6 +101,7 @@ export function createRouter(options: GraphqlOptions): Hono {
     cache: options.cache ?? 200,
   })
   const describeErrors = errorsOf(app, schema)
+  const overCost = options.cost && costCheck(schema, options.cost)
 
   const warn = (c: Context, code: string, operation?: string) =>
     app.logger.forRequest(c).warn('A GraphQL query was refused', { code, operation: operation ?? null })
@@ -149,6 +153,9 @@ export function createRouter(options: GraphqlOptions): Hono {
     if (operation?.operation === 'subscription') {
       return refuse(c, 400, 'This endpoint has no subscriptions')
     }
+    // Without an operation nothing runs: `execute` says that it is not there.
+    const refusal = operation && overCost?.(checked.document, operation, request.variables)
+    if (refusal) return refuseAll(c, 422, [refusal], name)
 
     const running = runner.execute(checked.document, request, c)
     const result: ExecutionResult = isPromise(running) ? await running : running
