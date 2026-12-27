@@ -15,6 +15,7 @@
     "start": "node --env-file-if-exists=.env dist/main.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "write:types": "tsx scripts/write-types.ts",
     "check:operations": "tsx scripts/check-operations.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
