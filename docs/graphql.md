@@ -945,8 +945,9 @@ with TypeScript 7.1 for queries in `.ts` files, as tried on 2026-12-27 with gql.
    pnpm add -D typescript graphql
    ```
 
-2. Let the server write `web/schema.graphql` with `printSchema`, as [the script above](#the-file-of-the-schema) does. Keep
-   its `graphql-schema.ts` too: `createGraphqlClient` takes `schema` from it, though `send` and `listen` do not read it.
+2. Let the server write `web/schema.graphql` with `printSchema`, as [the script above](#the-file-of-the-schema) does. Its
+   `graphql-schema.ts` is needed only for queries as objects: `createGraphqlClient({ baseUrl })`, without `schema`, gives
+   a client that has `send` and `listen` only.
 
 3. Add the plugin to `tsconfig.json`. TypeScript 7 does not load it, but the commands of gql.tada read their settings here:
 
@@ -995,9 +996,9 @@ For the schema of [the example](https://github.com/pavlovt/hino/blob/main/exampl
 // web/books.ts
 import { createGraphqlClient } from 'hinojs/client'
 import { graphql } from './graphql.js'
-import { schema } from './graphql-schema.js'
 
-const gql = createGraphqlClient(schema, { baseUrl: 'https://api.example.com' })
+// No file of the schema: this client has `send` and `listen` only.
+const gql = createGraphqlClient({ baseUrl: 'https://api.example.com' })
 
 const BookCard = graphql(`
   fragment BookCard on Book {
@@ -1076,7 +1077,8 @@ Generator itself was not run.
 
 #### Both forms in one project
 
-One project can use queries as objects and as text, with one client: `gql.query` beside `gql.send`.
+One project can use queries as objects and as text, with one client: `gql.query` beside `gql.send`. That client is made
+with `schema`: `createGraphqlClient(schema, { baseUrl })`.
 
 ### Other clients and tools
 

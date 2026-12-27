@@ -105,6 +105,7 @@ The version follows the milestones:
 | 0.56.0 | Part 7 of M45, GraphQL types for the front end |
 | 0.56.1 | M46, the rest of M38, and fixes that the store of M49 asked for |
 | 0.57.0 | M45 part 7: the client sends typed documents of gql.tada and other tools, and clearer messages for queries as objects |
+| 0.58.0 | `createGraphqlClient` without the file of the schema, for a project that only sends documents |
 
 M21 has no version of its own.
 

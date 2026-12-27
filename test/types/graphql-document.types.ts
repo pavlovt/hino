@@ -283,3 +283,19 @@ export function open(some: Selection<Book>, author: Selection<Author>, all: Sele
   // @ts-expect-error: a selection of another type
   gql.query({ books: author })
 }
+
+// Without the file of the schema, the client has `send` and `listen` only.
+async function withoutSchema() {
+  const documents = createGraphqlClient({ baseUrl: 'https://api.example.com' })
+  same<Answer, Awaited<ReturnType<typeof sent>>>(true)
+  function sent() {
+    return documents.send(tada, { id: '7' })
+  }
+  for await (const event of documents.listen(node, { id: '7' })) same<Answer, typeof event>(true)
+  // @ts-expect-error: queries as objects need the file of the schema
+  documents.query({ books: { title: true } })
+  createGraphqlClient()
+  // @ts-expect-error: not an option
+  createGraphqlClient({ url: 'https://api.example.com' })
+}
+void withoutSchema

@@ -2,6 +2,14 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.58.0
+
+Added:
+
+- `hinojs/client`: `createGraphqlClient({ baseUrl })`, without the file of the schema, gives a client with `send` and
+  `listen` only, of the new type `GraphqlDocumentClient`. A project whose queries are all documents of gql.tada or another
+  tool no longer makes `graphql-schema.ts`. See [GraphQL text](docs/graphql.md#graphql-text-with-gqltada).
+
 ## 0.57.0
 
 Added:

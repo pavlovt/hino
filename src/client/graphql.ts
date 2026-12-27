@@ -793,15 +793,31 @@ function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
   })
 }
 
+/** A client that was made without the file of the schema: it sends the documents of other tools. */
+export type GraphqlDocumentClient = Pick<GraphqlClient<unknown>, 'send' | 'listen'>
+
+const isSchema = (value: unknown): value is GraphqlSchema =>
+  isObject(value) && typeof value.query === 'string' && isObject(value.types)
+
 /**
  * A client for a GraphQL endpoint whose queries are objects: `createGraphqlClient(schema, { baseUrl })`, then
  * `await gql.query({ book: { $: { id: '7' }, title: true } })`. `schema` is in the file that
  * `createGraphqlTypes` of `hinojs/graphql` makes.
+ *
+ * Without `schema`, `createGraphqlClient({ baseUrl })` gives a client with `send` and `listen` only, for a project
+ * whose queries are all documents of another tool, such as gql.tada.
  */
 export function createGraphqlClient<S>(
   schema: GraphqlSchema<S>,
-  options: GraphqlClientOptions = {},
-): GraphqlClient<S> {
+  options?: GraphqlClientOptions,
+): GraphqlClient<S>
+export function createGraphqlClient(options?: GraphqlClientOptions): GraphqlDocumentClient
+export function createGraphqlClient<S>(
+  first?: GraphqlSchema<S> | GraphqlClientOptions,
+  second?: GraphqlClientOptions,
+): GraphqlClient<S> | GraphqlDocumentClient {
+  const given = isSchema(first) ? first : undefined
+  const options: GraphqlClientOptions = (given ? second : (first as GraphqlClientOptions | undefined)) ?? {}
   const fetcher: FetchLike = options.fetch ?? ((input, init) => fetch(input, init))
   const url = `${(options.baseUrl ?? '').replace(/\/+$/, '')}/${(options.path ?? 'graphql').replace(/^\/+/, '')}`
 
@@ -889,6 +905,14 @@ export function createGraphqlClient<S>(
     }
   }
 
+  const documents = {
+    send: async (document: TypedDocument, variables?: unknown, call: GraphqlCallOptions = {}) =>
+      ask({ document: operationOf(document, variables, call.name, 'send'), empty: [] }, call),
+    listen: (document: TypedDocument, variables?: unknown, call: GraphqlStreamOptions = {}) =>
+      stream({ document: operationOf(document, variables, call.name, 'listen'), empty: [] }, call),
+  }
+  if (!given) return documents as unknown as GraphqlDocumentClient
+  const schema: GraphqlSchema = given
   return {
     query: async (selection: unknown, call: GraphqlCallOptions = {}) =>
       ask(documentOf(schema, 'query', selection, call.name), call),
@@ -898,9 +922,6 @@ export function createGraphqlClient<S>(
       stream(documentOf(schema, 'subscription', selection, call.name), call),
     document: (kind: Kind, selection: unknown, name?: string) =>
       documentOf(schema, kind, selection, name).document,
-    send: async (document: TypedDocument, variables?: unknown, call: GraphqlCallOptions = {}) =>
-      ask({ document: operationOf(document, variables, call.name, 'send'), empty: [] }, call),
-    listen: (document: TypedDocument, variables?: unknown, call: GraphqlStreamOptions = {}) =>
-      stream({ document: operationOf(document, variables, call.name, 'listen'), empty: [] }, call),
+    ...documents,
   } as unknown as GraphqlClient<S>
 }

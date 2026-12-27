@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { type DocumentNode, parse, print } from 'graphql'
 import { describe, expect, test } from 'vitest'
 import { operationOf, printDocument } from '../../src/client/document.js'
+import { createGraphqlClient } from '../../src/client/index.js'
 
 const OPERATIONS = fileURLToPath(new URL('../../integrations/store-api/operations', import.meta.url))
 const bare = (text: string) => parse(text, { noLocation: true })
@@ -110,5 +111,27 @@ describe('what is sent of a document', () => {
     ['a schema', bare('type A { b: Int } query Q { a }'), 'with ObjectTypeDefinition cannot be sent'],
   ])('refuses %s', (_name, document, message) => {
     expect(() => sent(document as DocumentNode)).toThrow(message)
+  })
+})
+
+describe('a client without the file of the schema', () => {
+  const calls: { url: string; body: unknown }[] = []
+  const fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(input), body: JSON.parse(String(init?.body)) })
+    return Response.json({ data: { a: 1 } })
+  }
+
+  test('sends a document, with its options', async () => {
+    const gql = createGraphqlClient({ baseUrl: 'https://api.example.com', path: '/api/graphql', fetch })
+    expect(await gql.send('query Q { a }')).toEqual({ a: 1 })
+    expect(calls.at(-1)).toEqual({
+      url: 'https://api.example.com/api/graphql',
+      body: { query: 'query Q { a }', variables: {}, operationName: 'Q' },
+    })
+    expect(Object.keys(gql).sort()).toEqual(['listen', 'send'])
+  })
+
+  test('with no argument at all', () => {
+    expect(Object.keys(createGraphqlClient()).sort()).toEqual(['listen', 'send'])
   })
 })
