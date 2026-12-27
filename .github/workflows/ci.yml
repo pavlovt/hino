@@ -37,6 +37,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm test:toolchains
+      - run: pnpm test:declarations
       - run: pnpm test:e2e
       - run: pnpm check:migrations
       - run: pnpm check:starter

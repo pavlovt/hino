@@ -526,6 +526,118 @@ describe('a stream that is cut short', () => {
   })
 })
 
+describe('the request ends after the handler', () => {
+  @Controller({ path: 'slow', scope: Scope.REQUEST })
+  class SlowController {
+    readonly session = inject(Session)
+
+    @Sse()
+    @Get('waits')
+    async *waits({ signal }: Input) {
+      try {
+        yield 'first'
+        if (!signal.aborted) await new Promise((resolve) => signal.addEventListener('abort', resolve))
+      } finally {
+        await tick(20)
+        log.push('finally')
+      }
+    }
+
+    @Sse()
+    @Get('fails')
+    async *fails() {
+      try {
+        yield 'first'
+        throw new Error('broken')
+      } finally {
+        await tick(20)
+        log.push('finally')
+      }
+    }
+
+    @Sse()
+    @Get('flood')
+    async *flood() {
+      try {
+        while (true) yield 'x'.repeat(64 * 1024)
+      } finally {
+        await tick(20)
+        log.push('finally')
+      }
+    }
+
+    @Sse()
+    @Get('bad-first', { response: z.number() })
+    async *badFirst() {
+      try {
+        yield 'no number' as never
+      } finally {
+        await tick(20)
+        log.push('finally')
+      }
+    }
+
+    @Sse()
+    @Get('deaf')
+    async *deaf() {
+      yield 'first'
+      await new Promise(() => {})
+    }
+  }
+  const slow = (streamGrace?: number) => {
+    log = []
+    return createApp({ controllers: [SlowController], logger: false, streamGrace })
+  }
+  /** Waits for the end of the request, and looks at what came before it. */
+  async function expectOrder(error = '') {
+    for (let i = 0; i < 200 && !log.some((line) => line.startsWith('session')); i++) await tick(5)
+    expect(log).toEqual(['finally', `session ended${error}`])
+  }
+
+  test('the client leaves, by its signal or by closing the body', async () => {
+    const controller = new AbortController()
+    await (await slow()).request('/slow/waits', { signal: controller.signal })
+    await tick(5)
+    controller.abort()
+    await expectOrder()
+    const response = await (await slow()).request('/slow/waits')
+    await response.body!.cancel()
+    await expectOrder()
+  })
+
+  test('the app closes, also while the client does not read', async () => {
+    for (const path of ['waits', 'flood']) {
+      const app = await slow(100)
+      await app.request(`/slow/${path}`)
+      await tick(5)
+      await app.close()
+      await expectOrder()
+    }
+  })
+
+  test('the handler throws, its first event is refused, or the request is a HEAD', async () => {
+    await (await (await slow()).request('/slow/fails')).text()
+    await expectOrder(' with broken')
+    expect((await (await slow()).request('/slow/bad-first')).status).toBe(500)
+    await expectOrder(' with Internal Server Error')
+    expect((await (await slow()).request('/slow/waits', { method: 'HEAD' })).status).toBe(200)
+    await expectOrder()
+  })
+
+  test('a handler that never ends keeps the request for `streamGrace`', async () => {
+    const response = await (await slow(150)).request('/slow/deaf')
+    // One that is still at its `yield` would just end.
+    await tick(5)
+    const before = performance.now()
+    await response.body!.cancel()
+    await tick(50)
+    expect(log).toEqual([])
+    while (log.length === 0 && performance.now() - before < 2_000) await tick(5)
+    expect(log).toEqual(['session ended'])
+    expect(performance.now() - before).toBeGreaterThan(130)
+  })
+})
+
 describe('streams in the client and in OpenAPI', () => {
   async function clientFor() {
     const app = await build()

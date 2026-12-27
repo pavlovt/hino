@@ -27,7 +27,7 @@ import {
   type ValueNode,
   valueFromAST,
 } from 'graphql'
-import type { GraphqlCode } from './errors.js'
+import type { GraphqlCode } from './codes.js'
 
 export interface FieldCost {
   /** What the field itself costs. From 0 up. Default 1. */

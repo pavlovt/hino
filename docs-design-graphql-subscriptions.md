@@ -264,8 +264,9 @@ What the entry gives to the shared loop is an iterator of **finished strings**. 
 7. when the signal aborts, or `feed()` overflowed: ends **without `complete`**. An overflow is a `warn`,
    "A GraphQL subscription was cut: its client reads too slowly", with the operation's name.
 
-In every one of these ends, and when the loop calls `return()`: `return()` of the source is called once and not
-awaited (a rejection is swallowed), the timers are cleared, the place is given back. A `next()` of the source
+In every one of these ends, and when the loop calls `return()`: the timers are cleared, the place is given back,
+and `return()` of the source is called once (a rejection is swallowed). The request ends after it has settled, or
+after `streamGrace` (0.55.0 did not wait, see section 13). A `next()` of the source
 that is still pending is left with a `catch`.
 
 **Cutting a stream** is `controller.abort()` and the loop's `stop()`: the first ends the iterator and tells the
@@ -463,4 +464,6 @@ changed here: whoever builds part 7 checks that it reads `complete` with its emp
 - `null` in a variable for an argument that is not nullable is `BAD_REQUEST` and not logged, for a query too.
 - A listener that `feed()` cannot remove is an error in the log.
 - A result that `JSON.stringify` cannot write ends the stream as an error of the source does.
+- **0.56.0: `onRequestEnd` waits for the source.** In 0.55.0 it could run before the `finally` of the source, since
+  `return()` was not awaited. It is now, for `streamGrace` at most (`Streams.release`), for `@Sse()` too.
 - Not done: the look at GraphiQL in a browser, and the runs on Bun, Deno and `workerd`. No version was set.

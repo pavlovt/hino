@@ -89,6 +89,12 @@ export class Streams {
   readonly #starting = new Set<Promise<void>>()
   /** The grace period is over. */
   #over = false
+  /** `streamGrace`: how long a handler may take to finish once it is told to, in milliseconds. */
+  readonly #grace: number
+
+  constructor(grace: number) {
+    this.#grace = grace
+  }
 
   /** A stream that waits for its first event: call what this returns once it is open or has failed. */
   starting(): () => void {
@@ -130,15 +136,33 @@ export class Streams {
   }
 
   /**
-   * Aborts the signal of every open stream, waits up to `grace` milliseconds for the handlers
+   * Calls `finish`, the `return()` of an iterator, which runs a generator's `finally`, and waits for it: what
+   * the iterator uses belongs to the request, which ends after this. Not longer than `streamGrace`, for a generator
+   * that waits for something that never settles does not hear `return()`. It then goes on by itself. With
+   * `waiting`, it had not answered `next()` yet: if the app's grace period is over, that was its time.
+   */
+  async release(finish: () => unknown, waiting = false): Promise<void> {
+    const ending = (async () => {
+      await finish()
+    })().catch(() => {})
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const waited = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, waiting && this.#over ? 0 : this.#grace)
+    })
+    await Promise.race([background(ending), waited])
+    clearTimeout(timer)
+  }
+
+  /**
+   * Aborts the signal of every open stream, waits up to `streamGrace` milliseconds for the handlers
    * to finish, then ends what is still open. Safe to call twice.
    */
-  end(grace: number): Promise<void> {
-    this.#ending ??= this.#end(grace)
+  end(): Promise<void> {
+    this.#ending ??= this.#end()
     return this.#ending
   }
 
-  async #end(grace: number): Promise<void> {
+  async #end(): Promise<void> {
     // Not async before this point: `#ending` must be set before anything else can run.
     this.#closing.abort()
     if (this.#open.size === 0 && this.#starting.size === 0) {
@@ -152,7 +176,7 @@ export class Streams {
     const finished = Promise.all(this.#starting).then(closed)
     let timer: ReturnType<typeof setTimeout> | undefined
     const waited = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, grace)
+      timer = setTimeout(resolve, this.#grace)
     })
     await Promise.race([finished, waited])
     clearTimeout(timer)
@@ -184,7 +208,7 @@ export function isAsyncIterable(value: unknown): value is AsyncIterable<unknown>
 
 /** What {@link openEventStream} sends, and where it comes from. */
 interface EventStream {
-  /** Each value goes to `send`. Its `return()` is called once, at the end, and not awaited. */
+  /** Each value goes to `send`. Its `return()` is called once, at the end: {@link Streams.release}. */
   iterator: AsyncIterator<unknown>
   /** Sends what is there before the iterator is asked. */
   open?: ((stream: SSEStreamingApi) => Promise<unknown>) | undefined
@@ -197,16 +221,6 @@ interface EventStream {
   opened?(stop: () => void): void
   streams: Streams
   logger: Logger
-}
-
-/**
- * `return()` runs a generator's `finally`. It is not awaited: a generator that waits for
- * something that never settles would keep the stream open.
- */
-export function releaseIterator(iterator: AsyncIterator<unknown>): void {
-  try {
-    void background(Promise.resolve(iterator.return?.())).catch(() => {})
-  } catch {}
 }
 
 /** Answers with a stream of what an iterator gives. {@link Streams.prepare} was called for the request. */
@@ -251,11 +265,13 @@ export function openEventStream(c: Context, events: EventStream): Response {
       stop()
     })
     let failure: unknown
+    let waiting = false
     try {
       // Bounded as the other events are: a client that does not read must not keep `close()` waiting.
       if (events.open && (await orStopped(events.open(stream))) === STOPPED) stream.abort()
       while (!events.ended && !stopped) {
         const step = await orStopped(iterator.next())
+        waiting = step === STOPPED
         if (step === STOPPED || step.done) break
         const sent = await orStopped(events.send(stream, step.value))
         if (sent === STOPPED) {
@@ -277,8 +293,11 @@ export function openEventStream(c: Context, events: EventStream): Response {
       }
     } finally {
       request.removeEventListener('abort', stop)
-      releaseIterator(iterator)
+      // A stream that was cut is over for its client now, however long the source takes to finish.
+      if (signal.aborted) void stream.close()
       try {
+        // First: the source may still use what `onRequestEnd` gives back.
+        await streams.release(() => iterator.return?.(), waiting)
         const ending = releaseRequest(c, failure, events.logger)
         if (ending) await ending
       } finally {
@@ -351,7 +370,7 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
       try {
         opening = await encode(first.value)
       } catch (error) {
-        releaseIterator(iterator)
+        await streams.release(() => iterator.return?.())
         throw error
       }
     }
@@ -362,7 +381,7 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
     // status, which is that of a GET; the handler goes no further.
     if (c.req.method === 'HEAD') {
       streams.controllerOf(c).abort()
-      releaseIterator(iterator)
+      await streams.release(() => iterator.return?.())
       c.header('content-type', 'text/event-stream')
       c.header('cache-control', 'no-cache')
       return c.body(null)

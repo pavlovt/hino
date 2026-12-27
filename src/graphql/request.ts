@@ -6,10 +6,11 @@ import { inject } from '../di/inject.js'
 import { forLog } from '../error-for-log.js'
 import { bodyLimited } from '../http/body-limit.js'
 import { TooManyRequestsException } from '../http/exceptions.js'
-import { isAsyncIterable, openEventStream, releaseIterator } from '../http/sse.js'
+import { isAsyncIterable, openEventStream } from '../http/sse.js'
 import { OPERATION } from '../operation.js'
+import type { GraphqlCode } from './codes.js'
 import { costCheck } from './cost.js'
-import { errorsOf, type GraphqlCode, hiddenIn, refusalOf } from './errors.js'
+import { errorsOf, hiddenIn, refusalOf } from './errors.js'
 import type { GraphqlOptions } from './index.js'
 import { subscriptionHasField } from './limits.js'
 import { isPromise, noted } from './purpose.js'
@@ -208,8 +209,7 @@ export function createRouter(options: GraphqlOptions): Hono {
       return response
     } finally {
       if (!opened) {
-        place.leave()
-        if (source) releaseIterator(source)
+        await app._streams.release(() => place.finish(source))
       }
       settled()
     }

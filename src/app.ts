@@ -255,7 +255,8 @@ export interface AppOptions {
   accessLog?: boolean | { skip?: (c: Context) => boolean }
   /**
    * Milliseconds an open `@Sse()` stream gets to finish once the app starts to close, before
-   * it is ended, and a WebSocket to answer the close. Default 2000.
+   * it is ended, and a WebSocket to answer the close. Also how long the end of a request waits for the
+   * handler of a stream that was cut, for example because its client left. Default 2000.
    */
   streamGrace?: number
 }
@@ -523,7 +524,7 @@ export class App {
    * before you close the app.
    */
   endStreams(): Promise<void> {
-    return this._streams.end(this.#streamGrace)
+    return this._streams.end()
   }
 
   /**
@@ -814,9 +815,10 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   ]
   const container = new Container()
   const hono = options.hono ?? new Hono()
-  const streams = new Streams()
+  const streamGrace = options.streamGrace ?? 2_000
+  const streams = new Streams(streamGrace)
   const { versioning } = options
-  const app = new App(hono, container, logger, plugins, streams, options.streamGrace ?? 2_000, versioning)
+  const app = new App(hono, container, logger, plugins, streams, streamGrace, versioning)
   app._serving = options.serve !== false
   app._onDemand = options.serve === 'on-demand'
   app._requireGuards = options.requireGuards === true

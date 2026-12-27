@@ -15,25 +15,8 @@ import type { Context } from 'hono'
 import type { App } from '../app.js'
 import { HttpException, titleFor } from '../http/exceptions.js'
 import { type LogFields, Logger } from '../logger.js'
+import type { GraphqlCode } from './codes.js'
 import { isOnPurpose } from './purpose.js'
-
-/** What `extensions.code` of an error is, unless the application gave it one of its own. */
-export type GraphqlCode =
-  | 'BAD_REQUEST'
-  | 'UNAUTHENTICATED'
-  | 'FORBIDDEN'
-  | 'NOT_FOUND'
-  | 'CONFLICT'
-  | 'UNPROCESSABLE'
-  | 'TOO_MANY_REQUESTS'
-  | 'INTERNAL'
-  | 'TOO_DEEP'
-  | 'TOO_MANY_FIELDS'
-  | 'TOO_LARGE'
-  | 'INTROSPECTION'
-  | 'COST'
-  | 'ARGUMENT_TOO_LARGE'
-  | 'UNAVAILABLE'
 
 const CODES: Record<number, GraphqlCode> = {
   401: 'UNAUTHENTICATED',

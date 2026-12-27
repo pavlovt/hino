@@ -12,6 +12,7 @@ import { addPage } from './page.js'
 import { createRouter } from './request.js'
 import { openStreams, type SubscriptionOptions, subscriptionSettings } from './subscriptions.js'
 
+export type { GraphqlCode } from './codes.js'
 export type { CostOptions, FieldCost } from './cost.js'
 export {
   Mutation,
@@ -22,10 +23,10 @@ export {
   Subscription,
   type TypeFieldDecorator,
 } from './decorators.js'
-export type { GraphqlCode } from './errors.js'
 export { type GraphqlFieldInfo, graphqlFields } from './fields.js'
 export { depthLimit } from './limits.js'
 export { feed, type SubscriptionOptions, Subscriptions, signalOf } from './subscriptions.js'
+export { createGraphqlTypes, type GraphqlTypesOptions } from './types.js'
 
 export interface GraphqlOptions {
   /** Where the endpoint is, under the app's prefix. Default `graphql`. */

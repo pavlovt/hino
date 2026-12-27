@@ -1,6 +1,6 @@
 {
   "name": "hinojs",
-  "version": "0.55.0",
+  "version": "0.56.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -217,6 +217,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:toolchains": "node test/toolchains/run.mjs",
+    "test:declarations": "pnpm build && node test/declarations/run.mjs",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test:workers": "pnpm build && vitest run --config vitest.workers.config.ts",

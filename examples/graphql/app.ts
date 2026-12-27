@@ -1,6 +1,7 @@
 /**
  * GraphQL with a guard for each field, resolvers that are methods of a class, errors that do not leak, limits
- * on how deep a query may go and on what it may cost, and a subscription.
+ * on how deep a query may go and on what it may cost, and a subscription. `web/` is a front end whose queries
+ * have their types from the schema, by the file that `write-types.ts` makes.
  *
  * Guide: docs/graphql.md
  *
@@ -128,6 +129,8 @@ const typeDefs = `
     reviewAdded(bookId: ID!): Review
   }
 `
+
+export const schema = buildSchema(typeDefs)
 
 interface Book {
   id: string
@@ -294,7 +297,7 @@ export const optionsFor = (development: boolean) =>
       events(),
       // It takes JSON by `POST` only, hides what is not for the client, and logs it.
       graphql({
-        schema: buildSchema(typeDefs),
+        schema,
         resolvers: [BookResolvers, AuthorResolvers, ReviewResolvers, SessionResolvers, OpenResolvers],
         // No guard in front of the endpoint, since `login` is behind it: each field has its own.
         public: true,

@@ -360,6 +360,11 @@ On an `@Sse()` stream, `onRequestEnd` is called when the stream ends, not when t
 `Response` that streams (see [Other streams](#other-streams)) it is called when the `Response` is returned.
 See [Dependency injection](dependency-injection.md#the-end-of-a-request).
 
+It is called after the generator has finished, `finally` included, so what the handler uses there is not given
+back yet, also when the client has left. A handler that does not hear the signal is waited for up to
+`streamGrace` milliseconds after it was told to end. Then the request ends without it, and `onRequestEnd` gives back
+what the handler may still use.
+
 ## Reading a stream
 
 The [typed client](client.md#streams) returns an async iterable of the events' data, and

@@ -128,7 +128,8 @@ const response = await app.request('/users/1') // no server needed
   routes of the same app. Every view is compiled at boot.
 - **GraphQL.** `graphql()` puts an endpoint behind the same guards, with services or decorated classes as
   resolvers; a field can have guards, roles and `@Public()` of its own. Errors are logged and hidden, and depth, size and reading the schema are limited unless you say otherwise. A query can be
-  refused by its cost, and a GraphiQL page can be switched on for development ([guide](docs/graphql.md)).
+  refused by its cost, and a GraphiQL page can be switched on for development. A front end writes its queries as objects and gets
+  typed answers, without a plugin ([guide](docs/graphql.md)).
 - **Tools for AI agents.** `@Tool()` makes a route a tool, and `mcp()` serves the tools
   over the Model Context Protocol. A tool call is a request to the route, so its guards,
   schemas and errors are the ones it already has.
@@ -206,6 +207,7 @@ pnpm test             # unit and integration tests, the examples, the guides' co
 pnpm test:coverage    # the same, with the coverage of src; fails under the thresholds
 pnpm typecheck        # includes compile-time checks in test/types
 pnpm test:toolchains  # tsc, esbuild, tsx, SWC, Vitest
+pnpm test:declarations # an application that builds with `declaration: true` against the package
 pnpm test:e2e         # the example app over real HTTP
 pnpm check:migrations # the examples with a database: their migrations match their schemas
 pnpm check:starter    # the project that create-hinojs makes installs, builds and runs

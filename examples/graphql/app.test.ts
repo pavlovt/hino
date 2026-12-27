@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs'
 import type { AppOptions } from 'hinojs'
+import { createGraphqlClient, GraphqlError } from 'hinojs/client'
 import { graphqlFields } from 'hinojs/graphql'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test, vi } from 'vitest'
 import { AuthGuard, options, optionsFor, RolesGuard } from './app.js'
+import { bookPage, signIn } from './web/books.js'
+import { schema } from './web/graphql-schema.js'
+import { files } from './write-types.js'
 
 async function ask(
   query: string,
@@ -223,4 +228,36 @@ test('only JSON is taken, so a form of another site cannot post a mutation', asy
     body: 'query=mutation{removeBook(id:"1")}',
   })
   expect(response.status).toBe(415)
+})
+
+test('the files of the front end are those that the schema gives', () => {
+  for (const [name, text] of Object.entries(files())) {
+    const kept = readFileSync(new URL(`./web/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
+    expect(kept, `${name} is old: run pnpm exec tsx examples/graphql/write-types.ts`).toBe(text)
+  }
+})
+
+test('the front end asks with objects, and its answers have types', async () => {
+  const app = await createTestApp(options)
+  let token = ''
+  const gql = createGraphqlClient(schema, {
+    headers: () => ({ authorization: `Bearer ${token}` }),
+    fetch: (url, init) => app.request(url, init),
+  })
+  expect(await signIn(gql, 'bob', 'wrong')).toBeNull()
+  token = (await signIn(gql, 'bob', 'password-of-bob')) ?? ''
+
+  // Bob is no librarian, so who has the book is refused, and the page has the rest.
+  expect(await bookPage(gql, '1')).toEqual({
+    book: { title: 'Emma', author: { name: 'Jane Austen' }, borrower: null },
+    others: [
+      { title: 'Emma', author: { name: 'Jane Austen' } },
+      { title: 'Persuasion', author: { name: 'Jane Austen' } },
+    ],
+    refused: ['book.borrower'],
+  })
+
+  const error = await gql.mutation({ removeBook: { $: { id: '1' } } }).catch((error: unknown) => error)
+  expect(error).toBeInstanceOf(GraphqlError)
+  expect(error).toMatchObject({ code: 'FORBIDDEN', data: { removeBook: null } })
 })

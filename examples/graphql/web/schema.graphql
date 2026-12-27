@@ -1,0 +1,37 @@
+type Author {
+  name: String!
+  books: [Book!]!
+}
+
+type Book {
+  id: ID!
+  title: String!
+  author: Author!
+  borrower: String
+}
+
+type Review {
+  bookId: ID!
+  stars: Int!
+  text: String
+}
+
+type Query {
+  version: String
+  me: String
+  books(first: Int = 10): [Book!]
+  book(id: ID!): Book
+  stock(id: ID!): Int
+}
+
+type Mutation {
+  login(name: String!, password: String!): String
+  logout: Boolean
+  addReview(bookId: ID!, stars: Int!, text: String): Review
+  addBook(title: String!, author: String!): Book
+  removeBook(id: ID!): Boolean
+}
+
+type Subscription {
+  reviewAdded(bookId: ID!): Review
+}

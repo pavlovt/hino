@@ -101,6 +101,7 @@ The version follows the milestones:
 | 0.53.0 | Parts 1 and 3 of M45, GraphiQL and query cost |
 | 0.54.0 | M43 |
 | 0.55.0 | Parts 4 and 5 of M45, guards on GraphQL fields and subscriptions |
+| 0.56.0 | Part 7 of M45, GraphQL types for the front end |
 
 M21 has no version of its own.
 
@@ -3402,6 +3403,15 @@ Still to do: look at the GraphiQL page with a subscription in a browser; run the
 part 7 check that `readEvents` of `hinojs/client` takes `complete` with its empty `data:`, which it now yields as an
 empty string.
 
+*Part 6 is dropped, decided on 2026-12-27 when parts 4, 5 and 7 were designed, without the trial
+being written as code.* The reasons hold whatever a trial would count. A route's schema reaches Hino as
+Standard JSON Schema, which has no names for types, and GraphQL needs one for each, and separate ones for
+input and output, so every schema would get an annotation. Routes are not a graph: nothing says that
+`authorId` leads to an author, and the relations, which are the reason to want GraphQL, would be written by
+hand with a resolver each, which is part 4. A field would run either the whole route, once for each row
+and past what a loader can batch, or the handler alone, without its guards. What is left, flat routes as
+flat fields, is what the REST API and the typed client already give.
+
 *Part 6, a schema from Hino's contracts.* The idea: a route already has schemas for its input and its
 answer, and the OpenAPI document is made from them through Standard JSON Schema, so a GraphQL schema
 could be made from the same, and one definition would give REST, OpenAPI, the typed client and
@@ -3478,6 +3488,43 @@ What it costs, and the guide says: a query is no longer GraphQL's own text, so o
 from GraphiQL. If the design finds that this weighs more than the setup it saves, the other way is to
 write the file that `gql.tada` reads and keep the text; that file's form is another project's, so it
 is the second choice.
+
+*Part 7 is done, on 2026-12-27, as 0.56.0.* The design is `docs-design-graphql-client.md`, with the reason for each
+decision; its last section says what the build changed. The code is `src/graphql/types.ts` and `src/client/graphql.ts`, with
+`test/graphql/types.test.ts`, `test/client/graphql.test.ts` and `test/types/graphql-client.types.ts`. Settled:
+
+- One file, `graphql-schema.ts`, and not a `.d.ts`: a variable needs the type of its argument at run time. It is made by
+  `createGraphqlTypes(schema, { scalars })`, which returns text. No path of the server gives it.
+- `createGraphqlClient(schema, options)`, and not `client.graphql`, whose names are controllers.
+- `$` for arguments, `'name:field'` for an alias, `$on` for cases, a spread constant for a fragment, `false` for `@skip`.
+- A scalar is `unknown` unless `scalars` names its type, and nobody parses it.
+- `data` with `errors` throws a `GraphqlError` that has both; `partial: true` returns both.
+- A subscription is an async iterable that asks again when the server cut it. `readEvents` keeps the empty string for
+  `complete`, and the GraphQL client reads the names of the events.
+- What compiles is not refused for fields with one name in the answer: `test/client/graphql-overlap.test.ts` compares the
+  types with `validate` of `graphql`. The file names the scalars and enums in `$leaf` for it.
+- No `TypedDocumentNode`. `document()` gives the text and the variables; Apollo and urql were not tried.
+
+For the store of M49: the answer reaches the `PageData` of a SvelteKit `load` with nothing written by hand, also with
+`declaration` on, and a field that the schema does not have fails the type check at the root, nested, under an alias, in a
+case and in a constant. Both are in the types test, which TypeScript 7.1.2, 5.9.3 and 6.0.3 accept. `svelte-check` itself
+was not run.
+
+The time of the type checker, with `bench/graphql-types.ts`: 300 types of 12 fields, a `Query` of 600 fields, a union
+of 30, 100 queries four levels deep. Measured once, on 2026-12-27, while other work ran on the computer:
+
+| TypeScript | Check time | Instantiations | Memory |
+| --- | --- | --- | --- |
+| 7.1.2 | 0.61 s | 1.87 million | 108 MB |
+| 6.0.3 | 6.17 s | 2.21 million | 494 MB |
+| 5.9.3 | 6.06 s | 2.21 million | 490 MB |
+
+Without the checks of names in the answer and of empty selections it was 0.53 s, 3.57 s and 3.46 s.
+
+Completion was asked from the language service of 5.9.3, not looked at in an editor: it offers the fields, at the root, nested
+and behind an alias, the arguments, the values of an enum, the cases and the fields of an input. Beside the fields of an
+object with arguments it also offers `valueOf`, and in an empty selection the text `ask for a field here`, which is the
+message of the error for one.
 
 *Part 8, a whole project.* `examples/graphql` stays the small one: an endpoint, a guard and a test,
 to copy from. This is a project beside `shop` and `helpdesk`, with its own README, whose name is
