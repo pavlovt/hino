@@ -7,7 +7,7 @@ out of date, please [open an issue](https://github.com/pavlovt/hino/issues).
 
 | | Version compared | First on npm | Downloads in a week | Runtime dependencies |
 |---|---|---|---:|---:|
-| Hino | 0.49.0 | 2026 | new | 1, and Hono as a peer |
+| Hino | 0.50.0 | 2026 | new | 1, and Hono as a peer |
 | NestJS (`@nestjs/core`) | 12.7.6 | 2017 | 23.9 million | 6, and its peers |
 | Fastify | 5.12.10 | 2016 | 24.7 million | 15 |
 | Express | 5.3.0 | 2010 | 204.7 million | 28 |
@@ -172,7 +172,7 @@ app.get('/users/:id', async (req, res) => {
 | Events in the process | yes | `@nestjs/event-emitter` | library | library | `@hono/event-emitter` |
 | Cache for services | yes | `@nestjs/cache-manager` | `@fastify/caching` | library | library |
 | Outbox, locks, idempotency keys | yes; the outbox for PostgreSQL only (experimental) | `@nestjs/outbox`, `@nestjs/locks`, `@nestjs/idempotency` | library | library | library |
-| Retries, timeouts, circuit breakers | library | `@nestjs/resilience` | `@fastify/circuit-breaker` | library | library |
+| Retries, timeouts, circuit breakers | [yes](resilience.md) | `@nestjs/resilience` | `@fastify/circuit-breaker` | library | library |
 | Mail, file storage, translations | yes | `@nestjs/mail`, `@nestjs/storage`, `@nestjs/i18n` | library | library | library |
 | Database | Drizzle, a [repository layer](repositories.md) for PostgreSQL (experimental) | Drizzle, TypeORM, Sequelize, Mongoose | plugins for PostgreSQL, MySQL, MongoDB, Redis | library | library |
 | Kafka, RabbitMQ, NATS, gRPC | library | `@nestjs/microservices` | `@fastify/kafka` | library | library |
@@ -238,5 +238,5 @@ without assembling them.
 
 ## What Hino does not have
 
-GraphQL of its own (Hono's middleware is mounted: see [GraphQL](graphql.md)), microservice transports, Socket.IO, durable workflows, circuit breakers, a repository layer for MySQL or SQLite,
+GraphQL of its own (Hono's middleware is mounted: see [GraphQL](graphql.md)), microservice transports, Socket.IO, durable workflows, a repository layer for MySQL or SQLite,
 code generators, a stable 1.0, and a community.

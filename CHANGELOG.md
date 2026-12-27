@@ -2,6 +2,16 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.50.0
+
+Added:
+
+- `hinojs/resilience`: `timeout`, `retry` and `circuitBreaker`, functions around one call to another service, with a
+  [guide](docs/resilience.md) and an example. `timeout` aborts a signal and rejects at its time. `retry` wants to know that
+  a second attempt does no harm: `safe: true` or an `idempotencyKey`. `circuitBreaker` counts for one process.
+- `resilienceErrors()` for `mapError`: a timeout is a `504`, and an open circuit a `503` with `Retry-After`.
+- With `otel()`, each attempt of a `retry` is a span, and a circuit that changes its state an event of the active span.
+
 ## 0.49.0
 
 The small items that finished milestones had left open.

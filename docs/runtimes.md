@@ -30,6 +30,7 @@ Workers has its own page: [Cloudflare Workers](cloudflare.md).
 | `hinojs/outbox` | yes | loads | loads | no relay |
 | `hinojs/cache` | yes | yes | yes | not tried; memory is per instance |
 | `hinojs/lock` | yes | yes | yes | not tried; memory is per instance |
+| `hinojs/resilience` | yes | yes | yes | not tried |
 | `hinojs/rate-limit` | yes | yes, in memory | yes, in memory | not tried; memory is per instance |
 | `hinojs/idempotency` | yes | yes, in memory | yes, in memory | not tried; memory is per instance |
 | `hinojs/storage`: memory and disk | yes | yes | yes | not tried |

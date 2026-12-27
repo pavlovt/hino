@@ -3,7 +3,6 @@
 // Experimental until Drizzle 1.0 is final.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { setTimeout as delay } from 'node:timers/promises'
 import {
   type AnyRelations,
   and,
@@ -42,6 +41,7 @@ import { suspicious } from '../http/suspicious.js'
 import { type LogFields, Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
 import { needsNoClosing } from '../on-demand.js'
+import { repeat } from '../resilience/repeat.js'
 import { type Enlist, enlisting } from './enlist.js'
 import { completeFilter } from './filter.js'
 
@@ -869,22 +869,25 @@ export function defineDatabase<R extends AnyRelations>(
       const pgConfig = Object.keys(rest).length > 0 ? (rest as PgTransactionConfig) : undefined
       const outer = current()
       if (outer) return savepoint(outer, fn, pgConfig)
-      for (let attempt = 0; ; attempt++) {
-        // New for each attempt: the callbacks and the rows of one that failed are dropped with it.
-        const scope = scopeIn<R>(undefined)
-        let result: T
-        try {
-          result = await this.root.transaction((tx) => within(scope, tx, fn), pgConfig)
-        } catch (error) {
-          const code = driverError(error)?.code
-          if (attempt >= retry || code === undefined || !REFUSED.has(code)) throw error
+      const { scope, result } = await repeat(
+        async () => {
+          // New for each attempt: the callbacks and the rows of one that failed are dropped with it.
+          const scope = scopeIn<R>(undefined)
+          return { scope, result: await this.root.transaction((tx) => within(scope, tx, fn), pgConfig) }
+        },
+        {
+          attempts: retry + 1,
           // Two transactions that failed on each other must not meet again at the same moment.
-          await delay(Math.random() * Math.min(20 * 2 ** attempt, 500))
-          continue
-        }
-        for (const hook of scope.hooks) await this.#afterCommit(hook)
-        return result
-      }
+          backoff: 20,
+          maxBackoff: 500,
+          when: (error) => {
+            const code = driverError(error)?.code
+            return code !== undefined && REFUSED.has(code)
+          },
+        },
+      )
+      for (const hook of scope.hooks) await this.#afterCommit(hook)
+      return result
     }
 
     afterCommit(fn: () => unknown): void {

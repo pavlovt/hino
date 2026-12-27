@@ -90,6 +90,7 @@ The version follows the milestones:
 | 0.47.0 | Steps 3 and 4 of M38 |
 | 0.48.0 | M40 |
 | 0.49.0 | The small open items of finished milestones |
+| 0.50.0 | M42 |
 
 M21 has no version of its own.
 
@@ -2759,6 +2760,68 @@ not, it stays, and the reason is written here. The same for each of the others.
 Not planned: bulkheads, hedged requests, and a breaker for incoming requests, which is what the rate
 limit (M27) is for.
 
+**Done on 2026-12-27, as 0.50.0**, all four steps. It was written while measurements kept the computer
+quiet and run afterwards: the tests pass, and `hinojs/resilience` works on Node, Bun, Deno and
+`workerd`. The tests of `StoreGate` pass unchanged.
+
+*Decided for step 2, with the reasons:*
+
+- **The name** is `hinojs/resilience`, as planned. Nest's package has the same name, so whoever looks finds it.
+- **`timeout(ms, call, { signal })`**. It rejects with the timeout also when the call ignores the signal or
+  makes an error of its own of the abort. It ends when the function returns, so a body is read inside.
+- **`retry(call, options)` must be told `safe: true` or an `idempotencyKey`**, by its types and at run time.
+  The other way, to repeat only errors that prove that nothing was done, was dropped: even a refused connection
+  can come after a redirect of a call that was carried out. The key is given to each attempt, which has to
+  send it.
+- **The wait is a random part of the whole backoff**, 0 to 100%, and not 50 to 100% as in `Locks`. It spreads
+  callers best, and R2 and the transactions had just this, so they could move without a change.
+- **`total` ends the attempt that runs**, and a wait that does not fit into it is not begun: then the last
+  error is thrown, which says more than a timeout.
+- **A 4xx is not tried again and is no failure for the breaker**, except 408, 425 and 429, by the `status`
+  field that Hino's exceptions and `ClientError` have. `when` and `counts` replace the rule.
+- **A call that its caller broke off counts as nothing** for the breaker, else a few clients that leave would open
+  it for all. It is known by the signal, `run(call, { signal })`, and not by the error. The first version took every
+  `AbortError` and everything that is no `Error` for an abort, and a review found the cost: a time limit
+  made with an `AbortController`, or a client that throws `{ status: 503 }`, was never counted and never tried
+  again. Without the signal a client that leaves is counted, and the guide says so. An abort whose reason is a
+  timeout is a failure.
+- **A call that began before the breaker opened is ignored when it ends**, also after the same review: a slow
+  answer closed an open breaker at once, and late failures made the rest longer. `StoreGate` keeps the old way,
+  since its behaviour was not to change and its test asks for it: `Circuit` has an argument for it.
+- **The breaker counts failures in a row**, as `StoreGate` did, and no percentage: no window and no numbers to
+  tune. A service that fails every second time does not open it, and the guide says so. While it is half-open
+  one call tries, and one that never ends gives its place up after one more rest, since Cloudflare can end a
+  request in the middle.
+- **No option for a log line or a listener.** The functions know no app and no logger. The errors are logged where they
+  end, and the changes are in the trace.
+- **`resilienceErrors()` is a mapper for `mapError`** and no plugin, as `databaseErrors()` is: there is nothing to
+  inject, to start or to stop.
+- **`otel()` is told through one list in the process** (`src/resilience/watch.ts`), because a function does not know its
+  app. An attempt is a span and a change of the state an event of the active span. Without `otel()` it costs
+  one look at an empty list. With two apps the last `otel()` is told, so nothing is there twice.
+
+*Step 1 and step 3, what there was and what became of it.* The counting of the breaker (`Circuit`, `Probe`) and the loop
+of the retry (`repeat`) are parts of their own, which `circuitBreaker` and `retry` are made of. Hino's own calls use
+those and not the public functions: they would otherwise be new spans in every trace, one for each transaction.
+
+| Where | What it promises | Now |
+| --- | --- | --- |
+| `StoreGate` (locks, idempotency, webhooks) | after 3 calls in a row without an answer in 1 s, refuses for 1 s, then one tries | **moved** onto `Circuit`; its test is unchanged |
+| `Probe` in the cache and the rate limit | one caller tries a store that has rested | **moved** beside `Circuit`, with its time as an argument |
+| `r2Storage` | 3 repeats after any error, random waits up to 100, 200 and 400 ms | **moved** onto `repeat`, with the same numbers |
+| `transaction({ retry })` of `hinojs/drizzle` | again after 40001 and 40P01, random waits up to 20 ms doubling to 500 | **moved** onto `repeat`, with the same numbers |
+| the rest of the cache's and the rate limit's breaker | the cache rests after one late answer and for 2 s; the rate limit after one late answer or several errors; both go on without the store | stays: other rules for when it opens and what an error means |
+| `answerOf`, `within` of the cache, the limit of the rate limit | an answer in 1 s | stays: a store takes no signal, so there is nothing to abort, and an answer from memory needs no promise |
+| `s3Storage` | 3 repeats after a broken connection, a silence, 429 or 5xx, a new signature each time | stays: the last response is returned and not thrown, `unsure` is carried from one attempt to the next, and the signal lives on for a body that is read later |
+| `durableStores`, the sockets of Cloudflare | 2 repeats after 20 and 100 ms, 50 to 150% of it, only for `retryable` | stays: other waits, chosen to fit into the second that the plugins give a store |
+| waiting for a lock, and extending it | asks again until `wait` is over | stays: a held lock is no error, and a lost one has rules of its own |
+| `Mailer`, queueing again | waits of 250, 1000 and 4000 ms | stays: they grow by four and are not random |
+| `jwtAuth({ jwks })` | `AbortSignal.timeout`, and a pause after a failure | stays: no repeat, and the error in the log would be another one |
+| queues, Cloudflare Queues, the outbox's relay | attempts that outlive the process | stays: they are kept in Redis, in the platform or in a table |
+| health checks, events, gauges, closing, sockets | give up waiting, or connect again | stays: nothing there takes a signal, or it is no retry of a call |
+
+*Not changed:* the version, and the tables of versions above.
+
 *Done when* the three functions are released with a guide and an example, step 3 is done or dropped
 with its reasons, and the row "Retries, timeouts, circuit breakers" of `docs/comparison.md` says yes.
 
@@ -3242,6 +3305,10 @@ and `docs/benchmarks.md` says what changed.
 - CI runs `pnpm test:e2e`, Node 26 and the `postgres` job, and all of them pass on GitHub
   (run of 2026-12-23, at 0.23.0).
 - `hinojs` 0.47.0 and 0.48.0 are on npm.
+- Tests that fail now and then on a developer's Windows machine, seen on 2026-12-27:
+  "reads an upload as it arrives, up to the limit" of `test:workers` (about one run in ten, also
+  at 0.49.0: the 413 comes before the body is read, and the client may see the connection reset
+  instead), and, under load, two of `examples/shop/servers.test.ts`. CI passes them.
 - A `not_null_violation` (`23502`) stays a `500` in `databaseErrors()`: PostgreSQL names no
   constraint to map it by, and a missing value is the application's to say in its schema.
 - `reply(200, null)` on a route whose `responses` has a schema for 200 sends an empty 200 (L3 of

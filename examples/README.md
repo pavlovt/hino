@@ -166,6 +166,9 @@ npx tsx examples/controllers/main.ts
 | let one caller at a time do a piece of work, over all instances     | [locks](locks/app.ts)                 |
 | tell a held, lost and unavailable lock apart                        | [locks](locks/app.ts)                 |
 | stop waiting for a lock when the client has gone                    | [locks](locks/app.ts)                 |
+| call another service that is slow or away: timeout, retry           | [resilience](resilience/app.ts)       |
+| call an API that moves money again without paying twice             | [resilience](resilience/app.ts)       |
+| stop calling a service that is down (circuit breaker)               | [resilience](resilience/app.ts)       |
 | run the jobs in a process of their own (a worker)                   | [deployment](deployment/app.ts)       |
 | put the app in a container (Dockerfile)                             | [deployment](deployment/README.md)    |
 | run server, workers and migrations on Kubernetes                    | [deployment](deployment/README.md)    |
@@ -196,7 +199,7 @@ What each one shows, and what it needs to start, is in the guide
 `errors`, `events`, `graphql`, `guards`, `helpdesk`, `i18n`, `idempotency`, `inheritance`, `instances`,
 `jobs`, `lifecycle`, `locks`, `mail`, `mcp`, `middleware`, `openapi`, `opentelemetry`,
 `orders`, `outbox`, `own-server`, `permissions`, `plugin`, `queues`, `rate-limiting`, `repository`,
-`shop`, `site`, `storage`, `streaming`, `tasks`, `testing`, `uploads`, `validation`,
+`resilience`, `shop`, `site`, `storage`, `streaming`, `tasks`, `testing`, `uploads`, `validation`,
 `versioning`, `webhooks`, `websockets`.
 
 `opentelemetry` has a `telemetry.ts` that starts the SDK, and needs two more packages,

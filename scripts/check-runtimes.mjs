@@ -139,7 +139,8 @@ function runFile(runtime, file) {
   const result = spawnSync('docker', ['run', '--rm', ...mounted('run'), image, ...start(file)], {
     encoding: 'utf8',
     maxBuffer: 1 << 26,
-    timeout: 120_000,
+    // Deno takes over a minute for `features` on a folder that a Windows host shares.
+    timeout: 300_000,
   })
   console.log(`--- ${runtime}: ${file}`)
   const lines = `${result.stdout}`.split('\n').filter((line) => /^(ok|FAIL) /.test(line))

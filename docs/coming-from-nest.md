@@ -82,6 +82,7 @@ factories, replacements, and classes that must exist even though nothing injects
 | `@nestjs-modules/mailer`, `MailerModule.forRoot()`, `MailerService.sendMail()` | the `mail()` plugin and `inject(Mailer).send()`, which queues; `sendNow()` sends at once: see [Mail](mail.md) |
 | `nestjs-i18n`, `I18nService.t()`, `@I18nLang()`, `I18nValidationPipe` | `defineMessages()`, the `i18n()` plugin, `messages.current().t()`: see [Translations](i18n.md) |
 | `redlock`, `nestjs-redlock`, `@Redlock()` | `inject(Locks).run(name, work)` and the `locks()` plugin: see [Locks](locks.md) |
+| `@nestjs/resilience`, `retry()` and `timeout()` of RxJS on an `HttpService` | the functions `retry()`, `timeout()` and `circuitBreaker()` of `hinojs/resilience`: see [Retries, timeouts and circuit breakers](resilience.md) |
 | an interceptor that keeps responses by `Idempotency-Key` | `@Idempotent()` and the `idempotency()` plugin: see [Idempotency keys](idempotency.md) |
 | `rawBody: true` of `NestFactory.create`, and a guard that checks a signature | `webhookSignature()` from `hinojs/webhooks`; `rawBody(c)` and `@Use(keepRawBody)` for the bytes: see [Webhooks received](webhooks.md) |
 | `createApplicationContext()`, nest-commander, the REPL | `runTask()`, `runCommands()` and `consoleCommand` from `hinojs/tasks` ([Tasks](tasks.md)) |

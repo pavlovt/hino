@@ -22,6 +22,7 @@ import type { Context, Next } from 'hono'
 import type { App, Plugin } from '../app.js'
 import { clientAddress } from '../http/client-address.js'
 import { sentStatus } from '../http/socket.js'
+import { type CallWatcher, watchCalls } from '../resilience/watch.js'
 import type { Work } from '../work.js'
 import { reportBacklogs } from './backlogs.js'
 
@@ -186,6 +187,8 @@ export function otel(options: OtelOptions = {}): Plugin {
   let measuring = false
   /** What ends the gauges of each app. */
   const gauges = new WeakMap<App, () => void>()
+  /** What ends the watch over the calls of `hinojs/resilience`, for each app. */
+  const watches = new WeakMap<App, () => void>()
   /** Without an SDK the work just runs. Asked each time, since one may start later. */
   const idle = (active: OtelContext) => !measuring && active === ROOT_CONTEXT && untraced()
 
@@ -261,10 +264,38 @@ export function otel(options: OtelOptions = {}): Plugin {
     app.whenRequestEnds(c, (error) => end(status, error === undefined ? failure : errorType(error)))
   }
 
+  const calls: CallWatcher = {
+    async attempt<T>(name: string, attempt: number, run: () => Promise<T>): Promise<T> {
+      const active = context.active()
+      if (idle(active)) return run()
+      const span = safely(() =>
+        tracer.startSpan(
+          `attempt ${name}`,
+          { kind: SpanKind.INTERNAL, attributes: { 'hino.retry.name': name, 'hino.retry.attempt': attempt } },
+          active,
+        ),
+      )
+      if (!span) return run()
+      try {
+        return await context.with(trace.setSpan(active, span), run)
+      } catch (error) {
+        safely(() => fail(span, errorType(error)))
+        throw error
+      } finally {
+        safely(() => span.end())
+      }
+    },
+    circuit(name, state) {
+      const attributes = { 'hino.circuit.name': name, 'hino.circuit.state': state }
+      safely(() => trace.getActiveSpan()?.addEvent('hino.circuit', attributes))
+    },
+  }
+
   return {
     name: 'otel',
     readsAddress: options.clientAddress === true,
     setup(app) {
+      watches.set(app, watchCalls(calls))
       safely(() => {
         const meter = metrics.getMeter(SCOPE)
         measuring = meter !== createNoopMeter()
@@ -286,6 +317,7 @@ export function otel(options: OtelOptions = {}): Plugin {
     },
 
     stop(app) {
+      watches.get(app)?.()
       safely(() => gauges.get(app)?.())
     },
 

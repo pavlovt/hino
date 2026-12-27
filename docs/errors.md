@@ -75,6 +75,10 @@ errors. Each function is asked in turn, and the first that returns something win
 const app = await createApp({ controllers, mapError: [billingErrors, databaseErrors] })
 ```
 
+The errors of Hino's own functions have mappers too: `databaseErrors()` for
+[the database](repositories.md) and `resilienceErrors()` for
+[a timeout and an open circuit](resilience.md#in-a-request).
+
 A [plugin](plugins.md) can bring a mapper for its own errors. Those are asked after the
 application's.
 

@@ -99,6 +99,8 @@ const response = await app.request('/users/1') // no server needed
   `Idempotency-Key` once, and gives a repeat the first answer.
 - **Locks.** `locks.run(name, work)` lets one instance at a time do the work, with a lock in
   Redis that is extended while it runs.
+- **Calls to other services.** `timeout()`, `retry()` and `circuitBreaker()` around one call. A retry asks why
+  a second attempt does no harm, and an open circuit answers `503` with `Retry-After` ([guide](docs/resilience.md)).
 - **Uploads.** A file is a field of the schema, with its size and type; `uploadParts()` streams
   a large one to its destination without holding it in memory. A controller's routes take
   bodies up to 1 MiB unless you say otherwise.

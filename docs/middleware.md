@@ -133,7 +133,7 @@ problem document, and `createApp({ bodyLimit })` and `@BodyLimit()` set another 
 | Access log | none: `createApp({ accessLog: true })` | app | JSON lines with the request id; see [Logging](lifecycle.md#access-log) |
 | Body size limit | none: `createApp({ bodyLimit })` and `@BodyLimit()` | app, controller or route | see [Body size](validation.md#body-size) |
 | Rate limit | none: `rateLimit()` from `hinojs/rate-limit` and `@RateLimit()` | app, controller or route | a plugin, not middleware: see [Rate limiting](rate-limiting.md) |
-| Time limit | `timeout(ms)` from `hono/timeout` | controller or route | answers `504` |
+| Time limit | `timeout(ms)` from `hono/timeout` | controller or route | answers `504`. For one call of a service: [`timeout()` of `hinojs/resilience`](resilience.md) |
 | Compression | `compress()` from `hono/compress` | app | |
 | ETag | `etag()` from `hono/etag` | controller or route | for `GET` routes |
 | JWT | none: `jwtAuth()` from `hinojs/auth/jwt` | app | an authenticator, not middleware: see [Authentication](auth.md). For keys from a JWKS URL, its `jwks` option: see [Tokens of an identity provider](auth.md#tokens-of-an-identity-provider) |

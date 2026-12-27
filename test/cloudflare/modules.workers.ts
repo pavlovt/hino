@@ -105,6 +105,10 @@ it('i18n: the language of the request', async () => {
   expect((await ask('plain', '/hello', { 'accept-language': 'de' })).body).toEqual({ text: 'Hallo' })
 })
 
+it('resilience: a call that hangs is ended and made again', async () => {
+  expect((await ask('plain', '/again')).body).toEqual({ answer: 2, ended: true, circuit: 'closed' })
+})
+
 it('mcp: a tool called over HTTP', async () => {
   const client = new Client({ name: 'test', version: '1.0.0' })
   await client.connect(

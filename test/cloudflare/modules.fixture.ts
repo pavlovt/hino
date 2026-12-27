@@ -26,6 +26,7 @@ import { pageOf, pageQuery } from 'hinojs/drizzle/zod'
 import { defineMessages, i18n } from 'hinojs/i18n'
 import { mcp, Tool } from 'hinojs/mcp'
 import { otel } from 'hinojs/otel'
+import { circuitBreaker, retry, timeout } from 'hinojs/resilience'
 import type { Context } from 'hono'
 import { getCookie } from 'hono/cookie'
 import { z } from 'zod'
@@ -62,6 +63,9 @@ class MeController {
 // --- hinojs/i18n
 const messages = defineMessages('en', { hello: 'Hello' }, { de: { hello: 'Hallo' } })
 
+// --- hinojs/resilience
+const circuit = circuitBreaker('other')
+
 // --- the rest, with routes of one controller
 const Item = z.object({ id: z.number(), name: z.string() })
 const things = pgTable('things', { id: serial().primaryKey(), name: pgText().notNull() })
@@ -77,6 +81,22 @@ class Things {
   @Get('add', { query: z.object({ a: z.coerce.number(), b: z.coerce.number() }) })
   add({ query }: Input<{ query: z.ZodType<{ a: number; b: number }> }>) {
     return { sum: query.a + query.b }
+  }
+
+  /** The first call hangs, and the second answers. */
+  @Get('again')
+  async again() {
+    let calls = 0
+    let ended = false
+    const call = (signal: AbortSignal) => {
+      if (++calls > 1) return calls
+      signal.addEventListener('abort', () => (ended = true))
+      return new Promise<never>(() => {})
+    }
+    const answer = await retry(({ signal }) => circuit.run(() => timeout(50, call, { signal })), {
+      safe: true,
+    })
+    return { answer, ended, circuit: circuit.state }
   }
 
   @Get('items', { query: pageQuery({ max: 5 }), response: pageOf(createSelectSchema(things)) })

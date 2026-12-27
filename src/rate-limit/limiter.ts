@@ -8,7 +8,7 @@ import { alreadyLogged } from '../http/logged.js'
 import type { RouteInfo, RouteSteps } from '../http/router.js'
 import { type Class, createMetaKey, getClassMeta, getMemberMeta } from '../metadata.js'
 import { memoryOnDemand } from '../on-demand.js'
-import { Probe } from '../store-call.js'
+import { Probe } from '../resilience/circuit.js'
 import type { Limit, RateLimitKey, RateLimitOptions, RefusalLimit, RouteLimit } from './index.js'
 import { memoryStore, type RateLimitCount, type RateLimitStore, Windows } from './store.js'
 import { type Turn, Turns } from './turns.js'
@@ -83,7 +83,7 @@ export class Limiter {
   #limited = false
   /** When the store may be asked again, after a failure. */
   #restsUntil: number | undefined
-  readonly #probe = new Probe()
+  readonly #probe = new Probe(STORE_WAIT)
   #errorsInRow = 0
   #failures = 0
   #lastError: unknown

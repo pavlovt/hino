@@ -4,7 +4,7 @@ import type { Jsonify } from '../client/index.js'
 import { forLog } from '../error-for-log.js'
 import { createEvent, type EventBus } from '../events/index.js'
 import type { Logger } from '../logger.js'
-import { Probe } from '../store-call.js'
+import { Probe } from '../resilience/circuit.js'
 import type { CacheStore } from './store.js'
 
 export interface EntryOptions {
@@ -108,7 +108,7 @@ export class Cache {
   /** Until when a store that did not answer is not read from. */
   #restsUntil = 0
   /** Whether a caller is trying a store that has rested. The others do not wait for it. */
-  readonly #probe = new Probe()
+  readonly #probe = new Probe(WAIT)
   #loggedAt = 0
   #failures = 0
 

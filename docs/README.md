@@ -52,6 +52,7 @@ for a coding agent.
 - [Queues](queues.md)
 - [Outbox: a job with the data](outbox.md)
 - [Locks](locks.md)
+- [Retries, timeouts and circuit breakers](resilience.md)
 - [OpenTelemetry](opentelemetry.md)
 - [More than one instance](instances.md)
 - [Deployment: containers, Kubernetes, AWS and Azure](deployment.md)

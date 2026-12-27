@@ -1,3 +1,4 @@
+import { repeat } from '../resilience/repeat.js'
 import { partsOf, type StorageAdapter } from '../storage/storage.js'
 
 interface R2Metadata {
@@ -27,19 +28,9 @@ export interface R2BucketBinding {
 const PART = 8 * 1024 * 1024
 const MAX_PARTS = 10_000
 
-/** How often a call is made again. What it stores is the same each time. */
-const RETRIES = 3
-
-async function retried<T>(call: () => PromiseLike<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await call()
-    } catch (error) {
-      if (attempt === RETRIES) throw error
-    }
-    await new Promise((done) => setTimeout(done, Math.random() * 100 * 2 ** attempt))
-  }
-}
+/** Makes a call again up to three times, whatever its error is. What it stores is the same each time. */
+const retried = <T>(call: () => PromiseLike<T>): Promise<T> =>
+  repeat(call, { attempts: 4, backoff: 100, maxBackoff: 400, when: () => true })
 
 /**
  * Keeps files in a bucket of Cloudflare R2, through the binding of the Worker and so without any keys:

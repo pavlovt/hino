@@ -26,6 +26,7 @@ import { openapi } from 'hinojs/openapi'
 import { otel } from 'hinojs/otel'
 import { Consume, createQueue, Queues, queues } from 'hinojs/queue'
 import { RateLimit, rateLimit } from 'hinojs/rate-limit'
+import { CircuitOpenError, circuitBreaker, retry, timeout } from 'hinojs/resilience'
 import { Cron, schedule } from 'hinojs/schedule'
 import { diskStorage, memoryStorage, Storage, storage } from 'hinojs/storage'
 import { command, runCommand } from 'hinojs/tasks'
@@ -107,6 +108,25 @@ await check('use hinojs/cache and hinojs/lock in memory', async () => {
   )
   equal(order, [1, 1, 2, 2])
   await app.close()
+})
+
+await check('use hinojs/resilience: a call that hangs, a retry and an open circuit', async () => {
+  const circuit = circuitBreaker('things', { failures: 2 })
+  const signals: AbortSignal[] = []
+  const hang = (signal: AbortSignal) => {
+    signals.push(signal)
+    return new Promise<never>(() => {})
+  }
+  const call = retry(({ signal }) => circuit.run(() => timeout(20, hang, { signal })), {
+    safe: true,
+    backoff: 1,
+  })
+  equal(await call.catch((error: unknown) => error instanceof CircuitOpenError), true)
+  // Two calls, both ended. The third was not made.
+  equal(
+    signals.map(({ aborted }) => aborted),
+    [true, true],
+  )
 })
 
 await check('use hinojs/openapi: the document', async () => {

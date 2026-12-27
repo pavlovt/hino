@@ -23,7 +23,8 @@ const out = join(root, `.tmp/guides-${process.pid}`)
 /**
  * Where a name that a block does not import is looked for, in this order. From Hono and zod only
  * the names in `only`: both export short words (`Env`, `email`, `file`) that a block also uses
- * for things of its own. `except` is for the same reason: a guide's `connect()` opens its database.
+ * for things of its own. `except` is for the same reason: a guide's `connect()` opens its database,
+ * and its `timeout()` is Hono's middleware.
  */
 const MODULES = [
   { from: 'hinojs' },
@@ -38,6 +39,7 @@ const MODULES = [
   { from: 'hinojs/rate-limit' },
   { from: 'hinojs/cache' },
   { from: 'hinojs/lock' },
+  { from: 'hinojs/resilience', except: ['timeout'] },
   { from: 'hinojs/idempotency' },
   { from: 'hinojs/upload' },
   { from: 'hinojs/outbox' },

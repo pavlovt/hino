@@ -1,3 +1,5 @@
+import { Circuit } from './resilience/circuit.js'
+
 /**
  * How long a store may take to answer. A client that waits for a server that is down would
  * otherwise hold the caller until the server is back.
@@ -36,44 +38,18 @@ export async function answerOf<T>(answer: T | PromiseLike<T>, ms = STORE_WAIT): 
 }
 
 /**
- * @internal The one call that tries a store which was left to rest, while the others do not wait. One that
- * runs for longer than a store may take is lost, and the next may try: Cloudflare can end a request in the
- * middle of it, and nothing after its `await` runs then.
- */
-export class Probe {
-  #running: { since: number } | undefined
-
-  get runs(): boolean {
-    return this.#running !== undefined && performance.now() - this.#running.since <= STORE_WAIT
-  }
-
-  /** Call what this returns at its end. One that was lost does not end a later one. */
-  begin(): () => void {
-    const mine = { since: performance.now() }
-    this.#running = mine
-    return () => {
-      if (this.#running === mine) this.#running = undefined
-    }
-  }
-}
-
-/**
  * @internal Asks a store for what nobody may go on without: when it hangs, callers are refused at
  * once, and not each after a second, and their commands do not pile up in its client. It never
  * answers in the store's place. Not for what must be tried in any case, such as giving a lock back.
  */
 export class StoreGate {
-  #late = 0
-  #restsUntil: number | undefined
-  readonly #probe = new Probe()
+  readonly #circuit = new Circuit(MOST_LATE, REST, STORE_WAIT)
 
   async ask<T>(call: () => T | PromiseLike<T>): Promise<T> {
-    const rests = this.#restsUntil !== undefined
-    // By a clock that nobody sets back: it would refuse for as long.
-    if (rests && (this.#probe.runs || performance.now() < this.#restsUntil!)) {
+    if (this.#circuit.refuses() !== undefined) {
       throw new StoreRestsError('The store has not answered lately, and was not asked')
     }
-    const end = rests ? this.#probe.begin() : undefined
+    const end = this.#circuit.begin()
     let late = false
     try {
       return await answerOf(call())
@@ -81,10 +57,8 @@ export class StoreGate {
       late = error instanceof LateError
       throw error
     } finally {
-      end?.()
       // An error is an answer too, and holds nobody.
-      this.#late = late ? this.#late + 1 : 0
-      this.#restsUntil = this.#late >= MOST_LATE ? performance.now() + REST : undefined
+      end(late ? 'failed' : 'answered')
     }
   }
 }

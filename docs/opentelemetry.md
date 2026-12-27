@@ -177,6 +177,8 @@ const sdk = new NodeSDK({
 | `Outbox.add()` | `send receipts`, producer, when it is called | whatever is active. The job goes on with this trace, whichever process sends it |
 | `Outbox.emit()`, `Outbox.broadcast()` | `event.emit order.placed` when it is called, then `on order.placed` for each listener | whatever is active, and the listener's is the first of the two |
 
+- Each attempt of a [`retry()`](resilience.md#in-the-trace) of `hinojs/resilience` is a span, `attempt bank rates`,
+  and a circuit breaker that opens or closes is an event of the active span.
 - A consumer that throws, a job and a listener that fail are errors, with `error.type`.
 - With `bullmq()` the trace is in BullMQ's own field for it, `telemetry` in the job's options. A
   job that an older version stored has none and starts a trace. Do not give BullMQ a

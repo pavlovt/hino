@@ -83,7 +83,7 @@ it('the plugins that have no package of their own need none', () => {
       'mail',
       'openapi',
     ],
-    ...['queue', 'rate-limit', 'schedule', 'storage', 'webhooks', 'ws'],
+    ...['queue', 'rate-limit', 'resilience', 'schedule', 'storage', 'webhooks', 'ws'],
   ]
   bundle(`
     import { createWorker } from 'hinojs/cloudflare'
