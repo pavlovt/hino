@@ -151,8 +151,8 @@ which tokens can be sent, is in [WebSockets](websockets.md#the-client).
 
 ## GraphQL
 
-A [GraphQL endpoint](graphql.md) has a client of its own, `createGraphqlClient`, whose queries are objects. The type of the
-answer comes from a file that the server makes from the schema:
+A [GraphQL endpoint](graphql.md) has a client of its own, `createGraphqlClient`. Its queries are objects, and the type of
+the answer comes from a file that the server makes from the schema:
 
 ```ts no-check
 import { createGraphqlClient } from 'hinojs/client'
@@ -162,7 +162,11 @@ const gql = createGraphqlClient(schema, { baseUrl: 'https://api.example.com' })
 const { book } = await gql.query({ book: { $: { id: '7' }, title: true } })
 ```
 
-See [Types for the front end](graphql.md#types-for-the-front-end).
+The same client has `send` for a query or a mutation that another tool made, such as gql.tada, and `listen` for a
+subscription. The type of the answer is then that of the document.
+
+See [Types for the front end](graphql.md#types-for-the-front-end) and
+[GraphQL text](graphql.md#graphql-text-with-gqltada).
 
 ## Errors
 

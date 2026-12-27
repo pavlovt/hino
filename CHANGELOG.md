@@ -2,6 +2,35 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.57.0
+
+Added:
+
+- `hinojs/client`: `gql.send(document, variables, options)` sends a query or a mutation that another tool made, and
+  `gql.listen` a subscription. They take the documents of gql.tada, a `TypedDocumentNode` and the typed string of GraphQL
+  Code Generator, and the answer and the variables have the types of the document. The options, errors, `partial` and the
+  reconnecting stream are those of the other calls. See [GraphQL text](docs/graphql.md#graphql-text-with-gqltada).
+- `hinojs/client`: the types `TypedDocument`, and `ArgumentsOf<T, F>` for the arguments of a field.
+
+Changed:
+
+- The compiler's messages for a mistake in a query name the field and the type.
+- Each method of the GraphQL client has one signature, so `partial` held in a variable gives both forms of the answer.
+- `''` and `0` leave a field out, as `false`, `null` and `undefined` do.
+- A selection that its conditions left empty no longer throws: the client asks for `__typename` in its place, and the answer
+  has `{}` there.
+- The types of the GraphQL client are less work for the type checker.
+
+Fixed:
+
+- The error for an unknown argument at run time says which arguments the field has.
+
+May need a change, when you come from 0.56:
+
+- An argument on a field that has none is now refused by the compiler. Such a call always threw at run time.
+- Code that writes a whole `GraphqlClient<S>` object of its own, such as a fake in a test, has to add `send` and `listen`.
+- Code that relied on the error of a selection that was left empty now gets an answer with `{}` there.
+
 ## 0.56.1
 
 Changed:

@@ -7,7 +7,7 @@ out of date, please [open an issue](https://github.com/pavlovt/hino/issues).
 
 | | Version compared | First on npm | Downloads in a week | Runtime dependencies |
 |---|---|---|---:|---:|
-| Hino | 0.56.1 | 2026 | new | 1, and Hono as a peer |
+| Hino | 0.57.0 | 2026 | new | 1, and Hono as a peer |
 | NestJS (`@nestjs/core`) | 12.7.6 | 2017 | 23.9 million | 6, and its peers |
 | Fastify | 5.12.10 | 2016 | 24.7 million | 15 |
 | Express | 5.3.0 | 2010 | 204.7 million | 28 |
@@ -151,7 +151,7 @@ app.get('/users/:id', async (req, res) => {
 | Uploads | yes | yes | `@fastify/multipart` | `multer` | yes |
 | Server-sent events | yes | yes | `@fastify/sse` | by hand | yes |
 | WebSockets | yes, `ws` | `@nestjs/websockets`, Socket.IO or `ws` | `@fastify/websocket` | library | yes; on Node with `ws` |
-| GraphQL | [yes](graphql.md), subscriptions over SSE, [typed queries](graphql.md#types-for-the-front-end) for a front end | `@nestjs/graphql` | library (`mercurius`) | library | `@hono/graphql-server` |
+| GraphQL | [yes](graphql.md), subscriptions over SSE, [typed queries](graphql.md#types-for-the-front-end) for a front end, also with [gql.tada](graphql.md#graphql-text-with-gqltada) | `@nestjs/graphql` | library (`mercurius`) | library | `@hono/graphql-server` |
 
 ### Access
 

@@ -739,6 +739,8 @@ argument is sent as a variable, so nothing that a user typed is in the text of t
 What a function that asks returns has the type as well. A `load` of SvelteKit that returns `{ book }` gives it to the
 page, with nothing written by hand.
 
+If you would rather write GraphQL's own text, the same client also [sends the documents of gql.tada](#graphql-text-with-gqltada).
+
 ### The file of the schema
 
 `createGraphqlTypes()` returns the text of `graphql-schema.ts`, and a script of the server writes it:
@@ -796,8 +798,8 @@ and names it.
 | arguments | `$` beside the fields: `books: { $: { first: 3 }, title: true }`. For a plain value: `price: { $: { currency: 'EUR' } }` |
 | an alias, `latest: books` | `'latest:books': { title: true }` |
 | `... on Book` of a union or an interface | `$on: { Book: { title: true }, Author: { name: true } }`. With `__typename: true` a check of it narrows the type |
-| a fragment | a constant that is spread, see below |
-| `@include`, `@skip` | a value of `false`, `null` or `undefined` leaves the field out: `year: wide`. A `boolean` makes it optional in the answer |
+| a fragment | a constant that is spread, see [fragments](#fragments) |
+| `@include`, `@skip` | a value that leaves the field out, see [conditions](#conditions) |
 
 ```ts no-check
 import type { ResultOf, Selection } from 'hinojs/client'
@@ -823,7 +825,7 @@ beside `$on` needs another name in a case too.
 Two mutations in one object run in the order of its keys. A subscription is one field.
 
 Some mistakes are not seen by the compiler, and the call throws before it sends anything: an alias that is not a name
-(`'a b:title'`), and an object whose fields are all left out by a `boolean` that is `false`. A selection of the type
+(`'a b:title'`). A selection of the type
 `Selection<Book>` itself, without `as const satisfies`, says nothing of what it asks for: every field of its answer is
 optional, and only the server sees a conflict in it.
 
@@ -831,6 +833,55 @@ optional, and only the server sees a conflict in it.
 `fetch`, such as the one that SvelteKit gives a `load`. `createGraphqlClient` takes the `baseUrl`, `headers` and `fetch` of
 [`createClient`](client.md#options), and `path` where the endpoint is not `/graphql`, with the app's prefix in it. The [limits](#limits-on-a-query) of the endpoint hold for these
 queries too, each alias counted.
+
+#### Fragments
+
+A constant with `as const satisfies Selection<T>` is the fragment of this form, such as `card` above. Spread it where its
+fields are wanted.
+
+A spread does not merge. A key that is written again beside the constant replaces the one in it. Where a field is asked in the
+constant and beside it, join the two by hand:
+
+```ts no-check
+// `author` of `card` asks for `name`. The second `author` would replace it, so it takes the first one in.
+await gql.query({ books: { ...card, author: { ...card.author, books: { title: true } } } })
+```
+
+GraphQL's own fragments, `fragment Card on Book { ... }`, need [the text form](#graphql-text-with-gqltada).
+
+#### Conditions
+
+A field whose value is `false`, `null`, `undefined`, `''` or `0` is left out. So `year: wide` asks for `year` when `wide` is
+`true`, and `book: slug && { $: { id: slug }, title: true }` asks for the book when `slug` is not empty. Such a field is
+optional in the answer.
+
+When conditions leave out every field of an object, the object is still asked for, since it may be `null` or be refused. The
+client asks for `__typename` in its place, and the answer has `{}` there. An object with no field written in it, `{}` or one
+with `$` alone, is a mistake and throws. So does a subscription whose only field is left out.
+
+#### Arguments that a function passes on
+
+`ArgumentsOf<T, F>` is the type of the arguments of the field `F` of the type `T`:
+
+```ts no-check
+import type { ArgumentsOf } from 'hinojs/client'
+import type { Mutation } from './graphql-schema.js'
+
+const addBook = (args: ArgumentsOf<Mutation, 'addBook'>) => gql.mutation({ addBook: { $: args, id: true } })
+```
+
+#### Reading an error
+
+The compiler puts its error at the key that is wrong. The words that matter are in the type that it names, between the double
+quotes:
+
+```text
+Type 'true' is not assignable to type '"'prize' is not a field of Book"'.
+Type 'true' is not assignable to type '"Query.books is an object: ask for its fields with { ... }"'.
+```
+
+Write constants with `satisfies Selection<T>`. A mistake in a constant is then found where the constant is written, at the
+word itself: `'titel' does not exist in type 'Selection<Book>'. Did you mean to write 'title'?`
 
 ### When it fails
 
@@ -855,6 +906,10 @@ try {
 const { data, errors } = await gql.query({ me: true, books: { title: true } }, { partial: true })
 ```
 
+The type of the answer follows `partial`. It is `{ data, errors }` for `{ partial: true }`, and the plain answer without it or
+with `false`. When only the run time knows, as with `{ partial: flag }` or options of the type `GraphqlCallOptions`, it is
+either of the two, and the code has to check which it has.
+
 ### Subscriptions in the front end
 
 ```ts no-check
@@ -871,18 +926,169 @@ two, up to thirty, and asks `headers` for a new token. `retry: false` turns that
 answer at all, that is thrown. **Events in between are
 missed**, so where that matters read the state again, or give the field an argument that [says from where](#what-it-holds).
 
+### GraphQL text, with gql.tada
+
+`gql.send(document, variables, options)` sends a query or a mutation that another tool made, and `gql.listen` takes a
+subscription in the same way. With [gql.tada](https://gql-tada.0no.co) you write GraphQL's own text, and TypeScript reads the
+types of the answer and of the variables from it.
+
+**When to choose it.** The text can be pasted from GraphiQL, and the messages of `gql-tada check` are clear. But `tsc` alone
+does not see mistakes in the text, so `gql-tada check` has to run in CI too. The editor's GraphQL help did not run on Windows
+with TypeScript 7.1 for queries in `.ts` files, as tried on 2026-12-27 with gql.tada 1.11.7.
+
+#### Set it up
+
+1. Install it:
+
+   ```sh
+   pnpm add gql.tada
+   pnpm add -D typescript graphql
+   ```
+
+2. Let the server write `web/schema.graphql` with `printSchema`, as [the script above](#the-file-of-the-schema) does. Keep
+   its `graphql-schema.ts` too: `createGraphqlClient` takes `schema` from it, though `send` and `listen` do not read it.
+
+3. Add the plugin to `tsconfig.json`. TypeScript 7 does not load it, but the commands of gql.tada read their settings here:
+
+   ```jsonc
+   {
+     "compilerOptions": {
+       "plugins": [
+         {
+           "name": "gql.tada/ts-plugin",
+           "schema": "./web/schema.graphql",
+           "tadaOutputLocation": "./web/graphql-env.d.ts"
+         }
+       ]
+     }
+   }
+   ```
+
+4. Make the `graphql` function. `scalars` says what each scalar of your own is in JSON:
+
+   ```ts
+   // web/graphql.ts
+   import { initGraphQLTada } from 'gql.tada'
+   import type { introspection } from './graphql-env.d.ts'
+
+   export const graphql = initGraphQLTada<{
+     introspection: introspection
+     // The fields of a fragment are in the answer itself. Leave the line out for fragment masking.
+     disableMasking: true
+     scalars: { DateTime: string }
+   }>()
+   ```
+
+5. Run these in CI. Run the first one also after each change of the schema:
+
+   ```sh
+   pnpm exec gql-tada generate-output   # writes graphql-env.d.ts
+   pnpm exec tsc --noEmit               # variables, and what the code reads of an answer
+   pnpm exec gql-tada check             # the text of the queries
+   ```
+
+#### A query, a mutation and a subscription
+
+For the schema of [the example](../examples/graphql/web/schema.graphql):
+
+```ts no-check
+// web/books.ts
+import { createGraphqlClient } from 'hinojs/client'
+import { graphql } from './graphql.js'
+import { schema } from './graphql-schema.js'
+
+const gql = createGraphqlClient(schema, { baseUrl: 'https://api.example.com' })
+
+const BookCard = graphql(`
+  fragment BookCard on Book {
+    title
+    author {
+      name
+    }
+  }
+`)
+
+// A fragment that the text spreads is also given in the list.
+const BookPage = graphql(
+  `
+    query BookPage($id: ID!, $first: Int) {
+      book(id: $id) {
+        ...BookCard
+        borrower
+      }
+      others: books(first: $first) {
+        ...BookCard
+      }
+    }
+  `,
+  [BookCard],
+)
+
+const AddBook = graphql(`
+  mutation AddBook($title: String!, $author: String!) {
+    addBook(title: $title, author: $author) {
+      id
+    }
+  }
+`)
+
+const ReviewAdded = graphql(`
+  subscription ReviewAdded($bookId: ID!) {
+    reviewAdded(bookId: $bookId) {
+      stars
+    }
+  }
+`)
+
+export async function bookPage(id: string) {
+  return gql.send(BookPage, { id, first: 5 })
+}
+
+export async function addBook(title: string, author: string) {
+  const { data, errors } = await gql.send(AddBook, { title, author }, { partial: true })
+  return { id: data?.addBook?.id, errors }
+}
+
+export async function watchReviews(bookId: string, show: (stars: number) => void, signal: AbortSignal) {
+  for await (const { reviewAdded } of gql.listen(ReviewAdded, { bookId }, { signal })) {
+    if (reviewAdded) show(reviewAdded.stars)
+  }
+}
+```
+
+`send` and `listen` work as the other calls do. They take the same options, throw the same errors and take `partial`, and
+a stream that was cut is opened again. In addition:
+
+- The variables can be left out when the document requires none.
+- With several operations in one document, `name` says which one is meant.
+- `send` with a subscription, or `listen` with a query or a mutation, throws before anything is sent.
+
+Hino imports neither `graphql` nor `gql.tada`. It writes the text of a parsed document itself.
+
+#### Other documents
+
+A `TypedDocumentNode`, and the typed string of [GraphQL Code Generator](https://the-guild.dev/graphql/codegen), are sent the
+same way. A text alone is sent too, and then the answer is `unknown`. All of these have the type `TypedDocument`.
+
+What was tried: the documents of gql.tada 1.11.7, on Windows with TypeScript 7.1.2. The types for `TypedDocumentNode` and for
+the string of Code Generator are only type-checked, against declarations written as those packages declare them. Code
+Generator itself was not run.
+
+#### Both forms in one project
+
+One project can use queries as objects and as text, with one client: `gql.query` beside `gql.send`.
+
 ### Other clients and tools
 
 `gql.document('query', selection)` gives `{ query, variables }` and sends nothing, for a client with a cache of its own.
 TanStack Query needs no more than the call itself as its `queryFn`.
 
-What it costs to write a query as an object: one cannot be pasted from GraphiQL. If you would rather keep GraphQL's own text, both
-of these read `schema.graphql`, which the script above writes:
+A query written as an object cannot be pasted from GraphiQL. For GraphQL's own text, both of these read `schema.graphql`,
+which the script above writes, and [`send` and `listen`](#graphql-text-with-gqltada) take their documents:
 
-- **GraphQL Code Generator** makes types from the text of each query, with a configuration of its own and a run after each change.
-- **gql.tada** reads the text inside the type checker, with a plugin in `tsconfig.json`. On 2026-12-27 its documentation
-  said that TypeScript 7 does not load such plugins: the editor then needs another language server, which did not run
-  on Windows, and `gql-tada check` runs beside `tsc`.
+- **GraphQL Code Generator** makes types from the text of each query, with a configuration of its own and a run after each
+  change.
+- **gql.tada** reads the text inside the type checker, with no file to make for each query.
 
 ## A page to try queries in
 
