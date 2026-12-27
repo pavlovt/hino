@@ -989,7 +989,7 @@ with TypeScript 7.1 for queries in `.ts` files, as tried on 2026-12-27 with gql.
 
 #### A query, a mutation and a subscription
 
-For the schema of [the example](../examples/graphql/web/schema.graphql):
+For the schema of [the example](https://github.com/pavlovt/hino/blob/main/examples/graphql/web/schema.graphql):
 
 ```ts no-check
 // web/books.ts
