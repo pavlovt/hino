@@ -7,7 +7,13 @@ import { addressFields } from './shared.ts'
 const lineSummary = {
   __typename: true,
   total: true,
-  $on: { ProductLine: { quantity: true, variant: { sku: true, product: { name: true } } } },
+  $on: {
+    ProductLine: {
+      quantity: true,
+      variant: { options: { name: true, value: true }, product: { name: true } },
+    },
+    VoucherLine: { code: true, label: true },
+  },
 } as const satisfies Selection<CartLine>
 
 const cartSummary = {
@@ -27,7 +33,10 @@ export const checkoutDetails = (call: Call) =>
         lines: {
           ...lineSummary,
           id: true,
-          $on: { ProductLine: { ...lineSummary.$on.ProductLine, problem: true } },
+          $on: {
+            ...lineSummary.$on,
+            ProductLine: { ...lineSummary.$on.ProductLine, problem: true },
+          },
         },
       },
     },

@@ -73,10 +73,10 @@ same<
       total: number
       id: string
       quantity: number
-      variant: { sku: string; product: { name: string } }
+      variant: { options: { name: string; value: string }[]; product: { name: string } }
       problem: 'SOLD_OUT' | 'NOT_ENOUGH' | null
     }
-  | { __typename: 'VoucherLine'; total: number; id: string }
+  | { __typename: 'VoucherLine'; total: number; id: string; code: string; label: string }
 >(true)
 
 // One field under two names with other arguments, and a list by cursor in a list.
@@ -105,13 +105,13 @@ same<
   Answer<'catalogue'>,
   {
     category?: {
-      name?: string
-      description?: string | null
-      parent?: { slug: string; name: string } | null
-      children?: { slug: string; name: string }[]
-      products: { items: Flat<Card>[]; next: string | null; total?: number } | null
+      name: string
+      description: string | null
+      parent: { slug: string; name: string } | null
+      children: { slug: string; name: string }[]
+      products: { items: Flat<Card>[]; next: string | null; total: number } | null
     } | null
-    products?: { items: Flat<Card>[]; next: string | null; total?: number } | null
+    products?: { items: Flat<Card>[]; next: string | null; total: number } | null
   }
 >(true)
 

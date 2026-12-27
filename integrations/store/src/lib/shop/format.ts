@@ -8,6 +8,12 @@ export const formatMoney = (cents: number, currency: string) =>
 export const formatDate = (iso: string) =>
   new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(iso))
 
+/** With the time of day, for an order. */
+export const formatDateTime = (iso: string) =>
+  new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(
+    new Date(iso),
+  )
+
 export const formatRating = (rating: number) => `${Number(rating.toFixed(1))} of 5 stars`
 
 /** "Size: M, Colour: Blue". Empty for a product with one variant only. */

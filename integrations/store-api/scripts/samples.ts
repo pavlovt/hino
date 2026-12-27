@@ -20,7 +20,6 @@ export const samples: Record<string, Record<string, unknown>> = {
   ProductReviews: { slug: 'linen-shirt', minRating: 4, first: 20, after: 'cursor' },
   Orders: { status: ['PENDING', 'PAID'] },
   OrderDetails: { id: '1' },
-  OrderState: { id: '1' },
   AdminProducts: { text: null, maxStock: 5 },
   AdminProduct: { id: '1', edit: true },
   AdminOrders: { status: ['PAID', 'SHIPPED'], first: 50 },

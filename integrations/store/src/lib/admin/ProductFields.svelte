@@ -1,6 +1,6 @@
 <script lang="ts">
   import Field from '#lib/account/Field.svelte'
-  import { money } from '#lib/account/format.ts'
+  import { formatMoney } from '#lib/shop/format.ts'
   import { issueAt } from '#lib/account/issues.ts'
   import type { Refusal } from '#lib/gql.ts'
   import type { Categories, Product, Values } from './product-form.ts'
@@ -91,7 +91,7 @@
         Field label="Value {k + 1}" name="v.{i}.option.{k}.value" value={option.value}
       }
       if row.id && supplierPriceOf(row.id) != null {
-        p.quiet 'Supplier price: {money(supplierPriceOf(row.id) ?? 0, currency)}'
+        p.quiet 'Supplier price: {formatMoney(supplierPriceOf(row.id) ?? 0, currency)}'
       }
     }
   }

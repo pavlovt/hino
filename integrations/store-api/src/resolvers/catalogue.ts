@@ -9,6 +9,7 @@ import {
   type ProductArgs,
   type Variant,
 } from '../catalogue.js'
+import { Caller } from '../caller.js'
 import { CURRENCY } from '../config.js'
 import type { PageArgs } from '../page.js'
 import { type Review, ReviewService } from '../reviews.js'
@@ -85,6 +86,14 @@ export class ProductResolvers {
   private app = inject(App)
   private catalogue = inject(CatalogueService)
   private reviewed = inject(ReviewService)
+  private caller = inject(Caller)
+
+  /** Asked from the service each time, and by no loader: the answer is for this caller only. */
+  @ResolveField()
+  async viewerCanReview({ id }: Product, _args: unknown, c: Context) {
+    const userId = await this.caller.userId(c)
+    return userId === undefined ? false : this.reviewed.canAdd(userId, id)
+  }
 
   @ResolveField()
   category({ categoryId }: Product, _args: unknown, c: Context) {

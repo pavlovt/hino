@@ -1,7 +1,7 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import Field from '#lib/account/Field.svelte'
-  import { money } from '#lib/account/format.ts'
+  import { formatMoney } from '#lib/shop/format.ts'
   import Refused from '#lib/admin/Refused.svelte'
   import type { PageProps } from './$types'
 
@@ -59,7 +59,7 @@
                       }
                     }
                     td '{variant.sku}'
-                    td '{money(variant.price, currency)}'
+                    td '{formatMoney(variant.price, currency)}'
                     td '{variant.stock}'
                     td {
                       input(

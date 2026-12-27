@@ -195,12 +195,17 @@ test('a review is for who has bought the product, once', async () => {
   const product = await store.aProduct(category.id)
   const review = () => store.reviews.add(ada, { productId: product.id, rating: 5, title: ' Good ' })
   expect(await refusal(review())).toEqual([403, 'NOT_BOUGHT'])
+  const may = () => store.reviews.canAdd(ada, product.id)
+  expect(await may()).toBe(false)
   await store.carts.add({ userId: ada }, product.variants[0]!.id, 1)
   await store.checkout.checkout(ada, { address, expectedTotal: 1000, paymentToken: 'pays' })
   expect(await refusal(review())).toEqual([403, 'NOT_BOUGHT'])
+  expect(await may()).toBe(false)
   await store.provider.finish()
+  expect(await may()).toBe(true)
   expect(await review()).toMatchObject({ title: 'Good', text: '', authorId: ada })
   expect(await refusal(review())).toEqual([409, 'REVIEWED_BEFORE'])
+  expect(await may()).toBe(false)
   expect(await refusal(store.reviews.add(ada, { productId: '1', rating: 5, title: 'x' }))).toEqual([
     404,
     undefined,

@@ -68,9 +68,7 @@
   if !products || products.items.length === 0 {
     p 'No product matches.'
   } else {
-    if products.total !== undefined {
-      p.quiet role=status '{products.total} products'
-    }
+    p.quiet role=status '{products.total} products'
     ul.cards {
       each products.items as product (product.id) {
         li > ProductCard product={product} currency={currency} heading=h2

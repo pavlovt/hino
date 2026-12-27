@@ -1,7 +1,8 @@
-// Who is signed in, and a customer's review.
+// Who is signed in, the account, and a customer's review.
 import type { Selection } from 'hinojs/client'
 import { type Args, type Call, gql } from '../gql.ts'
 import type { Mutation, SignedIn } from '../graphql-schema.ts'
+import { addressFields } from './shared.ts'
 
 const signedIn = {
   viewer: { id: true, name: true, role: true },
@@ -15,6 +16,13 @@ export const signIn = (call: Call, args: Args<Mutation, 'signIn'>) =>
   gql.mutation({ signIn: { $: args, ...signedIn } }, { ...call, name: 'SignIn' })
 
 export const signOut = (call: Call) => gql.mutation({ signOut: true }, { ...call, name: 'SignOut' })
+
+/** `/account`: who is signed in. */
+export const account = (call: Call) =>
+  gql.query(
+    { viewer: { name: true, email: true, role: true, lastAddress: addressFields } },
+    { ...call, name: 'Account' },
+  )
 
 /** From the new review back to its product, whose average has changed. */
 export const addReview = (call: Call, args: Args<Mutation, 'addReview'>) =>

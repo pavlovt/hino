@@ -81,20 +81,16 @@ export const home = (call: Call, { perCategory = 4 }: { perCategory?: number } =
     { ...call, name: 'Home' },
   )
 
-/** `/products`, and `/categories/[slug]` with a `category`. The next page asks for the cards alone. */
+/** `/products`, and `/categories/[slug]` with a `category`. */
 export const catalogue = (
   call: Call,
-  {
-    category,
-    nextPage = false,
-    ...page
-  }: Args<Query, 'products'> & { category?: string; nextPage?: boolean },
+  { category, ...page }: Args<Query, 'products'> & { category?: string },
 ) => {
   const inCategory = category !== undefined
-  const list = { $: page, ...productCards, total: !nextPage }
+  const list = { $: page, ...productCards, total: true } as const
   return gql.query(
     {
-      category: inCategory && { $: { slug: category }, ...(!nextPage && categoryIntro), products: list },
+      category: inCategory && { $: { slug: category }, ...categoryIntro, products: list },
       products: !inCategory && list,
     },
     { ...call, name: 'Catalogue' },
@@ -114,6 +110,7 @@ export const productDetails = (call: Call, { slug, reviews = 5 }: { slug: string
         photos: { id: true, url: true, alt: true, width: true, height: true },
         variants: { id: true, sku: true, price: true, stock: true, options: { name: true, value: true } },
         reviewCount: true,
+        viewerCanReview: true,
         reviews: { $: { first: reviews }, ...reviewList },
         related: productCard,
       },

@@ -1,12 +1,11 @@
 import { chosenStates } from '#lib/account/states.ts'
 import { moreAfter, signInFirst } from '#lib/account/urls.ts'
-import { checkoutDetails, orders } from '#lib/operations/index.ts'
+import { account, orders } from '#lib/operations/index.ts'
 import { asPage } from '#lib/server/refusals.ts'
 import type { PageServerLoad } from './$types'
 
 export const load: PageServerLoad = async ({ fetch, url }) => {
-  // The query of the checkout is the one that asks for the email and the kept address.
-  const { viewer } = await checkoutDetails({ fetch }).catch(asPage)
+  const { viewer } = await account({ fetch }).catch(asPage)
   if (!viewer) signInFirst(url.pathname + url.search)
 
   const status = chosenStates(url)

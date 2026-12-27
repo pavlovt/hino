@@ -1,7 +1,7 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import type { FullAutoFill } from 'svelte/elements'
-  import { formatMoney } from '#lib/shop/format.ts'
+  import { formatMoney, formatOptions } from '#lib/shop/format.ts'
   import { issueAt, keepTyped } from '#lib/shop/forms.ts'
   import '#lib/styles/shop.css'
   import type { PageProps } from './$types'
@@ -49,7 +49,9 @@
             if line.__typename === 'ProductLine' {
               div.what {
                 span '{line.quantity} x {line.variant.product.name}'
-                span.quiet '{line.variant.sku}'
+                if line.variant.options.length > 0 {
+                  span.quiet '{formatOptions(line.variant.options)}'
+                }
                 if line.problem === 'SOLD_OUT' {
                   strong.problem 'Sold out'
                 } else if line.problem === 'NOT_ENOUGH' {
@@ -57,7 +59,7 @@
                 }
               }
             } else {
-              div.what > span 'Voucher'
+              div.what > span 'Voucher {line.code}: {line.label}'
             }
             span.amount '{formatMoney(line.total, currency)}'
           }

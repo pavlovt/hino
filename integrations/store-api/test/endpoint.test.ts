@@ -132,7 +132,7 @@ describe('the checkout', () => {
     const { id } = answer.data.checkout.order
     expect((await client.run('PayOrder', { id, paymentToken: 'pays' })).data.payOrder).toMatchObject({ id })
     await store.provider.finish()
-    expect((await client.run('OrderState', { id })).data.viewer.order).toMatchObject({ status: 'PAID' })
+    expect((await client.run('OrderDetails', { id })).data.viewer.order).toMatchObject({ status: 'PAID' })
     // The mail is sent after the answer, by the queue.
     await vi.waitFor(() => expect(store.mails.sent.map(({ text }) => text).join()).toContain(id))
     // It is the order of this customer only.

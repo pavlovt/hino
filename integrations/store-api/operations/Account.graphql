@@ -1,0 +1,21 @@
+# Page: the account, /account
+# Who is signed in, without the cart that the checkout asks for.
+query Account {
+  viewer {
+    name
+    email
+    role
+    lastAddress {
+      ...AddressFields
+    }
+  }
+}
+
+fragment AddressFields on Address {
+  name
+  street
+  extra
+  postcode
+  city
+  country
+}

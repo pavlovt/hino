@@ -56,6 +56,11 @@ export interface Product {
   related: Product[]
   /** False for a product that only an admin sees. */
   published: boolean
+  /**
+   * Whether addReview would take a review from the caller: they have bought it and have not reviewed it yet.
+   * False for a guest. It depends on the caller, so ask it for one product, not in a list.
+   */
+  viewerCanReview: boolean
   /** The arguments of the fields. Not in an answer. */
   $?: { reviews: { minRating?: number; first?: number; after?: string | null }; related: { first?: number } }
   /** The scalars and enums of the schema. Not in an answer. */

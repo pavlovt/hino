@@ -57,15 +57,23 @@ export class ReviewService extends Repository('reviews') {
     return this.users.findMany({ where: { id: { in: [...ids] } }, columns: { id: true, name: true } })
   }
 
+  private hasBought(userId: string, productId: string) {
+    return this.bought.exists({ productId, order: { userId, status: { in: ['PAID', 'SHIPPED'] } } })
+  }
+
+  /** Whether `add` would take a review of this customer. Not kept: it is another answer for each caller. */
+  async canAdd(authorId: string, productId: string): Promise<boolean> {
+    if (!(await this.catalogue.exists(productId))) return false
+    if (!(await this.hasBought(authorId, productId))) return false
+    return !(await this.exists({ authorId, productId }))
+  }
+
   /** From a customer whose order with the product is paid. The database keeps it at one for each product. */
   async add(authorId: string, input: z.input<typeof ReviewInput>): Promise<Review> {
     const values = check(ReviewInput, input, 'input')
     const { productId } = values
     if (!(await this.catalogue.exists(productId))) throw new NotFoundException('No such product')
-    const has = await this.bought.exists({
-      productId,
-      order: { userId: authorId, status: { in: ['PAID', 'SHIPPED'] } },
-    })
+    const has = await this.hasBought(authorId, productId)
     if (!has) throw forbidden('NOT_BOUGHT', 'Only who has bought the product can review it')
     return this.insert({ ...values, authorId })
   }

@@ -49,7 +49,7 @@ Biome of the repository does not read `integrations/`, so no formatter rewrites 
 | PayOrder | exactly | |
 | Orders | exactly | |
 | OrderDetails | exactly | |
-| OrderState | exactly | |
+| Account | exactly | |
 | CancelOrder | exactly | |
 | SignUp | exactly | |
 | SignIn | exactly | |
@@ -69,7 +69,7 @@ Two things hold for the exact ones too:
 
 - **Defaults of variables** (`$first: Int = 24`) are not in the query. They are defaults of the function, or they are
   left out and the default of the schema counts.
-- **`@include` and `@skip`** are no longer in the text. The flag decides in JavaScript, so `Catalogue` sends one of four
+- **`@include` and `@skip`** are no longer in the text. The flag decides in JavaScript, so `Catalogue` sends one of two
   texts, and not one text with flags.
 
 ### AdminProduct

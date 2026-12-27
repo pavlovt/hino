@@ -108,8 +108,8 @@ describe('the other ways of an operation', () => {
   test.each<[string, Values]>([
     ['Home', { perCategory: 1 }],
     ['Catalogue', { inCategory: false }],
-    ['Catalogue', { inCategory: false, nextPage: true, first: 2, sort: 'RATING' }],
-    ['Catalogue', { inCategory: true, category: 'shirts', nextPage: true }],
+    ['Catalogue', { inCategory: false, first: 2, sort: 'RATING' }],
+    ['Catalogue', { inCategory: true, category: 'shirts', first: 2 }],
     ['Catalogue', { inCategory: true, category: 'nothing' }],
     ['Catalogue', { inCategory: false, filter: null, after: null }],
     ['Suggestions', { text: 's' }],

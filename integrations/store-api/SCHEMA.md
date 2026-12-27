@@ -72,7 +72,9 @@ the payment is refused, `order` is there, `payment` is null, and the error has t
 
 The payment is faked. `paymentToken` stands for what the form of a provider gives: `pays` is paid a moment
 later, `fails` starts and then fails, and `refused` is refused at once. The state is `OPEN` until then, so the
-page of the order asks again with `OrderState`.
+page of the order asks again. It does so by running its load again, with `OrderDetails`. There was an operation
+`OrderState` for the state alone, and no page called it: a page asks again only through a load or a form action,
+and the load of this page reads the whole order. So it was removed.
 
 `expectedTotal` is the total that the customer saw. If a price has changed since, nothing is ordered.
 
@@ -80,6 +82,9 @@ page of the order asks again with `OrderState`.
 
 The catalogue is for everybody, and there is one endpoint. So its guard lets everybody in, and only finds out
 who it is. `viewer` is null without a sign-in, and that is no error, since the header asks for it on each page.
+
+`Product.viewerCanReview` depends on the caller too, so no loader that callers share reads it. It asks the service
+for each product, with the check that `addReview` makes, so a card in a list does not ask for it.
 
 - **The account.** `signIn` and `signUp` set the cookie of the session, `signOut` removes it. They are mutations
   and not routes, since `signIn` also joins the cart and answers with it. One request can hold several tries
@@ -241,7 +246,7 @@ A fragment is written again in each file that uses it. The check fails when two 
 |---|---|---|
 | `Layout` | every page | four root fields, and a `viewer` and a `cart` that can be null |
 | `Home` | the home page | one field under two names, a list by cursor inside a list, an input object written in the query |
-| `Catalogue` | the catalogue, a category | an input object and an enum as variables, `@include` and `@skip` on fields and on a fragment, a fragment in a fragment, a nullable variable with a default where the schema wants a value |
+| `Catalogue` | the catalogue, a category | an input object and an enum as variables, `@include` and `@skip` on fields, a fragment in a fragment, a nullable variable with a default where the schema wants a value |
 | `Suggestions` | the search box | a union with `__typename`, and two names for a field that can be null in one type only |
 | `ProductDetails` | a product | several lists under one object, the same fragment in two places, `Float`, `DateTime` |
 | `ProductReviews` | a product, more reviews | nullable variables without a default, where the schema has one. They must be left out: null is refused |
@@ -249,7 +254,7 @@ A fragment is written again in each file that uses it. The check fails when two 
 | `CheckoutDetails` | the checkout | a named fragment on the interface, one type without a fragment, and one list asked for twice |
 | `Orders` | the orders of the account | a list of an enum that can be null, a list by cursor under the caller |
 | `OrderDetails` | an order of the account | null on four levels, a fragment in a fragment |
-| `OrderState` | the same, while a payment is open | the smallest query for a type that others ask more of |
+| `Account` | the account | who is signed in, without the cart that the checkout asks for |
 | `AdminProducts` | the admin's products | `Int`, `Boolean` and `String` that can be null, and the highest cost |
 | `AdminProduct` | the admin's form for a product | `@include` on a field that needs a variable, a default for an `ID!`, a field with a guard of its own |
 | `AdminOrders` | the admin's orders | one field three times, `first: 0`, one value where a list is wanted, a list with a default |
@@ -270,5 +275,9 @@ A fragment is written again in each file that uses it. The check fails when two 
 | `ChangeStock` | the admin's products | an answer that is a list and can be null |
 | `ShipOrder` | an order for the admin | a mutation for one role |
 | `StockChanged` | a product, while it is open | a subscription |
+
+`Catalogue` had a variable `nextPage`, to ask for the cards of a next page alone. No page used it and it was
+removed: the 'More' link of a list opens a whole page, also without JavaScript, and that page needs the heading of
+the category and the number of products again.
 
 A photo is not uploaded by a mutation, but by [a plain route](#the-photos). The page then asks for the product again.

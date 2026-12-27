@@ -33,6 +33,7 @@ query ProductDetails($slug: String!, $reviews: Int! = 5) {
       }
     }
     reviewCount
+    viewerCanReview
     reviews(first: $reviews) {
       ...Reviews
     }

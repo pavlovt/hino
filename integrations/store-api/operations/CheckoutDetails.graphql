@@ -44,10 +44,17 @@ fragment LineSummary on CartLine {
   ... on ProductLine {
     quantity
     variant {
-      sku
+      options {
+        name
+        value
+      }
       product {
         name
       }
     }
+  }
+  ... on VoucherLine {
+    code
+    label
   }
 }

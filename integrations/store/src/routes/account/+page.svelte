@@ -1,6 +1,6 @@
 <script lang="ts">
   import AddressLines from '#lib/account/AddressLines.svelte'
-  import { dateTime, money } from '#lib/account/format.ts'
+  import { formatDateTime, formatMoney } from '#lib/shop/format.ts'
   import StateFilter from '#lib/account/StateFilter.svelte'
   import { stateNames } from '#lib/account/states.ts'
   import type { PageProps } from './$types'
@@ -41,11 +41,11 @@
           each data.orders.items as order (order.id) {
             tr {
               th scope=row {
-                a href="/account/orders/{order.id}" 'Order {order.id.slice(0, 8)} of {dateTime(order.placedAt)}'
+                a href="/account/orders/{order.id}" 'Order {order.id.slice(0, 8)} of {formatDateTime(order.placedAt)}'
               }
               td '{inShort(order.items)}'
               td '{stateNames[order.status]}'
-              td '{money(order.total, currency)}'
+              td '{formatMoney(order.total, currency)}'
             }
           }
         }

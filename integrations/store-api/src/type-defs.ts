@@ -61,6 +61,11 @@ export const typeDefs = `
     related(first: Int! = 4): [Product!]!
     "False for a product that only an admin sees."
     published: Boolean!
+    """
+    Whether addReview would take a review from the caller: they have bought it and have not reviewed it yet.
+    False for a guest. It depends on the caller, so ask it for one product, not in a list.
+    """
+    viewerCanReview: Boolean!
   }
 
   type Photo {

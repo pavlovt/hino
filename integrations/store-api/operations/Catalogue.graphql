@@ -7,18 +7,17 @@ query Catalogue(
   $sort: ProductSort! = NEWEST
   $first: Int = 24
   $after: String
-  $nextPage: Boolean! = false
 ) {
   category(slug: $category) @include(if: $inCategory) {
-    ...CategoryIntro @skip(if: $nextPage)
+    ...CategoryIntro
     products(filter: $filter, sort: $sort, first: $first, after: $after) {
       ...ProductCards
-      total @skip(if: $nextPage)
+      total
     }
   }
   products(filter: $filter, sort: $sort, first: $first, after: $after) @skip(if: $inCategory) {
     ...ProductCards
-    total @skip(if: $nextPage)
+    total
   }
 }
 

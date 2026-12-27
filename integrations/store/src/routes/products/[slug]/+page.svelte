@@ -151,53 +151,57 @@
 
     h3 'Write a review'
     if data.signedIn {
-      p.quiet 'Who has bought the product can review it, once.'
       if form?.of === 'review' {
         p.problem role=alert '{form.message}'
       }
-      // A new form after a review was saved and for another product, so that no text stays in it.
-      key product.id + data.reviewed {
-        form.fields method=post action="?/review" {@attach enhance(keepTyped)} {
-          input type=hidden name=productId value={product.id}
-          label {
-            'Stars'
-            select name=rating required aria-invalid={ratingProblem ? 'true' : undefined} {
-              option value="" 'Choose'
-              each [5, 4, 3, 2, 1] as n {
-                option value={n} selected={form?.review?.rating === String(n)} '{n}'
+      if product.viewerCanReview {
+        p.quiet 'Who has bought the product can review it, once.'
+        // A new form after a review was saved and for another product, so that no text stays in it.
+        key product.id + data.reviewed {
+          form.fields method=post action="?/review" {@attach enhance(keepTyped)} {
+            input type=hidden name=productId value={product.id}
+            label {
+              'Stars'
+              select name=rating required aria-invalid={ratingProblem ? 'true' : undefined} {
+                option value="" 'Choose'
+                each [5, 4, 3, 2, 1] as n {
+                  option value={n} selected={form?.review?.rating === String(n)} '{n}'
+                }
               }
             }
+            if ratingProblem {
+              span.problem '{ratingProblem}'
+            }
+            label {
+              'Title'
+              input(
+                name=title
+                maxlength=120
+                required
+                value={form?.review?.title ?? ''}
+                aria-invalid={titleProblem ? 'true' : undefined}
+              )
+            }
+            if titleProblem {
+              span.problem '{titleProblem}'
+            }
+            label {
+              'Your review (not needed)'
+              textarea(
+                name=text
+                maxlength=5000
+                value={form?.review?.text ?? ''}
+                aria-invalid={textProblem ? 'true' : undefined}
+              )
+            }
+            if textProblem {
+              span.problem '{textProblem}'
+            }
+            button 'Send review'
           }
-          if ratingProblem {
-            span.problem '{ratingProblem}'
-          }
-          label {
-            'Title'
-            input(
-              name=title
-              maxlength=120
-              required
-              value={form?.review?.title ?? ''}
-              aria-invalid={titleProblem ? 'true' : undefined}
-            )
-          }
-          if titleProblem {
-            span.problem '{titleProblem}'
-          }
-          label {
-            'Your review (not needed)'
-            textarea(
-              name=text
-              maxlength=5000
-              value={form?.review?.text ?? ''}
-              aria-invalid={textProblem ? 'true' : undefined}
-            )
-          }
-          if textProblem {
-            span.problem '{textProblem}'
-          }
-          button 'Send review'
         }
+      } else {
+        p 'You can review a product after you have bought it, and only once.'
       }
     } else {
       p > a href={signIn} 'Sign in to write a review'

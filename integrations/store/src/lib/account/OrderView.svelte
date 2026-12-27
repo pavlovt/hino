@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { orderDetails } from '#lib/operations/orders.ts'
   import AddressLines from './AddressLines.svelte'
-  import { dateTime, money } from './format.ts'
+  import { formatDateTime, formatMoney } from '#lib/shop/format.ts'
   import { paymentNames, stateNames } from './states.ts'
 
   // The order of the admin asks for the same fields, and the customer beside them.
@@ -16,10 +16,10 @@
     dt 'State'
     dd '{stateNames[order.status]}'
     dt 'Placed'
-    dd > time datetime={order.placedAt} '{dateTime(order.placedAt)} UTC'
+    dd > time datetime={order.placedAt} '{formatDateTime(order.placedAt)} UTC'
     if order.payment {
       dt 'Payment'
-      dd '{paymentNames[order.payment.status]}, {money(order.payment.amount, currency)}'
+      dd '{paymentNames[order.payment.status]}, {formatMoney(order.payment.amount, currency)}'
     }
     if order.note {
       dt 'Note'
@@ -49,8 +49,8 @@
               }
             }
             td '{item.quantity}'
-            td '{money(item.unitPrice, currency)}'
-            td '{money(item.total, currency)}'
+            td '{formatMoney(item.unitPrice, currency)}'
+            td '{formatMoney(item.total, currency)}'
           }
         }
       }
@@ -58,12 +58,12 @@
         if order.discount !== 0 {
           tr {
             th scope=row colspan={3} 'Discount'
-            td '{money(order.discount, currency)}'
+            td '{formatMoney(order.discount, currency)}'
           }
         }
         tr {
           th scope=row colspan={3} 'Total'
-          td '{money(order.total, currency)}'
+          td '{formatMoney(order.total, currency)}'
         }
       }
     }
@@ -73,7 +73,7 @@
   h2 'History'
   ol {
     each order.history as event {
-      li '{stateNames[event.status]}: {dateTime(event.at)} UTC'
+      li '{stateNames[event.status]}: {formatDateTime(event.at)} UTC'
     }
   }
 </template>
