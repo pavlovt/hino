@@ -146,3 +146,108 @@ Not tried: `braceml check --watch`, and completion in an editor, which needs Bra
 
 Open: `braceml check` still prints the notice `tsconfig_extends_missing` of SvelteKit, though `tsconfig.json` has the
 lines it asks for. It is a notice, not an error, and its cause was not looked for.
+
+## Plumbing
+
+Step 6, the first part. Tried on 2026-12-27 with `hinojs` 0.55.0 and SvelteKit 3.7.0, on the built app
+(`node --env-file=.env.example build`) with `curl` and a cookie jar.
+
+The stand-in API is gone. The store depends on `store-api`, and `src/routes/api/[...path]/+server.ts` gives
+each request for `/api` to it. `hooks.server.ts` starts it with the server, so an empty database is migrated
+and filled then.
+
+```sh
+cd integrations
+pnpm install
+pnpm --filter store dev        # builds store-api, then Vite on port 3000
+pnpm --filter store build
+pnpm --filter store start      # node build, with .env.example and then .env
+pnpm --filter store typecheck  # braceml check: 0 errors
+```
+
+The built app needs these variables. `.env.example` has them.
+
+- `BETTER_AUTH_SECRET` and `APP_URL`, as for `store-api`.
+- `ORIGIN`, for adapter-node. Without it a form sent over http is answered with `403 Cross-site POST form
+  submissions are forbidden`. SvelteKit checks this also for a `multipart` request to `/api`, so an upload
+  needs an `Origin` header.
+- `BODY_SIZE_LIMIT=6M`. adapter-node has a limit of 512K, and a photo may have 5 MB. A PNG of 1 MB went up
+  with 6M and came back with the same bytes. The refusal at the default limit was not tried.
+
+### A. The visitor's address
+
+`src/lib/server/store.ts` passes `event.getClientAddress()` to Hino as the other end of the connection
+(`app.fetch(request, { remoteAddr: { hostname } })`). Hino has no `trustProxy`, so it reads no header for the
+address. The same function replaces `x-forwarded-for`, which better-auth's own routes read. No change in the
+back end was needed. Behind a proxy, set adapter-node's `ADDRESS_HEADER` and `XFF_DEPTH`.
+
+The server ran with `HOST=::`. Each line is a wrong sign-in with the same email. The limit is 5 in a minute
+for one email and one address.
+
+```
+127.0.0.1, try 1 to 5                        400 The email or the password is wrong
+127.0.0.1, try 6                             400 Try again in 60 seconds
+::1                                          400 The email or the password is wrong
+127.0.0.1, X-Forwarded-For: 203.0.113.7      400 Try again in 59 seconds
+127.0.0.1, X-Real-IP and Forwarded           400 Try again in 59 seconds
+POST /api/graphql, 127.0.0.1, forged header  Try again in 59 seconds
+POST /api/graphql, ::1                       The email or the password is wrong
+```
+
+The first five lines are a form action, so the request that SvelteKit makes inside the process has the address
+of the visitor too.
+
+The limit also counts sign-ins that succeed: the sixth one for an email in a minute is refused.
+
+### B. Cookies set by a mutation
+
+They reach the browser. SvelteKit takes each `Set-Cookie` of an answer to `event.fetch` for its own routes and
+adds it to the answer of the page (`src/runtime/server/fetch.js`). Nothing had to be built. This holds for a
+relative URL such as `/api/graphql`.
+
+Forms without JavaScript: `add` on the home page and `/sign-in`.
+
+```
+guest, first page      Cart (0)
+POST /?/add            303, set-cookie: cart=...; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax
+next page              Cart (1)
+POST /sign-in          303, set-cookie: better-auth.session_token=...; Max-Age=604800; Path=/; HttpOnly; SameSite=Lax
+                            set-cookie: cart=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax
+next page              Ada Byron, Cart (3): the 1 of the guest and the 2 that the seed gave Ada
+```
+
+A wrong password gives `400` and the message on the page. The cart's cookie is always `Secure`, so over plain
+http a browser keeps it on `localhost` only.
+
+### C. Where queries run
+
+Use server loads (`+layout.server.ts`, `+page.server.ts`). The session is a cookie for the server only, the
+forms need server actions anyway, and the browser then has one way to the back end: it sends no query, and no
+query text is shipped to it. The answer of a signed-in user in `__data.json` is `private, no-store` without any
+work. The HTML had no `cache-control` at all, so `hooks.server.ts` now sets the same value on pages.
+
+In Edge, with server loads:
+
+```
+first visit                  GET /                     no other request: the queries ran on the server
+click a category             GET /__data.json?category=clothes&x-sveltekit-invalidated=01
+submit the sign-in form      POST /sign-in, GET /      header: Ada Byron, Cart (3)
+search                       GET /__data.json?q=a&x-sveltekit-invalidated=01
+```
+
+`01` means that only the page's `load` ran again. So the header's data is not asked for again on a navigation
+in the browser: a change in another tab shows after a full load, or after `invalidateAll()`. A form sent
+without `use:enhance` is a full load.
+
+With a universal `load` the browser posts to `/api/graphql` itself on a later navigation (answer 6 above).
+
+Headers, asked with the session cookie:
+
+```
+GET /                  200  cache-control: private, no-store
+GET /__data.json       200  cache-control: private, no-store
+POST /api/graphql      200  no cache-control, has the name of the user
+GET /api/graphql       405
+```
+
+A cache does not keep the answer to such a `POST`.

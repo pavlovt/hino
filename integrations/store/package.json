@@ -7,15 +7,16 @@
     "#lib/*": "./src/lib/*"
   },
   "scripts": {
-    "dev": "vite dev --port 3000",
-    "build": "vite build",
-    "start": "node build",
-    "typecheck": "braceml check"
+    "dev": "pnpm --filter store-api build && node --env-file=.env.example --env-file-if-exists=.env node_modules/vite/bin/vite.js dev --port 3000",
+    "build": "pnpm --filter store-api build && vite build",
+    "start": "node --env-file=.env.example --env-file-if-exists=.env build",
+    "typecheck": "pnpm --filter store-api build && braceml check"
   },
   "dependencies": {
     "graphql": "^16.15.0",
-    "hinojs": "^0.53.2",
-    "hono": "^5.0.6"
+    "hinojs": "^0.55.0",
+    "hono": "^5.0.6",
+    "store-api": "workspace:*"
   },
   "devDependencies": {
     "@braceml/cli": "^0.8.1",

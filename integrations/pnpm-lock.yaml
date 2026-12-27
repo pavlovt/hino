@@ -320,11 +320,14 @@ importers:
         specifier: ^16.15.0
         version: 16.15.0
       hinojs:
-        specifier: ^0.53.2
-        version: 0.53.2(e6667d4e985f4491d10cf21d078a106b)
+        specifier: ^0.55.0
+        version: 0.55.0(e6667d4e985f4491d10cf21d078a106b)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
+      store-api:
+        specifier: workspace:*
+        version: link:../store-api
     devDependencies:
       '@braceml/cli':
         specifier: ^0.8.1

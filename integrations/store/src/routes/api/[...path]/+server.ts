@@ -1,8 +1,6 @@
-import { api } from '#lib/server/api.ts'
+import { answer } from '#lib/server/store.ts'
 import type { RequestHandler } from './$types'
 
-const handler: RequestHandler = async ({ request }) => (await api()).fetch(request)
-
-export const GET = handler
+export const GET: RequestHandler = answer
 // Any other method.
-export const fallback = handler
+export const fallback: RequestHandler = answer
