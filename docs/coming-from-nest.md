@@ -105,6 +105,8 @@ factories, replacements, and classes that must exist even though nothing injects
 | `overrideGuard(AuthGuard).useValue(...)` in a test | `signedInAs(user)` in `overrides` |
 | `@thallesp/nestjs-better-auth`: `AuthModule.forRoot({ auth })`, its `AuthGuard` | `betterAuthPlugin({ auth })` from `hinojs/better-auth`, and `SignedIn` |
 | its `@AllowAnonymous()`, `@OptionalAuth()`, `@Session()` | `@Public()`; `@Public()` with `inject(Auth).find(c, Session)`; `Session.get(c)`: see [better-auth](better-auth.md) |
+| `@nestjs/graphql`: `@Resolver(() => Book)`, `@Query()`, `@Mutation()`, `@ResolveField()` | the same names from `hinojs/graphql`, with the type as a text: `@Resolver('Book')`. The classes do not make the schema. In place of `@Args()`, `@Context()` and `@Parent()` a method gets `(args, c, info)`, and with `@ResolveField()` `(parent, args, c, info)`: see [GraphQL](graphql.md#resolver-classes). What a `@Subscription()` method yields is the value of the field, not `{ field: value }`: see [Subscriptions](graphql.md#subscriptions) |
+| `@UseGuards()` on a resolver, `GqlExecutionContext` | `@UseGuards()` too, with the same `ExecutionContext` as for a route, and `context.field`. It runs once for a request and a field, and gets no arguments |
 | `forwardRef(() => OrderService)` | `inject.lazy(OrderService)`, which returns a getter |
 | `cookie-parser`, `request.cookies` | a `cookies` schema on the route, or `input.cookies` |
 | `@Res()`, `res.status(202).json(value)` | `return reply(202, value)`; with `responses` on the route each status has its schema |

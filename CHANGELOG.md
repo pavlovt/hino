@@ -2,6 +2,30 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.55.0
+
+Added:
+
+- `@Resolver()`, `@Query()`, `@Mutation()`, `@Subscription()` and `@ResolveField()` of `hinojs/graphql`:
+  [resolver classes](docs/graphql.md#resolver-classes), also for the fields of other types. `@UseGuards()`, `@Roles()`,
+  `@Permission()` and `@Public()` work on them, and `graphql({ fieldGuards })` guards every field of `Query` and `Mutation`:
+  see [Guards on a field](docs/graphql.md#guards-on-a-field). `graphqlFields(app)` lists the fields with their guards, and
+  a guard reads the field from `context.field`.
+- `graphql({ subscriptions })`: [subscriptions](docs/graphql.md#subscriptions) as server-sent events, in the way of `graphql-sse`,
+  off by default. A `@Subscription()` method returns an async iterable, and `feed()` makes one of a listener. The guards run
+  once, at the start; `Subscriptions.disconnect(caller)` cuts what a user has open, `maxAge` every stream after an hour. There
+  are limits for the endpoint and for a caller. The GraphiQL page runs them too.
+
+Changed:
+
+- A class in `resolvers` that is a `@Controller()`, or that inherits a decorator such as `@UseGuards()` without
+  being a `@Resolver()`, stops the boot. The decorator did nothing there.
+
+Fixed:
+
+- GraphQL: `null` in a variable for an argument that cannot be `null` is answered as the client's error
+  (`BAD_REQUEST`) and not logged. It was `INTERNAL`, with an error line in the log.
+
 ## 0.54.0
 
 Added:

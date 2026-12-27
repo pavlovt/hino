@@ -1,14 +1,26 @@
-import { type GraphQLFieldResolver, GraphQLSchema, validateSchema, versionInfo } from 'graphql'
-import type { Context } from 'hono'
+import { GraphQLSchema, validateSchema, versionInfo } from 'graphql'
 import type { App } from '../app.js'
 import { inject } from '../di/inject.js'
 import { Scope } from '../di/tokens.js'
-import type { Class } from '../metadata.js'
-
-type FieldResolver = GraphQLFieldResolver<unknown, Context>
+import type { Access } from '../http/router.js'
+import { type Class, getClassMeta } from '../metadata.js'
+import { RESOLVER } from './decorators.js'
+import {
+  type Answered,
+  assertResolver,
+  behindGuards,
+  decoratedFields,
+  type FieldResolver,
+  type FieldRow,
+  guardFields,
+} from './fields.js'
+import type { GraphqlOptions } from './index.js'
 
 /** The resolvers that are methods of classes, by the name of the type and of the field. */
 export type FieldTable = ReadonlyMap<string, ReadonlyMap<string, FieldResolver>>
+
+/** The methods that give the events of a subscription, by the name of its field. */
+export type EventSources = ReadonlyMap<string, { readonly row: FieldRow; readonly resolver: FieldResolver }>
 
 /**
  * The `graphql` that the entry works with: this major version, from this minor one on. An older one leaves
@@ -47,7 +59,7 @@ export function assertSchema(schema: unknown): asserts schema is GraphQLSchema {
 }
 
 /** The instance of a class of `resolvers`. */
-function instanceOf(cls: Class, app: App): Record<string, unknown> {
+function instanceOf(cls: Class, app: App): Record<string | symbol, unknown> {
   const scope = app.container.scopeOf(cls)
   if (scope !== undefined && scope !== Scope.DEFAULT) {
     throw new Error(
@@ -56,15 +68,22 @@ function instanceOf(cls: Class, app: App): Record<string, unknown> {
         '`app.resolve(Token, c)`, where `app` is `inject(App)`.',
     )
   }
-  return inject(cls) as Record<string, unknown>
+  return inject(cls) as Record<string | symbol, unknown>
 }
 
+/** What a class without `@Resolver()` says about who may ask for its fields: nothing. */
+const NOTHING_SAID: Access = { guards: [], metadata: new Map(), public: false }
+
 /**
- * Finds the methods that answer the fields of `Query`, `Mutation` and `Subscription`. The schema is not
- * changed: GraphQL asks the table for each field that has no `resolve`. Stops the boot for a field that
- * nobody answers, or that two do.
+ * Finds the methods that answer fields: in a `@Resolver()` class those with a decorator, in any other those
+ * with the name of a field of `Query`, `Mutation` or `Subscription`. The schema is not changed: GraphQL asks
+ * the table for each field that has no `resolve`. Stops the boot for a field that nobody answers, or that two do.
  */
-export function collectFields(schema: GraphQLSchema, resolvers: readonly Class[], app: App): FieldTable {
+export function collectFields(
+  schema: GraphQLSchema,
+  options: GraphqlOptions,
+  app: App,
+): { table: FieldTable; sources: EventSources } {
   const roots = (
     [
       ['Query', schema.getQueryType()],
@@ -72,10 +91,46 @@ export function collectFields(schema: GraphQLSchema, resolvers: readonly Class[]
       ['Subscription', schema.getSubscriptionType()],
     ] as const
   ).flatMap(([kind, type]) => (type ? [{ kind, type, fields: type.getFields() }] : []))
-  const table = new Map<string, Map<string, FieldResolver>>()
-  const answeredBy = new Map<string, Class>()
+  const answeredBy = new Map<string, Answered>()
+  const answers = new Map<Answered, { handler: Function; resolver: FieldResolver }>()
 
-  for (const cls of new Set(resolvers)) {
+  const add = (one: Answered, instance: Record<string | symbol, unknown>) => {
+    const { kind, type, field, cls, member } = one
+    const place = `${type.name}.${field.name}`
+    const where = `${cls.name}.${String(member)}`
+    const first = answeredBy.get(place)
+    if (first) {
+      throw new Error(
+        `hinojs/graphql: ${first.cls.name}.${String(first.member)} and ${where} both answer ${place}. Remove one.`,
+      )
+    }
+    if (kind === 'Subscription' ? field.subscribe : field.resolve) {
+      throw new Error(
+        `hinojs/graphql: ${place} has a resolver of its own in the schema, so ${where} would ` +
+          'never run. Remove one of them.',
+      )
+    }
+    answeredBy.set(place, one)
+    // By its name at each call, so that a test can put a spy in its place.
+    const methods = instance as Record<string | symbol, (...args: unknown[]) => unknown>
+    answers.set(one, {
+      handler: cls.prototype?.[member] ?? (instance[member] as Function),
+      resolver:
+        kind === 'field'
+          ? (source, args, c, info) => methods[member]!(source, args, c, info)
+          : (_source, args, c, info) => methods[member]!(args, c, info),
+    })
+  }
+
+  for (const cls of new Set(options.resolvers)) {
+    assertResolver(cls)
+    if (getClassMeta(cls, RESOLVER)) {
+      const fields = decoratedFields(cls, schema)
+      const instance = instanceOf(cls, app)
+      app._fieldClasses.add(cls)
+      for (const one of fields) add(one, instance)
+      continue
+    }
     const instance = instanceOf(cls, app)
     for (const name of new Set(roots.flatMap(({ fields }) => Object.keys(fields)))) {
       const value = instance[name]
@@ -90,42 +145,42 @@ export function collectFields(schema: GraphQLSchema, resolvers: readonly Class[]
             `${second.type.name}.${name}, and nothing says which. Rename one of the two fields in the schema.`,
         )
       }
-      const place = `${root.type.name}.${name}`
-      const first = answeredBy.get(place)
-      if (first) {
-        throw new Error(
-          `hinojs/graphql: ${first.name}.${name} and ${cls.name}.${name} both answer ${place}. Remove one.`,
-        )
-      }
-      const field = root.fields[name]!
-      if (root.kind === 'Subscription' ? field.subscribe : field.resolve) {
-        throw new Error(
-          `hinojs/graphql: ${place} has a resolver of its own in the schema, so ${cls.name}.${name} would ` +
-            'never run. Remove one of them.',
-        )
-      }
-      answeredBy.set(place, cls)
-      // The method of a subscription gives the events and not the value of the field, so it is not here.
-      if (root.kind === 'Subscription') continue
-      const fields = table.get(root.type.name) ?? new Map<string, FieldResolver>()
-      table.set(root.type.name, fields)
-      // By its name at each call, so that a test can put a spy in its place.
-      const methods = instance as Record<string, (args: unknown, c: Context, info: unknown) => unknown>
-      fields.set(name, (_source, args, c, info) => methods[name]!(args, c, info))
+      const { kind, type, fields } = root
+      add({ kind, type, field: fields[name]!, cls, member: name, access: NOTHING_SAID }, instance)
     }
   }
 
-  const open = roots.flatMap(({ kind, type, fields }) =>
+  const others = roots.flatMap(({ kind, type, fields }) =>
     Object.values(fields)
-      .filter((field) => !(kind === 'Subscription' ? field.subscribe : field.resolve))
-      .map((field) => `${type.name}.${field.name}`)
-      .filter((place) => !answeredBy.has(place)),
+      .filter((field) => !answeredBy.has(`${type.name}.${field.name}`))
+      .map((field) => ({ type, field, own: kind === 'Subscription' ? field.subscribe : field.resolve })),
   )
+  const open = others.filter(({ own }) => !own).map(({ type, field }) => `${type.name}.${field.name}`)
   if (open.length > 0) {
     throw new Error(
       `hinojs/graphql: nothing answers these fields, so each would be null:\n${open.map((place) => `  ${place}`).join('\n')}\n` +
-        'Add a method with the name of the field to a class in `resolvers`.',
+        'Add a method with the name of the field to a class in `resolvers`, or one with `@Query()` or ' +
+        '`@Mutation()` to a `@Resolver()` class.',
     )
   }
-  return table
+
+  const rows = guardFields(
+    answers,
+    others.map(({ type, field }) => [type, field] as const),
+    options,
+    app,
+  )
+  const table = new Map<string, Map<string, FieldResolver>>()
+  const sources = new Map<string, { row: FieldRow; resolver: FieldResolver }>()
+  for (const [one, { resolver }] of answers) {
+    const fields = table.get(one.type.name) ?? new Map<string, FieldResolver>()
+    table.set(one.type.name, fields)
+    const row = rows.get(one)!
+    if (one.kind === 'Subscription') {
+      sources.set(one.field.name, { row, resolver })
+      // GraphQL asks for the field with each event as its source, and what the method yields is the value.
+      fields.set(one.field.name, (source) => source)
+    } else fields.set(one.field.name, behindGuards(row, resolver))
+  }
+  return { table, sources }
 }

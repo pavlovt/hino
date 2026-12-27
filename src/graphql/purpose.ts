@@ -128,7 +128,10 @@ export function runnable(schema: GraphQLSchema): GraphQLSchema {
     if (isIntrospectionType(type)) return false
     if (isAbstractType(type)) return Boolean(type.resolveType)
     if (!isObjectType(type)) return false
-    return Boolean(type.isTypeOf) || Object.values(type.getFields()).some((field) => field.resolve)
+    return (
+      Boolean(type.isTypeOf) ||
+      Object.values(type.getFields()).some((field) => field.resolve || field.subscribe)
+    )
   })
   if (!hasFunctions) return schema
 
@@ -142,6 +145,7 @@ export function runnable(schema: GraphQLSchema): GraphQLSchema {
       if (type.isTypeOf) type.isTypeOf = noting(type.isTypeOf)
       for (const field of Object.values(type.getFields())) {
         if (field.resolve) field.resolve = noting(field.resolve)
+        if (field.subscribe) field.subscribe = noting(field.subscribe)
       }
     }
   }

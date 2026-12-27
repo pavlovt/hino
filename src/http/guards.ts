@@ -65,6 +65,13 @@ export function assertNotTakenOff(guards: readonly GuardLike[], mark: string, wh
   )
 }
 
+/** The GraphQL field that a guard runs for. */
+export interface ExecutionField {
+  /** The type that has the field: `Query`, `Mutation`, `Book`. */
+  readonly type: string
+  readonly name: string
+}
+
 /** What a guard knows about the current request. */
 export class ExecutionContext {
   readonly #resolve: (token: InjectionToken, c: Context) => unknown
@@ -75,6 +82,8 @@ export class ExecutionContext {
     /** The matched route. */
     readonly route: RouteInfo,
     resolve: (token: InjectionToken, c: Context) => unknown,
+    /** The field of `hinojs/graphql` that the guard runs for. `undefined` for a route and a mounted router. */
+    readonly field?: ExecutionField | undefined,
   ) {
     this.#resolve = resolve
   }

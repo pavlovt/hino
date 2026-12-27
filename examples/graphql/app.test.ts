@@ -1,7 +1,8 @@
 import type { AppOptions } from 'hinojs'
+import { graphqlFields } from 'hinojs/graphql'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test, vi } from 'vitest'
-import { AuthGuard, options, optionsFor } from './app.js'
+import { AuthGuard, options, optionsFor, RolesGuard } from './app.js'
 
 async function ask(
   query: string,
@@ -12,7 +13,7 @@ async function ask(
   const app = await createTestApp(appOptions)
   const response = await app.request('/graphql', {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: { ...(token && { authorization: `Bearer ${token}` }), 'content-type': 'application/json' },
     body: JSON.stringify({ query, variables }),
   })
   const body = (await response.json()) as { data?: unknown; errors: Array<{ message: string }> }
@@ -33,16 +34,55 @@ test('a query is answered by the service, with the user of the guard', async () 
   })
 })
 
-test('the guard answers before GraphQL does, with a problem document', async () => {
-  const app = await createTestApp(options)
-  const response = await app.request('/graphql', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ query: '{ me }' }),
+test('without a caller the public fields are answered, and each of the others is refused', async () => {
+  const { status, body } = await ask('{ version books { title } }', '')
+  expect(status).toBe(200)
+  expect(body).toEqual({
+    data: { version: '1.4.0', books: null },
+    errors: [
+      {
+        message: 'Sign in first',
+        path: ['books'],
+        locations: [{ line: 1, column: 11 }],
+        extensions: { code: 'UNAUTHENTICATED', status: 401 },
+      },
+    ],
   })
-  expect(response.status).toBe(401)
-  expect(response.headers.get('content-type')).toContain('application/problem+json')
-  expect(app.mounts().map((mount) => [mount.path, mount.guards])).toEqual([['/graphql', [AuthGuard]]])
+
+  const login = await ask('mutation { login(name: "ada", password: "password-of-ada") }', '')
+  expect(login.body).toEqual({ data: { login: 'token-of-ada' } })
+})
+
+test('only a librarian sees who has a book', async () => {
+  const query = '{ books { title borrower } }'
+  expect((await ask(query)).body).toEqual({
+    data: {
+      books: [
+        { title: 'Emma', borrower: 'bob' },
+        { title: 'Persuasion', borrower: null },
+      ],
+    },
+  })
+  const { data, errors } = (await ask(query, 'token-of-bob')).body
+  expect(data).toEqual({
+    books: [
+      { title: 'Emma', borrower: null },
+      { title: 'Persuasion', borrower: null },
+    ],
+  })
+  expect(errors).toMatchObject([
+    { path: ['books', 0, 'borrower'], extensions: { code: 'FORBIDDEN' } },
+    { path: ['books', 1, 'borrower'], extensions: { code: 'FORBIDDEN' } },
+  ])
+})
+
+test('who may ask for what', async () => {
+  const fields = graphqlFields(await createTestApp(options))
+  const open = fields.filter((field) => field.public).map(({ type, name }) => `${type}.${name}`)
+  expect(open).toEqual(['Query.version', 'Mutation.login'])
+  expect(fields.find(({ name }) => name === 'removeBook')?.guards).toEqual([AuthGuard, RolesGuard])
+  // A field that may be refused is nullable, or its refusal would take the object around it along.
+  expect(fields.filter(({ guards, nullable }) => guards.length > 0 && !nullable)).toEqual([])
 })
 
 test('a mutation with variables', async () => {
@@ -124,6 +164,55 @@ test('the GraphiQL page is there in development only', async () => {
   expect(page.status).toBe(200)
   expect(await page.text()).toContain('graphiql.min.js')
   expect((await (await createTestApp(options)).request('/graphiql')).status).toBe(404)
+})
+
+test('a review arrives on the open subscriptions of its book, until the user signs out', async () => {
+  const app = await createTestApp(options)
+  const send = (query: string, token = 'token-of-ada') =>
+    app.request('/graphql', {
+      method: 'POST',
+      headers: {
+        accept: 'text/event-stream, application/json',
+        'content-type': 'application/json',
+        ...(token && { authorization: `Bearer ${token}` }),
+      },
+      body: JSON.stringify({ query }),
+    })
+  const listen = 'subscription { reviewAdded(bookId: "1") { stars text } }'
+  // A refusal is a result and no stream.
+  expect(await (await send(listen, '')).json()).toMatchObject({
+    data: null,
+    errors: [{ path: ['reviewAdded'], extensions: { code: 'UNAUTHENTICATED' } }],
+  })
+
+  const response = await send(listen)
+  expect(response.headers.get('content-type')).toBe('text/event-stream')
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
+  expect((await reader.read()).value).toBe(':\n\n')
+  // Two events, and between them one of another book.
+  const added = [
+    ['1', 5, 'Good'],
+    ['2', 1, 'Of another book'],
+    ['1', 4, 'Good again'],
+  ] as const
+  // Once the stream asks for its first event, the method runs and listens.
+  const first = reader.read()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  for (const [bookId, stars, text] of added) {
+    await send(
+      `mutation { addReview(bookId: "${bookId}", stars: ${stars}, text: "${text}") { stars } }`,
+      'token-of-bob',
+    )
+  }
+  const event = (stars: number, text: string) =>
+    `event: next\ndata: ${JSON.stringify({ data: { reviewAdded: { stars, text } } })}\n\n`
+  expect((await first).value).toBe(event(5, 'Good'))
+  expect((await reader.read()).value).toBe(event(4, 'Good again'))
+
+  // Without `complete`: the client comes again, and the guards refuse it.
+  await send('mutation { logout }')
+  expect((await reader.read()).done).toBe(true)
+  expect(await (await send(listen)).json()).toMatchObject({ data: null })
 })
 
 test('only JSON is taken, so a form of another site cannot post a mutation', async () => {

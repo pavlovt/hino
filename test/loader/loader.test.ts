@@ -1,5 +1,6 @@
 import { type Context, Hono } from 'hono'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { renewRequest } from '../../src/http/request-scope.js'
 import {
   App,
   type AppOptions,
@@ -36,7 +37,7 @@ afterEach(() => {
 })
 
 /** Runs `work` as the handler of one request, with that request's loader. */
-async function inRequest<T>(work: (loader: NameLoader) => Promise<T>): Promise<T> {
+async function inRequest<T>(work: (loader: NameLoader, c: Context) => Promise<T>): Promise<T> {
   calls = []
   answer = names
   const outcomes: Array<Promise<T>> = []
@@ -47,7 +48,7 @@ async function inRequest<T>(work: (loader: NameLoader) => Promise<T>): Promise<T
 
     @Get()
     async run(_input: Input, c: Context) {
-      const outcome = work(this.app.resolve(NameLoader, c))
+      const outcome = work(this.app.resolve(NameLoader, c), c)
       outcomes.push(outcome)
       await outcome.catch(() => {})
       return 'done'
@@ -85,6 +86,22 @@ describe('collecting', () => {
       expect(await loader.getMany([1, 2])).toEqual(['name 1', 'name 2'])
     })
     expect(calls).toEqual([[1], [2]])
+  })
+
+  test('between two events of a stream it forgets its rows, and keeps what still waits', async () => {
+    await inRequest(async (loader, c) => {
+      await loader.get(1)
+      const waiting = loader.get(2)
+      renewRequest(c)
+      expect(await Promise.all([waiting, loader.get(2), loader.get(1)])).toEqual([
+        'name 2',
+        'name 2',
+        'name 1',
+      ])
+    })
+    expect(calls).toEqual([[1], [2, 1]])
+    // A request without a loader has nothing to forget.
+    expect(() => renewRequest({} as Context)).not.toThrow()
   })
 
   test('getMany keeps the order of the keys, with undefined for a missing row', async () => {

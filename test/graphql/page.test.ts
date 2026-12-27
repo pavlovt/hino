@@ -1,8 +1,8 @@
 import { runInNewContext } from 'node:vm'
-import { buildSchema, getIntrospectionQuery } from 'graphql'
-import { Hono } from 'hono'
+import { buildSchema, getIntrospectionQuery, parse } from 'graphql'
+import { type Context, Hono } from 'hono'
 import { afterEach, expect, test, vi } from 'vitest'
-import { type GraphqlOptions, graphql } from '../../src/graphql/index.js'
+import { type GraphqlOptions, graphql, signalOf } from '../../src/graphql/index.js'
 import {
   type App,
   type AppOptions,
@@ -96,12 +96,14 @@ async function fetcherOf(app: App) {
   runInNewContext(script, {
     JSON,
     Headers,
+    AbortController,
+    TextDecoder,
     fetch: (url: string, init: RequestInit) => {
       sent.push(init)
       return Promise.resolve(app.request(url, init))
     },
     document: { getElementById: () => ({}) },
-    GraphiQL: 'GraphiQL',
+    GraphiQL: { GraphQL: { parse } },
     React: { createElement: (_: string, props: Props) => props },
     ReactDOM: { createRoot: () => ({ render: (props: Props) => void rendered.push(props) }) },
   })
@@ -128,6 +130,69 @@ test('the page asks the endpoint, under the prefix, with the headers that were t
   })
   expect(sent.every(({ credentials }) => credentials === 'same-origin')).toBe(true)
   expect(app.plainRoutes()).toEqual([{ method: 'GET', path: '/graphiql' }])
+})
+
+test('with subscriptions the page has a fetcher that listens, and is otherwise the same', async () => {
+  const schema = buildSchema('type Query { hello: String } type Subscription { ticks: String }')
+  let ended = 0
+  @Injectable()
+  class Ticks extends Resolvers {
+    async *ticks(_args: unknown, c: Context) {
+      try {
+        yield 'one'
+        yield 'two'
+        await new Promise<void>((resolve) => signalOf(c).addEventListener('abort', () => resolve()))
+      } finally {
+        ended++
+      }
+    }
+  }
+  const pageOf = async (options: Partial<GraphqlOptions>) => {
+    const app = await start({ schema, resolvers: [Ticks], ...options })
+    return { app, html: await (await app.request('/graphiql')).text() }
+  }
+  const { html: usual } = await pageOf({})
+  const { app, html } = await pageOf({ subscriptions: true })
+  expect(usual).not.toContain('text/event-stream')
+  expect(html).toContain('text/event-stream')
+  expect(loaded(html)).toEqual(loaded(usual))
+
+  const { ask, sent } = await fetcherOf(app)
+  const listen = async (query: string, operationName?: string) =>
+    // The parsed copy that GraphiQL passes is of an earlier text: it must not decide.
+    (await ask(
+      { query, operationName },
+      { documentAST: parse('{ hello }') },
+    )) as AsyncIterableIterator<unknown>
+  expect(await ask({ query: '{ hello }' }, { documentAST: parse('{ hello }') })).toEqual({
+    data: { hello: 'Hello' },
+  })
+
+  const events = await listen('query A { hello } subscription B { ticks }', 'B')
+  expect(await events.next()).toEqual({ value: { data: { ticks: 'one' } }, done: false })
+  expect(await events.next()).toEqual({ value: { data: { ticks: 'two' } }, done: false })
+  expect(new Headers(sent.at(-1)!.headers).get('accept')).toBe('text/event-stream, application/json')
+  // The stop button, while the page waits for the next event.
+  const waiting = events.next()
+  expect(await events.return!()).toEqual({ value: undefined, done: true })
+  expect(await waiting).toEqual({ value: undefined, done: true })
+  await vi.waitFor(() => expect(ended).toBe(1))
+
+  // A refusal is JSON, and one result.
+  const refused = await listen('subscription { nothing }')
+  expect(await refused.next()).toMatchObject({ value: { errors: [{}] }, done: false })
+  expect((await refused.next()).done).toBe(true)
+
+  // A stream that was cut says so.
+  const cut = await listen('subscription { ticks }')
+  await cut.next()
+  await cut.next()
+  const last = cut.next()
+  await app.close()
+  expect(await last).toMatchObject({
+    value: { errors: [{ message: expect.stringContaining('The stream ended') }] },
+  })
+  expect((await cut.next()).done).toBe(true)
 })
 
 test('without introspection the page stops the boot', async () => {

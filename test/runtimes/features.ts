@@ -28,7 +28,7 @@ import { Cache, cache } from 'hinojs/cache'
 import { createClient } from 'hinojs/client'
 import { createClientManifest } from 'hinojs/client/manifest'
 import { defineDatabase } from 'hinojs/drizzle'
-import { graphql } from 'hinojs/graphql'
+import { graphql, Resolver, Subscription } from 'hinojs/graphql'
 import { defineMessages, i18n } from 'hinojs/i18n'
 import { Idempotent, idempotency } from 'hinojs/idempotency'
 import { Loader } from 'hinojs/loader'
@@ -387,6 +387,35 @@ await check('use hinojs/graphql: a query, and one that is refused', async () => 
     })
   equal(await (await ask('{ hello(name: "Ada") }')).json(), { data: { hello: 'Hello Ada' } })
   equal((await ask('{ __schema { types { name } } }')).status, 422)
+  await app.close()
+})
+
+@Resolver()
+class Ticks {
+  @Subscription()
+  async *ticks() {
+    yield 1
+    await pause(20)
+    yield 2
+  }
+}
+
+await check('use hinojs/graphql: a subscription with two events', async () => {
+  const schema = buildSchema('type Query { hello(name: String!): String } type Subscription { ticks: Int }')
+  const app = await createApp({
+    plugins: [graphql({ schema, resolvers: [Resolvers, Ticks], subscriptions: true })],
+    ...off,
+  })
+  const response = await app.request('/graphql', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+    body: '{"query":"subscription { ticks }"}',
+  })
+  equal(
+    await response.text(),
+    ':\n\nevent: next\ndata: {"data":{"ticks":1}}\n\nevent: next\ndata: {"data":{"ticks":2}}\n\n' +
+      'event: complete\ndata:\n\n',
+  )
   await app.close()
 })
 

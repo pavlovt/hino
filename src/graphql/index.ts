@@ -2,7 +2,7 @@
 // itself: with `@hono/graphql-server` a field that is not nullable and fails is a 500, and refused queries
 // go to `console.error`, and no code around the middleware changes that.
 import type { GraphQLSchema, ValidationRule } from 'graphql'
-import type { Plugin } from '../app.js'
+import type { App, Plugin } from '../app.js'
 import { checkBodyLimit } from '../http/body-limit.js'
 import type { GuardLike } from '../http/guards.js'
 import type { Class } from '../metadata.js'
@@ -10,10 +10,22 @@ import type { CostOptions } from './cost.js'
 import { checkLimit } from './limits.js'
 import { addPage } from './page.js'
 import { createRouter } from './request.js'
+import { openStreams, type SubscriptionOptions, subscriptionSettings } from './subscriptions.js'
 
 export type { CostOptions, FieldCost } from './cost.js'
+export {
+  Mutation,
+  Query,
+  ResolveField,
+  Resolver,
+  type RootFieldDecorator,
+  Subscription,
+  type TypeFieldDecorator,
+} from './decorators.js'
 export type { GraphqlCode } from './errors.js'
+export { type GraphqlFieldInfo, graphqlFields } from './fields.js'
 export { depthLimit } from './limits.js'
+export { feed, type SubscriptionOptions, Subscriptions, signalOf } from './subscriptions.js'
 
 export interface GraphqlOptions {
   /** Where the endpoint is, under the app's prefix. Default `graphql`. */
@@ -21,14 +33,21 @@ export interface GraphqlOptions {
   /** GraphQL's own: from `buildSchema` or from any library. It is not changed. */
   schema: GraphQLSchema
   /**
-   * Injectable classes. A method or a property that is a function, and whose name is a field of
-   * `Query`, `Mutation` or `Subscription`, answers that field: `(args, c, info)`. `c` is the Hono context.
+   * Classes with `@Resolver()`, whose decorated methods answer fields and may have guards of their own. Or
+   * injectable classes without it: there a method or a property that is a function, and whose name is a field
+   * of `Query`, `Mutation` or `Subscription`, answers that field: `(args, c, info)`. `c` is the Hono context.
    */
   resolvers?: Class[]
   /** Guards in front of the endpoint, after the app's `guards`. As `guards` of a mounted router. */
   guards?: GuardLike[]
-  /** No guard runs, the app's included. As `public` of a mounted router. */
+  /** No guard runs in front of the endpoint, the app's included. As `public` of a mounted router. */
   public?: boolean
+  /**
+   * Guards for each field of `Query`, `Mutation` and `Subscription` that is not `@Public()`, in front of the
+   * field's own. They run once for a request and a field, and a refusal is the error of that field. Not for a
+   * field of another type, and not for reading the schema: with `introspection` that is as open as the endpoint.
+   */
+  fieldGuards?: GuardLike[]
   /** Largest body in bytes. Default 102400 (100 KiB). `false` for none. */
   bodyLimit?: number | false
   /** Deepest nesting of fields. Default 8. `false` for none. */
@@ -42,6 +61,11 @@ export interface GraphqlOptions {
   maxTokens?: number | false
   /** What a query may cost, by the fields and the sizes of the lists that it asks for. Default: no limit. */
   cost?: CostOptions
+  /**
+   * Runs the subscriptions of the schema, as server-sent events in the way of the package `graphql-sse`: one
+   * `POST` with `Accept: text/event-stream` is one subscription. Default `false`: each is refused with a 400.
+   */
+  subscriptions?: boolean | SubscriptionOptions
   /** Lets a caller read the schema. Default `false`. */
   introspection?: boolean
   /** More rules of GraphQL's `validate`, after the specified ones and Hino's. */
@@ -77,10 +101,18 @@ export function graphql(options: GraphqlOptions): Plugin {
   checkLimit(options.maxRootFields, 'maxRootFields')
   checkLimit(options.maxTokens, 'maxTokens')
   checkLimit(options.cache, 'cache')
+  const events = subscriptionSettings(options.subscriptions)
   const path = options.path ?? 'graphql'
   return {
     name: `graphql:${path}`,
     mount: [{ path, router: () => createRouter(options), guards: options.guards, public: options.public }],
     setup: (app) => addPage(app, path, options),
+    ...(events && {
+      // For the streams that are counted by address.
+      readsAddress: true,
+      start: (app: App) => openStreams(app).connect(),
+      startOnDemand: (app: App) => openStreams(app).connectOnDemand(),
+      stop: (app: App) => openStreams(app).leave(),
+    }),
   }
 }
