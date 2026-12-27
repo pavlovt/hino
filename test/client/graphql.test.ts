@@ -1,5 +1,5 @@
 // The client for GraphQL, against a real endpoint and, for what a network does, against made responses.
-import { buildSchema } from 'graphql'
+import { buildSchema, parse } from 'graphql'
 import type { Context } from 'hono'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
@@ -8,6 +8,7 @@ import {
   type GraphqlClientOptions,
   GraphqlError,
   type Selection,
+  type TypedDocument,
 } from '../../src/client/index.js'
 import { readEvents, readMessages } from '../../src/client/shared.js'
 import {
@@ -300,10 +301,20 @@ describe('what is sent', () => {
     ['the same with fields', { constructor: { name: true } }, 'Query.constructor, with'],
     ['reading the schema', { __schema: { types: { name: true } } }, 'Query.__schema, with'],
     ['a field that is not in the file', { boook: { title: true } }, 'Query.boook, with fields or arguments'],
-    ['an argument that is not in the file', { books: { $: { last: 1 }, title: true } }, 'no argument "last"'],
+    [
+      'an argument that is not in the file',
+      { books: { $: { last: 1 }, title: true } },
+      'Query.books has no argument "last". Its arguments: first.',
+    ],
+    [
+      'one of a field that has none',
+      { books: { author: { $: { a: 1 }, name: true } } },
+      'Its arguments: none.',
+    ],
     ['an argument of every object', { books: { $: { valueOf: 1 }, title: true } }, 'no argument "valueOf"'],
     ['nothing', {}, 'no field of Query'],
-    ['nothing after what was left out', { books: { title: false } }, 'no field of Book'],
+    ['arguments alone', { book: { $: { id: '7' } } }, 'no field of Book'],
+    ['a case with nothing', { search: { $: { text: '' }, $on: { Book: {} } } }, 'no field of Book'],
     ['another value', { failing: 1 }, 'Query.failing is `true`'],
     ['fields of a plain value', { settings: { title: true } }, 'Query.settings is a plain value'],
     ['no selection', null, 'what is asked of Query is an object'],
@@ -326,6 +337,167 @@ describe('what is sent', () => {
     expect(await thrownBy(() => mutation({ a: true } as never))).toMatchObject({
       message: 'hino client: the schema file has no mutation. Make the file again?',
     })
+  })
+})
+
+describe('conditions', () => {
+  const none = false as boolean
+
+  test("`''` and `0` leave a field out, as `false` does", async () => {
+    const { gql } = await start()
+    const [slug, count] = ['', 0] as [string, number]
+    const query = gql.document('query', {
+      book: slug && { $: { id: slug }, title: true },
+      books: count && { id: true },
+      failing: '',
+      settings: true,
+    })
+    expect(query.query).toBe('query{settings}')
+    expect(gql.document('query', { settings: true, failing: Number.NaN as 0 }).query).toBe('query{settings}')
+  })
+
+  test('an object of which nothing is left is still asked for, and is empty in the answer', async () => {
+    const { gql, sent } = await start()
+    const answer = await gql.query({
+      book: { $: { id: '7' }, title: none, author: { name: true } },
+      'other:book': { $: { id: '8' }, title: none },
+      books: { title: none, author: none && { name: true } },
+      search: { $: { text: '' }, $on: { Book: { title: none } } },
+    })
+    expect(answer).toEqual({
+      book: { author: { name: 'Tolkien' } },
+      other: null,
+      books: [{}],
+      search: [{}, {}],
+    })
+    expect(sent[0]!.body.query).toBe(
+      'query($v1:ID!,$v2:ID!,$v3:String!){book(id:$v1){author{name}} other:book(id:$v2){__typename} ' +
+        'books{__typename} search(text:$v3){__typename}}',
+    )
+    // Also beside an error, thrown or not.
+    const refused = { books: { title: none }, failing: true } as const
+    const data = { books: [{}], failing: null }
+    expect((await thrownBy(() => gql.query(refused))).data).toEqual(data)
+    expect((await gql.query(refused, { partial: true })).data).toEqual(data)
+  })
+
+  test('a `__typename` that was asked for stays', async () => {
+    const { gql } = await start()
+    expect(await gql.query({ books: { __typename: true, title: none } })).toEqual({
+      books: [{ __typename: 'Book' }],
+    })
+    // The two selections of `books` become one on the server.
+    const twice = { books: { id: none }, $on: { Author: { books: { __typename: true } } } } as const
+    expect(gql.document('query', { node: { $: { id: 'a' }, ...twice } }).query).toContain(
+      'books{__typename} ...on Author{books{__typename}}',
+    )
+    const books = [{ __typename: 'Book' }]
+    const fetch = () => Response.json({ data: { node: { books } } })
+    expect(await gql.query({ node: { $: { id: 'a' }, ...twice } }, { fetch })).toEqual({ node: { books } })
+  })
+
+  test('a whole query of which nothing is left is asked too, and a subscription is not', async () => {
+    const { gql, sent } = await start()
+    expect(await gql.query({ failing: none })).toEqual({})
+    expect(sent[0]!.body.query).toBe('query{__typename}')
+    expect(() => gql.subscription({ count: none })).toThrow('no field of Subscription is asked for')
+  })
+})
+
+describe('a document of another tool', () => {
+  type Book = { book: { title: string } | null }
+  const BOOK: TypedDocument<Book, { id: string }> = 'query Book($id: ID!) { book(id: $id) { title } }'
+  const ADD: TypedDocument<{ addBook: { title: string } }, { input: { title: string } }> = parse(
+    'mutation Add($input: BookInput!) { addBook(input: $input) { title } }',
+    { noLocation: true },
+  )
+  const BOTH: TypedDocument<Book & { failing: string | null }, {}> = parse(
+    '{ failing book(id: 7) { title } }',
+  )
+  const COUNT: TypedDocument<{ count: number }, { to?: number }> = parse(
+    'subscription Count($to: Int) { count(to: $to) }',
+  )
+  const LIVE: TypedDocument<{ live: string }, {}> = 'subscription { live }'
+
+  test('a query and a mutation, with variables', async () => {
+    const { gql, sent } = await start()
+    expect(await gql.send(BOOK, { id: '7' }, { headers: { 'x-a': 'a' } })).toEqual({
+      book: { title: 'The Hobbit' },
+    })
+    expect(await gql.send(ADD, { input: { title: 'Dune' } })).toEqual({ addBook: { title: 'Dune' } })
+    expect(sent.map(({ body }) => body)).toEqual([
+      { query: BOOK, variables: { id: '7' }, operationName: 'Book' },
+      {
+        query: 'mutation Add($input:BookInput!){addBook(input:$input){title}}',
+        variables: { input: { title: 'Dune' } },
+        operationName: 'Add',
+      },
+    ])
+    expect(sent[0]!.headers).toMatchObject({ 'x-user': 'ada', 'x-a': 'a' })
+  })
+
+  test('a field that fails, a refusal of the guards, and a query that is not valid', async () => {
+    const { gql } = await start()
+    const data = { failing: null, book: { title: 'The Hobbit' } }
+    const error = await thrownBy(() => gql.send(BOTH))
+    expect(error).toBeInstanceOf(GraphqlError)
+    expect(error).toMatchObject({ code: 'FORBIDDEN', data })
+    expect(await gql.send(BOTH, {}, { partial: true })).toMatchObject({
+      data,
+      errors: [{ path: ['failing'] }],
+    })
+    expect(await thrownBy(() => gql.send('{ unheard }'))).toMatchObject({ status: 422, name: 'GraphqlError' })
+    expect(await thrownBy(() => gql.send('{ a '))).toMatchObject({ status: 400, name: 'GraphqlError' })
+    const guest = await start({}, { headers: {} })
+    expect(await thrownBy(() => guest.gql.send(BOTH))).toMatchObject({ status: 401, name: 'ClientError' })
+  })
+
+  test('a call may have a `fetch` of its own', async () => {
+    const { app, gql, sent } = await start()
+    const fetch = vi.fn((url: string, init: RequestInit) => app.request(url, init))
+    await gql.send(BOOK, { id: '7' }, { fetch })
+    await all(gql.listen(COUNT, {}, { fetch }))
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(sent).toEqual([])
+  })
+
+  test('the wrong method is refused before anything is sent', async () => {
+    const { gql, sent } = await start()
+    expect((await thrownBy(() => gql.send(COUNT))).message).toBe(
+      'hino client: "Count" is a subscription. Use `listen` for it, not `send`.',
+    )
+    expect(() => gql.listen(BOTH)).toThrow('the document is a query. Use `send` for it, not `listen`.')
+    expect(() => gql.listen(ADD, { input: { title: '' } })).toThrow('"Add" is a mutation. Use `send`')
+    expect(sent).toEqual([])
+  })
+
+  test('a subscription yields each event and ends', async () => {
+    const { gql, sent } = await start()
+    expect(await all(gql.listen(COUNT, { to: 2 }))).toEqual([{ count: 1 }, { count: 2 }])
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.headers.accept).toContain('text/event-stream')
+    expect(await all(gql.listen(COUNT, { to: 1 }, { partial: true }))).toEqual([
+      { data: { count: 1 }, errors: [] },
+    ])
+  })
+
+  test('a subscription comes again when the server cut it, and not with `retry: false`', async () => {
+    const { app, gql, sent } = await start()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const events = gql.listen(LIVE)[Symbol.asyncIterator]()
+    expect((await events.next()).value).toEqual({ live: 'ready ada' })
+    const next = events.next()
+    await app.get(Subscriptions).disconnect('ada')
+    await vi.advanceTimersByTimeAsync(1100)
+    expect((await next).value).toEqual({ live: 'ready ada' })
+    expect(sent.map(({ body }) => body.query)).toEqual([LIVE, LIVE])
+    await events.return?.()
+
+    const once = gql.listen(LIVE, {}, { retry: false })[Symbol.asyncIterator]()
+    await once.next()
+    await app.get(Subscriptions).disconnect('ada')
+    expect(await once.next()).toEqual({ value: undefined, done: true })
+    expect(sent).toHaveLength(3)
   })
 })
 

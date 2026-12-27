@@ -209,7 +209,7 @@ export function never() {
   // @ts-expect-error: the same under an alias, in a document
   gql.document('subscription', { 'a:__typename': true })
   void gql.subscription({ 'n:count': true, live: false })
-  void gql.query({ books: { title: wide } }) // the client throws when it is `false`
+  void gql.query({ books: { title: wide } }) // asks `__typename` when it is `false`
 }
 
 export function withoutRoots(only: GraphqlSchema<{ query: Query }>) {

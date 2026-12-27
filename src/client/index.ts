@@ -6,7 +6,9 @@ import { ClientError, type FetchLike, isJson, mergeHeaders, problemIn, readEvent
 import { type ClientSocket, openSocket, type WebSocketClass } from './socket.js'
 
 export type { GraphqlCode } from '../graphql/codes.js'
+export type { TypedDocument } from './document.js'
 export {
+  type ArgumentsOf,
   createGraphqlClient,
   type GraphqlCallOptions,
   type GraphqlClient,

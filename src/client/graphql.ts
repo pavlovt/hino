@@ -1,4 +1,5 @@
 import type { GraphqlCode } from '../graphql/codes.js'
+import { type OperationKind, operationOf, type TypedDocument } from './document.js'
 import type { ClientOptions } from './index.js'
 import { ClientError, type FetchLike, isJson, mergeHeaders, problemIn, readMessages } from './shared.js'
 
@@ -23,7 +24,8 @@ type ArgsOf<T, K> = T extends { $?: infer A }
     : never
   : never
 type CasesOf<T> = T extends { $on?: infer C } ? NonNullable<C> : never
-type Skip = false | null | undefined
+/** What leaves a field out. `''` and `0` are what `slug && { ... }` and `count && { ... }` give. */
+type Skip = false | null | undefined | '' | 0
 type WithArgs<A> = [A] extends [never] ? {} : {} extends A ? { $?: A } : { $: A }
 type FieldSelection<T, K extends keyof T> = [Unwrap<T[K]>] extends [Composite]
   ? Selection<Unwrap<T[K]>> & WithArgs<ArgsOf<T, K>>
@@ -35,9 +37,13 @@ type FieldSelection<T, K extends keyof T> = [Unwrap<T[K]>] extends [Composite]
 type Own<T> = Exclude<keyof T, '$' | '$on' | '$leaf'> & string
 
 /** What may be asked of `T`: `const card = { title: true } as const satisfies Selection<Book>`. */
-export type Selection<T> = { [K in Own<T>]?: FieldSelection<T, K> | Skip } & {
-  [K in Own<T> as `${string}:${K}`]?: FieldSelection<T, K> | Skip
-} & ([CasesOf<T>] extends [never] ? {} : { $on?: { [N in keyof CasesOf<T>]?: Selection<CasesOf<T>[N]> } })
+export type Selection<T> = {
+  [K in Own<T> | `${string}:${Own<T>}` | ([CasesOf<T>] extends [never] ? never : '$on')]?: K extends '$on'
+    ? { [N in keyof CasesOf<T>]?: Selection<CasesOf<T>[N]> }
+    : FieldOf<K> extends infer F extends Own<T>
+      ? FieldSelection<T, F> | Skip
+      : never
+}
 
 type FieldOf<K> = K extends `${string}:${infer F}` ? F : K
 type NameOf<K> = K extends `${infer A}:${string}` ? A : K
@@ -54,17 +60,7 @@ type Asked<S> = {
 }[keyof S]
 /** The keys whose value cannot be one that leaves the field out. */
 type Sure<S> = {
-  [K in keyof S]: K extends '$' | '$on'
-    ? never
-    : Skip extends S[K]
-      ? never
-      : undefined extends S[K]
-        ? never
-        : null extends S[K]
-          ? never
-          : false extends S[K]
-            ? never
-            : K
+  [K in keyof S]: K extends '$' | '$on' ? never : [Extract<S[K], Skip>] extends [never] ? K : never
 }[keyof S]
 type Value<T, S> = [Unwrap<T>] extends [Composite] ? Wrap<T, ResultOf<Unwrap<T>, S>> : T
 type Plain<T, S> = Simplify<
@@ -89,53 +85,247 @@ export type ResultOf<T, S> = S extends { $on: infer C }
     : never
   : Plain<T, S>
 
-// TypeScript does not look for names that are too many in the value of a generic parameter. These give `never`
-// to each such name. None may give `unknown`: with a selection that does not fit at all, TypeScript takes the
-// constraint in its place, and the mistake would pass.
-type ExactInput<A, V> = unknown extends A
+/** The arguments of a field, for a function that passes them on: `ArgumentsOf<Mutation, 'addToCart'>`. */
+export type ArgumentsOf<T extends { $?: object }, F extends keyof NonNullable<T['$']>> = NonNullable<
+  T['$']
+>[F]
+
+// TypeScript does not look for names that are too many in the value of a generic parameter, and what it says of a
+// value that does not fit is hard to read. So the parameter has the type of the selection itself where that is right,
+// and a text that says what is wrong where it is not: `Type 'true' is not assignable to type '"'prize' is not a field
+// of Product"'`. The error is then at the wrong key.
+//
+// `P` is the type in such a text: its name, or the field that leads to it for a union or an interface, whose
+// `__typename` has the names of its cases.
+type PlaceOf<T, P extends string> = [CasesOf<T>] extends [never]
+  ? T extends { __typename: infer N extends string }
+    ? N
+    : P
+  : P
+type IsAny<V> = 0 extends 1 & V ? true : false
+type Text<K> = K extends string | number ? `${K}` : 'this'
+type NoField<T, F, P extends string> = [CasesWith<T, F>] extends [never]
+  ? `'${Text<F>}' is not a field of ${P}`
+  : `'${Text<F>}' is a field of ${CasesWith<T, F>}, and not of ${P}: ask for it in $on`
+type CasesWith<T, F> = [CasesOf<T>] extends [never]
+  ? never
+  : { [N in keyof CasesOf<T>]: F extends Own<CasesOf<T>[N]> ? Text<N> : never }[keyof CasesOf<T>]
+
+/** `W` says what `A` is: `'last' is not an argument of Query.books`. */
+type CheckInput<A, V, W extends string> = unknown extends A
   ? V
-  : V extends readonly (infer E)[]
-    ? NonNullable<A> extends readonly (infer B)[]
-      ? readonly ExactInput<B, E>[]
-      : V
+  : IsAny<V> extends true
+    ? V
+    : V extends readonly (infer E)[]
+      ? NonNullable<A> extends readonly (infer B)[]
+        ? CheckInput<B, E, W>[]
+        : A
+      : V extends object
+        ? NonNullable<A> extends object
+          ? NonNullable<A> & {
+              [K in keyof V]: K extends keyof NonNullable<A>
+                ? CheckInput<NonNullable<A>[K], V[K], W>
+                : `'${Text<K>}' is not ${W}`
+            }
+          : A
+        : A
+type Needed<A> = { [K in keyof A]-?: {} extends Pick<A, K> ? never : K }[keyof A]
+type NeedsArguments<N, P extends string> = `${P} needs the argument '${Text<N>}' in $`
+type CheckArguments<A, V, P extends string> =
+  IsAny<V> extends true
+    ? V
     : V extends object
-      ? { [K in keyof V]: K extends keyof NonNullable<A> ? ExactInput<NonNullable<A>[K], V[K]> : never }
-      : V
-type CheckKey<T, K, V> = FieldOf<K> extends Own<T> ? CheckField<T, FieldOf<K>, V> : never
-type CheckField<T, F extends keyof T, V> = V extends object
-  ? ([Unwrap<T[F]>] extends [Composite] ? NotEmpty<V> : unknown) & {
-      [K in keyof V]: K extends '$'
-        ? ExactInput<ArgsOf<T, F>, V[K]>
-        : [Unwrap<T[F]>] extends [Composite]
-          ? CheckIn<Unwrap<T[F]>, V, K>
-          : never
-    }
-  : V
-type CheckIn<T, S, K extends keyof S> = K extends '$on'
-  ? CheckCases<T, S, S[K]>
+      ? [A] extends [never]
+        ? { [K in keyof V]: `'${Text<K>}' is not an argument of ${P}` }
+        : // One that is missing is told by `A` itself, which also gives the editor the names inside `$: {}`.
+          A & {
+            [K in keyof V]: K extends keyof A
+              ? CheckInput<A[K], V[K], `in the argument '${Text<K>}' of ${P}`>
+              : `'${Text<K>}' is not an argument of ${P}`
+          }
+      : V extends undefined
+        ? [A] extends [never]
+          ? V
+          : {} extends A
+            ? V
+            : NeedsArguments<Needed<A>, P>
+        : `$ of ${P} is an object with its arguments`
+
+type CheckKey<T, K, V, P extends string> =
+  FieldOf<K> extends Own<T> ? CheckField<T, FieldOf<K>, V, P> : NoField<T, FieldOf<K>, P>
+/**
+ * An error in `wide && { ... }` is always at the field, so there the text itself is given, and not a large type. A
+ * selection of the type `Selection<Book>` leads to others like it without end, so it is compared as a whole.
+ */
+type CheckField<T, F extends Own<T>, V, P extends string> =
+  IsAny<V> extends true
+    ? V
+    : [V] extends [Skip]
+      ? V
+      : IsOpen<Exclude<V, Skip>> extends true
+        ? IsFor<FieldSelection<T, F>, V> extends true
+          ? V
+          : `What is given to ${P}.${F} is not a selection for it`
+        : [Extract<V, Skip>] extends [never]
+          ? CheckValue<T, F, V, `${P}.${F}`>
+          : [V] extends [CheckValue<T, F, V, `${P}.${F}`>]
+            ? V
+            : Told<FaultsIn<CheckValue<T, F, Exclude<V, Skip>, `${P}.${F}`>, Exclude<V, Skip>>, `${P}.${F}`>
+/** Every key is optional in a selection, so one of another type fits when only the values are compared. */
+type IsFor<F, V> = [V] extends [F | Skip]
+  ? [Exclude<keyof Exclude<V, Skip>, keyof F | '$'>] extends [never]
+    ? true
+    : false
+  : false
+/** Never `never`, which says nothing. */
+type Told<M, P extends string> = [M] extends [never] ? `Something in ${P} does not fit` : M
+type CheckValue<T, F extends Own<T>, V, P extends string> = V extends Skip
+  ? V
+  : [Unwrap<T[F]>] extends [Composite]
+    ? V extends true
+      ? `${P} is an object: ask for its fields with { ... }`
+      : V extends object
+        ? HasArguments<ArgsOf<T, F>, V> extends true
+          ? CheckObject<Unwrap<T[F]>, ArgsOf<T, F>, V, P, PlaceOf<Unwrap<T[F]>, P>>
+          : NeedsArguments<Needed<ArgsOf<T, F>>, P>
+        : NoSelection<P>
+    : V extends true
+      ? HasArguments<ArgsOf<T, F>, {}> extends true
+        ? V
+        : NeedsArguments<Needed<ArgsOf<T, F>>, P>
+      : V extends object
+        ? [ArgsOf<T, F>] extends [never]
+          ? `${P} is a plain value and has no fields: ask for it with true`
+          : HasArguments<ArgsOf<T, F>, V> extends true
+            ? {
+                [K in keyof V]: K extends '$'
+                  ? CheckArguments<ArgsOf<T, F>, V[K], P>
+                  : `${P} is a plain value and has no field '${Text<K>}'`
+              }
+            : NeedsArguments<Needed<ArgsOf<T, F>>, P>
+        : NoSelection<P>
+type NoSelection<P extends string> = `${P} is true, an object, or false to leave it out`
+/** Whether `$` is there, or is not needed. What is in it is looked at later. */
+type HasArguments<A, V> = [A] extends [never]
+  ? true
+  : {} extends A
+    ? true
+    : V extends { $: unknown }
+      ? true
+      : false
+/** `P` is the field, and `Q` the type that it leads to. The object has no name of its own: errors would print it. */
+type CheckObject<T, A, V, P extends string, Q extends string> = (
+  IsNothing<V> extends true
+    ? V extends { $on: infer C }
+      ? keyof C
+      : 'nothing'
+    : never
+) extends infer Nothing
+  ? // An empty `$on` is told at its own place.
+    [Nothing] extends [never]
+    ? { [K in keyof V]: K extends '$' ? CheckArguments<A, V[K], P> : CheckIn<T, V, K, Q> }
+    : '$' extends keyof V
+      ? // Not a text, which would take the names inside `$` from the editor.
+        { [K in '$' & keyof V]: CheckArguments<A, V[K], P> } & { [N in `a field of ${Q}`]: true }
+      : NoFields<Q>
+  : never
+type NoFields<P extends string> = `Ask for a field of ${P} here`
+type CheckIn<T, S, K extends keyof S, P extends string> = K extends '$on'
+  ? CheckCases<T, S, S[K], P>
   : true extends TwinClash<T, S, K>
-    ? never
-    : CheckKey<T, K, S[K]>
-type CheckCases<T, S, C> = {
-  [N in keyof C]: N extends keyof CasesOf<T> ? CheckCase<CasesOf<T>[N], C[N], RestOf<T, S, C, N>> : never
-}
+    ? Clash<K, P>
+    : CheckKey<T, K, S[K], P>
+type Clash<
+  K,
+  P extends string,
+> = `'${Text<NameOf<K>>}' of ${P} clashes with another '${Text<NameOf<K>>}' here: give it another name, such as 'other:${Text<FieldOf<K>>}'`
+type CheckCases<T, S, C, P extends string> = C extends object
+  ? [keyof C] extends [never]
+    ? OneCase<T>
+    : {
+        [N in keyof C]: N extends keyof CasesOf<T>
+          ? CheckCase<CasesOf<T>[N], C[N], RestOf<T, S, C, N>, Text<N>>
+          : `'${Text<N>}' is not a case of ${P}`
+      }
+  : C extends undefined
+    ? C
+    : OneCase<T>
+/** For `$on: {}`: the editor finds the names of the cases in it. */
+type OneCase<T> = { [N in keyof CasesOf<T>]: { [M in N]: Selection<CasesOf<T>[N]> } }[keyof CasesOf<T>]
 /** `Rest` is what else is asked of the same object, outside of the case and in the others. */
-type CheckCase<T, S, Rest> = S extends object
-  ? NotEmpty<S> & {
-      [K in keyof S]: true extends (IsOpen<S> extends true ? never : FieldsClash<T, S, K, Rest>)
-        ? never
-        : CheckIn<T, S, K>
-    }
-  : S
-type CheckRoot<T, S, K> = S extends object
-  ? NotEmpty<S> & {
-      [F in keyof S]: K extends 'subscription'
-        ? true extends NotAlone<S, F>
+type CheckCase<T, S, Rest, P extends string> = S extends object
+  ? IsNothing<S> extends true
+    ? NoFields<P>
+    : {
+        [K in keyof S]: true extends (IsOpen<S> extends true ? never : FieldsClash<T, S, K, Rest>)
+          ? Clash<K, P>
+          : CheckIn<T, S, K, P>
+      }
+  : S extends undefined
+    ? S
+    : NoFields<P>
+type CheckRoot<T, S, K extends Kind> = [T] extends [never]
+  ? `The schema has no ${K}`
+  : S extends object
+    ? IsNothing<S> extends true
+      ? NoFields<PlaceOf<T, K>>
+      : {
+          [F in keyof S]: K extends 'subscription'
+            ? true extends NotAlone<S, F>
+              ? 'A subscription asks for one field, which is not __typename'
+              : CheckIn<T, S, F, PlaceOf<T, K>>
+            : CheckIn<T, S, F, PlaceOf<T, K>>
+        }
+    : 'A selection is an object with fields'
+/** For the names in the editor alone. `object` takes every selection, and then the check says what is wrong. */
+type Hint<T> = object | ([T] extends [never] ? never : Selection<T>)
+type Same<A, B> = (<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2 ? true : false
+/**
+ * The type of a parameter for the selection `Q`. TypeScript finds `Q` in the first branch, which is never the one that
+ * is taken, and the error in the last. `Q` is the hint itself where nothing is asked yet, as in
+ * `Parameters<typeof gql.query>`.
+ */
+type Checked<T, Q, K extends Kind> = [Q] extends [null]
+  ? Q
+  : Same<Q, Hint<T>> extends true
+    ? Selection<T>
+    : CheckRoot<T, NoInfer<Q>, K>
+
+/** Every text in the type `C` that a check gave for `V`. */
+type FaultsIn<C, V> = C extends string
+  ? C extends Skip
+    ? never
+    : C
+  : C extends object
+    ? IsOpen<C> extends true
+      ? never
+      : {
+          [K in keyof C]-?: K extends keyof V
+            ? K extends '$'
+              ? V[K] extends C[K]
+                ? never
+                : C[K] extends string
+                  ? C[K]
+                  : ArgumentFaults<C[K], V[K]>
+              : FaultsIn<C[K], V[K]>
+            : `Ask for ${Text<K>} here`
+        }[keyof C]
+    : never
+type ArgumentFaults<C, V> =
+  | (Exclude<Needed<C>, keyof V> extends infer N
+      ? N extends string
+        ? `The argument '${N}' is missing`
+        : never
+      : never)
+  | {
+      [K in keyof V]-?: K extends keyof C
+        ? V[K] extends C[K]
           ? never
-          : CheckIn<T, S, F>
-        : CheckIn<T, S, F>
-    }
-  : S
+          : C[K] extends `'${string}' is not an argument of ${string}`
+            ? C[K]
+            : `The argument '${Text<K>}' has another type`
+        : never
+    }[keyof V]
 /** A subscription is one field, and not `__typename`. */
 type NotAlone<S, F> =
   IsOpen<S> extends true
@@ -147,18 +337,17 @@ type NotAlone<S, F> =
           : false
         : true
       : false
-/** Where no field is asked for, a property is missing, whose name is the message of the error. */
-type NotEmpty<S> =
+/** Whether no field is asked for, in a case either. */
+type IsNothing<S> =
   IsOpen<S> extends true
-    ? unknown
+    ? false
     : [Asked<S>] extends [never]
       ? S extends { $on: infer C }
         ? [{ [N in keyof C]: C[N] extends Skip ? never : N }[keyof C]] extends [never]
-          ? Empty
-          : unknown
-        : Empty
-      : unknown
-type Empty = { 'ask for a field here': never }
+          ? true
+          : false
+        : true
+      : false
 
 // Two fields with one name in the answer: the server refuses the query unless they can be one ("Field Selection
 // Merging" of the GraphQL specification). `X` is `true` where no object can have both, as in two cases: then only the
@@ -251,11 +440,8 @@ type TwinClash<T, S, K extends keyof S> =
       ? never
       : FieldsClash<T, S, K, [T, Omit<S, K>]>
 
-type Kind = 'query' | 'mutation' | 'subscription'
+type Kind = OperationKind
 type Root<S, K extends Kind> = S extends { [Each in K]: infer T } ? T : never
-/** `never` for a root that the schema does not have. */
-type RootSelection<S, K extends Kind> = [Root<S, K>] extends [never] ? never : Selection<Root<S, K>>
-
 /** What `createGraphqlTypes` of `hinojs/graphql` writes for the client beside the types. */
 export type GraphqlSchema<S = unknown> = {
   query: string
@@ -302,7 +488,10 @@ export interface GraphqlCallOptions {
   /** In place of the client's `fetch`, for this call: SvelteKit gives each `load` one of its own. */
   fetch?: FetchLike
   headers?: Record<string, string>
-  /** The name of the operation, for the server's log and traces. */
+  /**
+   * The name of the operation, for the server's log and traces. A document has its own: with `send` and `listen` this
+   * says which one is meant, when there are several.
+   */
   name?: string
   /** Returns `{ data, errors }` when fields failed, and does not throw. */
   partial?: boolean
@@ -323,49 +512,72 @@ export interface GraphqlDocument<R> {
 }
 
 type Whole = { partial?: false }
-type Partly = { partial: true }
 type PartlyAnswered<T> = { data: T | null; errors: GraphqlFault[] }
+/** Both, when only the run time knows whether `partial` is set. */
+type Answered<T, O> = O extends { partial: true }
+  ? PartlyAnswered<T>
+  : O extends { partial?: infer P }
+    ? true extends P
+      ? T | PartlyAnswered<T>
+      : T
+    : T
+/** The options that a call was given, where a name that is no option is an error. */
+type Options<O, All> = [O] extends [null]
+  ? O
+  : { [K in keyof O]: K extends keyof All ? O[K] : `'${Text<K>}' is not an option of this call` }
+/** The variables can be left out when the document needs none. */
+type DocumentRest<V, O, All> = {} extends V
+  ? [variables?: V | undefined, options?: Options<O, All>]
+  : [variables: V, options?: Options<O, All>]
 
-// `const` keeps `true` from becoming `boolean`, which would read as "maybe asked". The check is in the parameter
-// and not in the constraint: the constraint gives the editor its names, and the check the errors.
+// `const` keeps `true` from becoming `boolean`, which would read as "maybe asked". There is one signature for each
+// method: with two, TypeScript starts every error with "No overload matches this call".
 export interface GraphqlClient<S> {
-  query<const Q extends RootSelection<S, 'query'>>(
-    selection: Q & CheckRoot<Root<S, 'query'>, Q, 'query'>,
-    options?: GraphqlCallOptions & Whole,
-  ): Promise<ResultOf<Root<S, 'query'>, Q>>
-  query<const Q extends RootSelection<S, 'query'>>(
-    selection: Q & CheckRoot<Root<S, 'query'>, Q, 'query'>,
-    options: GraphqlCallOptions & Partly,
-  ): Promise<PartlyAnswered<ResultOf<Root<S, 'query'>, Q>>>
-  mutation<const Q extends RootSelection<S, 'mutation'>>(
-    selection: Q & CheckRoot<Root<S, 'mutation'>, Q, 'mutation'>,
-    options?: GraphqlCallOptions & Whole,
-  ): Promise<ResultOf<Root<S, 'mutation'>, Q>>
-  mutation<const Q extends RootSelection<S, 'mutation'>>(
-    selection: Q & CheckRoot<Root<S, 'mutation'>, Q, 'mutation'>,
-    options: GraphqlCallOptions & Partly,
-  ): Promise<PartlyAnswered<ResultOf<Root<S, 'mutation'>, Q>>>
+  query<const Q extends Hint<Root<S, 'query'>>, O extends GraphqlCallOptions = GraphqlCallOptions & Whole>(
+    selection: Checked<Root<S, 'query'>, Q, 'query'>,
+    options?: Options<O, GraphqlCallOptions>,
+  ): Promise<Answered<ResultOf<Root<S, 'query'>, Q>, O>>
+  mutation<
+    const Q extends Hint<Root<S, 'mutation'>>,
+    O extends GraphqlCallOptions = GraphqlCallOptions & Whole,
+  >(
+    selection: Checked<Root<S, 'mutation'>, Q, 'mutation'>,
+    options?: Options<O, GraphqlCallOptions>,
+  ): Promise<Answered<ResultOf<Root<S, 'mutation'>, Q>, O>>
   /** Sent when the loop asks for its first event, and again when the server cut the stream before its end. */
-  subscription<const Q extends RootSelection<S, 'subscription'>>(
-    selection: Q & CheckRoot<Root<S, 'subscription'>, Q, 'subscription'>,
-    options?: GraphqlStreamOptions & Whole,
-  ): AsyncIterable<ResultOf<Root<S, 'subscription'>, Q>>
-  subscription<const Q extends RootSelection<S, 'subscription'>>(
-    selection: Q & CheckRoot<Root<S, 'subscription'>, Q, 'subscription'>,
-    options: GraphqlStreamOptions & Partly,
-  ): AsyncIterable<PartlyAnswered<ResultOf<Root<S, 'subscription'>, Q>>>
+  subscription<
+    const Q extends Hint<Root<S, 'subscription'>>,
+    O extends GraphqlStreamOptions = GraphqlStreamOptions & Whole,
+  >(
+    selection: Checked<Root<S, 'subscription'>, Q, 'subscription'>,
+    options?: Options<O, GraphqlStreamOptions>,
+  ): AsyncIterable<Answered<ResultOf<Root<S, 'subscription'>, Q>, O>>
   /** What would be sent, for a client with a cache of its own. Sends nothing. */
-  document<K extends Kind, const Q extends RootSelection<S, K>>(
+  document<K extends Kind, const Q extends Hint<Root<S, K>>>(
     kind: K,
-    selection: Q & CheckRoot<Root<S, K>, Q, K>,
+    selection: Checked<Root<S, K>, Q, K>,
     name?: string,
   ): GraphqlDocument<ResultOf<Root<S, K>, Q>>
+  /**
+   * Sends a query or a mutation that another tool made, such as `graphql()` of gql.tada. The types of the answer and
+   * of the variables are those of the document.
+   */
+  send<R, V, O extends GraphqlCallOptions = GraphqlCallOptions & Whole>(
+    document: TypedDocument<R, V>,
+    ...rest: DocumentRest<NoInfer<V>, O, GraphqlCallOptions>
+  ): Promise<Answered<R, O>>
+  /** The same for a subscription. It is sent and sent again as one of `subscription` is. */
+  listen<R, V, O extends GraphqlStreamOptions = GraphqlStreamOptions & Whole>(
+    document: TypedDocument<R, V>,
+    ...rest: DocumentRest<NoInfer<V>, O, GraphqlStreamOptions>
+  ): AsyncIterable<Answered<R, O>>
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const isSkipped = (value: unknown): boolean => value === false || value === null || value === undefined
+/** Whether a value leaves the field out: what `wide && { ... }` gives when `wide` is `false`, `''`, `0` or nothing. */
+const isSkipped = (value: unknown): boolean => !value
 
 /** What an object has itself, and not what every object has, such as `constructor`. */
 const own = <T>(from: Record<string, T> | undefined, name: string): T | undefined =>
@@ -377,16 +589,22 @@ function checked(name: string): string {
   throw new Error(`hino client: ${JSON.stringify(name)} is not a name in GraphQL.`)
 }
 
+/** What is sent, and where `__typename` was asked only because nothing else was. */
+type Made = { document: GraphqlDocument<never>; empty: string[][] }
+
 function documentOf(
   schema: GraphqlSchema,
   kind: Kind,
   selection: unknown,
   operationName: string | undefined,
-): GraphqlDocument<never> {
+): Made {
   const root = schema[kind]
   if (root === undefined) throw new Error(`hino client: the schema file has no ${kind}. Make the file again?`)
   const variables: Record<string, unknown> = {}
   const declared: string[] = []
+  // Each by its path in the answer. Two cases may lead to one object, and the user may ask for `__typename` in one.
+  const empty: string[][] = []
+  const named = new Set<string>()
 
   const argumentsOf = (args: unknown, types: Record<string, string> | undefined, place: string): string => {
     if (args === undefined) return ''
@@ -396,8 +614,9 @@ function documentOf(
       if (value === undefined) continue
       const type = own(types, name)
       if (type === undefined) {
+        const known = Object.keys(types ?? {}).join(', ') || 'none'
         throw new Error(
-          `hino client: ${place} has no argument ${JSON.stringify(name)} in the schema file. Make the file again?`,
+          `hino client: ${place} has no argument ${JSON.stringify(name)}. Its arguments: ${known}.`,
         )
       }
       const variable = `v${declared.length + 1}`
@@ -408,16 +627,22 @@ function documentOf(
     return parts.length === 0 ? '' : `(${parts.join(',')})`
   }
 
-  const fieldsOf = (type: string, asked: unknown): string => {
+  /** The fields of an object, or `''` when every one was left out. */
+  const partsOf = (type: string, asked: unknown, path: string[]): string => {
     if (!isObject(asked))
       throw new Error(`hino client: what is asked of ${type} is an object with its fields.`)
+    if (Object.keys(asked).every((key) => key === '$')) {
+      throw new Error(`hino client: no field of ${type} is asked for.`)
+    }
     const parts: string[] = []
     for (const [key, value] of Object.entries(asked)) {
       if (key === '$' || isSkipped(value)) continue
       if (key === '$on') {
         if (!isObject(value)) throw new Error(`hino client: \`$on\` of ${type} is an object with its cases.`)
         for (const [name, fields] of Object.entries(value)) {
-          if (!isSkipped(fields)) parts.push(`...on ${checked(name)}{${fieldsOf(name, fields)}}`)
+          if (isSkipped(fields)) continue
+          const inCase = partsOf(checked(name), fields, path)
+          if (inCase !== '') parts.push(`...on ${name}{${inCase}}`)
         }
         continue
       }
@@ -425,6 +650,8 @@ function documentOf(
       const name = checked(key.slice(colon + 1))
       const alias = colon === -1 ? '' : `${checked(key.slice(0, colon))}:`
       const place = `${type}.${name}`
+      const at = [...path, colon === -1 ? name : key.slice(0, colon)]
+      if (at.at(-1) === '__typename') named.add(at.join('.'))
       // Two underscores are GraphQL's own, and `__typename` is the only such field that a type has.
       const unknown = name.startsWith('__') && name !== '__typename'
       if (value === true && !unknown) {
@@ -442,21 +669,42 @@ function documentOf(
       }
       const [target, types] = field
       const args = argumentsOf(value.$, types, place)
-      if (target !== null) parts.push(`${alias}${name}${args}{${fieldsOf(target, value)}}`)
+      if (target !== null) parts.push(`${alias}${name}${args}{${fieldsOf(target, value, at)}}`)
       else if (Object.keys(value).some((each) => each !== '$')) {
         throw new Error(`hino client: ${place} is a plain value and has no fields.`)
       } else parts.push(alias + name + args)
     }
-    if (parts.length === 0) throw new Error(`hino client: no field of ${type} is asked for.`)
     return parts.join(' ')
   }
+  /** GraphQL has no object without a field. The object itself is still asked for: it may be null, or be refused. */
+  const fieldsOf = (type: string, asked: unknown, path: string[]): string => {
+    const parts = partsOf(type, asked, path)
+    if (parts !== '') return parts
+    if (kind === 'subscription' && path.length === 0) {
+      throw new Error(`hino client: no field of ${type} is asked for.`)
+    }
+    empty.push(path)
+    return '__typename'
+  }
 
-  const fields = fieldsOf(root, selection)
+  const fields = fieldsOf(root, selection, [])
   const name = operationName === undefined ? '' : ` ${checked(operationName)}`
   return {
-    query: `${kind}${name}${declared.length === 0 ? '' : `(${declared.join(',')})`}{${fields}}`,
-    variables,
-    ...(operationName !== undefined && { operationName }),
+    document: {
+      query: `${kind}${name}${declared.length === 0 ? '' : `(${declared.join(',')})`}{${fields}}`,
+      variables,
+      ...(operationName !== undefined && { operationName }),
+    },
+    empty: empty.filter((path) => !named.has([...path, '__typename'].join('.'))),
+  }
+}
+
+/** Takes the `__typename` of `documentOf` out of an answer. */
+function clean(data: unknown, path: string[], at = 0): void {
+  if (Array.isArray(data)) for (const each of data) clean(each, path, at)
+  else if (isObject(data)) {
+    if (at === path.length) delete data.__typename
+    else clean(own(data, path[at]!), path, at + 1)
   }
 }
 
@@ -470,7 +718,15 @@ const noAnswer = (response: Response): ClientError =>
 const isAnswer = (body: unknown): body is Answer =>
   isObject(body) && (Array.isArray(body.errors) || ('data' in body && body.errors === undefined))
 
-function resultOf({ data = null, errors = [] }: Answer, response: Response, partial: boolean): unknown {
+/** How an answer is given back: with its errors or not, and what is taken out of it. */
+type Form = { partial: boolean; empty: string[][] }
+
+function resultOf(
+  { data = null, errors = [] }: Answer,
+  response: Response,
+  { partial, empty }: Form,
+): unknown {
+  for (const path of empty) clean(data, path)
   if (partial) return { data, errors }
   if (errors.length > 0) throw new GraphqlError(errors, data, response)
   return data
@@ -485,7 +741,7 @@ function parsed(text: string | undefined): unknown {
 }
 
 /** The result in a JSON answer, or what a refusal throws. */
-async function answered(response: Response, partial: boolean): Promise<unknown> {
+async function answered(response: Response, form: Form): Promise<unknown> {
   // A problem document may have `errors` of its own.
   const isProblem = /^application\/problem\+json/i.test(response.headers.get('content-type') ?? '')
   const isRead = isJson(response) && !isProblem
@@ -495,10 +751,13 @@ async function answered(response: Response, partial: boolean): Promise<unknown> 
     // Whoever catches the error can still read it. An answer without one is not held twice.
     const unread = text === undefined ? response : new Response(text || null, response)
     if (!isAnswer(body)) throw noAnswer(unread)
-    return resultOf(body, unread, partial)
+    return resultOf(body, unread, form)
   }
   const body = isRead ? parsed(await response.clone().text()) : undefined
-  if (isAnswer(body) && body.errors) throw new GraphqlError(body.errors, body.data ?? null, response)
+  if (isAnswer(body) && body.errors) {
+    for (const path of form.empty) clean(body.data, path)
+    throw new GraphqlError(body.errors, body.data ?? null, response)
+  }
   throw new ClientError(response.status, await problemIn(response), response)
 }
 
@@ -533,7 +792,7 @@ export function createGraphqlClient<S>(
   schema: GraphqlSchema<S>,
   options: GraphqlClientOptions = {},
 ): GraphqlClient<S> {
-  const send: FetchLike = options.fetch ?? ((input, init) => fetch(input, init))
+  const fetcher: FetchLike = options.fetch ?? ((input, init) => fetch(input, init))
   const url = `${(options.baseUrl ?? '').replace(/\/+$/, '')}/${(options.path ?? 'graphql').replace(/^\/+/, '')}`
 
   const requestFor = async (
@@ -550,19 +809,17 @@ export function createGraphqlClient<S>(
     }
   }
 
-  const run =
-    (kind: 'query' | 'mutation') =>
-    async (selection: unknown, call: GraphqlCallOptions = {}) => {
-      const document = documentOf(schema, kind, selection, call.name)
-      const accept = 'application/graphql-response+json, application/json;q=0.9'
-      return answered(
-        await (call.fetch ?? send)(url, await requestFor(document, accept, call)),
-        call.partial === true,
-      )
-    }
+  const ask = async ({ document, empty }: Made, call: GraphqlCallOptions) => {
+    const accept = 'application/graphql-response+json, application/json;q=0.9'
+    return answered(await (call.fetch ?? fetcher)(url, await requestFor(document, accept, call)), {
+      partial: call.partial === true,
+      empty,
+    })
+  }
 
-  async function* listen(document: GraphqlDocument<unknown>, call: GraphqlStreamOptions) {
-    const { signal, partial = false } = call
+  async function* stream({ document, empty }: Made, call: GraphqlStreamOptions) {
+    const { signal } = call
+    const form = { partial: call.partial === true, empty }
     const again = call.retry !== false
     const accept = 'text/event-stream, application/graphql-response+json;q=0.9, application/json;q=0.8'
     let delay = FIRST_WAIT
@@ -574,7 +831,7 @@ export function createGraphqlClient<S>(
       let response: Response | undefined
       const init = await requestFor(document, accept, call)
       try {
-        response = await (call.fetch ?? send)(url, init)
+        response = await (call.fetch ?? fetcher)(url, init)
         reached = true
       } catch (error) {
         signal?.throwIfAborted()
@@ -585,7 +842,7 @@ export function createGraphqlClient<S>(
         await response.body?.cancel().catch(() => {})
       } else if (response) {
         if (!response.ok || !/^text\/event-stream/i.test(response.headers.get('content-type') ?? '')) {
-          yield await answered(response, partial)
+          yield await answered(response, form)
           return
         }
         const messages = readMessages(response)
@@ -607,7 +864,7 @@ export function createGraphqlClient<S>(
             delay = FIRST_WAIT
             const body = parsed(data)
             if (!isAnswer(body)) throw noAnswer(response)
-            yield resultOf(body, response, partial)
+            yield resultOf(body, response, form)
           }
         } finally {
           // Leaving the loop, with `break` or an error, closes the connection.
@@ -623,10 +880,17 @@ export function createGraphqlClient<S>(
   }
 
   return {
-    query: run('query'),
-    mutation: run('mutation'),
+    query: async (selection: unknown, call: GraphqlCallOptions = {}) =>
+      ask(documentOf(schema, 'query', selection, call.name), call),
+    mutation: async (selection: unknown, call: GraphqlCallOptions = {}) =>
+      ask(documentOf(schema, 'mutation', selection, call.name), call),
     subscription: (selection: unknown, call: GraphqlStreamOptions = {}) =>
-      listen(documentOf(schema, 'subscription', selection, call.name), call),
-    document: (kind: Kind, selection: unknown, name?: string) => documentOf(schema, kind, selection, name),
+      stream(documentOf(schema, 'subscription', selection, call.name), call),
+    document: (kind: Kind, selection: unknown, name?: string) =>
+      documentOf(schema, kind, selection, name).document,
+    send: async (document: TypedDocument, variables?: unknown, call: GraphqlCallOptions = {}) =>
+      ask({ document: operationOf(document, variables, call.name, 'send'), empty: [] }, call),
+    listen: (document: TypedDocument, variables?: unknown, call: GraphqlStreamOptions = {}) =>
+      stream({ document: operationOf(document, variables, call.name, 'listen'), empty: [] }, call),
   } as unknown as GraphqlClient<S>
 }
