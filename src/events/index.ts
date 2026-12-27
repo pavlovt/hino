@@ -2,6 +2,7 @@ import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import type { App, Plugin } from '../app.js'
 import { background } from '../background.js'
+import { providedBy } from '../di/decorators.js'
 import { forLog } from '../error-for-log.js'
 import type { Logger } from '../logger.js'
 import {
@@ -424,6 +425,7 @@ export class EventBus {
     }
   }
 }
+providedBy(EventBus, 'events', 'hinojs/events')
 
 export interface EventsOptions {
   /**

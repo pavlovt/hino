@@ -171,7 +171,7 @@ describe('a mail that is queued', () => {
   it('needs the queues() plugin', async () => {
     await expect(
       createApp({ logger: false, plugins: [mail({ transport: memoryMail(), from })] }),
-    ).rejects.toThrow('Queues')
+    ).rejects.toThrow('Add `queues()` of hinojs/queue to `plugins`')
   })
 })
 

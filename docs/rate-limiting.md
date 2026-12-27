@@ -110,8 +110,9 @@ proxies to believe:
 - **The Hono instance in `createApp({ hono })`** must not have routes or middleware yet when
   `trustProxy` is set: they would run before the app and see the proxy. The app does not
   start then. Add them to `app.hono` afterwards, or give them in `middleware` and `mount`.
-- **It is `undefined`** when nothing says it: for `app.request()` in a test, and on a runtime
-  that names no peer. A number of proxies works there too, since the header is then all
+- **It is `undefined`** when nothing says it: for `app.request()` in a test, on a runtime
+  that names no peer, and inside [another framework](web-frameworks.md#the-address-of-the-visitor), which calls
+  `app.fetch(request)`. A number of proxies works there too, since the header is then all
   there is.
 
 ## Whom to count
@@ -215,6 +216,30 @@ without an address share one count, and the app logs a warning once: too strict 
 noticed, and one that is silently off is not.
 
 The key is part of the name in the store, so return an id and not a token.
+
+## Counting in a service
+
+A limit counts requests. Where one request holds several tries, as a [GraphQL operation](graphql.md#many-operations-in-one-request)
+does, count each try with the store:
+
+```ts
+import { TooManyRequestsException } from 'hinojs'
+import { memoryStore, type RateLimitStore } from 'hinojs/rate-limit'
+
+@Injectable()
+class SignInTries {
+  private store: RateLimitStore = memoryStore() // `redisStore(redis)` for more than one instance
+
+  /** Call it before the password is checked. */
+  async count(address: string | undefined) {
+    const { count } = await this.store.hit(`sign-in:${address ?? 'unknown'}`, 60_000, 5)
+    if (count > 5) throw new TooManyRequestsException('Too many tries. Wait a minute')
+  }
+}
+```
+
+The caller gives it `clientAddress(c)`. A count for each email address as well stops guesses from many addresses, but then
+anybody can use up the tries of somebody else. When the store fails, `hit()` throws, and the sign-in with it.
 
 ## More than one instance
 

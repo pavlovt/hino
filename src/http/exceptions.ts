@@ -149,10 +149,21 @@ export class ValidationException extends BadRequestException {
 }
 
 export function problemResponse(problem: ProblemDetails, headers?: Record<string, string>): Response {
-  // `Headers` knows that `Content-Type` and `content-type` are one header.
+  return new Response(JSON.stringify(problem), {
+    status: problem.status,
+    // A plain object, which `@hono/node-server` writes as it is; `Headers` it has to read back.
+    headers: headers ? withProblemType(headers) : { 'content-type': PROBLEM_TYPE },
+  })
+}
+
+const PROBLEM_TYPE = 'application/problem+json'
+
+// Headers of the caller's own go through `Headers`: it refuses what is no header, knows that
+// `Content-Type` and `content-type` are one, and keeps every `Set-Cookie`, which an object cannot.
+function withProblemType(headers: Record<string, string>): Headers {
   const merged = new Headers(headers)
-  merged.set('content-type', 'application/problem+json')
-  return new Response(JSON.stringify(problem), { status: problem.status, headers: merged })
+  merged.set('content-type', PROBLEM_TYPE)
+  return merged
 }
 
 /**

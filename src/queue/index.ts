@@ -2,6 +2,7 @@ import { AsyncResource } from 'node:async_hooks'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { App, Plugin } from '../app.js'
 import type { Backlog } from '../backlog.js'
+import { providedBy } from '../di/decorators.js'
 import { forLog } from '../error-for-log.js'
 import { createEvent, EventBus } from '../events/index.js'
 import type { Logger } from '../logger.js'
@@ -453,6 +454,7 @@ export class Queues {
     }
   }
 }
+providedBy(Queues, 'queues', 'hinojs/queue')
 
 export interface FailedJob extends AdapterJob {
   queue: string

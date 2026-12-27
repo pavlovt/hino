@@ -18,7 +18,7 @@ export interface ProfileShares {
   /** Percent of the time in which the process did something, the largest first. */
   groups: Array<{ name: string; share: number }>
   /** The functions with the most time of their own. */
-  functions: Array<{ name: string; at: string; share: number }>
+  functions: Array<{ name: string; at: string; group: string; share: number }>
 }
 
 const PROFILER = '(profiler)'
@@ -61,7 +61,7 @@ export function sharesOf(profile: CpuProfile, groups: Groups, top = 10): Profile
   }
 
   const byGroup = new Map<string, number>()
-  const byFunction = new Map<string, { name: string; at: string; time: number }>()
+  const byFunction = new Map<string, { name: string; at: string; group: string; time: number }>()
   let total = 0
   profile.samples.forEach((id, i) => {
     const time = Math.max(0, profile.timeDeltas[i] ?? 0)
@@ -73,7 +73,7 @@ export function sharesOf(profile: CpuProfile, groups: Groups, top = 10): Profile
     const file = decodeURIComponent(url).replaceAll('\\', '/').split('/node_modules/').at(-1)!
     const at = url ? `${file.replace(/^file:\/\/\//, '')}:${lineNumber + 1}` : group
     const key = `${functionName} ${at}`
-    const entry = byFunction.get(key) ?? { name: functionName || '(anonymous)', at, time: 0 }
+    const entry = byFunction.get(key) ?? { name: functionName || '(anonymous)', at, group, time: 0 }
     entry.time += time
     byFunction.set(key, entry)
   })
@@ -86,6 +86,6 @@ export function sharesOf(profile: CpuProfile, groups: Groups, top = 10): Profile
       .filter(({ name }) => !name.startsWith('(') || name === '(anonymous)')
       .sort((a, b) => b.time - a.time)
       .slice(0, top)
-      .map(({ name, at, time }) => ({ name, at, share: share(time) })),
+      .map(({ name, at, group, time }) => ({ name, at, group, share: share(time) })),
   }
 }

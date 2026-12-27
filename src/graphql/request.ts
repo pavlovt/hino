@@ -209,7 +209,7 @@ export function createRouter(options: GraphqlOptions): Hono {
       return response
     } finally {
       if (!opened) {
-        await app._streams.release(() => place.finish(source))
+        await app._streams.release(() => place.finish(source), c, app.logger)
       }
       settled()
     }

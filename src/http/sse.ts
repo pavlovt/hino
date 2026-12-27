@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import { type SSEStreamingApi, streamSSE } from 'hono/streaming'
 import { background } from '../background.js'
+import { forLog } from '../error-for-log.js'
 import type { Logger } from '../logger.js'
 import { InternalServerErrorException, ServiceUnavailableException } from './exceptions.js'
 import { holdRequest, releaseRequest, requestSignal, setRequestSignal } from './request-scope.js'
@@ -87,6 +88,8 @@ export class Streams {
   #ending: Promise<void> | undefined
   /** The streams that wait for their first event. Each settles when it is open, or has failed. */
   readonly #starting = new Set<Promise<void>>()
+  /** When the grace period of the app ends, by `performance.now()`. Set once it is closing. */
+  #deadline: number | undefined
   /** The grace period is over. */
   #over = false
   /** `streamGrace`: how long a handler may take to finish once it is told to, in milliseconds. */
@@ -138,16 +141,22 @@ export class Streams {
   /**
    * Calls `finish`, the `return()` of an iterator, which runs a generator's `finally`, and waits for it: what
    * the iterator uses belongs to the request, which ends after this. Not longer than `streamGrace`, for a generator
-   * that waits for something that never settles does not hear `return()`. It then goes on by itself. With
-   * `waiting`, it had not answered `next()` yet: if the app's grace period is over, that was its time.
+   * that waits for something that never settles does not hear `return()`. It then goes on by itself. Once the app
+   * is closing, only what is left of its grace period is waited. What `finish` throws is logged, also when it
+   * comes later than that.
    */
-  async release(finish: () => unknown, waiting = false): Promise<void> {
+  async release(finish: () => unknown, c: Context, logger: Logger): Promise<void> {
     const ending = (async () => {
       await finish()
-    })().catch(() => {})
+    })().catch((error) => {
+      logger.forRequest(c).error('A stream failed while it was ended', { error: forLog(error) })
+    })
+    let left = this.#grace
+    if (this.#over) left = 0
+    else if (this.#deadline !== undefined) left = Math.max(0, this.#deadline - performance.now())
     let timer: ReturnType<typeof setTimeout> | undefined
     const waited = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, waiting && this.#over ? 0 : this.#grace)
+      timer = setTimeout(resolve, left)
     })
     await Promise.race([background(ending), waited])
     clearTimeout(timer)
@@ -165,6 +174,7 @@ export class Streams {
   async #end(): Promise<void> {
     // Not async before this point: `#ending` must be set before anything else can run.
     this.#closing.abort()
+    this.#deadline = performance.now() + this.#grace
     if (this.#open.size === 0 && this.#starting.size === 0) {
       // A handler that has not returned yet may still bring a stream: it is ended as it begins.
       this.#over = true
@@ -265,14 +275,14 @@ export function openEventStream(c: Context, events: EventStream): Response {
       stop()
     })
     let failure: unknown
-    let waiting = false
+    let unsent = false
     try {
       // Bounded as the other events are: a client that does not read must not keep `close()` waiting.
       if (events.open && (await orStopped(events.open(stream))) === STOPPED) stream.abort()
       while (!events.ended && !stopped) {
         const step = await orStopped(iterator.next())
-        waiting = step === STOPPED
         if (step === STOPPED || step.done) break
+        unsent = true
         const sent = await orStopped(events.send(stream, step.value))
         if (sent === STOPPED) {
           // The client is not reading, or the schema does not answer. Closing would wait for the
@@ -280,6 +290,7 @@ export function openEventStream(c: Context, events: EventStream): Response {
           stream.abort()
           break
         }
+        unsent = false
       }
     } catch (error) {
       // After an abort, an error is how most handlers notice that they should stop.
@@ -293,11 +304,12 @@ export function openEventStream(c: Context, events: EventStream): Response {
       }
     } finally {
       request.removeEventListener('abort', stop)
-      // A stream that was cut is over for its client now, however long the source takes to finish.
-      if (signal.aborted) void stream.close()
+      // A stream that was cut, or whose event was refused, is over for its client now, however long the source
+      // takes to finish.
+      if (signal.aborted || unsent) void stream.close()
       try {
         // First: the source may still use what `onRequestEnd` gives back.
-        await streams.release(() => iterator.return?.(), waiting)
+        await streams.release(() => iterator.return?.(), c, events.logger)
         const ending = releaseRequest(c, failure, events.logger)
         if (ending) await ending
       } finally {
@@ -370,7 +382,7 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
       try {
         opening = await encode(first.value)
       } catch (error) {
-        await streams.release(() => iterator.return?.())
+        await streams.release(() => iterator.return?.(), c, logger)
         throw error
       }
     }
@@ -381,7 +393,7 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
     // status, which is that of a GET; the handler goes no further.
     if (c.req.method === 'HEAD') {
       streams.controllerOf(c).abort()
-      await streams.release(() => iterator.return?.())
+      await streams.release(() => iterator.return?.(), c, logger)
       c.header('content-type', 'text/event-stream')
       c.header('cache-control', 'no-cache')
       return c.body(null)

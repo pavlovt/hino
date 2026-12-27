@@ -162,14 +162,20 @@ const response = await app.request('/users/1') // no server needed
 ## What it costs
 
 Everything is decided at boot; a request passes through one closure. Measured in-process
-against plain Hono doing the same work by hand (`pnpm bench`, Hino 0.22, Hono 5, Node 26, median
+against plain Hono doing the same work by hand (`pnpm bench`, Hino 0.56.1, Hono 5, Node 26, median
 of 9 rounds):
 
 | Route | plain Hono | Hino | Hino / plain |
 |---|---:|---:|---:|
-| GET, no schema | 533,188 req/s | 496,435 req/s | 93.1% |
-| POST, validated JSON body | 205,871 req/s | 187,520 req/s | 91.1% |
-| GET, guarded | 350,156 req/s | 377,862 req/s | 107.9% |
+| GET, no schema | 498,988 req/s | 452,580 req/s | 90.7% |
+| POST, validated JSON body | 192,288 req/s | 162,401 req/s | 84.5% |
+| GET, guarded | 316,950 req/s | 338,089 req/s | 106.7% |
+
+That is the framework alone. Two whole applications with their databases are measured over HTTP
+too: an [orders API](examples/orders/README.md) and [Brace CMS](https://github.com/pavlovt/brace-cms).
+On the CMS with 10,000 posts, plain Hono was ahead of Hino 0.48.0 by more than the noise in two
+requests with little work of their own, by 12% and 8%. The numbers, what varied and what they do
+not show are in [Performance](docs/performance.md).
 
 ## Documentation
 

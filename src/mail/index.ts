@@ -133,9 +133,17 @@ function fromBug(error: unknown): MailError {
   return safe
 }
 
+function queuesOfApp(): Queues {
+  const found = inject(Queues, { optional: true })
+  if (found) return found
+  throw new Error(
+    'hino: Mailer sends through a queue, and the app has no queues() plugin. Add `queues()` of hinojs/queue to `plugins`, beside `mail()`.',
+  )
+}
+
 @Injectable()
 export class Mailer {
-  private readonly queues = inject(Queues)
+  private readonly queues = queuesOfApp()
   private readonly logger = inject(Logger)
   /** @internal */ _options!: MailOptions
   /** @internal */ _storage: Storage | undefined

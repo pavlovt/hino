@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { invocation, onePerInvocation } from '../background.js'
 import type { Jsonify } from '../client/index.js'
+import { providedBy } from '../di/decorators.js'
 import { forLog } from '../error-for-log.js'
 import { createEvent, type EventBus } from '../events/index.js'
 import type { Logger } from '../logger.js'
@@ -295,3 +296,4 @@ export class Cache {
     this.#failures = 0
   }
 }
+providedBy(Cache, 'cache', 'hinojs/cache')

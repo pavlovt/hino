@@ -162,11 +162,14 @@ class BookResolvers {
 
 - **Only decorated methods answer.** A helper that happens to have the name of a field does not.
 - `@Resolver()` makes the class injectable, and it is a singleton. Both kinds of class may be in `resolvers`.
-- **`@ResolveField()` runs for each object** of a list. When it reads a row, let it ask a [loader](batching.md).
+- **`@ResolveField()` runs for each object** of a list. When it reads a row, let it ask a [loader](batching.md). In a
+  mutation, loaders forget their rows before each field of `Mutation`, so that the second reads what the first wrote.
 - **The object comes first in `@ResolveField()`**, also when the method does not need it. One written as `(args, c)`
   compiles, and gets the object as `args` and the arguments as `c`.
 - **For an interface or a union**, write the method in a base class, and a `@Resolver('Type')` class for each
-  type: GraphQL asks the type of the object.
+  type: GraphQL asks the type of the object. The method that returns the value says which type that is, in
+  `__typename`: `{ __typename: 'Dog', name: 'Rex' }`, also for each object of a list. Without it, and without `resolveType` or
+  `isTypeOf` in the schema, the client gets `Internal error`, and the log has `must resolve to an Object type at runtime`.
 - **Not like Nest:** the type is a text and not a function, the classes do not make the schema, and there is no
   `@Args()`, `@Context()` or `@Parent()`, since standard decorators have none for parameters.
 
@@ -257,6 +260,10 @@ comes on top.
 - **What a guard sees** is the `ExecutionContext` of a route, so one that reads `context.c` and
   `getMetadata()` works for both. `context.field` is `{ type: 'Mutation', name: 'removeBook' }`, and `undefined`
   on a route.
+- **The caller stays the same for the whole operation.** The caller is looked up once for a request, from the cookie or
+  token that it came with. In `mutation { signOut checkout }`, where `signOut` has a guard, `checkout` still runs as the user who has
+  just signed out. In `mutation { signIn checkout }`, `checkout` is refused: the new cookie is on its way to the client and not
+  in this request. So sign-in and sign-out go alone in an operation, and the client sends the next one after the answer.
 - **`@Roles()` needs a guard of the field** that reads them. Those of the endpoint do not see the roles of a field.
 - **`fieldGuards` do not cover reading the schema.** With `introspection: true` and `public: true` anybody
   reads it.
@@ -360,6 +367,32 @@ and neither are its object, interface and union types: compare them by `name`, n
 which type; the message of the scalar's error is only in the log, as a `warn`, unless it is a `GraphQLError` or
 one of Hino's exceptions below `500`.
 
+`buildSchema` knows only the name of a scalar, and takes any value for it. Give it its functions, all three:
+
+```ts
+import { buildSchema, GraphQLError, type GraphQLScalarType, type ValueNode, valueFromASTUntyped } from 'graphql'
+
+const schema = buildSchema(`
+  scalar Cents
+  type Query { cheaperThan(price: Cents!): [String!]! }
+`)
+
+function cents(value: unknown): number {
+  if (typeof value === 'number' && Number.isInteger(value)) return value
+  throw new GraphQLError('Cents is a whole number')
+}
+
+Object.assign(schema.getType('Cents') as GraphQLScalarType, {
+  serialize: cents, // what a resolver returned
+  parseValue: cents, // a value in the variables
+  parseLiteral: (node: ValueNode, variables?: Record<string, unknown>) =>
+    cents(valueFromASTUntyped(node, variables)), // a value in the text of the query
+})
+```
+
+With `parseValue` alone, `cheaperThan(price: "x")` in the text of a query is not checked, and the resolver gets `"x"`. A
+`new GraphQLScalarType({ name, parseValue })` makes `parseLiteral` from it; a scalar of `buildSchema` has been made already.
+
 **Make a field that can fail nullable.** When a field marked `!` fails, GraphQL has nothing to put in its
 place and gives up its parent, up to `data` itself. The status stays `200`, but the client loses the fields
 that did not fail. That is why the schema above has `book(id: ID!): Book` and not `Book!`.
@@ -384,7 +417,7 @@ mutation {
 For a [rate limit](rate-limiting.md) this is one request with two tries. So one operation may ask for 10 fields
 of `Query` or `Mutation`, counted with their aliases and through fragments. `maxRootFields` changes that, and
 `false` turns it off. A limit of 5 requests a minute is then 50 tries, not 5: for a sign-in, set
-`maxRootFields` lower, count the tries in the resolver, or leave the sign-in in a controller with
+`maxRootFields` lower, [count the tries in the resolver](rate-limiting.md#counting-in-a-service), or leave the sign-in in a controller with
 `@RateLimit()`.
 
 ### What the limits do not cover
@@ -522,7 +555,7 @@ const app = await createApp({
       guards: [SignedIn],
       fieldGuards: [RolesGuard],
       subscriptions: {
-        caller: (c) => CurrentUser.get(c).id,
+        caller: (c) => CurrentUser.find(c)?.id,
         transport: redisTransport(redis, { channel: 'app:graphql' }),
       },
     }),
@@ -610,8 +643,8 @@ is not seen by it; `maxAge` bounds how long that one stays.
 
 | Option | Default | |
 |---|---|---|
-| `caller` | none | the id of whoever has the stream. It is asked after the guards of the field. `disconnect()` needs it |
-| `maxPerCaller` | 10, or 100 for an address | the most streams of one caller at this endpoint, else `429`. Where `caller` says nothing, the address counts: behind a proxy set [`trustProxy`](rate-limiting.md#the-clients-address) |
+| `caller` | none | the id of whoever has the stream. It is asked after the guards of the field, and `disconnect()` needs it. Use `find()` and not `get()`: see [below](#a-subscription-without-a-guard) |
+| `maxPerCaller` | 10, or 100 for an address | the most streams of one caller at this endpoint, else `429`. Where `caller` says nothing, the address counts: behind a proxy set [`trustProxy`](rate-limiting.md#the-clients-address), and inside [another framework](web-frameworks.md#the-address-of-the-visitor) pass the address on. Clients without an address share one count, and no warning says so |
 | `max` | 1000 | the most streams of the endpoint, else `503` |
 | `maxAge` | an hour | how long a stream may live, in milliseconds, a little less for some. `false` for no limit |
 | `heartbeat` | 15000 | milliseconds of silence before a comment |
@@ -620,6 +653,34 @@ is not seen by it; `maxAge` bounds how long that one stays.
 The numbers are for one instance. The [limits on a query](#limits-on-a-query) apply before a stream is opened, and
 `cost` is that of one event. How often events come is up to the method. A rate limit counts the request that opens
 the stream.
+
+A method that does not hear the signal of its stream gives the place back at once, while its request, with what its
+request-scoped providers hold, goes on for up to [`streamGrace`](streaming.md#request-scoped-providers) milliseconds.
+For that time there may be more of them than `max` and `maxPerCaller` say.
+
+### A subscription without a guard
+
+On a `@Public()` field no guard has run, so nobody has set the caller, also when the user is signed in. `CurrentUser.get(c)`
+throws there, and the subscription ends with `Internal error`. With `find()` the stream opens and counts for the address, and
+`disconnect(user.id)` does not reach it. With [`hinojs/auth`](auth.md), ask who it is:
+
+```ts
+import { Auth, callerKey } from 'hinojs/auth'
+
+const Caller = callerKey<{ id: string }>()
+
+const app: App = await createApp({
+  plugins: [
+    graphql({
+      schema,
+      resolvers: [ReviewResolvers],
+      public: true,
+      fieldGuards: [SignedIn],
+      subscriptions: { caller: async (c) => (await app.get(Auth).find(c, Caller))?.id },
+    }),
+  ],
+})
+```
 
 ### What it holds
 
@@ -962,7 +1023,7 @@ It was tried with 0.7.4 and `graphql` 16.15 on 2026-12-26. What it leaves to the
 The [graphql example](../examples/graphql/app.ts) has `@Resolver()` classes with guards and roles on their fields and
 an open `login`, and a subscription that ends when the user signs out, with a test for a refused field, a hidden
 error, a refused form and a query that is too deep or
-costs too much. Its folder [`web`](../examples/graphql/web/books.ts) is a front end with typed queries. Started with
+costs too much. Its folder [`web`](https://github.com/pavlovt/hino/blob/main/examples/graphql/web/books.ts) is a front end with typed queries. Started with
 `NODE_ENV=development`, it has the GraphiQL page.
 
 All the examples are described in [Examples](examples.md).

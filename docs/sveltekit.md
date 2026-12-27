@@ -59,6 +59,24 @@ export const GET = handler
 export const fallback = handler
 ```
 
+### The address of the visitor
+
+For a [rate limit](rate-limiting.md) or `clientAddress(c)`, the route passes on the address that SvelteKit knows, and the API has
+`trustProxy: 1`:
+
+```ts no-check
+const handler: RequestHandler = async ({ request, getClientAddress }) => {
+  const headers = new Headers(request.headers)
+  // `set` replaces what the visitor may have written.
+  headers.set('x-forwarded-for', getClientAddress())
+  return (await tracker({ ...env })).fetch(new Request(request, { headers }))
+}
+```
+
+The `fetch` of a `load` function goes through this route, so pages need nothing else. Behind a proxy, `getClientAddress()` is
+the address of the proxy until you start the build with `ADDRESS_HEADER=X-Forwarded-For`; with more than one proxy, set
+`XFF_DEPTH` to their number too. `trustProxy` stays `1`.
+
 ## Load data in a page
 
 The `fetch` of a `load` function adds the cookie of the visitor and calls the route above without a network request. So the client

@@ -740,6 +740,10 @@ For a file and for memory the queue is in front of the client, and a file is set
 
 - `execute()`, `batch()` and `migrate()` of the client take their turn. `transaction()` of the
   client is refused, for it would be beside the queue: use that of the `Database`.
+- **It can crash the process.** `libsql` 0.5.29, the native package under `@libsql/client` 0.18, can
+  close a connection twice ([libsql-js#247](https://github.com/tursodatabase/libsql-js/issues/247)): an
+  access violation or a segmentation fault, mostly when the application stops and in tests that open many
+  databases. Hino cannot prevent it. For a file use `nodeSqlite`, which does not use this code.
 - **`executeMultiple()` and `sync()` are not run again when the database is busy.** A script
   stores each statement by itself, so a second run would store the first ones again, and what
   half a sync leaves is not known. It is a `DatabaseBusyError` that says a part may be stored.

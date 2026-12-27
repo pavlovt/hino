@@ -283,10 +283,13 @@ const app = await createApp({
 
 ## The rate limit
 
-better-auth limits requests to its routes by address, and sign-in more strictly. Two things
-to know:
+better-auth limits requests to its routes by address, and sign-in more strictly. Three
+things to know:
 
 - It is on only when `NODE_ENV` is `production` at the time the module is loaded.
+- **It counts requests to better-auth's own routes, and no call of `auth.api`.** A controller or a GraphQL resolver that
+  calls `auth.api.signInEmail()` lets a client guess without end. Give that route a `@RateLimit()`, or
+  [count the tries yourself](rate-limiting.md#counting-in-a-service).
 - It counts in memory, so for one process. With [more than one instance](instances.md) give
   it a `rateLimit.storage`.
 

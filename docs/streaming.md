@@ -329,6 +329,8 @@ that is still open after `streamGrace` milliseconds (2000 by default) is ended, 
 stream is refused with a `503`. A handler that still waits for its first event has the same time,
 and a stream that begins after it is ended at once. So is the stream of a handler that had not
 returned its iterable yet when the app closed, if nothing else kept the close waiting.
+The grace is one for the whole close: a `finally` gets what is left of it, and nothing once it is over, as with
+a client that does not read.
 
 ```ts
 const app = await createApp({ controllers, streamGrace: 5_000 })
@@ -345,7 +347,9 @@ if (!signal.aborted) await once(signal, 'abort') // once() is from node:events
 
 A `HEAD` on the route of a `@Get()` stream has the status and the headers of the `GET`. The handler
 runs up to its first event, because it may still refuse. Then `input.signal` aborts and the generator
-is ended, so nothing after the first `yield` runs, apart from a `finally`.
+is ended, so nothing after the first `yield` runs, apart from a `finally`. The answer to a `HEAD`, and to a first
+event that the schema refuses, waits for that `finally`, at most `streamGrace` milliseconds; `streamGrace: 0` does
+not wait.
 
 ## Guards
 
@@ -363,7 +367,7 @@ See [Dependency injection](dependency-injection.md#the-end-of-a-request).
 It is called after the generator has finished, `finally` included, so what the handler uses there is not given
 back yet, also when the client has left. A handler that does not hear the signal is waited for up to
 `streamGrace` milliseconds after it was told to end. Then the request ends without it, and `onRequestEnd` gives back
-what the handler may still use.
+what the handler may still use. What `return()` throws, from a `finally` for example, is logged.
 
 ## Reading a stream
 

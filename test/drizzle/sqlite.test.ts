@@ -19,7 +19,7 @@ import { drizzle as onPglite } from 'drizzle-orm/pglite'
 import { check, integer, primaryKey, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { drizzle as proxy } from 'drizzle-orm/sqlite-proxy'
 import { build } from 'esbuild'
-import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { keepBackground } from '../../src/background.js'
 import { Gate } from '../../src/drizzle/gate.js'
 import { memoryDatabase, nodeSqlite } from '../../src/drizzle/node-sqlite.js'
@@ -498,6 +498,8 @@ describe('libSQL', () => {
     expect(root(await thrown(start(() => onLibsql({ client: old, relations })))).message).toMatch(
       /has no reconnect\(\)\. For a file it needs @libsql\/client 0\.18/,
     )
+    // One that is left to the garbage collector can crash the process: see the guide on libSQL.
+    old.close()
   })
 })
 
@@ -667,6 +669,7 @@ describe('databaseErrors: what SQLite says, and the names that Drizzle gives', (
 
   test.each(drivers)('each constraint by its name, on %s', async (driver) => {
     const db = open(driver, ':memory:', { relations: own })
+    onTestFinished(() => (db as unknown as { $client: { close(): void } }).$client.close())
     await script(db, `pragma foreign_keys = on; ${tables}`)
     const refused = (statement: string) => thrown(db.run(sql.raw(statement)))
     const insert = (columns: string, values: string) =>

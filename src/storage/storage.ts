@@ -1,6 +1,8 @@
 // What every store of files has in common: the one rule for a key, the checks in front of an
 // adapter, and the reading of a body that everything that stores one needs.
 
+import { providedBy } from '../di/decorators.js'
+
 /** What {@link Storage.put} takes. A string is stored as UTF-8. */
 export type StorageBody = ReadableStream<Uint8Array> | Uint8Array | string
 
@@ -252,6 +254,7 @@ export class Storage {
     return await this.#adapter.signUpload(key, { expiresIn, contentType, size })
   }
 }
+providedBy(Storage, 'storage', 'hinojs/storage')
 
 const cannotSign = () =>
   new Error(

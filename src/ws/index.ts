@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from 'hono'
 import { App, type Plugin } from '../app.js'
+import { providedBy } from '../di/decorators.js'
 import { inject } from '../di/inject.js'
 import type { EventTransport } from '../events/index.js'
 import { needsPlugin, ROUTES, SOCKET } from '../http/decorators.js'
@@ -130,6 +131,7 @@ export class Sockets {
     return this.#hub.disconnect(caller)
   }
 }
+providedBy(Sockets, 'sockets', 'hinojs/ws')
 
 /** The name of the plugin, which `@Socket()` asks for. */
 const PLUGIN = 'sockets'

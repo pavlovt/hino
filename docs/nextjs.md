@@ -62,6 +62,25 @@ export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, h
 
 Add a method here when your API uses another one. Next.js answers those that are not exported with `405`.
 
+### The address of the visitor
+
+Next.js does not tell a route the address of the connection. It writes it into `X-Forwarded-For`, but only when the
+request has no such header. So the number for [`trustProxy`](rate-limiting.md#the-clients-address) is that of the proxies in front of Next.js,
+`1` for one that adds to the header or replaces it.
+
+**Without a proxy** `trustProxy: 1` works too, but a visitor who sends the header chooses an address, and gets around a
+[rate limit](rate-limiting.md). Put a proxy in front, and let nobody reach Next.js past it.
+
+The client for the server, below, starts a request of its own. Give it the header:
+
+```ts no-check
+import { cookies, headers } from 'next/headers'
+
+const from = (await headers()).get('x-forwarded-for')
+// in trackerClient():
+//   headers: { cookie, ...(from && { 'x-forwarded-for': from }) }
+```
+
 ## Load data in a page
 
 A server component gets the client from one function. It gives the client the cookie of the visitor, and a `fetch` that

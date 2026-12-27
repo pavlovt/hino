@@ -1,5 +1,7 @@
 import type { Context } from 'hono'
 import { describe, expect, test } from 'vitest'
+import { Cache } from '../../src/cache/index.js'
+import { EventBus } from '../../src/events/index.js'
 import {
   CONTEXT,
   Container,
@@ -9,6 +11,13 @@ import {
   type RequestScope,
   Scope,
 } from '../../src/index.js'
+import { Locks } from '../../src/lock/index.js'
+import type { Class } from '../../src/metadata.js'
+import { Outbox } from '../../src/outbox/index.js'
+import { Queues } from '../../src/queue/index.js'
+import { Scheduler } from '../../src/schedule/index.js'
+import { Storage } from '../../src/storage/index.js'
+import { Sockets } from '../../src/ws/index.js'
 
 const requestScope = (): RequestScope => ({
   context: { id: Math.random() } as unknown as Context,
@@ -93,6 +102,30 @@ describe('Container', () => {
       dep = inject(NotDecorated)
     }
     expect(() => new Container().resolve(Users)).toThrow(/no provider for NotDecorated \(needed by Users\)/)
+  })
+
+  test.each<[Class<unknown>, string, string]>([
+    [Cache as Class<unknown>, 'cache', 'hinojs/cache'],
+    [EventBus as Class<unknown>, 'events', 'hinojs/events'],
+    [Locks as Class<unknown>, 'locks', 'hinojs/lock'],
+    [Outbox as Class<unknown>, 'outbox', 'hinojs/outbox'],
+    [Queues as Class<unknown>, 'queues', 'hinojs/queue'],
+    [Scheduler as Class<unknown>, 'schedule', 'hinojs/schedule'],
+    [Sockets as Class<unknown>, 'sockets', 'hinojs/ws'],
+    [Storage as Class<unknown>, 'storage', 'hinojs/storage'],
+  ])('%o without its plugin: the error names the plugin', (cls, plugin, entry) => {
+    @Injectable()
+    class Own {
+      dep = inject(cls)
+    }
+    expect(() => new Container().resolve(Own)).toThrow(
+      `no provider for ${cls.name} (needed by Own). The ${plugin}() plugin provides it: add \`${plugin}()\` of ${entry} to \`plugins\`.`,
+    )
+  })
+
+  test("a subclass of a plugin's class is the application's own", () => {
+    class OwnBus extends EventBus {}
+    expect(() => new Container().resolve(OwnBus)).toThrow('Add @Injectable() to the class OwnBus')
   })
 
   test('optional injection returns undefined', () => {
