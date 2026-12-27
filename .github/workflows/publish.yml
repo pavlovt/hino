@@ -1,8 +1,8 @@
 name: Publish
 
-# A GitHub release sends both packages to npm's staging area. They are public only after a
-# maintainer has approved them on npmjs.com with two-factor authentication.
-# npm trusts this file by its name (trusted publishing): no token is stored here.
+# A GitHub release publishes both packages to npm. They are public at once, with no approval step.
+# npm trusts this file by its name (trusted publishing): no token is stored here. The trusted
+# publisher of each package on npmjs.com must allow `npm publish`.
 on:
   release:
     types: [published]
@@ -48,7 +48,7 @@ jobs:
           if-no-files-found: error
 
   # May publish, and runs nothing but npm.
-  stage:
+  publish:
     needs: pack
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -57,7 +57,7 @@ jobs:
     steps:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          # npm 11.15 or later, for `npm stage`.
+          # npm 11.5.1 or later, for trusted publishing.
           node-version: 26
           registry-url: https://registry.npmjs.org
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -65,7 +65,7 @@ jobs:
           name: packed
           path: packed
       - run: npm --version
-      - run: npm stage publish ./packed/hinojs-*.tgz --access public
-      # Also when the first one failed: each can be staged alone.
-      - run: npm stage publish ./packed/create-hinojs-*.tgz --access public
+      - run: npm publish ./packed/hinojs-*.tgz --access public
+      # Also when the first one failed: each can be published alone.
+      - run: npm publish ./packed/create-hinojs-*.tgz --access public
         if: ${{ !cancelled() }}
