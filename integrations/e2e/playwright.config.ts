@@ -15,6 +15,8 @@ const chosen = Object.entries(apps).filter(([name]) => wanted.length === 0 || wa
 
 export default defineConfig({
   testDir: '.',
+  // The store has a config of its own: playwright.store.config.ts.
+  testMatch: 'tracker.spec.ts',
   timeout: 60_000,
   workers: 3,
   use: { channel: process.env.BROWSER_CHANNEL, trace: 'retain-on-failure' },

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test:e2e": "playwright test",
+    "test:e2e:store": "playwright test --config playwright.store.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
