@@ -1,8 +1,9 @@
 # The schema of the store
 
 The schema is in `src/type-defs.ts`, and each query and mutation of the pages is a file in `operations/`.
-There are no resolvers yet: they are step 5 of M49. What is said below about cookies, joining and limits is
-what the resolvers have to do.
+The services behind it are in `src/`. There are no resolvers yet: they are the second half of step 5 of M49. What
+is said below about cookies and limits is what the resolvers have to do. [What the services
+settled](#what-the-services-settled) says what the first half added to these rules.
 
 To check every operation against the schema, from the root of the repository:
 
@@ -138,6 +139,34 @@ The other lists have no `first`. The store itself must not let them get longer, 
 
 On 2026-12-27 the most that an operation needs is a cost of 1725, a depth of 6 and 4 root fields.
 `AdminProducts` is the expensive one: 20 products with 20 variants each. The next is `Home` with 701.
+
+## What the services settled
+
+The first half of step 5 built the services. The schema itself did not change. These points were open, or could not
+be built as they are written above:
+
+- **Sign-in from a resolver works.** `auth.api.signInEmail({ body, headers, returnHeaders: true })` of better-auth
+  gives the cookies as headers. The resolver sends each with
+  `c.header('set-cookie', value, { append: true })`, and the next request is signed in. The same goes for the
+  sign-up and the sign-out. Tried through `hinojs/graphql` 0.53.2.
+- **better-auth's rate limit does not apply there.** It counts requests to better-auth's own routes only. So
+  `AccountService` counts the tries itself: 5 in a minute for one email from one address, and 20 from one address.
+  More is `TOO_MANY_REQUESTS`. The resolver has to give it `clientAddress(c)`: without it all callers share one count.
+- **`applyVoucher` on an empty cart** is `CONFLICT` with `CART_EMPTY`, which the table has for `checkout` only. There is
+  no cart that could keep the voucher.
+- **A cart has 29 products at most**, not 30: `Cart.lines` has 30 at most, and the voucher is one of them.
+- **Joining does not make a line smaller.** The sum is not over the stock. But when one of the two lines was over
+  it before, the larger one stays and shows its `problem`. What has no room in the cart is left out.
+- **`changeCart` takes a quantity over the stock**, up to 999, and the line has a `problem`. The form sends every line,
+  and one that has run out must not stop the others.
+- **`payOrder` and `cancelOrder` are `WRONG_STATE` also while a payment is `OPEN`**, or an order could be paid twice, or
+  paid and cancelled. After 15 minutes an open payment counts as failed.
+- **A payment that is refused at once leaves no payment**, so `Order.payment` is the one before it, or null.
+- **A voucher that others have used up** is no line of the cart any more. The checkout then says `TOTAL_CHANGED`.
+- **A product that is not published any more** is `SOLD_OUT` in a cart, and null in `OrderItem.product`.
+- **The stock of a product** in `Admin.products` is the sum of its variants. `text` finds a SKU too.
+- **The price filter** looks at `priceFrom`, which is what the card shows.
+- **An account that has ordered cannot be removed**, since `Order.customer` is never null.
 
 ## The operations
 

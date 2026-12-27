@@ -15,7 +15,9 @@ import {
   print,
   type ValidationRule,
   validate,
-} from 'graphql'
+  // The repository's copy, by its path, since the cost and the limits below use that one. `graphql` refuses a
+  // schema that another copy has made, and this package gets a copy of its own with the resolvers.
+} from '../../../node_modules/graphql/index.js'
 // `hinojs/graphql` has no function for the cost or the number of root fields, so these come from the source.
 import { costCheck } from '../../../src/graphql/cost.js'
 import { depthLimit, rootFieldLimit } from '../../../src/graphql/limits.js'
