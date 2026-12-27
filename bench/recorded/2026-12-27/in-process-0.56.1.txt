@@ -1,0 +1,36 @@
+== run 1
+$ tsx bench/run.ts
+40,000 requests x 9 rounds per case, median requests/second
+case                          plain Hono      hinojshinojs/plain
+GET, no schema                   519,706     470,014       90.4%
+POST, validated JSON body        197,557     166,396       84.2%
+POST, body without length        191,730      81,398       42.5%
+GET, guarded                     309,680     330,427      106.7%
+GET, no route (404)              456,102     391,507       85.8%
+GET, thrown 409                  297,672     164,427       55.2%
+GET, error (500)                 303,588     174,935       57.6%
+POST, invalid body (400)         134,944      91,476       67.8%
+== run 2
+$ tsx bench/run.ts
+40,000 requests x 9 rounds per case, median requests/second
+case                          plain Hono      hinojshinojs/plain
+GET, no schema                   523,006     483,620       92.5%
+POST, validated JSON body        199,762     169,355       84.8%
+POST, body without length        177,765      74,510       41.9%
+GET, guarded                     304,617     324,980      106.7%
+GET, no route (404)              439,853     375,394       85.3%
+GET, thrown 409                  171,665      99,587       58.0%
+GET, error (500)                 291,333     169,567       58.2%
+POST, invalid body (400)         134,592      91,566       68.0%
+== run 3
+$ tsx bench/run.ts
+40,000 requests x 9 rounds per case, median requests/second
+case                          plain Hono      hinojshinojs/plain
+GET, no schema                   498,988     452,580       90.7%
+POST, validated JSON body        192,288     162,401       84.5%
+POST, body without length        189,361      80,328       42.4%
+GET, guarded                     316,950     338,089      106.7%
+GET, no route (404)              451,428     396,678       87.9%
+GET, thrown 409                  299,041     165,129       55.2%
+GET, error (500)                 300,582     181,071       60.2%
+POST, invalid body (400)         133,075      89,213       67.0%

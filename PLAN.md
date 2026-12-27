@@ -4075,6 +4075,19 @@ in the guides; and every item of the list of step 8 is fixed or has its place in
   constraint to map it by, and a missing value is the application's to say in its schema.
 - `reply(200, null)` on a route whose `responses` has a schema for 200 sends an empty 200 (L3 of
   the second audit). The types refuse it, and a test has it that way.
+- Two gaps in how a stream ends, found by the reviews of 0.56.0 and 0.56.1 and not fixed. Both are in
+  `src/http/sse.ts`, for GraphQL subscriptions, and the second for `@Sse()` too.
+  - A client that leaves while a `@ResolveField()` of an event is still running: `onRequestEnd` runs
+    before that field is done, so what the field still uses may be given back. Seen in a test that was
+    not kept. Waiting for the pending `next()` would make a hand-written iterator whose `next()` never
+    settles take all of `streamGrace`; the runner would have to follow the running event itself.
+  - A `finally` that throws while the source still runs `next()`, as with a handler that waits on the
+    signal or on `feed()` when the client leaves, is not logged: the error rejects the pending
+    `next()`, which is ignored after an abort. Logging it needs a rule that leaves out the
+    `AbortError` that a handler throws to stop. Read in the code, not reproduced.
+- On libSQL from a file or in memory the process can crash, for `libsql` 0.5.29 can close a connection
+  twice (libsql-js#247, see the guide on repositories). Also seen in CI: `test/drizzle/sqlite.test.ts`
+  on Windows with Node 22, at 0.56.0. It goes when a fixed `libsql` is out.
 
 ### Order of the open milestones
 
