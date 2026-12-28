@@ -110,6 +110,7 @@ The version follows the milestones:
 | 0.58.1 | A fix: options in the place of a document's variables are refused |
 | 0.59.0 | The wishes of the store of M49: pages by an expression, a loader from a function, `checkValue`, `graphqlCost` and `scalars` |
 | 0.60.0 | Step 1 of M50, the high findings of the audit of 0.58.1 |
+| 0.61.0 | Step 2 of M50, its medium findings |
 
 M21 has no version of its own.
 
@@ -4161,6 +4162,10 @@ Step 1 done on 2026-12-28, 0.60.0. Reviews by Fable found what the builders had 
 user that a public MCP endpoint lost, and `openapi()` answering before a controller of the same path. All
 are in the release, with an SQL injection through the `direction` of `paginate()` (since 0.59.0) that the
 audit had not found.
+
+Step 2 done on 2026-12-28, 0.61.0. Reviews found what the builders had left in it: brace-auth answering
+`500` on another copy of Hono, a request that still ended without its hooks, a cursor over a JSON `null`, and
+OpenAPI documents naming a route that does not answer. All are in the release.
 
 *What the accepted high findings become.*
 

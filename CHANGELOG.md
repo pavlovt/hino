@@ -28,6 +28,10 @@ Changed, and may need a change in your application:
   `undefined`. Before, another value could sort the other way, drop the order or fail in the query.
 - `Outbox.flush()` rejects when the table cannot be read; it used to resolve.
 - A loader refuses a `maxBatch` that is not a whole number.
+- `hinojs/client` and MCP tools refuse an optional path parameter when one in front of it is left out: its value
+  arrived as the other parameter.
+- The OpenAPI document changes where it was wrong: paths that never answered are gone, and some `operationId`s
+  may differ.
 - A request-scoped provider with `onRequestEnd()` can no longer be created after its request has ended, which
   includes the callback of Hono's `stream()`. It throws; before, its hook was never called.
 
@@ -57,6 +61,9 @@ Fixed:
   set.
 - `app.close()` waits for an `@Sse()` route whose async handler has not returned its stream yet, and an `@Sse()`
   generator is released when a header cannot be set.
+- The OpenAPI document has `@ApiSecurity()` of a route without guards, the right paths for several optional
+  parameters and for a `:` inside a segment, the route that answers when several share a path and method,
+  correct references to a part of a renamed definition, and the files inside an `allOf`.
 - A clock that is set back no longer lengthens the rest of a cache or rate limit store, a late error no longer
   reopens a store that hangs, and more than 1024 attempts with `backoff: 0` work.
 
