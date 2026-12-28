@@ -4146,7 +4146,13 @@ guarded at itself alone, in front of `files/:id?`, as guarded below too, which o
 pass. And one user is not counted for a second time within a request, so a limit by user of a
 guarded controller below the path of a public mounted router is not applied (older than M50). And a body that a guard or an `afterGuards` step puts in the place of the request is not
 counted against `bodyLimit` (as before 0.58.1 too; the guide says so from step 1b on). And the browser test "two people work on a project" of the SvelteKit example failed once in CI
-on a commit that changed only this file (`toHaveURL(/search=nothing/)`, run 52263986437).
+on a commit that changed only this file (`toHaveURL(/search=nothing/)`, run 52263986437). From the review of step 2e, both older than M50: a
+`date()` column that holds `infinity`, a BC date or a year over 9999 gets a cursor that `paginate()` refuses,
+and `relay.flush()` after `stop()` resolves when nothing is in flight.
+
+*Not a bug, found while building step 2e* (a part of M26): the cache rests a store only after it timed out, not
+after it failed at once. `docs/cache.md` says so, since an error that comes at once holds no request, and a
+test keeps it.
 
 Step 1 done on 2026-12-28, 0.60.0. Reviews by Fable found what the builders had left in it: aliases under
 `__schema` that still passed every limit, `@Permission()` that was not asked again in a mutation, a limit by
