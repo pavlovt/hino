@@ -31,5 +31,5 @@ problem worse, or when a Hino option could have kept it out.
 ## Past reviews
 
 The findings of the reviews so far, and what was done about each, are in
-[CHANGELOG.md](CHANGELOG.md) under 0.21.1, 0.21.2, 0.22.0 and 0.23.1, with tests in
-`test/regressions.test.ts`, `test/audit.test.ts` and `test/audit-0.23.1.test.ts`.
+[CHANGELOG.md](CHANGELOG.md) under 0.21.1, 0.21.2, 0.22.0, 0.23.1, 0.37.1, 0.42.0 to 0.45.0,
+0.60.0 and 0.61.0, with tests in `test/`.

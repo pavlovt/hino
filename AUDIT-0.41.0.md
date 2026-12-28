@@ -1,5 +1,8 @@
 # Hino (`hinojs` `0.41.0`) — Comprehensive Security, Bug & Architecture Audit
 
+> **Answered** by milestone M37 of `PLAN.md`, released as 0.42.0 to 0.45.0. What did not hold
+> or was not taken over is there, with the reason. It describes 0.41.0.
+
 - **Audited version:** `hinojs` `0.41.0` (commit `d033776`, 2026-12-26)
 - **Scope:** All 92 source files in `src/`, starter package (`packages/create-hinojs/`), `scripts/`, `.github/workflows/`, `.github/dependabot.yml`, `biome.json`, `package.json`, `tsconfig*.json`, plus live checks (`pnpm typecheck`, `pnpm lint`, `pnpm test`).
 - **Context vs. previous audit ([AUDIT.md](AUDIT.md) at `0.23.0`):** `0.41.0` has grown dramatically (38 → 92 files in `src/`), adding permissions, multi-authenticator `firstOf`, JWKS, `brace-auth`, WebSockets, resumable SSE `EventLog`, MCP resources/prompts, transactional outbox, webhooks, uploads, storage (disk/S3), cache, locks, rate limiting, idempotency, mail, i18n, OTel, CLI tasks, and log redaction. Most `0.23.0` audit items were addressed (though a few subtle regressions/gaps remain, noted below), and the newly added subsystems introduced several high-impact security and reliability issues.
