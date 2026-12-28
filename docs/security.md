@@ -13,8 +13,10 @@ configuration, your database and Redis, and the proxies that you name in `trustP
 
 These are on without a setting:
 
-- A route with a schema gets only what the schema accepts, and a `response` schema drops the
-  fields that it does not declare ([validation](validation.md#the-response-schema)).
+- A route with a schema gets only what the schema accepts, and what it returns is passed through the
+  `response` schema. Whether fields that a schema does not declare are dropped is the schema
+  library's choice: zod's `z.object` and valibot's `v.object` drop them, ArkType keeps them unless
+  the type says `'+': 'delete'` ([validation](validation.md#the-response-schema)).
 - A request body of a controller's route is at most 1 MiB ([body size](validation.md#body-size)).
 - An error that Hino does not know is a `500` without its message
   ([errors](errors.md#everything-else)).
@@ -32,7 +34,7 @@ has middleware for [all of them](middleware.md#which-middleware-for-which-need).
 | `createApp({ requireGuards: true })` | a route that you forgot to guard is open, and nothing says so. It does not see plain routes on `app.hono`: list them with `app.plainRoutes()` | [Undeclared routes](guards.md#refuse-to-boot-with-an-undeclared-route) |
 | `createApp({ guardUnknownPaths: true })` | a `404` and a `401` tell a caller who is not signed in which routes exist | [Paths that have no route](guards.md#paths-that-have-no-route) |
 | `verify.iss` and `verify.aud` for tokens of an identity provider | a token that the provider signed for another application signs its holder in | [Identity providers](auth.md#tokens-of-an-identity-provider) |
-| `Sockets.disconnect()` and `Subscriptions.disconnect()` where a user is signed out or loses a right | what is open stays open: the guards run once, when it is opened | [WebSockets](websockets.md#signing-out), [subscriptions](graphql.md#who-may-listen-and-for-how-long) |
+| `Sockets.disconnect()` and `Subscriptions.disconnect()` where a user is signed out or loses a right. Both need the option `caller`, and `transport` with more than one instance | what is open stays open, for up to an hour (`maxAge`): the guards run once, when it is opened | [WebSockets](websockets.md#signing-out), [subscriptions](graphql.md#who-may-listen-and-for-how-long) |
 | `caller` of `idempotency()` that names one client only | clients with the same id can get each other's answers | [Whose key it is](idempotency.md#whose-key-it-is) |
 
 The health endpoint is open. Put into what `checkHealth()` returns only what anyone may read
@@ -64,7 +66,7 @@ A browser sends a cookie by itself, also with a request that another site starte
 | `rateLimit()` of `hinojs/rate-limit`, and a low `@RateLimit()` on sign-in | no request to your routes is limited, so passwords and tokens can be guessed | [Rate limiting](rate-limiting.md#whom-to-count) |
 | `@RateLimit()` on your own route that calls `auth.api` of better-auth | better-auth's limit counts only its own routes | [better-auth](better-auth.md#the-rate-limit) |
 | `addressOf` of brace-auth's `createAuth()` | most of its limits per address are skipped | [brace-auth](brace-auth.md#limits-per-address) |
-| `uploadParts()` with `maxFileSize`, on a route with a `@BodyLimit()` | parts that are not files or fields have only the body limit | [Uploads](uploads.md#limits) |
+| `@BodyLimit()` on a route with `uploadParts()` | nothing else limits the text around the parts, and the parts that are skipped | [Uploads](uploads.md#limits) |
 
 `bodyLimit` is on by default. It does not cover all that reads a body:
 
@@ -98,13 +100,16 @@ addresses. That is the work of the proxy or the network in front.
 
 A signed upload fixes the size and the content type, not what the bytes are.
 
-A webhook's signature covers the body, and not the query or the headers. A signed request can
+A webhook's signature covers the body, and not the query, nor any header but the id and the time
+that the scheme signs. A signed request can
 be sent again, so give `webhookSignature()` the option `once` ([webhooks](webhooks.md#repeats)).
 
 ## GraphQL, OpenAPI and MCP
 
-`graphql()`, `openapi()` and `mcp()` are behind the app's `guards`. With `public: true` one of
-them runs no guard. An app without `guards` serves them to everybody.
+`graphql()`, `openapi()` and `mcp()` are behind the app's `guards`. With `public: true` no guard
+runs in front of the endpoint; the guards of a resolver's field and of an MCP tool's route still
+run. An app without `guards`, where the plugin has none of its own, serves them to everybody. No
+guard covers the GraphiQL page.
 
 | Switch on | Without it | Guide |
 | --- | --- | --- |
