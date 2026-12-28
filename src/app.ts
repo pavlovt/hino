@@ -292,7 +292,7 @@ export interface InnerMount extends Mount {
 
 /** A mounted router as `app.mounts()` lists it. */
 export interface MountInfo {
-  /** Full path, with the app's prefix. */
+  /** Full path, with the app's prefix. The document and the page of `hinojs/openapi` have none. */
   readonly path: string
   readonly public: boolean
   /** The guards that run in front of it, the app's first. Empty when it is public. */
@@ -962,6 +962,14 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       }
     },
   )
+  for (const { path } of mounts.filter((mount) => mount.exact)) {
+    const same = routes.find((route) => route.path === path && ['GET', 'ALL'].includes(route.method))
+    if (!same) continue
+    throw new Error(
+      `hino: ${same.method} ${path} (${same.controller.name}.${String(same.handlerName)}) would never answer: a ` +
+        `plugin such as openapi() has GET ${path} itself. Give one of them another path.`,
+    )
+  }
   const open = mounts.filter((mount) => !mount.public && mount.guards.length === 0)
   if (options.requireGuards && open.length > 0) {
     throw new Error(
@@ -1209,12 +1217,13 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
           }
           const first = hono.routes.length
           hono.route(mount.path, routers[index]!)
+          // Of a single path the last one answers. In front of it is the middleware, for `GET` alone.
+          const added = hono.routes.slice(mount.exact ? -1 : first)
           const info: MountInfo = {
             path: mount.path,
             public: mount.public,
             guards: mount.guards,
-            routes: hono.routes
-              .slice(first)
+            routes: added
               .filter((route) => route.method !== 'ALL')
               .map((route) => ({ method: route.method, path: route.path })),
           }

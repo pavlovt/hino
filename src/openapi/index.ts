@@ -653,6 +653,11 @@ function ownFiles(assets: string | undefined, page: string): string[] {
   })
 }
 
+/** For the page and a preflight of it alone: a controller may have another method at the same path. */
+function inFront(router: Hono, middleware: readonly MiddlewareHandler[] = []): void {
+  for (const handler of middleware) router.on(['GET', 'OPTIONS'], '/', handler)
+}
+
 /** The router of the document. It is built on the first request, of the routes that the app has then. */
 function documentRouter(options: OpenApiPluginOptions): Hono {
   const app = inject(App)
@@ -678,7 +683,7 @@ function documentRouter(options: OpenApiPluginOptions): Hono {
     return document
   }
   const router = new Hono()
-  for (const handler of options.middleware ?? []) router.use('/', handler)
+  inFront(router, options.middleware)
   return router.get('/', (c) => {
     // `?version=2`: the document of one API version. An unknown version gets the whole one, and
     // with `apiVersion` there is only that one: nobody is told of the others.
@@ -699,7 +704,7 @@ async function pageRouter(documentPath: string, options: OpenApiPluginOptions): 
     })
   }
   const router = new Hono()
-  for (const handler of options.middleware ?? []) router.use('/', handler)
+  inFront(router, options.middleware)
   const page = swaggerUI({
     url: documentPath,
     manuallySwaggerUIHtml: () => swaggerPage(documentPath, options.uiAssets),

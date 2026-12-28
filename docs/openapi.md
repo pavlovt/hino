@@ -158,7 +158,8 @@ openapi({ info, ui: 'docs', public: true, middleware: [basicAuth({ username, pas
   app with that option needs `public: true` too, as above. Without `public: true` a caller must pass
   the guards **and** the middleware.
 - **The guards cover a `GET` of these paths and nothing else.** With `ui: 'docs'` a route of your own at
-  `/docs/guide` keeps the guards that it has.
+  `/docs/guide` keeps the guards that it has. A `@Get()` or `@All()` of a controller at the very same
+  path stops the boot, since it would never answer.
 - **No other site can show the page in a frame.** It is sent with `X-Frame-Options: DENY` and
   `Content-Security-Policy: frame-ancestors 'none'`.
 

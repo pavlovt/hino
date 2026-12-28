@@ -465,6 +465,52 @@ describe('who may read the document', () => {
     expect(await statuses(prefixed, [...both, '/api/openapi.json'])).toEqual([200, 200, 404])
   })
 
+  test('a controller at the same path stops the boot, and one with another method works as before', async () => {
+    const middleware = [cors(), basicAuth({ username: 'docs', password: 'test-only' })]
+    for (const method of [Get, All]) {
+      for (const path of ['openapi.json', 'docs']) {
+        @Controller()
+        class Same {
+          @method(path)
+          same() {}
+        }
+        await expect(build({}, { controllers: [Same] })).rejects.toThrow(
+          `/${path} (Same.same) would never answer: a plugin such as openapi() has GET /${path} itself.`,
+        )
+        // Under a prefix it is another path.
+        await (await build({}, { controllers: [Same], prefix: 'api' })).close()
+      }
+    }
+    @Controller()
+    class Other {
+      @Post('docs')
+      add() {
+        return {}
+      }
+      @Delete('openapi.json')
+      remove() {
+        return { gone: true }
+      }
+      @Get(':name')
+      any() {
+        return {}
+      }
+    }
+    const app = await build({ middleware }, { controllers: [Other] })
+    expect((await app.request('/docs', { method: 'POST' })).status).toBe(201)
+    expect((await app.request('/openapi.json', { method: 'DELETE' })).status).toBe(200)
+    expect(await statuses(app, [...both, '/other'])).toEqual([401, 401, 200])
+    expect((await app.request('/docs', { method: 'HEAD' })).status).toBe(401)
+    for (const path of both) {
+      const preflight = await app.request(path, { method: 'OPTIONS' })
+      expect([preflight.status, preflight.headers.get('access-control-allow-origin')]).toEqual([204, '*'])
+    }
+    // Not the middleware, which is no route.
+    expect(app.mounts().flatMap((mount) => mount.routes)).toEqual(
+      both.map((path) => ({ method: 'GET', path })),
+    )
+  })
+
   test('the files of the page that the app serves are behind the same guards, those of others are not', async () => {
     const files = ['/swagger/swagger-ui.css', '/swagger/swagger-ui-bundle.js']
     const served = async (extra: Partial<OpenApiPluginOptions>) => {
