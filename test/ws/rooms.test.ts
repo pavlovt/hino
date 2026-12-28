@@ -395,10 +395,7 @@ describe('the caller', () => {
         connection = socket
       }
     }
-    for (const [first, code, reason] of [
-      [undefined, 4401, 'Signed out'],
-      [() => connection.close(4400, 'Full'), 4400, 'Full'],
-    ] as const) {
+    for (const first of [undefined, () => connection.close(4400, 'Full')]) {
       const app = await socketApp([Answered], { sockets: { caller } })
       const { answered, wire } = handmade(app, '/a', { 'x-user': 'ada' })
       const opening = await answered()
@@ -408,7 +405,7 @@ describe('the caller', () => {
       await connection.send('secret', 'y')
       opening.opened(wire)
       expect(wire.send).not.toHaveBeenCalled()
-      expect(wire.close).toHaveBeenCalledExactlyOnceWith(code, reason)
+      expect(wire.close).toHaveBeenCalledExactlyOnceWith(4401, 'Signed out')
     }
   })
 

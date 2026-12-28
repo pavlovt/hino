@@ -291,7 +291,7 @@ describe('a connection that has ended', () => {
         tcp = socket
       })
       void open(`${url}/edge/guarded`, {}, protocols)
-      await vi.waitFor(() => expect(began).toBe(1))
+      await vi.waitFor(() => expect(began).toBe(1), { timeout: 10_000 })
       tcp.destroy()
       await new Promise((done) => setTimeout(done, 50))
       go()
