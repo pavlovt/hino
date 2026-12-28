@@ -190,6 +190,15 @@ describe('orderBy with an expression', () => {
     )
   })
 
+  test('a `direction` that is neither asc nor desc is not put into the SQL', async () => {
+    const direction = "asc; drop table accounts; --" as 'asc'
+    const page = await accounts.paginate({ limit: 100, orderBy: byNote, direction })
+    // Read as `desc`, and the table is still there.
+    expect(page.items.map(({ id }) => id)).toEqual(
+      (await accounts.paginate({ limit: 100, orderBy: byNote, direction: 'desc' })).items.map(({ id }) => id),
+    )
+  })
+
   test('what it cannot do is an error', async () => {
     const wrong = async (orderBy: unknown) =>
       (await thrown(() => accounts.paginate({ limit: 1, orderBy: orderBy as Order }))).message
