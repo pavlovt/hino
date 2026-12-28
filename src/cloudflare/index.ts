@@ -83,8 +83,19 @@ const PATIENCE = 30_000
 const afterFailedBoot = (batch: QueueBatch): number =>
   Math.min(3_600, 60 * 2 ** (Math.max(1, ...batch.messages.map(({ attempts }) => attempts)) - 1))
 
-/** The request that runs. What it leaves running is given to its `waitUntil`. */
-const current = new AsyncLocalStorage<WorkerContext>()
+/** What runs. What it leaves running is given to the `waitUntil` of `ctx`. */
+interface Running {
+  readonly ctx: WorkerContext
+  /** In a Durable Object, whose `ctx` lives as long as the object: it is no invocation. */
+  readonly inObject?: boolean
+}
+const current = new AsyncLocalStorage<Running>()
+
+/** The request or the job that runs. `undefined` in a Durable Object. */
+const invoked = (): WorkerContext | undefined => {
+  const running = current.getStore()
+  return running?.inObject ? undefined : running?.ctx
+}
 
 /** What workerd says when a request uses a socket, a stream or a body that another one opened. */
 const FOREIGN = 'on behalf of a different request'
@@ -159,10 +170,7 @@ export function createWorker(
         'createWorker(() => ({ hono: new Hono() })).',
     )
   }
-  keepBackground(
-    (work) => current.getStore()?.waitUntil(work),
-    () => current.getStore(),
-  )
+  keepBackground((work) => current.getStore()?.ctx.waitUntil(work), invoked)
 
   const ways = new WeakMap<App, SocketsAway>()
   /** `here` for the app inside the object, which has the sockets. */
@@ -170,8 +178,7 @@ export function createWorker(
     const given = typeof options === 'function' ? await options(env) : options
     const { socketObjects, ...rest } = given
     // Asked for by its name: a binding that is missing in the configuration is `undefined`.
-    const away =
-      !here && 'socketObjects' in given ? socketsAway(socketObjects, () => current.getStore()) : undefined
+    const away = !here && 'socketObjects' in given ? socketsAway(socketObjects, invoked) : undefined
     // First, so that the app's own `providers` and the other plugins find the bindings.
     const plugins = [platform(env, here ? 'here' : away), ...(rest.plugins ?? [])]
     const made = await createApp({ ...rest, plugins, serve: 'on-demand' })
@@ -215,7 +222,7 @@ export function createWorker(
 
   const worker: WorkerExports = {
     fetch: (request, env, ctx) =>
-      current.run(ctx, async () => {
+      current.run({ ctx }, async () => {
         const ready = app ?? (await boot(env, ctx))
         const away = ways.get(ready)
         // As it came: the middleware and the guards of the route run in the object, and not here too.
@@ -233,7 +240,7 @@ export function createWorker(
       }),
 
     scheduled: (event, env, ctx) =>
-      current.run(ctx, async () => {
+      current.run({ ctx }, async () => {
         const ready = app ?? (await boot(env, ctx))
         // As on Node, a job that failed waits for its next time, and those that ran beside it do not run again.
         event.noRetry()
@@ -248,7 +255,7 @@ export function createWorker(
       }),
 
     queue: (batch, env, ctx) =>
-      current.run(ctx, async () => {
+      current.run({ ctx }, async () => {
         let ready: App
         try {
           ready = app ?? (await boot(env, ctx))
@@ -274,6 +281,9 @@ export function createWorker(
         await run(batch)
       }),
   }
-  MAKERS.set(worker, { make: (env) => make(env, true), outside: (work) => current.exit(work) })
+  MAKERS.set(worker, {
+    make: (env) => make(env, true),
+    inObject: (ctx, work) => current.run({ ctx, inObject: true }, work),
+  })
   return worker
 }

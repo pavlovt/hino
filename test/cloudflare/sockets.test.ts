@@ -1,6 +1,7 @@
 // The Worker's side of `socketObjects` that needs no workerd. The rest is in sockets.workers.ts.
+import { Hono } from 'hono'
 import { describe, expect, it, vi } from 'vitest'
-import { invocation } from '../../src/background.js'
+import { background, invocation } from '../../src/background.js'
 import { type CreateWorkerOptions, createWorker, type WorkerContext } from '../../src/cloudflare/index.js'
 import { socketObject } from '../../src/cloudflare/objects.js'
 import { wireOf } from '../../src/cloudflare/socket-object.js'
@@ -33,6 +34,7 @@ class Chat {
   @Socket('chat', chat as never)
   open(_input: Input) {
     invocations.push(invocation())
+    void background(Promise.resolve())
     throw new ForbiddenException('Not today')
   }
 
@@ -152,6 +154,73 @@ describe('socketObjects', () => {
     // Not for a route without a socket.
     expect((await worker.fetch(get('/none', { upgrade: 'websocket' }), env, context())).status).toBe(404)
     expect(objects.calls).toHaveLength(1)
+  })
+})
+
+describe('what is a handshake for the object', () => {
+  @Controller('rooms')
+  class Rooms {
+    @Get('list')
+    list() {
+      return ['lobby']
+    }
+
+    @Socket(':id', chat as never)
+    open(_input: Input) {
+      return {}
+    }
+  }
+
+  @Controller({ path: 'news', version: '1' })
+  class NewsOne {
+    @Get()
+    read() {
+      return 'one'
+    }
+  }
+
+  @Controller({ path: 'news', version: '2' })
+  class NewsTwo {
+    @Socket('', chat as never)
+    open(_input: Input) {
+      return {}
+    }
+  }
+
+  /** Whether the Worker hands the request to the object. */
+  const handedOver = async (more: Partial<CreateWorkerOptions>, path: string, headers = {}) => {
+    const objects = binding(() => new Response(null))
+    const worker = createWorker(() => options({ socketObjects: objects, ...more }))
+    await worker.fetch(get(path, { upgrade: 'websocket', ...headers }), env, context())
+    return objects.calls.length === 1
+  }
+
+  it('is one for the route that answers, and not for one behind it', async () => {
+    const controllers = [Rooms]
+    expect(await handedOver({ controllers }, '/rooms/list')).toBe(false)
+    expect(await handedOver({ controllers }, '/rooms/lobby')).toBe(true)
+  })
+
+  it.each([
+    [{ type: 'header', header: 'x-version' } as const, (version: string) => ({ 'x-version': version })],
+    [{ type: 'media-type' } as const, (version: string) => ({ accept: `application/json;v=${version}` })],
+  ])('is one for the route of the version that is asked for: %o', async (versioning, headers) => {
+    for (const controllers of [
+      [NewsOne, NewsTwo],
+      [NewsTwo, NewsOne],
+    ]) {
+      expect(await handedOver({ controllers, versioning }, '/news', headers('1'))).toBe(false)
+      expect(await handedOver({ controllers, versioning }, '/news', headers('2'))).toBe(true)
+      expect(await handedOver({ controllers, versioning }, '/news')).toBe(false)
+    }
+  })
+
+  it('looks past middleware, and not past a plain handler that answers', async () => {
+    const controllers = [Rooms]
+    const passing = () => new Hono().use('/rooms/*', (_c, next) => next())
+    expect(await handedOver({ controllers, hono: passing() }, '/rooms/lobby')).toBe(true)
+    const answering = () => new Hono().get('/rooms/plain', (c) => c.text('mine'))
+    expect(await handedOver({ controllers, hono: answering() }, '/rooms/plain')).toBe(false)
   })
 })
 
@@ -281,6 +350,16 @@ describe('socketObject()', () => {
     const answer = await worker.fetch(get('/chat', { upgrade: 'websocket' }), env, context())
     expect(answer.status).toBe(403)
     expect(invocations).toEqual([undefined])
+  })
+
+  it('gives what goes on in the background to waitUntil of the object', async () => {
+    const ctx = context()
+    const object = new (socketObject(createWorker(options({}))))(ctx, env) as unknown as {
+      fetch(request: Request): Promise<Response>
+    }
+    const headers = { upgrade: 'websocket', connection: 'Upgrade' }
+    expect((await object.fetch(get('/chat', headers))).status).toBe(403)
+    expect(ctx.work).toHaveLength(1)
   })
 
   it('takes what createWorker() returned, and a whole number of sockets', () => {
