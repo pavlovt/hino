@@ -38,18 +38,43 @@ export function sections() {
   return found.filter((section) => section.pages.length)
 }
 
-/** The first paragraph of a guide, as one line of plain text. */
-export function blurb(markdown) {
+/**
+ * The first paragraph of a page, as one line of plain text. One that leads into a list or a sample ends
+ * with a colon, which leads nowhere here: its last sentence is left out, when it is not the only one.
+ */
+export function firstParagraph(markdown) {
   const paragraph = markdown
     .replace(/```[\s\S]*?```/g, '')
     .split(/\n\n+/)
     .map((block) => block.trim())
     .find((block) => block && !/^(#|[-*>|]|\d+\.|<)/.test(block))
-  const text = plain((paragraph ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_]/g, '')).replace(
-    /\s+/g,
-    ' ',
-  )
+  const text = plain((paragraph ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_]/g, ''))
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!text.endsWith(':')) return text
+  const before = /^.*[.!?](?= )/.exec(text)?.[0]
+  return before ?? `${text.slice(0, -1)}.`
+}
+
+/** The first paragraph of a guide, cut to the length of a line in llms.txt. */
+export function blurb(markdown) {
+  const text = firstParagraph(markdown)
   return text.length <= 200 ? text : `${text.slice(0, 197).replace(/\s+\S*$/, '')}…`
+}
+
+/**
+ * The table of import paths of docs/for-agents.md, with its links as `guide(name)` gives them. It must
+ * have a line for every path that `exports` in package.json names.
+ */
+function imports(guide) {
+  const table = /^## Import paths\n[\s\S]*?\n((?:\|.*\n)+)/m.exec(read('docs/for-agents.md'))?.[1]
+  if (!table) throw new Error('docs/for-agents.md has no table under "## Import paths"')
+  const missing = Object.keys(JSON.parse(read('package.json')).exports)
+    .filter((path) => path !== './package.json')
+    .map((path) => `hinojs${path.slice(1)}`)
+    .filter((path) => !table.includes(`\n| \`${path}\` |`))
+  if (missing.length) throw new Error(`docs/for-agents.md, "Import paths", has no line for ${missing}`)
+  return table.replace(/\]\(([\w-]+)\.md\)/g, (_, name) => `](${guide(name)})`)
 }
 
 /** The names that the files import from hinojs, a decorator written as \`@Name()\`. */
@@ -150,7 +175,7 @@ export function llmsTxt({
     ({ name, shows, names }) =>
       `- [${name}](${example(name)}): ${shows}${names.length ? ` Uses ${names.join(', ')}.` : ''}`,
   )
-  return `${HEAD}${lists.join('\n')}\n## Examples\n\nSmall apps for one feature each, and a few whole projects. Each has \`app.ts\`, \`main.ts\` and a test in \`app.test.ts\`. [By task](${examplesIndex}): which example to copy for what.\n\n${list.join('\n')}\n`
+  return `${HEAD}${lists.join('\n')}\n## Import paths\n\n${imports(guide)}\n## Examples\n\nSmall apps for one feature each, and a few whole projects. Each has \`app.ts\`, \`main.ts\` and a test in \`app.test.ts\`. [By task](${examplesIndex}): which example to copy for what.\n\n${list.join('\n')}\n`
 }
 
 /** llms-full.txt: every guide, then every example. `guideText(name)` gives a guide ready to include. */

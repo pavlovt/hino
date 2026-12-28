@@ -99,7 +99,7 @@ notes and an admin area.
 | `permissions` | what a session may do, for [`@Permission()`](permissions.md) |
 | `authenticator` | more kinds of credentials beside the sessions: `(own) => firstOf(jwtAuthenticator<Claims>({ … }), own)`, see [Several kinds of credentials](auth.md#several-kinds-of-credentials). Write it before `roles` and `permissions`, which then know both callers |
 | `crossSite` | `false` turns off the check of [requests from other sites](#requests-from-other-sites). Default `true` |
-| `bodyLimit` | the largest body, in bytes, that better-auth's routes read. Default 1 MB. `false` for none |
+| `bodyLimit` | the largest body, in bytes, that better-auth's routes read. Default 1 MiB. `false` for none |
 
 ## Why `makeAuth` is in a file of its own
 

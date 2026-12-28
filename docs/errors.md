@@ -1,10 +1,10 @@
 # Errors
 
-This page is about API routes. An error on a page, a route with `@Render()`, is shown as
-a page: see [Views](views.md#error-pages).
-
 Throw an exception anywhere: in a handler, a service or a guard. Hino answers with
 [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/problem+json`.
+
+This page is about API routes. An error on a page, a route with `@Render()`, is shown as
+a page: see [Views](views.md#error-pages).
 
 ```ts
 import { ConflictException, NotFoundException } from 'hinojs'

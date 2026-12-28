@@ -14,7 +14,14 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Marked } from 'marked'
 import { createHighlighter } from 'shiki'
-import { exampleMarkdown, examples, llmsFull, llmsTxt, sections as readSections } from './llms.mjs'
+import {
+  exampleMarkdown,
+  examples,
+  firstParagraph,
+  llmsFull,
+  llmsTxt,
+  sections as readSections,
+} from './llms.mjs'
 
 const COVER = 'hino.png?v=1'
 
@@ -152,16 +159,8 @@ function summary(markdown, title, name) {
   if (name === 'README')
     return 'Hino documentation: controllers, dependency injection, validation, guards, lifecycle and jobs for Hono, with standard decorators.'
   if (name === 'changelog') return 'Hino changelog: what changed in each release, newest first.'
-  const paragraph = markdown
-    .replace(/```[\s\S]*?```/g, '')
-    .split(/\n\n+/)
-    .map((block) => block.trim())
-    .find((block) => block && !/^(#|[-*>|]|\d+\.|<)/.test(block))
-  if (!paragraph) return `Hino documentation: ${title}.`
-  const text = plain(paragraph.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_]/g, '')).replace(
-    /\s+/g,
-    ' ',
-  )
+  const text = firstParagraph(markdown)
+  if (!text) return `Hino documentation: ${title}.`
   const sentence = text.length <= 160 ? text : `${text.slice(0, 157).replace(/\s+\S*$/, '')}…`
   return `Hino ${title}: ${sentence}`
 }
@@ -350,7 +349,7 @@ ${sample('users.test.ts')}
     <li><strong><a href="docs/queues/">Queues</a></strong> with typed payloads and retries, in memory or in Redis through BullMQ.</li>
     <li><strong><a href="docs/openapi/">OpenAPI 3.1</a></strong> generated from the same route schemas, with a Swagger UI page.</li>
     <li><strong><a href="docs/client/">A typed client</a></strong> whose calls are checked against the controllers.</li>
-    <li><strong><a href="docs/performance/">Close to plain Hono:</a></strong> 91% of its speed or more in the repository's in-process benchmark, because the work is done at boot.</li>
+    <li><strong><a href="docs/performance/">Close to plain Hono:</a></strong> 84% of its speed or more on the three routes of the repository's in-process benchmark, because the work is done at boot.</li>
     <li><strong><a href="docs/graphql/">GraphQL</a></strong> behind the same guards, with services as resolvers and limits that are on by default: <code>hinojs/graphql</code>.</li>
     <li><strong><a href="docs/deployment/">Behind a load balancer</a></strong>, on Kubernetes and on a <a href="docs/instances/#redis-cluster">Redis Cluster</a>.</li>
     <li><strong><a href="docs/runtimes/">Bun, Deno, AWS Lambda and Azure Functions</a></strong> besides Node, with limits that the guide lists. The Azure Functions handler was called on Node, not on an Azure host.</li>

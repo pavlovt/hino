@@ -40,6 +40,7 @@ A plugin is a function that returns this object, so it can take options. Every f
 |---|---|---|
 | `providers` | registered before anything is created | what the plugin offers for `inject()`; the application's own `providers` replace them |
 | `controllers` | added to the application's before the route table is built | routes that get the prefix, the app's guards, versioning and `requireGuards`, and that are in `app.routes()`, the OpenAPI document and the typed client |
+| `mount` | mounted after the application's own [`mount`](controllers.md#a-router-behind-guards) | plain Hono routers behind guards or `public`; see [Mounted routers](#mounted-routers) |
 | `middleware` | compiled with the application's own; runs after it, in the order of `plugins` | what the plugin must do for every request; see [Middleware](#middleware) |
 | `route(route, app)` | once for each route at boot, before anything is created | what the plugin does for the requests of some routes; see [Steps of a route](#steps-of-a-route) |
 | `readsAddress` | read at boot | `true` for a plugin that calls [`clientAddress()`](rate-limiting.md#the-clients-address): the app then notes the address when a request arrives, before the client can have gone |
@@ -49,6 +50,7 @@ A plugin is a function that returns this object, so it can take options. Every f
 | `mapError` | asked for each error, after the application's own `mapError`, in the order of `plugins` | turning the errors the plugin throws into HTTP errors |
 | `setup(app)` | once every singleton exists and the routes are registered; before the bootstrap hooks | looking at the application: collect decorated methods, add a plain route to `app.hono` |
 | `start(app)` | after the bootstrap hooks | starting timers and consumers: the application is ready |
+| `startOnDemand(app)` | in the place of `start`, with `serve: 'on-demand'` (as on [Cloudflare](cloudflare.md)) | throw when the application counts on a timer or a consumer, and warn of what works less well; a plugin with `start` and no `startOnDemand` is named in a warning |
 | `stop(app)` | when the app closes, once its open streams have ended and before the shutdown hooks; plugins in reverse order. Also after a boot that failed, whether or not `setup` and `start` ran | stopping what `start` began, and waiting for work in flight |
 
 A plugin that fails in `setup` or `start` stops the boot, and what was created is closed.
@@ -98,6 +100,24 @@ export function audit(): Plugin {
 - `getMembersWith` also finds methods that a class inherits.
 - For metadata on a route, there is no need to go through instances: `app.routes()` has
   each route's `metadata`, set with `@SetMetadata()` or `createDecorator()`.
+
+### The metadata functions
+
+All come from `hinojs`. The writers take the context of a decorator, and the readers a class. A key
+comes from `createMetaKey<T>(name)`, and gives the value its type.
+
+| Function | What it does |
+|---|---|
+| `setClassMeta(context, key, value)` | stores a value on the class |
+| `updateClassMeta(context, key, (current) => next)` | the same, made from the value that the class has, for a decorator that may be repeated |
+| `setMemberMeta(context, key, value)` | stores a value on a method or a field; a static or private one is refused |
+| `updateMemberMeta(context, key, (current) => next)` | the same, made from the value that the member has |
+| `getClassMeta(cls, key)` | the value of the class, or else of the nearest base class that has one |
+| `getMemberMeta(cls, member, key)` | the same, for one member |
+| `getMembersWith(cls, key)` | every member with the key, as `[name, value]` pairs, those of base classes too |
+
+The `current` of the two `update` functions is what the class itself has so far, not what a base
+class has: it is `undefined` for the first decorator of a class.
 
 ### A decorator that must not be ignored
 

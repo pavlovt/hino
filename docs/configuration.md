@@ -35,6 +35,8 @@ hino: invalid environment:
   PORT: Invalid input: expected number, received NaN
 ```
 
+It is a `ConfigError`, which `hinojs` exports: its `issues` are a list of `{ path, message }`.
+
 ## Other sources
 
 ```ts
