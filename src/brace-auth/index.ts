@@ -1,4 +1,5 @@
 import { type Context, Hono, type MiddlewareHandler, type Next } from 'hono'
+import { matchedRoutes } from 'hono/route'
 import type { Mount, Plugin } from '../app.js'
 import {
   AUTHENTICATOR,
@@ -16,7 +17,6 @@ import { bodyLimited, checkBodyLimit } from '../http/body-limit.js'
 import { ForbiddenException, HttpException } from '../http/exceptions.js'
 import { type CanActivate, type ExecutionContext, READS_NO_ROLES } from '../http/guards.js'
 import type { Middleware } from '../http/middleware.js'
-import { joinPath } from '../http/router.js'
 
 /**
  * What the plugin uses of brace-auth. The result of `createAuth()` of `brace-auth/hono` fits
@@ -205,8 +205,8 @@ const OWN = 'hino.brace-auth.user'
 /** Set when that user was found by an API key, which no browser sends by itself, and not by a session. */
 const BY_KEY = 'hino.brace-auth.by-key'
 
-/** Where the plugin's routes are: known once the app has mounted them. */
-const PLACE = createToken<{ path?: string }>('hinojs/brace-auth place')
+/** The handlers of the plugin's routes that end in `/callback`: known once its router is made. */
+const CALLBACKS = createToken<Set<unknown>>('hinojs/brace-auth callbacks')
 
 /** Whether brace-auth found the caller by a session. Also when it was not asked: then nobody knows. */
 const bySession = (c: Context): boolean => c.get(OWN) !== null && c.get(BY_KEY) !== true
@@ -217,15 +217,13 @@ class OwnPagesOnly implements Middleware {
   readonly #instance = inject(BraceAuth)
   readonly #auth = inject(Auth)
   readonly #authenticator = inject(AUTHENTICATOR)
-  readonly #place = inject(PLACE)
+  readonly #callbacks = inject(CALLBACKS)
 
   async use(c: Context, next: Next) {
     // A provider's answer comes from the provider's site, as Apple's does, and `createOAuth()` checks
-    // it by the state that it gave out. It leaves out the same paths of its own check.
-    const { path } = this.#place
-    if (path !== undefined && c.req.path.startsWith(`${path}/`) && c.req.path.endsWith('/callback')) {
-      return next()
-    }
+    // it by the state that it gave out. It leaves out the same paths of its own check. Asked by the
+    // handler and not by the path, which a controller or another router may share.
+    if (matchedRoutes(c).some(({ handler }) => this.#callbacks.has(handler))) return next()
     // The check is about credentials that a browser sends by itself, whoever reads them. Only a
     // request whose authenticator says that its own came in another way, and are right, goes on.
     if (this.#instance.session.refuses?.(c)) {
@@ -347,6 +345,9 @@ export function braceAuthPlugin<A extends BraceAuthInstance, T = UserOf<A>>(
       }
       router.route('/', instance.routes)
       for (const more of options.routers?.(instance) ?? []) router.route('/', more)
+      // Hono keeps the handlers as they are when it mounts this router.
+      const callbacks = inject(CALLBACKS)
+      for (const { path, handler } of router.routes) if (path.endsWith('/callback')) callbacks.add(handler)
       return router
     },
   }
@@ -355,16 +356,11 @@ export function braceAuthPlugin<A extends BraceAuthInstance, T = UserOf<A>>(
     name: 'brace-auth',
     providers: [
       { provide: BraceAuth, useFactory: instanceAtBoot },
-      { provide: PLACE, useFactory: () => ({}) },
+      { provide: CALLBACKS, useFactory: () => new Set() },
       ...(base.providers ?? []),
     ],
     ...(crossSite ? { middleware: [OwnPagesOnly] } : {}),
     mount: [mount],
-    setup(app) {
-      const places = app.mounts().filter((one) => one.public && one.path.endsWith(joinPath(path)))
-      // Of two that end alike nobody can say here which is the plugin's: then the check stays for both.
-      if (places.length === 1) app.get(PLACE).path = places[0]!.path
-      return base.setup?.(app)
-    },
+    setup: (app) => base.setup?.(app),
   }
 }

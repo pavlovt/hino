@@ -512,6 +512,51 @@ describe('braceAuthPlugin', () => {
     expect(await change('/api/notes/callback')).toBe(403)
   })
 
+  test("the callback that is let through is a route of the plugin's routers, wherever they are", async () => {
+    const routers = () => [new Hono().post('/oauth/:provider/callback', (c) => c.json({ ok: true }))]
+    @Controller('auth/hooks')
+    class Hooks {
+      @Post('callback')
+      callback() {
+        return { ok: true }
+      }
+    }
+    @Controller('things')
+    class Things {
+      @Post(':id/callback')
+      callback() {
+        return { ok: true }
+      }
+    }
+    // Another public router whose path ends the same.
+    const other = {
+      path: 'admin/auth',
+      public: true as const,
+      router: new Hono().post('/oauth/:provider/callback', (c) => c.json({ ok: true })),
+    }
+    for (const [path, at] of [
+      ['auth', '/api/auth'],
+      ['/', '/api'],
+    ] as const) {
+      for (const mount of [[], [other]]) {
+        const app = await createTestApp({
+          ...options({ cookies: true }, { path, routers }),
+          controllers: [Hooks, Things],
+          guards: [],
+          requireGuards: false,
+          mount,
+        })
+        const change = async (to: string) =>
+          (await app.request(to, post({}, { 'sec-fetch-site': 'cross-site' }))).status
+        expect(await change(`${at}/oauth/apple/callback`), path).toBe(200)
+        expect(await change('/api/auth/hooks/callback'), path).toBe(403)
+        expect(await change('/api/things/1/callback'), path).toBe(403)
+        expect(await change('/api/admin/auth/oauth/apple/callback'), path).toBe(403)
+        expect(await change(`${at}/no/route/callback`), path).toBe(403)
+      }
+    }
+  })
+
   test('a body limit that is no number stops the boot, and a body without a length is counted', async () => {
     expect(() => options({}, { bodyLimit: Number(undefined) })).toThrow(
       /braceAuthPlugin\(\{ bodyLimit \}\).*not NaN/,
