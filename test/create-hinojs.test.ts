@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -81,6 +81,39 @@ describe('create-hinojs', () => {
     const result = await create(['app'], cwd, 'npm/11.0.0 node/v26.0.0')
     expect(result.stdout).toContain('npm install')
     expect(result.stdout).toContain('npm run dev')
+  })
+
+  test('writes pnpm-workspace.yaml for a project of its own that pnpm installs, and not otherwise', async () => {
+    const cwd = await scratch()
+    for (const manager of ['npm/11.0.0', 'yarn/4.0.0', 'bun/1.2.0']) {
+      const name = manager.split('/')[0]!
+      await create([name], cwd, `${manager} node/v26.0.0`)
+      expect(await readdir(join(cwd, name))).not.toContain('pnpm-workspace.yaml')
+    }
+
+    // A file with settings only is no monorepo: the project keeps its own.
+    await writeFile(join(cwd, 'pnpm-workspace.yaml'), 'allowBuilds: {}\n')
+    expect((await create(['alone'], cwd)).stdout).not.toContain('pnpm workspace')
+    expect(await readdir(join(cwd, 'alone'))).toContain('pnpm-workspace.yaml')
+
+    await writeFile(join(cwd, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n')
+    expect((await create(['apps/api'], cwd)).stdout).toContain(
+      `inside the pnpm workspace of ${await realpath(cwd)}`,
+    )
+    expect(await readdir(join(cwd, 'apps/api'))).not.toContain('pnpm-workspace.yaml')
+  })
+
+  test('gives the project a name that npm takes, and a command that a shell does', async () => {
+    const cwd = await scratch()
+    for (const [folder, name] of [
+      ['node_modules', 'hino-app'],
+      ['favicon.ico', 'hino-app'],
+      ['a'.repeat(230), 'a'.repeat(214)],
+    ] as const) {
+      await create([folder], cwd)
+      expect((await json(join(cwd, folder, 'package.json'))).name).toBe(name)
+    }
+    expect((await create(['./-api'], cwd)).stdout).toMatch(/cd \.[\\/]-api/)
   })
 
   test('refuses a folder that is not empty, and says how it is used when no folder is given', async () => {
