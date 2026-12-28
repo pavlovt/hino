@@ -4178,6 +4178,12 @@ on a commit that changed only this file (`toHaveURL(/search=nothing/)`, run 5226
 *Not taken over.* For the next audit: each line has the reason, and a finding that comes again needs an
 argument that is not answered here.
 
+Found while step 1b was built, and moved here from its step:
+
+- **M1, a number for `trustProxy` when the peer's address is unknown.** That the header is read then is
+  documented (`docs/rate-limiting.md`) and tested, and the recipes for Lambda and Azure
+  (`docs/runtimes.md`) depend on it: nothing there knows the peer. Refusing it would break them.
+
 Decided before, and the audit has no new argument:
 
 - **H3, a shared check of the refusals in front of the guards** (an optional `peek` of the store). M37,
