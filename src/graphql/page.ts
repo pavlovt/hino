@@ -207,11 +207,13 @@ function guardedBy(app: App, page: string): string | undefined {
 
 /** Where the endpoint with this `path` is, under the app's prefix. Known once the routers are mounted. */
 export function endpointOf(app: App, path: string): string {
-  // Every mounted path starts with the same prefix, so of those that end like this one it is the shortest.
-  const [endpoint = joinPath(path)] = app
+  const own = joinPath(path)
+  // Every mounted path starts with the same prefix, so of those that end like this one it is the shortest. An
+  // endpoint without a path of its own is at the prefix, and that has no `/` at its end.
+  const [endpoint = own] = app
     .mounts()
     .map((mount) => mount.path)
-    .filter((each) => each.endsWith(joinPath(path)))
+    .filter((each) => own === '/' || each.endsWith(own))
     .sort((a, b) => a.length - b.length)
   return endpoint
 }
@@ -249,5 +251,10 @@ export function addPage(app: App, path: string, options: GraphqlOptions): void {
     )
   }
   const html = graphiqlPage(endpoint, options.uiAssets, Boolean(options.subscriptions))
-  app.hono.get(page, (c) => c.html(html))
+  app.hono.get(page, (c) => {
+    // A page of another site that shows this one in a frame could lead the clicks of a user who is signed in. The
+    // page has no policy of its own. One of the app's middleware stays beside this, and a browser keeps to both.
+    c.header('content-security-policy', "frame-ancestors 'none'", { append: true })
+    return c.html(html, 200, { 'x-frame-options': 'DENY', 'cache-control': 'no-store' })
+  })
 }

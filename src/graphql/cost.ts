@@ -28,6 +28,7 @@ import {
   valueFromAST,
 } from 'graphql'
 import type { GraphqlCode } from './codes.js'
+import { MOST } from './limits.js'
 
 export interface FieldCost {
   /** What the field itself costs. From 0 up. Default 1. */
@@ -87,9 +88,6 @@ export type MeasureCost = (...args: Parameters<CheckCost>) => {
   readonly cost?: number
   readonly refusal?: GraphQLError
 }
-
-/** Fragments that spread one another twice reach numbers that are no longer exact, and then `Infinity`. */
-const MOST = Number.MAX_SAFE_INTEGER
 
 const stop = (reason: string): never => {
   throw new Error(`hinojs/graphql: ${reason}`)
@@ -309,6 +307,7 @@ export function costMeter(schema: GraphQLSchema, options: CostOptions): MeasureC
 
     const costOfField = (node: FieldNode, parent: GraphQLObjectType, page: Page | undefined): number => {
       const name = node.name.value
+      // `__schema` and `__type` have a room of their own, which `schemaLimit` keeps: no resolver runs for them.
       if (name.startsWith('__')) return 0
       const place = `${parent.name}.${name}`
       const field = parent.getFields()[name]!

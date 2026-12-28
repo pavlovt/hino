@@ -1,6 +1,6 @@
 import { runInNewContext } from 'node:vm'
 import { buildSchema, getIntrospectionQuery, parse } from 'graphql'
-import { type Context, Hono } from 'hono'
+import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { afterEach, expect, test, vi } from 'vitest'
 import { type GraphqlOptions, graphql, signalOf } from '../../src/graphql/index.js'
 import {
@@ -131,6 +131,29 @@ test('the page asks the endpoint, under the prefix, with the headers that were t
   })
   expect(sent.every(({ credentials }) => credentials === 'same-origin')).toBe(true)
   expect(app.plainRoutes()).toEqual([{ method: 'GET', path: '/graphiql' }])
+})
+
+test.each(['/', ''])('the page asks an endpoint with the path %j at the prefix', async (path) => {
+  const app = await start({ path }, { prefix: 'api', mount: [{ path: 'x', router: new Hono() }] })
+  expect(await (await app.request('/graphiql')).text()).toContain('fetch("/api", {')
+  const { ask } = await fetcherOf(app)
+  expect(await ask({ query: '{ hello }' })).toEqual({ data: { hello: 'Hello' } })
+  // Without a prefix it is at the root.
+  expect(await (await (await start({ path })).request('/graphiql')).text()).toContain('fetch("/", {')
+})
+
+test('the page is in no frame and in no cache, and a policy of the app stays', async () => {
+  const { headers } = await (await start()).request('/graphiql')
+  expect(headers.get('x-frame-options')).toBe('DENY')
+  expect(headers.get('content-security-policy')).toBe("frame-ancestors 'none'")
+  expect(headers.get('cache-control')).toBe('no-store')
+
+  const policy: MiddlewareHandler = async (c, next) => {
+    c.header('content-security-policy', "base-uri 'none'")
+    await next()
+  }
+  const response = await (await start({}, { middleware: [policy] })).request('/graphiql')
+  expect(response.headers.get('content-security-policy')).toBe("base-uri 'none', frame-ancestors 'none'")
 })
 
 test('with subscriptions the page has a fetcher that listens, and is otherwise the same', async () => {

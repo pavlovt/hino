@@ -1,5 +1,6 @@
 // Documents of other tools: gql.tada, GraphQL Code Generator, or a text. Neither of them is imported here, nor
 // `graphql`: a parsed document is a plain tree, and the types are read from its shape.
+import type { GraphqlStreamOptions } from './graphql.js'
 
 /**
  * A GraphQL document whose type says what it answers and which variables it takes. gql.tada's `graphql()` gives one,
@@ -16,7 +17,8 @@ export type TypedDocument<R = unknown, V = any> = (
 }
 
 export type OperationKind = 'query' | 'mutation' | 'subscription'
-type Operation = { kind: OperationKind; name: string | undefined }
+/** With the names of the variables that it declares. */
+type Operation = { kind: OperationKind; name: string | undefined; variables: string[] }
 type Definition = Operation | 'fragment'
 /** What is sent of a document, and the operations in it. */
 type Source = { text: string; operations: Operation[] }
@@ -96,7 +98,7 @@ function printNode(node: Tree): string {
 export const printDocument = (document: { readonly definitions: readonly unknown[] }): string =>
   (document.definitions as readonly Tree[]).map(printNode).join(' ')
 
-const TOKEN = /"""(?:\\"""|[\s\S])*?"""|"(?:\\.|[^"\\\n\r])*"|#[^\n\r]*|[_A-Za-z][_0-9A-Za-z]*|[{}()[\]@]/g
+const TOKEN = /"""(?:\\"""|[\s\S])*?"""|"(?:\\.|[^"\\\n\r])*"|#[^\n\r]*|[_A-Za-z][_0-9A-Za-z]*|[{}()[\]@$]/g
 const KINDS = ['query', 'mutation', 'subscription']
 
 /** What a text defines, in its order. Reads no more than that: the server says what is wrong in the rest. */
@@ -107,13 +109,25 @@ function definitionsIn(text: string): Definition[] {
   let begun: Definition | undefined
   /** The word right before was `query`, `mutation` or `subscription`. */
   let takesName = false
+  /** The token right before was `$`. */
+  let takesVariable = false
   for (const [token] of text.matchAll(TOKEN)) {
     if (token.startsWith('"') || token.startsWith('#')) continue
+    if (token === '$') {
+      takesVariable = true
+      continue
+    }
+    if (takesVariable) {
+      takesVariable = false
+      // Before the fields of an operation, a variable is one that it declares.
+      if (begun !== undefined && isOperation(begun)) begun.variables.push(token)
+      continue
+    }
     if ('})]'.includes(token)) depth--
     else if ('{([@'.includes(token)) {
       takesName = false
       if (token === '{' && depth === 0) {
-        found.push(begun ?? { kind: 'query', name: undefined })
+        found.push(begun ?? { kind: 'query', name: undefined, variables: [] })
         begun = undefined
       }
       if (token !== '@') depth++
@@ -123,7 +137,7 @@ function definitionsIn(text: string): Definition[] {
       takesName = false
     } else if (begun === undefined && token === 'fragment') begun = 'fragment'
     else if (begun === undefined && KINDS.includes(token)) {
-      begun = { kind: token as OperationKind, name: undefined }
+      begun = { kind: token as OperationKind, name: undefined, variables: [] }
       takesName = true
     }
   }
@@ -141,7 +155,11 @@ function read(document: TypedDocument): Source {
   const definitions = document.definitions as Tree[]
   const operations = definitions
     .filter((each) => each.kind === 'OperationDefinition')
-    .map((each) => ({ kind: each.operation, name: each.name?.value }))
+    .map((each) => ({
+      kind: each.operation,
+      name: each.name?.value,
+      variables: ((each.variableDefinitions ?? []) as Tree[]).map((one) => one.variable.name.value),
+    }))
   const source: unknown = (document as { loc?: { source?: { body?: unknown } } }).loc?.source?.body
   // A tool may add fragments to the tree alone. Then the source does not have them all.
   const isWhole = typeof source === 'string' && definitionsIn(source).length === definitions.length
@@ -160,6 +178,39 @@ function sourceOf(document: TypedDocument): Source {
   return source
 }
 
+/** Every option of a call. The type keeps the list whole. */
+const OPTIONS = Object.keys({
+  signal: true,
+  fetch: true,
+  headers: true,
+  name: true,
+  partial: true,
+  retry: true,
+} satisfies Record<keyof GraphqlStreamOptions, true>)
+
+/**
+ * The options are the third argument. As the second they would be sent as variables, the token in `headers` too, and
+ * `fetch` would not be used. A name that the document declares is a variable: a function or a signal is none. `name` is
+ * looked at only while nothing says which operation is meant, since a row that is passed whole often has one.
+ */
+function refuseOptions(given: unknown, meant: Operation | undefined, all: Operation[], method: string): void {
+  if (typeof given !== 'object' || given === null) return
+  const variables = given as Record<string, unknown>
+  const declared = new Set((meant ? [meant] : all).flatMap((each) => each.variables))
+  const misplaced =
+    typeof variables.fetch === 'function' ||
+    variables.signal instanceof AbortSignal ||
+    OPTIONS.some(
+      (name) =>
+        variables[name] !== undefined && !declared.has(name) && (name !== 'name' || meant === undefined),
+    )
+  if (!misplaced) return
+  throw new Error(
+    `hino client: the second argument of ${method}() is the variables, and it has the options. ` +
+      `Write ${method}(document, {}, options).`,
+  )
+}
+
 const PLACES = { query: 'send', mutation: 'send', subscription: 'listen' } as const
 
 /** What is sent for a document, by the method `send` or `listen`. */
@@ -174,14 +225,19 @@ export function operationOf(
   if (operations.length === 0) {
     throw new Error('hino client: the document has no query, mutation or subscription.')
   }
-  if (name === undefined && operations.length > 1) {
-    throw new Error(`hino client: the document has several operations: ${names}. Say which with \`name\`.`)
-  }
-  const operation = name === undefined ? operations[0] : operations.find((each) => each.name === name)
-  if (!operation) {
+  const operation =
+    name === undefined && operations.length > 1
+      ? undefined
+      : operations.find((each) => name === undefined || each.name === name)
+  if (name !== undefined && !operation) {
     throw new Error(
       `hino client: the document has no operation ${JSON.stringify(name)}. What it has: ${names}.`,
     )
+  }
+  // Before the next refusal: `name` among the variables is why it is not known which operation is meant.
+  refuseOptions(variables, operation, operations, method)
+  if (!operation) {
+    throw new Error(`hino client: the document has several operations: ${names}. Say which with \`name\`.`)
   }
   if (PLACES[operation.kind] !== method) {
     const what = operation.name === undefined ? 'the document' : JSON.stringify(operation.name)

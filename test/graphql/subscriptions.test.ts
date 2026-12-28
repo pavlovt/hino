@@ -11,6 +11,7 @@ import {
 import type { Context } from 'hono'
 import { requestId } from 'hono/request-id'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { auth, definePermissions } from '../../src/auth/index.js'
 import {
   createEvent,
   EventBus,
@@ -540,6 +541,54 @@ describe('guards', () => {
     const { results: got } = await results(ask(await start(), 'subscription { rows(to: 3) { guarded } }'))
     expect(got.map(({ data }) => data.rows.guarded)).toEqual([1, 2, 3])
     expect(ran).toEqual(['row guard'])
+  })
+
+  test('the rule of a permission is not asked again for an event', async () => {
+    const { Permission, decide } = definePermissions<{ row: { actions: 'read' } }>()
+    let rules = 0
+    @Resolver('Row')
+    class Guarded {
+      @ResolveField()
+      @Permission('row', 'read')
+      guarded(row: { id: number }) {
+        return row.id
+      }
+      @ResolveField()
+      @Permission('row', 'read')
+      twice(row: { id: number }) {
+        return row.id * 2
+      }
+      @ResolveField()
+      name() {}
+      @ResolveField()
+      bad() {}
+    }
+    const signIn = auth<{ id: string }>({
+      authenticator: () => ({ authenticate: () => ({ id: 'ada' }) }),
+      permissions: () => () => {
+        rules++
+        return decide(() => true)
+      },
+    })
+    const app = await createApp({
+      logger: false,
+      plugins: [plugin(true, { resolvers: [Live, Guarded] }), signIn],
+    })
+    const { results: got } = await results(ask(app, 'subscription { rows(to: 3) { guarded twice } }'))
+    expect(got.map(({ data }) => data.rows.twice)).toEqual([2, 4, 6])
+    // Once for each of the two guards: while a stream is open, an answer is not shared. And not three times that.
+    expect(rules).toBe(2)
+  })
+
+  test('neither is asked again for an event, though the loaders forget their rows', async () => {
+    const app = await start(true, { fieldGuards: [note('all')] })
+    const { results: got } = await results(ask(app, 'subscription { rows(to: 3) { guarded name } }'))
+    expect(got.map(({ data }) => data.rows)).toEqual([
+      { guarded: 1, name: 'name 1' },
+      { guarded: 2, name: 'name 2' },
+      { guarded: 3, name: 'name 3' },
+    ])
+    expect(ran).toEqual(['all', 'row guard'])
   })
 })
 
