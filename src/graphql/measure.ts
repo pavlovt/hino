@@ -19,6 +19,7 @@ import {
   fieldLimit,
   rootFieldLimit,
   rootFieldsOf,
+  schemaLimit,
   sizeMeter,
 } from './limits.js'
 import { operationOf, parseQuery } from './run.js'
@@ -39,8 +40,8 @@ export interface GraphqlCostOptions
 
 /** A limit that refuses a query: a part of {@link GraphqlCost}. */
 export interface GraphqlRefusal {
-  /** The option of `graphql()` that refuses it. */
-  readonly limit: 'maxTokens' | 'maxDepth' | 'maxRootFields' | 'maxFields' | 'cost'
+  /** The option of `graphql()` that refuses it. `introspection`: what bounds reading the schema, with it on. */
+  readonly limit: 'maxTokens' | 'maxDepth' | 'maxRootFields' | 'maxFields' | 'introspection' | 'cost'
   /** The `extensions.code` that the client gets. */
   readonly code: string
   /** The message that the client gets. */
@@ -123,6 +124,7 @@ export function graphqlCost(
   if (maxDepth !== false) apply('maxDepth', depthLimit(maxDepth))
   if (maxRootFields !== false) apply('maxRootFields', rootFieldLimit(maxRootFields))
   if (maxFields !== false) apply('maxFields', fieldLimit(maxFields))
+  apply('introspection', schemaLimit)
   const measured = cost ? costMeter(used, cost)(parsed, operation, variables) : undefined
   if (measured?.refusal) refuse('cost', measured.refusal)
 

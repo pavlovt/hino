@@ -18,7 +18,7 @@ import type { Context } from 'hono'
 import { renewRequest } from '../http/request-scope.js'
 import { PERMISSIONS_HELD } from '../operation.js'
 import { forgetGuards, guardField } from './fields.js'
-import { depthLimit, fieldLimit, noIntrospection, rootFieldLimit } from './limits.js'
+import { depthLimit, fieldLimit, noIntrospection, rootFieldLimit, schemaLimit } from './limits.js'
 import { noted, noteValue, runnable } from './purpose.js'
 import type { EventSources, FieldTable } from './table.js'
 
@@ -97,7 +97,7 @@ export function createRunner(options: RunOptions) {
     ...(maxDepth === false ? [] : [depthLimit(maxDepth)]),
     ...(maxRootFields === false ? [] : [rootFieldLimit(maxRootFields)]),
     ...(maxFields === false ? [] : [fieldLimit(maxFields)]),
-    ...(introspection ? [] : [noIntrospection]),
+    introspection ? schemaLimit : noIntrospection,
     ...options.validationRules,
   ]
   // "Did you mean `secretField`?" tells what the schema has.

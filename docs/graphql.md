@@ -611,7 +611,7 @@ The answer is a `422` with `{ "code": "COST", "cost": 1101, "max": 1000 }` in `e
   `@include` leave out is free, and so is `__typename`. A field that is asked for twice, for
   example by two fragments, counts twice, though GraphQL answers it once, so the cost may be too high. It is
   too low where a list is longer than the size that you gave, or has none.
-- **[Reading the schema](#reading-the-schema)** is free up to 250 fields, and refused with `COST` beyond that, whatever `max` is.
+- **[Reading the schema](#reading-the-schema)** costs nothing. It has a limit of its own, whatever `max` is.
 
 Where the size is in an input object, such as `page: { first: 10 }`, give the largest size as a number. The
 [rate limit](rate-limiting.md) counts requests and does not know their cost.
@@ -663,8 +663,8 @@ for (const file of readdirSync('operations').filter((name) => name.endsWith('.gr
   endpoint stops at the first kind: it looks at the cost only when the query passed the other limits.
 - **It throws** when the query has a mistake, does not fit the schema, or gets variables of the wrong type.
 - `bodyLimit`, `introspection` and `validationRules` are not looked at.
-- **A query that reads the schema** is measured with the same [room](#reading-the-schema) as at the endpoint. `depth` does not have
-  what is under `__schema` and `__type`, and `rootFields` counts the two.
+- **A query that reads the schema** is measured as at an endpoint with `introspection: true`, and `limit` is `introspection` when it asks
+  for more than [its room](#reading-the-schema). `depth` does not have what is under `__schema` and `__type`, and `rootFields` counts the two.
 - The schema has to come from the copy of `graphql` that Hino loads. Else it throws, and says so: see [Testing](#testing).
 
 ### Reading the schema
@@ -683,15 +683,15 @@ the wrong way. A front end gets its types [from a file](#types-for-the-front-end
 other tools send. That query is 15 fields deep and asks for 230:
 
 - **Depth:** what is under `__schema` and `__type` may be 15 fields deep, or `maxDepth` if that is more.
-- **Fields:** 250 in one operation. They do not count for `maxFields` and `cost`, and a larger number there gives no more of them.
+- **Fields:** 250 in one operation. They do not count for `maxFields` and `cost`.
 - **Aliases:** `__schema` and `__type` may have them, and each counts for `maxRootFields`. The fields below may not.
 - **Lists:** two in one another, such as `fields` in `types`, and that at one place of an operation. These count: `types`,
   `directives`, `fields`, `interfaces`, `possibleTypes`, `enumValues` and `inputFields`.
 - **Place:** the two are asked for at the top of a query, and not below a field that gives `Query` again.
 
-What is over the depth is refused with `TOO_DEEP`, and all else with `TOO_MANY_FIELDS`. Without these rules a short query makes an
-answer of many times the size of the schema. A smaller limit does not keep GraphiQL from reading it, and `maxFields: false` turns
-off all but the depth. `__typename` elsewhere counts for `maxFields` only.
+More depth is refused with `TOO_DEEP`, and all else here with `TOO_MANY_FIELDS`. Without these rules a short query makes an answer of
+many times the size of the schema. So no option turns them off but `maxDepth: false`, which is for the depth alone, and a smaller limit
+does not keep GraphiQL from reading the schema. `__typename` elsewhere counts for `maxFields` only.
 
 ### Rules of your own
 
@@ -1267,7 +1267,8 @@ a stream that was cut is opened again. In addition:
 - The options are always the third argument. For a document without variables write `gql.send(SignOut, {}, { fetch })`:
   options in the place of the variables are an error of the compiler, and of the client when it runs. The client goes by the
   names: `headers`, `signal`, `fetch`, `partial` and `retry` are refused among the variables, unless the operation declares a
-  variable of that name. `name` is refused only when the document has several operations, so a row with a name can be sent whole.
+  variable of that name. `name` is refused only when the document has several operations and the third argument does not say
+  which is meant, so a row with a name can be sent whole.
 
 A function that passes variables on takes their type from the document, with `VariablesOf` of gql.tada:
 

@@ -7,7 +7,7 @@ import {
   graphql,
   graphqlCost,
 } from '../../src/graphql/index.js'
-import { depthLimit, fieldLimit, SCHEMA_ROOM, sizeMeter } from '../../src/graphql/limits.js'
+import { depthLimit, fieldLimit, SCHEMA_ROOM, schemaLimit, sizeMeter } from '../../src/graphql/limits.js'
 import { operationOf } from '../../src/graphql/run.js'
 import { createApp, Injectable, type LogFields } from '../../src/index.js'
 
@@ -97,11 +97,11 @@ describe('reading the schema', () => {
       nested: SCHEMA_ROOM.nested,
     })
     expect(messages([depthLimit(1)])).toEqual([])
-    expect(messages([fieldLimit(1)])).toEqual([])
+    expect(messages([fieldLimit(1), schemaLimit])).toEqual([])
     expect(validate(schema, parse(ofType(SCHEMA_ROOM.depth)), [depthLimit(1)])).toEqual([])
     // The whole query a second time is over it.
     const twice = parse(GRAPHIQL.replace('query IntrospectionQuery {', '{ ...q ...q } fragment q on Query {'))
-    expect(validate(schema, twice, [fieldLimit(100)])).toHaveLength(1)
+    expect(validate(schema, twice, [schemaLimit])).toHaveLength(1)
   })
 
   test('is refused where it is deeper', async () => {
@@ -145,7 +145,13 @@ describe('reading the schema', () => {
   test('has a room that no option makes larger', async () => {
     const wide = { maxRootFields: false } as const
     expect((await ask({ ...wide, maxFields: 1 }, `{ ${reads(83)} }`)).status).toBe(200)
-    for (const options of [wide, { ...wide, maxFields: 1 }, { ...wide, maxFields: 100_000 }]) {
+    for (const options of [
+      wide,
+      { ...wide, maxFields: 1 },
+      { ...wide, maxFields: 100_000 },
+      { ...wide, maxFields: false },
+      { ...wide, maxFields: false, maxDepth: false, cost: { max: 100_000, listSize: 10 } },
+    ] as const) {
       const { status, body } = await ask(options, `{ ${reads(84)} }`)
       expect(status).toBe(422)
       expect(body.errors).toMatchObject([
@@ -155,7 +161,6 @@ describe('reading the schema', () => {
         },
       ])
     }
-    expect((await ask({ ...wide, maxFields: false }, `{ ${reads(84)} }`)).status).toBe(200)
   })
 
   test('takes no alias below its first field', async () => {
@@ -223,33 +228,31 @@ describe('reading the schema', () => {
     }
   })
 
-  test('costs nothing in its room, and is refused beyond it', async () => {
+  test('is bounded with every limit off, and with `cost` alone', async () => {
+    const off = { maxDepth: false, maxRootFields: false, maxFields: false, maxTokens: false } as const
+    const names = Array.from({ length: 243 }, (_, i) => `a${i}: name`).join(' ')
+    for (const options of [off, { maxFields: false, cost: { max: 100, listSize: 10 } } as const]) {
+      for (const query of [
+        `{ __schema { types { fields { type { fields { args { ${names} } } } } } } }`,
+        '{ __schema { types { fields { type { fields { name } } } } } }',
+        '{ a: __schema { types { fields { name } } } b: __schema { types { fields { name } } } }',
+        '{ rows { api { __schema { description } } } }',
+      ]) {
+        expect((await ask(options, query)).codes).toEqual(['TOO_MANY_FIELDS'])
+        const { refusals } = graphqlCost(schema, query, options)
+        expect(refusals.map(({ limit, code }) => [limit, code])).toEqual([
+          ['introspection', 'TOO_MANY_FIELDS'],
+        ])
+      }
+    }
+  })
+
+  test('costs nothing', async () => {
     const cost = { max: 100, listSize: 10 }
     const of = (query: string) => graphqlCost(schema, query, { cost, maxRootFields: false }).cost
-    const room = SCHEMA_ROOM.fields
     expect(of(GRAPHIQL)).toBe(0)
     expect(of(`{ hello ${reads(10)} }`)).toBe(1)
-    const over = Math.ceil((room + 1) / 3)
     expect(of(`{ rows { name } ...f @skip(if: true) } fragment f on Query { ${reads(5)} }`)).toBe(11)
-    // Not a sum with `max`: 100,000 leaves no more room than 1.
-    for (const max of [1, 100_000]) {
-      const wide = { cost: { max, listSize: 10 }, maxRootFields: false, maxFields: false } as const
-      const { body } = await ask(wide, `{ ${reads(over)} }`)
-      expect(body.errors).toMatchObject([
-        {
-          message: 'The query reads 252 fields of the schema, and 250 is the most',
-          extensions: { code: 'COST', cost: 252, max: 250 },
-        },
-      ])
-      expect((await ask(wide, `{ ${reads(over - 1)} }`)).status).toBe(200)
-      // What `@skip` leaves out is not read.
-      expect(
-        (await ask(wide, `{ ${reads(5)} ...f @skip(if: true) } fragment f on Query { ${reads(over)} }`))
-          .status,
-      ).toBe(200)
-      // Below a list it is read for each item: 10 times 30 fields.
-      expect((await ask(wide, `{ rows { api { ${reads(10)} } } }`)).codes).toEqual(['COST'])
-    }
   })
 })
 
@@ -266,22 +269,28 @@ test.each<[string, string, GraphqlCostOptions, string[]]>([
   ['a deep read', ofType(16), {}, ['maxDepth']],
   ['a deep read with a room that is larger', ofType(20), { maxDepth: 20 }, []],
   ['many reads', `{ ${reads(11)} }`, {}, ['maxRootFields']],
-  ['many fields that read', `{ ${reads(84)} }`, { maxRootFields: false, maxFields: 5000 }, ['maxFields']],
+  ['many fields that read', `{ ${reads(84)} }`, { maxRootFields: false, maxFields: 5000 }, ['introspection']],
   ['as many as may be', `{ ${reads(83)} }`, { maxRootFields: false, maxFields: 1 }, []],
-  ['what the reads cost', `{ ${reads(84)} }`, { maxRootFields: false, maxFields: false, cost }, ['cost']],
+  [
+    'the same with `cost` alone',
+    `{ ${reads(84)} }`,
+    { maxRootFields: false, maxFields: false, cost },
+    ['introspection'],
+  ],
+  ['the schema and a list', `{ __schema { types { a: name } } rows { name } }`, { cost }, ['introspection']],
   [
     'aliases below nested lists',
     `{ __schema { types { fields { args { ${Array.from({ length: 240 }, (_, i) => `a${i}: name`).join(' ')} } } } } }`,
     { maxDepth: 1, maxFields: 1, cost: { ...cost, max: 1 } },
-    ['maxFields'],
+    ['introspection'],
   ],
   [
     'a list in a list in a list',
     '{ __schema { types { fields { type { fields { name } } } } } }',
     {},
-    ['maxFields'],
+    ['introspection'],
   ],
-  ['the schema below a field', '{ row { api { __schema { description } } } }', {}, ['maxFields']],
+  ['the schema below a field', '{ row { api { __schema { description } } } }', {}, ['introspection']],
   ['fragments that multiply', BOMB, {}, ['maxFields']],
   ['the same without the limit of the fields', BOMB, { maxFields: false, cost }, ['cost']],
   [

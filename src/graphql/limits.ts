@@ -130,12 +130,6 @@ export function sizeMeter(document: DocumentNode): (operation: OperationDefiniti
   return (operation) => sizeOf(operation.selectionSet)
 }
 
-/** Why the schema may not be read so many times, or `undefined` when it may. */
-export const tooMuchOfSchema = (fields: number): string | undefined =>
-  fields > SCHEMA_ROOM.fields
-    ? `The query reads ${fields} fields of the schema, and ${SCHEMA_ROOM.fields} is the most`
-    : undefined
-
 /** Why the schema may not be read like this. The size of the answer is that of the schema times what is asked. */
 function refusedOfSchema({ schema, below }: Sizes): string | undefined {
   if (below) return '`__schema` and `__type` are not for a place below another field'
@@ -146,7 +140,10 @@ function refusedOfSchema({ schema, below }: Sizes): string | undefined {
   if (schema.nested > SCHEMA_ROOM.nested) {
     return `The query reads lists in a list of the schema at ${schema.nested} places, and ${SCHEMA_ROOM.nested} is the most`
   }
-  return tooMuchOfSchema(schema.fields)
+  if (schema.fields > SCHEMA_ROOM.fields) {
+    return `The query reads ${schema.fields} fields of the schema, and ${SCHEMA_ROOM.fields} is the most`
+  }
+  return undefined
 }
 
 /**
@@ -178,25 +175,39 @@ export function depthLimit(most: number): ValidationRule {
  * A validation rule: an operation that asks for more than `most` fields is refused, on every level and with what its
  * fragments ask for at each place where they are spread. A few fragments with ten aliases of the next one in each
  * are a short text and millions of fields, and neither the depth nor the number of root fields says so. `@skip` is
- * not looked at. What is below `__schema` and `__type` has a room of its own that `most` does not change: 250 fields
- * without an alias, no list in a list in a list, and only one list in a list.
+ * not looked at. What reads the schema is not counted here: see {@link schemaLimit}.
  */
 export function fieldLimit(most: number): ValidationRule {
   return (context) => {
     const sizeOf = sizeMeter(context.getDocument())
     return {
       OperationDefinition(node) {
-        const size = sizeOf(node)
-        const refuse = (message: string) =>
-          context.reportError(
-            new GraphQLError(message, { nodes: node, extensions: { code: 'TOO_MANY_FIELDS' } }),
-          )
-        const { fields } = size.own
-        if (fields > most) refuse(`The operation asks for ${fields} fields in all, and ${most} is the most`)
-        const ofSchema = refusedOfSchema(size)
-        if (ofSchema !== undefined) refuse(ofSchema)
+        const { fields } = sizeOf(node).own
+        if (fields <= most) return
+        context.reportError(
+          new GraphQLError(`The operation asks for ${fields} fields in all, and ${most} is the most`, {
+            nodes: node,
+            extensions: { code: 'TOO_MANY_FIELDS' },
+          }),
+        )
       },
     }
+  }
+}
+
+/**
+ * A validation rule: what an operation asks for below `__schema` and `__type` is 250 fields at most, without an alias,
+ * with no list in a list in a list, and with a list in a list at one place. It runs wherever the schema can be read,
+ * also when the other limits are off: the answer is made in memory at once, and nothing else could stop it.
+ */
+export const schemaLimit: ValidationRule = (context) => {
+  const sizeOf = sizeMeter(context.getDocument())
+  return {
+    OperationDefinition(node) {
+      const message = refusedOfSchema(sizeOf(node))
+      if (message === undefined) return
+      context.reportError(new GraphQLError(message, { nodes: node, extensions: { code: 'TOO_MANY_FIELDS' } }))
+    },
   }
 }
 

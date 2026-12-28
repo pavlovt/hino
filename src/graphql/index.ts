@@ -74,8 +74,7 @@ export interface GraphqlOptions {
   maxRootFields?: number | false
   /**
    * Most fields that one operation may ask for on all its levels, with each alias, and with what a fragment asks for at
-   * each place where it is spread. Default 2000. `false` for none. It brings what bounds reading the schema with
-   * `introspection`: 250 fields without aliases, whatever the number here is.
+   * each place where it is spread. Default 2000. `false` for none.
    */
   maxFields?: number | false
   /** Most tokens in the text of a query. Default 2000. `false` for none. */
@@ -87,7 +86,10 @@ export interface GraphqlOptions {
    * `POST` with `Accept: text/event-stream` is one subscription. Default `false`: each is refused with a 400.
    */
   subscriptions?: boolean | SubscriptionOptions
-  /** Lets a caller read the schema. Default `false`. */
+  /**
+   * Lets a caller read the schema: 250 fields of it in one operation, without aliases, whatever the limits are.
+   * Default `false`.
+   */
   introspection?: boolean
   /** More rules of GraphQL's `validate`, after the specified ones and Hino's. */
   validationRules?: ValidationRule[]
