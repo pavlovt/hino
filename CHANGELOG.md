@@ -2,6 +2,64 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.61.0
+
+The medium findings of the same audit. Some of them refuse what was accepted before: read "Changed" before you
+upgrade.
+
+Changed, and may need a change in your application:
+
+- `s3Storage()` refuses a `url` with `http://` on another machine. Use `https://`, or `allowHttp: true` for a
+  store in a network of your own. `localhost` and loopback addresses work as before.
+- `jwtAuth()`: with an `Authorization: Bearer` header the cookie is not read, also when the header is malformed or
+  empty. Such a request is now a `401`.
+- `betterAuthPlugin()` refuses a page of `http:` when the app is reached by `https:`. Behind a proxy that ends TLS,
+  let it send `X-Forwarded-Proto: https`.
+- `betterAuthPlugin()` with `basePath: '/'`: a request from another site to your own routes is a `403`
+  `cross_site`, as with any other `basePath`.
+- `braceAuthPlugin()` leaves only the `/callback` routes of its own routers to `createOAuth()`. Another route whose
+  path ends like that is checked as every other.
+- `braceml()` stops the boot for a view outside the views folder, also through a link, and for an empty `views`.
+- Mail: `/` and `\` in the filename of an attachment become `_`.
+- `paginate({ secret })`: the signature covers `direction`, and nothing may follow it. A signed cursor from before
+  the upgrade is a `400` (`InvalidCursorError`), so the client starts at the first page again. During a rolling
+  upgrade, old and new instances refuse each other's signed cursors. Unsigned cursors stay valid.
+- `paginate()`, `batches()` and `paginateByOffset()` throw when `direction` is anything but `'asc'`, `'desc'` or
+  `undefined`. Before, another value could sort the other way, drop the order or fail in the query.
+- `Outbox.flush()` rejects when the table cannot be read; it used to resolve.
+- A loader refuses a `maxBatch` that is not a whole number.
+- A request-scoped provider with `onRequestEnd()` can no longer be created after its request has ended, which
+  includes the callback of Hono's `stream()`. It throws; before, its hook was never called.
+
+Fixed:
+
+- better-auth: a `Host` with capitals or with its default port is this host.
+- brace-auth: the callback of a plugin at `path: '/'` is let through.
+- Mail: attachments are counted while they are read, and the streams of the others are closed when one breaks.
+- `s3Storage()` with a `+` in the path of `url` was refused by the store with `SignatureDoesNotMatch`.
+- When the answer to the end of a multipart upload is lost, a store that writes ETags in capitals no longer makes
+  `put` fail.
+- `uploadParts()` no longer parses a piece of the body that arrives after the upload failed or the loop was left.
+- Cursor values that PostgreSQL cannot hold, such as some timestamps and numbers, are a `400`, not a `500` or an
+  empty page.
+- Pages ordered by a JSON column that is `NOT NULL` go on after a row whose JSON is `null`. They ended there.
+- `orderBy`, `target` and `version` of a repository take only the table's columns, not names such as `toString`.
+- The outbox leaves no timer or running query when it stops without draining.
+- `idempotency` in memory lets an owner renew its claim when the store is full. `cache` in memory forgets claims
+  after ten minutes, so a longer load may not be stored.
+- A loader reads a key again after an `Error` row.
+- `onRequestEnd()` is called once for an instance that two providers give, and also for what the answer to an
+  unknown path creates, without middleware too. An app that is mounted in another one no longer ends the request
+  while the middleware of the outer app still runs.
+- Cloudflare: only the route that answers a request, for its API version, sends a handshake to the object of the
+  sockets; background work inside that object is given to its `waitUntil`; a socket that a plain Hono handler
+  opens there no longer keeps a place of `maxSockets`; and `HinoStore` asks again for an alarm that could not be
+  set.
+- `app.close()` waits for an `@Sse()` route whose async handler has not returned its stream yet, and an `@Sse()`
+  generator is released when a header cannot be set.
+- A clock that is set back no longer lengthens the rest of a cache or rate limit store, a late error no longer
+  reopens a store that hangs, and more than 1024 attempts with `backoff: 0` work.
+
 ## 0.60.0
 
 Security fixes from an audit of 0.58.1. Several of them refuse what was accepted before: read "Changed" before you
