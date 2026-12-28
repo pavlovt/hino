@@ -190,16 +190,19 @@ const OPTIONS = Object.keys({
 
 /**
  * The options are the third argument. As the second they would be sent as variables, the token in `headers` too, and
- * `fetch` would not be used. A name that the document declares is a variable: a function or a signal is none.
+ * `fetch` would not be used. A name that the document declares is a variable: a function or a signal is none. `name` is
+ * looked at only where it could say which operation is meant, since a row that is passed whole often has one.
  */
-function refuseOptions(given: unknown, operations: readonly Operation[], method: string): void {
+function refuseOptions(given: unknown, meant: Operation | undefined, all: Operation[], method: string): void {
   if (typeof given !== 'object' || given === null) return
   const variables = given as Record<string, unknown>
-  const declared = new Set(operations.flatMap((each) => each.variables))
+  const declared = new Set((meant ? [meant] : all).flatMap((each) => each.variables))
   const misplaced =
     typeof variables.fetch === 'function' ||
     variables.signal instanceof AbortSignal ||
-    OPTIONS.some((name) => variables[name] !== undefined && !declared.has(name))
+    OPTIONS.some(
+      (name) => variables[name] !== undefined && !declared.has(name) && (name !== 'name' || all.length > 1),
+    )
   if (!misplaced) return
   throw new Error(
     `hino client: the second argument of ${method}() is the variables, and it has the options. ` +
@@ -226,7 +229,7 @@ export function operationOf(
       ? undefined
       : operations.find((each) => name === undefined || each.name === name)
   // First of all: where `name` is among the variables, it is not known which operation is meant.
-  refuseOptions(variables, operation ? [operation] : operations, method)
+  refuseOptions(variables, operation, operations, method)
   if (name === undefined && operations.length > 1) {
     throw new Error(`hino client: the document has several operations: ${names}. Say which with \`name\`.`)
   }

@@ -144,7 +144,7 @@ describe('a client without the file of the schema', () => {
   test.each<[string, object]>([
     ['headers', { headers: { Authorization: 'Bearer secret' } }],
     ['headers beside a variable', { id: 1, headers: { Authorization: 'Bearer secret' } }],
-    ['name', { name: 'Q' }],
+    ['name with another', { name: 'Q', partial: true }],
     ['partial', { partial: true }],
     ['retry', { retry: false }],
     ['fetch', { fetch }],
@@ -167,6 +167,18 @@ describe('a client without the file of the schema', () => {
     // Which operation is meant says `name`, and here that is one of the options.
     await expect(send('query Q { a } query R { b }', options)).rejects.toThrow(said('send'))
     expect(calls).toHaveLength(before)
+  })
+
+  test('a row with a `name` is sent whole, unless `name` could say which operation is meant', async () => {
+    const gql = createGraphqlClient({ fetch })
+    const send = gql.send as (document: unknown, variables: object) => Promise<unknown>
+    const row = { id: 1, name: 'Ada' }
+    const one = 'mutation Remove($id: Int) { remove(id: $id) } fragment F on A { b }'
+    for (const document of [one, parse(one)]) {
+      await send(document, row)
+      expect(calls.at(-1)!.body).toMatchObject({ variables: row, operationName: 'Remove' })
+    }
+    await expect(send(`${one} query Other { a }`, row)).rejects.toThrow('it has the options')
   })
 
   test('a variable that has the name of an option is sent, where the document declares it', async () => {
