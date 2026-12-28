@@ -4,7 +4,8 @@ import { App, type InnerMount, type Plugin } from '../app.js'
 import { inject } from '../di/inject.js'
 import type { ClassOrMethodDecorator, MethodDecorator } from '../http/decorators.js'
 import type { GuardLike } from '../http/guards.js'
-import type { InnerRoute, RouteInfo } from '../http/router.js'
+import { segmentsOf } from '../http/pinned.js'
+import { type InnerRoute, type RouteInfo, versionsFirst } from '../http/router.js'
 import {
   type Class,
   createMetaKey,
@@ -186,7 +187,8 @@ function toOpenApiPath(path: string): { path: string; params: string[] } {
   const params: string[] = []
   for (let i = 0; i < path.length; i++) {
     const char = path[i]!
-    if (char === ':') {
+    // Anywhere else it is a text: `/items:batchGet`.
+    if (char === ':' && path[i - 1] === '/') {
       let end = i + 1
       while (end < path.length && /[\w-]/.test(path[end]!)) end++
       const name = path.slice(i + 1, end)
@@ -231,14 +233,21 @@ function acceptsNothing(schema: StandardSchemaV1): boolean {
  * types it takes. Empty when the schema does not say which.
  */
 function filesOf(schema: JsonSchema, components: Record<string, JsonSchema>): Map<string, string[]> {
-  const resolve = (value: unknown): JsonSchema | undefined => {
-    if (typeof value !== 'object' || value === null) return undefined
+  const resolve = (value: unknown, above: readonly unknown[] = []): JsonSchema | undefined => {
+    if (typeof value !== 'object' || value === null || above.includes(value)) return undefined
     const ref = (value as JsonSchema).$ref
     if (typeof ref !== 'string') return value as JsonSchema
-    return components[ref.replace('#/components/schemas/', '')]
+    // A shared definition, or a part of one: `User/properties/id`.
+    const [name, ...rest] = ref.replace('#/components/schemas/', '').split('/')
+    let found: unknown = components[name!]
+    for (const key of rest) {
+      const part = key.replaceAll('~1', '/').replaceAll('~0', '~')
+      found = typeof found === 'object' && found !== null ? (found as JsonSchema)[part] : undefined
+    }
+    return resolve(found, [...above, value])
   }
   const branches = (field: JsonSchema) =>
-    [field.anyOf, field.oneOf].flatMap((list) => list ?? []) as unknown[]
+    [field.anyOf, field.oneOf, field.allOf].flatMap((list) => list ?? []) as unknown[]
   /** The types of a field that is a file, or `undefined` for any other field. */
   const typesOf = (value: unknown, above = new Set<JsonSchema>()): string[] | undefined => {
     const field = resolve(value)
@@ -259,10 +268,19 @@ function filesOf(schema: JsonSchema, components: Record<string, JsonSchema>): Ma
     return files.length > 0 ? files.flat() : undefined
   }
   const files = new Map<string, string[]>()
-  for (const [name, field] of Object.entries(resolve(schema)?.properties ?? {})) {
-    const types = typesOf(field)
-    if (types) files.set(name, [...new Set(types)])
+  const seen = new Set<JsonSchema>()
+  const collect = (value: unknown) => {
+    const object = resolve(value)
+    if (!object || seen.has(object)) return
+    seen.add(object)
+    for (const [name, field] of Object.entries(object.properties ?? {})) {
+      const types = typesOf(field)
+      if (types) files.set(name, [...new Set([...(files.get(name) ?? []), ...types])])
+    }
+    // `z.object({ … }).and(Named)`: the fields of all of them.
+    for (const part of (object.allOf ?? []) as unknown[]) collect(part)
   }
+  collect(schema)
   return files
 }
 
@@ -276,6 +294,10 @@ function contentOf(schema: JsonSchema, components: Record<string, JsonSchema>, c
   const encoded = type.startsWith('multipart/') && Object.keys(encoding).length > 0
   return { [type]: { schema, ...(encoded ? { encoding } : {}) } }
 }
+
+/** A reference to a shared definition, or to a part of one: `#/$defs/User/properties/id`. */
+const POINTER = /^#\/(?:\$defs|definitions)\/([^/]+)(.*)$/
+const POINTERS = /"\$ref":"#\/(?:\$defs|definitions)\/([^"/]+)/g
 
 class Builder {
   readonly schemas: Record<string, JsonSchema> = { Problem: PROBLEM, ValidationProblem: VALIDATION_PROBLEM }
@@ -319,9 +341,8 @@ class Builder {
       if (typeof value !== 'object' || value === null) return value
       const result: JsonSchema = {}
       for (const [key, item] of Object.entries(value)) {
-        const ref =
-          key === '$ref' && typeof item === 'string' ? /^#\/(?:\$defs|definitions)\/(.+)$/.exec(item) : null
-        result[key] = ref ? `#/components/schemas/${names.get(ref[1]!) ?? ref[1]}` : rewrite(item)
+        const ref = key === '$ref' && typeof item === 'string' ? POINTER.exec(item) : null
+        result[key] = ref ? `#/components/schemas/${names.get(ref[1]!) ?? ref[1]}${ref[2]}` : rewrite(item)
       }
       return result
     }
@@ -335,12 +356,12 @@ class Builder {
     // With all that it points at: the same text means another thing beside another `$defs`.
     let text = JSON.stringify(defs[name])
     const added = new Set([name])
-    for (const found of text.matchAll(/"\$ref":"#\/(?:\$defs|definitions)\/([^"]+)"/g)) added.add(found[1]!)
+    for (const found of text.matchAll(POINTERS)) added.add(found[1]!)
     for (const one of added) {
       if (one === name || !Object.hasOwn(defs, one)) continue
       const more = JSON.stringify(defs[one])
       text += `\n${one}:${more}`
-      for (const found of more.matchAll(/"\$ref":"#\/(?:\$defs|definitions)\/([^"]+)"/g)) added.add(found[1]!)
+      for (const found of more.matchAll(POINTERS)) added.add(found[1]!)
     }
     for (let n = 1; ; n++) {
       const candidate = n === 1 ? name : `${name}${n}`
@@ -382,21 +403,56 @@ function parameters(
 
 const METHODS_OF_ALL = ['get', 'post', 'put', 'patch', 'delete']
 
-const OPTIONAL = /\/:[\w-]+(?:\{(?:[^{}]|\{[^{}]*\})*\})?\?/
-
 /**
  * A path parameter is always required in OpenAPI, so a route with an optional one,
- * `/files/:id?`, is two paths: `/files` and `/files/:id`.
+ * `/files/:id?`, is two paths: `/files` and `/files/:id`. As in Hono, the path ends in front of a
+ * parameter that is left out, and only a path that ends with `?` has optional ones.
  */
 function withoutOptional(route: RouteInfo): RouteInfo[] {
-  const found = OPTIONAL.exec(route.path)
-  if (!found) return [route]
-  const before = route.path.slice(0, found.index)
-  const after = route.path.slice(found.index + found[0].length)
-  return [
-    { ...route, path: `${before}${after}` || '/' },
-    { ...route, path: `${before}${found[0].slice(0, -1)}${after}` },
-  ].flatMap(withoutOptional)
+  if (!route.path.endsWith('?')) return [route]
+  const paths = new Set<string>()
+  let path = ''
+  for (const segment of segmentsOf(route.path)) {
+    const optional = segment.startsWith('/:') && segment.endsWith('?')
+    if (optional) paths.add(path || '/')
+    path += optional ? segment.slice(0, -1) : segment
+    if (optional) paths.add(path)
+  }
+  return [...paths.add(path)].map((path) => ({ ...route, path }))
+}
+
+/** Whether a parameter has a pattern, so that the route leaves some requests to the one behind it. */
+const isPartial = (path: string): boolean => path.replace(/\{\.[*+]\}/g, '').includes('{')
+
+/**
+ * Which route the document has where several meet at one path and method. The routes are asked in
+ * the order in which they answer, also those that the document leaves out: they answer too.
+ */
+class Places {
+  readonly #places = new Map<
+    string,
+    { whole: Set<string | undefined>; written?: { version: string | undefined; partial: boolean } }
+  >()
+
+  constructor(private readonly oneVersion: boolean) {}
+
+  /** Whether the route is written there, in the place of one that is there already. */
+  take(key: string, route: RouteInfo, version: string | undefined, hidden: boolean): boolean {
+    const place = this.#places.get(key) ?? { whole: new Set() }
+    this.#places.set(key, place)
+    const { whole, written } = place
+    // It never answers: one in front takes all of its requests.
+    if (whole.has(undefined) || whole.has(version)) return false
+    if (version === undefined && this.oneVersion && whole.size > 0) return false
+    const partial = isPartial(route.path)
+    if (!partial) whole.add(version)
+    if (hidden) return false
+    // Both answer. Of two versions the last is kept, and else the one that takes more.
+    const versions = version !== undefined && written?.version !== undefined && written.version !== version
+    if (written && !versions && !(written.partial && !partial)) return false
+    place.written = { version, partial }
+    return true
+  }
 }
 
 /** Builds an OpenAPI 3.1 document from the app's route table. */
@@ -404,11 +460,10 @@ export function createOpenApiDocument(
   source: App | readonly RouteInfo[],
   options: OpenApiOptions,
 ): OpenApiDocument {
-  // A page is not part of the API.
-  const all = ('routes' in source ? source.routes() : source).filter(
-    ({ kind }) => kind !== 'view' && kind !== 'socket',
-  )
   const versioning = 'routes' in source ? source.versioning : undefined
+  const listed = 'routes' in source ? source.routes() : source
+  // In the order in which the app has them.
+  const all = versioning && versioning.type !== 'path' ? versionsFirst(listed) : listed
   const routes =
     options.apiVersion === undefined
       ? all
@@ -417,12 +472,23 @@ export function createOpenApiDocument(
   const paths: OpenApiDocument['paths'] = {}
   const tagNames = new Set<string>()
   const operationIds = new Set<string>()
+  const places = new Places(options.apiVersion !== undefined)
 
   for (const route of routes.flatMap(withoutOptional)) {
     const controller = route.controller as Class
-    if (getClassMeta(controller, EXCLUDE) || getMemberMeta(controller, route.handlerName, EXCLUDE)) continue
+    // A page and a socket are not part of the API.
+    const hidden =
+      route.kind === 'view' ||
+      route.kind === 'socket' ||
+      Boolean(getClassMeta(controller, EXCLUDE) || getMemberMeta(controller, route.handlerName, EXCLUDE))
     const name = `${controller.name}.${String(route.handlerName)}`
     const { path, params } = toOpenApiPath(route.path)
+    // A version in the path is a part of it, and nothing else tells the routes apart.
+    const version = versioning?.type === 'path' ? undefined : route.version
+    const methods = (route.method === 'ALL' ? METHODS_OF_ALL : [route.method.toLowerCase()]).filter(
+      (method) => places.take(`${method} ${path}`, route, version, hidden),
+    )
+    if (methods.length === 0) continue
     const meta = getMemberMeta(controller, route.handlerName, OPERATION) ?? {}
     const tags = [
       ...(getClassMeta(controller, TAGS) ?? []),
@@ -462,10 +528,9 @@ export function createOpenApiDocument(
     const described = getMemberMeta(controller, route.handlerName, BODY)
     const body = described ? builder.convert(described.schema, 'input', `${name} @ApiBody`) : input('body')
     const guarded = route.guards.length > 0 && !route.public
-    const security =
-      getMemberMeta(controller, route.handlerName, SECURITY) ??
-      getClassMeta(controller, SECURITY) ??
-      options.security
+    // Named by a decorator, it holds without a guard too: middleware may ask for the token.
+    const named = getMemberMeta(controller, route.handlerName, SECURITY) ?? getClassMeta(controller, SECURITY)
+    const security = route.public ? undefined : (named ?? (guarded ? options.security : undefined))
 
     const responses: Record<string, unknown> = {}
     if (route.redirect) {
@@ -546,7 +611,6 @@ export function createOpenApiDocument(
       responses[route.status] = { description: 'Successful response' }
     }
 
-    const methods = route.method === 'ALL' ? METHODS_OF_ALL : [route.method.toLowerCase()]
     for (const method of methods) {
       const base = meta.operationId ?? `${controller.name}_${String(route.handlerName)}`
       let operationId = route.method === 'ALL' ? `${base}_${method}` : base
@@ -572,7 +636,7 @@ export function createOpenApiDocument(
             }
           : {}),
         responses,
-        ...(guarded && security?.length ? { security } : {}),
+        ...(security?.length ? { security } : {}),
       }
     }
   }

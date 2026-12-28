@@ -62,9 +62,11 @@ const PARAMETER = /^\/:([\w-]+)(?:\{.*\})?(\?)?/
 
 /** The names of the parameters in a Hono path: `/users/:id/files/:name?`. */
 function pathParameters(path: string): Array<{ name: string; optional: boolean }> {
+  // Hono reads a `?` only when the path ends with one.
+  const some = path.endsWith('?')
   return segmentsOf(path).flatMap((segment) => {
     const match = PARAMETER.exec(segment)
-    return match ? [{ name: match[1]!, optional: match[2] === '?' }] : []
+    return match ? [{ name: match[1]!, optional: some && match[2] === '?' }] : []
   })
 }
 
@@ -256,10 +258,21 @@ export function operationOf(app: App, route: RouteInfo, where: string, options: 
       // empty one. Only a parameter that the route marks with `?` may be left out.
       const missing = inPath.find((parameter) => !parameter.optional && absent(inParams[parameter.name]))
       if (missing) return refused(`The argument "${missing.name}" is required: it is a part of the path`)
-      const declared = segmentsOf(route.path).filter((segment) => {
+      // The path ends in front of the first one that is left out, as it does in Hono: what comes
+      // behind it would be taken for its value.
+      const left = inPath.findIndex((parameter) => absent(inParams[parameter.name]))
+      const behind = left < 0 ? undefined : inPath.slice(left).find(({ name }) => !absent(inParams[name]))
+      if (behind) {
+        return refused(
+          `The argument "${behind.name}" needs "${inPath[left]!.name}", which is in front of it in the path`,
+        )
+      }
+      const segments = segmentsOf(route.path)
+      const end = segments.findIndex((segment) => {
         const name = PARAMETER.exec(segment)?.[1]
-        return name === undefined || !absent(inParams[name])
+        return name !== undefined && absent(inParams[name])
       })
+      const declared = end < 0 ? segments : segments.slice(0, end)
       const path = declared
         .map((segment) =>
           segment.replace(

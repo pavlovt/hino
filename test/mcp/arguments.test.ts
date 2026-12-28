@@ -88,3 +88,33 @@ test('a problem without a title or a detail is not the word undefined', async ()
   offerResourcesAndPrompts(app, {}).register(server as never, () => ({}))
   await expect(handlers[2]!({ params: { uri: 'x://odd' } }, {})).rejects.toThrow(/The route answered 409$/)
 })
+
+test('an optional argument behind one that is left out is refused, and not taken for the first', async () => {
+  @Controller('items')
+  class Items {
+    @Get('two/:a?/:b?')
+    @Tool({ name: 'two', description: 'Two' })
+    two({ params }: Input) {
+      return params
+    }
+
+    @Get('text/:a?/x/:b?')
+    @Tool({ name: 'text', description: 'A text between the two' })
+    text({ params }: Input) {
+      return params
+    }
+  }
+  const app = await createApp({ controllers: [Items], logger: false })
+  const [two, text] = tools(app)
+  expect(await two!.execute({ b: '42' })).toMatchObject({
+    status: 400,
+    isError: true,
+    data: { detail: 'The argument "b" needs "a", which is in front of it in the path' },
+  })
+  expect(await two!.execute({ a: '', b: '42' })).toMatchObject({ status: 400 })
+  expect(await two!.execute({})).toMatchObject({ status: 200, data: {} })
+  expect(await two!.execute({ a: '1' })).toMatchObject({ status: 200, data: { a: '1' } })
+  expect(await two!.execute({ a: '1', b: '42' })).toMatchObject({ status: 200, data: { a: '1', b: '42' } })
+  expect(await text!.execute({})).toMatchObject({ status: 200, data: {} })
+  expect((await text!.execute({ a: '1' })).data).toEqual({ a: '1' })
+})

@@ -109,7 +109,7 @@ class UserController {
 | `@ApiOperation({ summary, description, operationId, deprecated })` | on a route |
 | `@ApiResponse({ status, description, schema, contentType })` | on a controller or a route; `schema` is a Standard Schema or a JSON Schema object |
 | `@ApiBody({ schema, contentType, description, required })` | on a route that reads its body by itself, such as a [streamed upload](uploads.md#large-files). It describes the body and checks nothing. `contentType` is `multipart/form-data` for a schema with a file in it, else `application/json` |
-| `@ApiSecurity(scheme, scopes)` | replaces the default requirement |
+| `@ApiSecurity(scheme, scopes)` | on a controller or a route; replaces the default requirement. It also counts on a route without guards, whose middleware asks for the token: add the `401` of that middleware with `@ApiResponse()`. A `@Public()` route gets none |
 | `@ApiExcludeEndpoint()`, `@ApiExcludeController()` | leave routes out |
 
 ## Schema libraries
@@ -128,7 +128,13 @@ route parts those are, with the library's reason when it gave one (Zod says so f
 and for a transform). `onUnconverted(where, reason)` is called for each.
 
 A path parameter is always required in OpenAPI, so a route with an optional one,
-`/files/:id?`, is two paths in the document: `/files` and `/files/{id}`.
+`/files/:id?`, is two paths in the document: `/files` and `/files/{id}`. With several,
+`/files/:year?/:month?`, a later one needs those in front of it: `/files`, `/files/{year}` and
+`/files/{year}/{month}`.
+
+When two routes have the same path and method, as `@Get('files')` and `@Get('files/:id?')` do, the
+document has the one that answers. When that one is left out of the document, so is the path. Of
+`@Get(':id{[0-9]+}')` and `@Get(':id')` both answer, and the document has the one without a pattern.
 
 ## Protecting the document
 
