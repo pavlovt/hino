@@ -1,6 +1,6 @@
 // What `s3Storage` asks of a store and makes of its answers, with `fetch` replaced: also the
 // answers that a real server does not give on demand. test/s3 runs it against a real one.
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { createServer, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { setFlagsFromString } from 'node:v8'
@@ -12,7 +12,7 @@ import { Storage, storage } from '../../src/storage/index.js'
 import { s3Storage } from '../../src/storage/s3.js'
 import { chunked, HOSTILE_KEYS, read, storageContract, streamOf } from './contract.js'
 
-const bucket = 'http://store.test/bucket'
+const bucket = 'https://store.test/bucket'
 const options = { url: bucket, region: 'r', accessKeyId: 'AKID', secretAccessKey: 'SECRET' }
 const xml = (code: string, status: number) => new Response(`<Error><Code>${code}</Code></Error>`, { status })
 
@@ -74,6 +74,23 @@ function fakeStore(answer: (request: Request, url: URL) => Response | undefined 
     return new Response('')
   })
   return { asked, requests, uploads, objects }
+}
+
+/** The signature of a signed download, made from what a store sees of it, without the adapter's library. */
+function signatureOf(host: string, path: string, query: Record<string, string>): string {
+  const encode = (text: string) =>
+    encodeURIComponent(text).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+  const hmac = (key: string | Buffer, text: string) => createHmac('sha256', key).update(text).digest()
+  const search = Object.entries(query)
+    .map(([name, value]) => `${encode(name)}=${encode(value)}`)
+    .sort()
+    .join('&')
+  const canonical = ['GET', path, search, `host:${host}`, '', 'host', 'UNSIGNED-PAYLOAD'].join('\n')
+  const time = query['X-Amz-Date']!
+  const scope = [time.slice(0, 8), options.region, 's3', 'aws4_request']
+  const hashed = createHash('sha256').update(canonical).digest('hex')
+  const key = scope.reduce<string | Buffer>(hmac, `AWS4${options.secretAccessKey}`)
+  return hmac(key, ['AWS4-HMAC-SHA256', time, scope.join('/'), hashed].join('\n')).toString('hex')
 }
 
 /** A broken connection, as `fetch` tells of it. */
@@ -230,6 +247,55 @@ describe('s3Storage', () => {
         return new Response(null, { headers: { etag, 'content-length': length } })
       return request.method === 'POST' && url.searchParams.has('uploadId') ? dropped() : undefined
     })
+    await expect(files().put('k', large())).rejects.toThrow('it is not known whether "k" was stored')
+  })
+
+  /** A store that ends an upload, loses its answers, and gives the parts and the file these ETags. */
+  const losesTheEnd = (partTag: (bytes: Uint8Array) => string, fileTag: (parts: Uint8Array[]) => string) => {
+    const parts: Uint8Array[] = []
+    vi.stubGlobal('fetch', async (request: Request) => {
+      const query = new URL(request.url).searchParams
+      if (query.has('uploads')) return new Response('<R><UploadId>u</UploadId></R>')
+      if (request.method === 'PUT') {
+        const bytes = new Uint8Array(await request.arrayBuffer())
+        parts[Number(query.get('partNumber')) - 1] = bytes
+        return new Response('', { headers: { etag: partTag(bytes) } })
+      }
+      if (request.method === 'POST') return dropped()
+      const size = parts.reduce((sum, part) => sum + part.length, 0)
+      return new Response(null, { headers: { etag: fileTag(parts), 'content-length': String(size) } })
+    })
+  }
+  const joined = (parts: Uint8Array[]) =>
+    `${md5(Buffer.concat(parts.map((part) => Buffer.from(md5(part), 'hex'))))}-${parts.length}`
+
+  test.each<[string, (tag: string) => string, (tag: string) => string]>([
+    ['the parts', (tag) => tag.toUpperCase(), (tag) => tag],
+    ['the file', (tag) => tag, (tag) => tag.toUpperCase()],
+    ['both', (tag) => tag.toUpperCase(), (tag) => tag.toUpperCase()],
+  ])('a lost answer, and capitals in the ETag of %s: the file is known', async (_name, ofPart, ofFile) => {
+    losesTheEnd(
+      (bytes) => `"${ofPart(md5(bytes))}"`,
+      (parts) => `"${ofFile(joined(parts))}"`,
+    )
+    await files().put('k', large())
+  })
+
+  // With a key of KMS an ETag is not made from the content. Nothing then says that the file is this one.
+  test.each<[string, string, string]>([
+    [
+      '32 digits that are no MD5',
+      '"0123456789abcdef0123456789abcdef"',
+      '"fedcba9876543210fedcba9876543210-3"',
+    ],
+    ['no digits at all', '"opaque-part"', '"opaque-file-3"'],
+    // The MD5 of nothing, which such parts would come to.
+    ['no digits, and the MD5 of nothing', '"opaque-part"', `"${md5(new Uint8Array())}-3"`],
+  ])('a lost answer, and ETags of %s: it is not known', async (_name, part, file) => {
+    losesTheEnd(
+      () => part,
+      () => file,
+    )
     await expect(files().put('k', large())).rejects.toThrow('it is not known whether "k" was stored')
   })
 
@@ -429,6 +495,55 @@ describe('s3Storage', () => {
     ]) {
       expect(await named(name)).toBe(name)
     }
+  })
+})
+
+describe('the URL of the bucket', () => {
+  // The signature covers the path as S3 decodes it, where a "+" is a plus and not a space.
+  test.each([
+    ['https://store.test/team+a/b', '/team%2Ba/b/k'],
+    ['https://store.test/team%2Ba/b', '/team%2Ba/b/k'],
+    ['https://store.test/team%20a/b', '/team%20a/b/k'],
+  ])('%s keeps its path in a request and in a signed URL', async (url, path) => {
+    const { requests } = fakeStore()
+    const files = new Storage(s3Storage({ ...options, url }))
+    await files.put('k', 'x')
+    const signed = new URL(await files.signDownload('k', { expiresIn: 60_000, filename: 'a b+c.txt' }))
+    expect(new URL(requests[0]!.url).pathname).toBe(path)
+    expect(signed.pathname).toBe(path)
+    expect(signed.search).not.toContain('+')
+    expect(signed.searchParams.get('response-content-disposition')).toContain('filename="a b+c.txt"')
+    // What the store does: it signs the same request, with the path that it was asked for.
+    const { 'X-Amz-Signature': signature, ...query } = Object.fromEntries(signed.searchParams)
+    expect(signature).toBe(signatureOf(signed.host, path, query))
+  })
+
+  test.each([
+    'https://store.test/b',
+    'http://localhost:9000/b',
+    'http://b.localhost:9000',
+    'http://127.0.0.1:9000/b',
+    'http://127.0.0.2:9000/b',
+    'http://[::1]:9000/b',
+  ])('%s is taken', (url) => {
+    expect(() => s3Storage({ ...options, url })).not.toThrow()
+  })
+
+  test.each([
+    'http://minio:9000/b',
+    'http://10.0.0.5:9000/b',
+    'http://store.test/b',
+    'http://localhost.store.test/b',
+    'http://127.0.0.1.store.test/b',
+    'http://notlocalhost/b',
+  ])('%s is refused, unless the application allows it', (url) => {
+    expect(() => s3Storage({ ...options, url })).toThrow('allowHttp: true')
+    expect(() => s3Storage({ ...options, url, allowHttp: false })).toThrow(new URL(url).host)
+    expect(() => s3Storage({ ...options, url, allowHttp: true })).not.toThrow()
+  })
+
+  test('`allowHttp` allows http and nothing else', () => {
+    expect(() => s3Storage({ ...options, url: 'ftp://store.test/b', allowHttp: true })).toThrow('http(s) URL')
   })
 })
 

@@ -29,6 +29,13 @@ export interface S3StorageOptions {
    * `https://my-bucket.s3.eu-central-1.amazonaws.com` or `http://127.0.0.1:9000/my-bucket`.
    */
   url: string
+  /**
+   * Allows a `url` with `http://` on another machine. Default `false`: files, and the signed URLs
+   * that give access to them, can then be read on their way, and files can be changed. For a store in a network
+   * of your own, such as `http://minio:9000/my-bucket` between containers. This machine
+   * (`localhost`, `127.0.0.1`, `[::1]`) needs no permission.
+   */
+  allowHttp?: boolean
   /** Such as `eu-central-1`, or `auto` for Cloudflare R2. */
   region: string
   accessKeyId: string
@@ -67,6 +74,10 @@ interface Answer {
 }
 
 const noop = () => {}
+/** The names and addresses of this machine. `URL` has written an IPv4 address in full. */
+const LOCAL = /^(?:(?:[^.]+\.)*localhost|127(?:\.\d+){3}|\[::1\])$/
+/** An ETag that can be the MD5 of a part. The digits may be capitals. */
+const MD5 = /^"?[\da-f]{32}"?$/i
 const tag = (xml: string, name: string) => new RegExp(`<${name}>([^<]*)</${name}>`).exec(xml)?.[1]
 const escapeXml = (text: string) =>
   text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -118,6 +129,14 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
       'hino: s3Storage(): `url` is the http(s) URL of the bucket, without a query or credentials',
     )
   }
+  if (base.protocol === 'http:' && !LOCAL.test(base.hostname) && !options.allowHttp) {
+    throw new Error(
+      `hino: s3Storage(): \`url\` leads to ${base.host} over http, where files and signed URLs can be read on ` +
+        'their way. Use https://, or `allowHttp: true` for a store in a network of your own.',
+    )
+  }
+  // A "+" of a path is a plus, and `aws4fetch` would sign it as a space. A key has none.
+  base.pathname = base.pathname.replaceAll('+', '%2B')
   const bucket = base.href.replace(/\/+$/, '')
   // Checked here too, for a caller that goes past `Storage`: `../` would lead to another bucket,
   // and a `?` to another thing than the file.
@@ -202,7 +221,8 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
       return (
         response.ok &&
         response.headers.get('content-length') === String(size) &&
-        response.headers.get('etag') === etag
+        // Some stores write the digits as capitals.
+        response.headers.get('etag')?.toLowerCase() === etag
       )
     } catch {
       return false
@@ -229,9 +249,11 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
       if (error === cause) throw error
       cause = error
     }
-    // The ETag that S3 gives such a file: the MD5 of the MD5s of its parts, and their number.
+    // The ETag that S3 gives such a file: the MD5 of the MD5s of its parts, and their number. With
+    // a key of KMS, ETags are something else, and then nothing says whose file it is.
     const digests = etags.map((etag) => Buffer.from(etag.replaceAll('"', ''), 'hex'))
-    if (await isStored(key, size, `"${md5(Buffer.concat(digests))}-${etags.length}"`)) return
+    const etag = `"${md5(Buffer.concat(digests))}-${etags.length}"`
+    if (etags.every((one) => MD5.test(one)) && (await isStored(key, size, etag))) return
     throw new Error(
       `hino: s3Storage(): it is not known whether "${key}" was stored: the store gave no clear ` +
         'answer to the end of the upload. Look with get() before you send it again.',
@@ -300,7 +322,8 @@ export function s3Storage(options: S3StorageOptions): StorageAdapter {
     const { url: signed } = await signer.sign()
     // The query is written as of a form, with "+" for a space, which S3 reads as a plus. A plus of a
     // value is "%2B" there, so each "+" is a space.
-    return signed.href.replaceAll('+', '%20')
+    signed.search = signed.search.replaceAll('+', '%20')
+    return signed.href
   }
 
   /**
