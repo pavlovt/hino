@@ -10,14 +10,13 @@ import {
   McpError,
 } from '@modelcontextprotocol/sdk/types.js'
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
-import { matchedRoutes } from 'hono/route'
-import { App, type Plugin } from '../app.js'
+import { App, type InnerMount, type Plugin } from '../app.js'
 import { inject } from '../di/inject.js'
 import { bodyLimited, checkBodyLimit } from '../http/body-limit.js'
 import { copyRequest } from '../http/copy-request.js'
 import type { MethodDecorator } from '../http/decorators.js'
 import type { GuardLike } from '../http/guards.js'
-import { joinPath, type RouteInfo } from '../http/router.js'
+import type { RouteInfo } from '../http/router.js'
 import { createMetaKey, type MemberContext, setMemberMeta } from '../metadata.js'
 import {
   describe,
@@ -218,11 +217,8 @@ export function mcp(options: McpOptions): Plugin {
   checkBodyLimit(maxBody, 'mcp({ bodyLimit })')
   const limit = maxBody === false ? undefined : bodyLimited(maxBody, tooLarge)
 
-  const checked = new WeakSet<Context>()
-  /** The origin, the host and the size of the body. Once for a request, wherever it comes to this first. */
-  const check: MiddlewareHandler = async (c, next) => {
-    if (checked.has(c)) return next()
-    checked.add(c)
+  /** The origin, the host and the size of the body: in front of the guards, which may read it or ask a database. */
+  const before: MiddlewareHandler = async (c, next) => {
     // Here and not in the SDK, for which an empty list is no check at all.
     const [origin, host] = [c.req.header('origin'), c.req.header('host')]
     const wrong =
@@ -237,28 +233,14 @@ export function mcp(options: McpOptions): Plugin {
     return limit ? limit(c, next) : next()
   }
 
-  // The path without the app's prefix, which a plugin is not told.
-  const end = joinPath(path)
-  return {
-    name: 'mcp',
-    mount: [
-      {
-        path,
-        router: () => createRouter(inject(App), options, check, maxBody),
-        guards: options.guards,
-        public: options.public,
-      },
-    ],
-    // In front of the guards, which may read the body or ask a database.
-    route({ handlerName, path: at }) {
-      if (handlerName !== '(mounted router)' || !(end === '/' || at.endsWith(end))) return undefined
-      return {
-        before: (c, next) =>
-          // Another router may have a path that ends like this one, and this one has nothing below it.
-          matchedRoutes(c).some(({ handler }) => handler === check) ? check(c, next) : next(),
-      }
-    },
+  const mount: InnerMount = {
+    path,
+    router: () => createRouter(inject(App), options, maxBody),
+    guards: options.guards,
+    public: options.public,
+    endpoint: { before },
   }
+  return { name: 'mcp', mount: [mount] }
 }
 
 /** In the shape of the endpoint's other errors, which a client of MCP reads. */
@@ -269,12 +251,7 @@ const tooLarge = (c: Context) =>
   )
 
 /** The endpoint itself, behind its guards. */
-function createRouter(
-  app: App,
-  options: McpOptions,
-  check: MiddlewareHandler,
-  maxBody: number | false,
-): Hono {
+function createRouter(app: App, options: McpOptions, maxBody: number | false): Hono {
   const { name, version, instructions, forward = ['authorization'], middleware = [] } = options
   const list = tools(app, options)
   const byName = new Map(list.map((tool) => [tool.name, tool]))
@@ -289,9 +266,6 @@ function createRouter(
   }))
 
   const router = new Hono()
-  // By this the step in front of the guards knows the endpoint. It has run there, and does nothing here:
-  // only where Hono has wrapped the handler, for an app of another copy of it, the check is made now.
-  router.use('/', check)
   for (const handler of middleware) router.use('/', handler)
   // A guard and middleware may unpack the body, so the limit comes again.
   if (maxBody !== false) router.use('/', bodyLimited(maxBody, tooLarge, 'again'))

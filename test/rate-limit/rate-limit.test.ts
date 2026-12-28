@@ -843,6 +843,35 @@ describe('tool calls', () => {
     }
   })
 
+  test('a limit by user holds for the calls of an endpoint without guards, from any address', async () => {
+    const users = new WeakMap<Context, string>()
+    const guards = [
+      ({ c }: ExecutionContext) => {
+        users.set(c, c.req.header('authorization') ?? '')
+        return true
+      },
+    ]
+    const key = (c: Context) => users.get(c)
+    const plugins = [
+      rateLimit({ limit: 2, window: 60_000, key }),
+      mcp({ name: 't', version: '1', public: true }),
+    ]
+    const app = await options({ guards, plugins })
+    // Each from an address of its own, by which the endpoint has counted it.
+    const as = (user: string, client: string) => send(app, client, call(1), { authorization: user })
+    expect([
+      await as('ada', '203.0.113.1'),
+      await as('ada', '203.0.113.2'),
+      await as('ada', '203.0.113.3'),
+      await as('bob', '203.0.113.4'),
+    ]).toEqual([[201], [201], [429], [201]])
+  })
+
+  test('two calls in one request by user are two, and the endpoint has counted one of them', async () => {
+    const app = await options({}, { key: () => 'ada' })
+    expect(await send(app, '203.0.113.1', [call(1), call(2), call(3)])).toEqual([201, 201, 429])
+  })
+
   test('a limit of the route is counted besides that of the endpoint, and its refusal is a result', async () => {
     @Controller('notes')
     class Few {

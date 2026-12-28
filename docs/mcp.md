@@ -193,9 +193,10 @@ mcp({ name: 'support-desk', version: '1.0.0', forward: ['authorization', 'x-api-
 
 ## Who may use the endpoint
 
-The endpoint is a router in [`mount`](controllers.md#a-router-behind-guards). The app's `guards` run in
-front of it, then those of the option `guards`, and `public: true` runs none. With `requireGuards` an
-endpoint that has neither stops the boot. `app.mounts()` lists it with its guards.
+The endpoint is mounted as a router in [`mount`](controllers.md#a-router-behind-guards) is. The app's
+`guards` run in front of it, then those of the option `guards`, and `public: true` runs none. They run at
+the path of the endpoint alone, not for what is below it. With `requireGuards` an endpoint that has neither
+stops the boot. `app.mounts()` lists it with its guards.
 
 ```ts
 import { createApp } from 'hinojs'
@@ -309,7 +310,7 @@ are. With `public: true` that is anyone. Reading one runs the route's guards.
 | Option | What it is |
 |---|---|
 | `name`, `version` | the server's name and version, as a client shows them |
-| `path` | where the endpoint is, under the app's prefix. Default `/mcp` |
+| `path` | where the endpoint is, under the app's prefix. Default `/mcp`. Leave the prefix out: with it in the path the boot stops |
 | `instructions` | told to the model once, when a client connects: what the tools are for |
 | `forward` | request headers passed on to the route. Default `['authorization']` |
 | `guards` | guards in front of the endpoint, after the app's |

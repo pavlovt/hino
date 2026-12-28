@@ -1,4 +1,8 @@
 // The endpoint of mcp() as a mounted router: which guards run in front of it, and what runs in front of them.
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import {
   StreamableHTTPClientTransport,
@@ -333,6 +337,72 @@ describe('what runs in front of the guards', () => {
   })
 })
 
+describe('the guards are at the path of the endpoint alone', () => {
+  test('an endpoint at `/` leaves the routes of the app as they are', async () => {
+    const app = await make({ path: '/' }, { guards: [guard('app')] })
+    expect((await app.request('/notes/open')).status).toBe(200)
+    expect(asked).toEqual([])
+    for (const method of ['GET', 'POST', 'DELETE', 'PUT']) {
+      expect((await app.request('/', { method })).status, method).toBe(401)
+    }
+    expect((await send(app, 'tools/list', TOKEN, {}, '/')).status).toBe(200)
+    expect((await send(app, 'tools/list', { origin: 'https://evil.example' }, {}, '/')).status).toBe(403)
+  })
+
+  test('nor does it guard another endpoint below it, or a route', async () => {
+    @Controller('mcp')
+    class Below {
+      @Get('about')
+      @Public()
+      about() {
+        return 'open'
+      }
+    }
+    const plugins = [
+      mcp({ name: 'a', version: '1', guards: [guard('own')] }),
+      mcp({ name: 'b', version: '1', path: 'mcp/open', public: true }),
+    ]
+    const app = await make({}, { controllers: [Below], plugins, guards: [guard('app')] })
+    expect((await app.request('/mcp/about')).status).toBe(200)
+    expect((await send(app, 'tools/list', {}, {}, '/mcp/open')).status).toBe(200)
+    const page = { origin: 'https://evil.example' }
+    expect((await send(app, 'tools/list', page, {}, '/mcp/open')).status).toBe(403)
+    expect(asked).toEqual([])
+    expect((await send(app, 'tools/list')).status).toBe(401)
+  })
+})
+
+test('a Hono instance of another copy of the package has the endpoint and its checks too', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'hino-hono-'))
+  try {
+    cpSync(fileURLToPath(new URL('../../node_modules/hono/dist', import.meta.url)), folder, {
+      recursive: true,
+    })
+    writeFileSync(join(folder, 'package.json'), '{ "type": "module" }')
+    const other = (await import(pathToFileURL(join(folder, 'index.js')).href)) as { Hono: typeof Hono }
+    expect(other.Hono).not.toBe(Hono)
+    const app = await make({}, { hono: new other.Hono(), guards: [guard('app')] })
+    expect((await send(app, 'tools/list', { ...TOKEN, origin: 'https://evil.example' })).status).toBe(403)
+    expect(asked).toEqual([])
+    expect((await send(app, 'tools/list')).status).toBe(401)
+    expect((await send(app, 'tools/list', TOKEN)).status).toBe(200)
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test("a path that has the app's prefix already stops the boot", async () => {
+  const boot = (path: string, prefix = 'api') => make({ path, public: true }, { prefix })
+  await expect(boot('/api/mcp')).rejects.toThrow(
+    "hino: the path `/api/mcp` of a plugin such as mcp() begins with the app's prefix, which is put in front of " +
+      'it: the endpoint would be at /api/api/mcp. Leave the prefix out: `/mcp`.',
+  )
+  await expect(boot('v1/api/mcp', '/v1/api/')).rejects.toThrow('Leave the prefix out: `/mcp`.')
+  await expect(boot('api')).rejects.toThrow('Leave the prefix out: `/`.')
+  for (const [path, prefix] of [['/apis/mcp'], ['/mcp/api'], ['/mcp', '']])
+    await (await boot(path!, prefix)).close()
+})
+
 test("it is under the app's prefix, and app.mounts() lists it", async () => {
   const app = await make({ public: true }, { prefix: 'api' })
   expect((await send(app, 'tools/list')).status).toBe(404)
@@ -360,6 +430,8 @@ test('the default rate limit counts a request to the endpoint, and its tool call
   const app = await make({}, { plugins, guards: [guard('app')] })
   const call = () => send(app, 'tools/call', TOKEN, { name: 'notes_list', arguments: {} })
   expect((await call()).headers.get('ratelimit')).toContain('a=1')
+  // A page of another site cannot use up the limit of whoever opened it.
+  expect((await send(app, 'tools/list', { origin: 'https://evil.example' })).status).toBe(403)
   expect((await send(app, 'tools/list', TOKEN)).headers.get('ratelimit')).toContain('a=0')
   const refused = await call()
   expect([refused.status, refused.headers.has('retry-after')]).toEqual([429, true])
