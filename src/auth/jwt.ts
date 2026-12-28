@@ -357,20 +357,27 @@ export function jwtAuthenticator<T = JWTPayload>(options: JwtOptions): Selective
   const checks: Checks = { ...options.verify, iat: false, nbf: false }
   const begun = (payload: object) => (hasBegun(payload, options.verify) ? (payload as T) : null)
   const cookieOf = (c: Context) => (cookie ? getCookie(c, cookie) || undefined : undefined)
-  const bearerOf = (c: Context) => c.req.header('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
+  /** What stands behind `Bearer`, right or not, and `undefined` without such a header. */
+  const sentOf = (c: Context) => {
+    const header = c.req.header('authorization')?.match(/^Bearer(?:\s+(.*))?$/i)
+    return header ? (header[1] ?? '') : undefined
+  }
+  const isToken = (sent: string | undefined) => sent !== undefined && /^\S+$/.test(sent)
   return {
     challenge: 'Bearer',
     // The token of a cookie is one that a browser sends by itself.
-    crossSiteSafe: (c) => bearerOf(c) !== undefined,
+    crossSiteSafe: (c) => isToken(sentOf(c)),
     // The header before the cookie, as below. One with another kind of token, such as a session's,
-    // is not of this authenticator: a JSON Web Token has three parts.
+    // is not of this authenticator: a JSON Web Token has three parts. With more behind it the header is
+    // still its own, and a wrong one.
     has: (c) => {
-      const bearer = c.req.header('authorization')?.match(/^Bearer(?:\s+(.*))?$/i)
-      return bearer ? (bearer[1] ?? '').split('.').length === 3 : cookieOf(c) !== undefined
+      const sent = sentOf(c)
+      return sent === undefined ? cookieOf(c) !== undefined : sent.split(/\s/)[0]!.split('.').length === 3
     },
     async authenticate(c: Context) {
-      const token = bearerOf(c) ?? cookieOf(c)
-      if (!token) return null
+      // A header that is not right is not passed over for the cookie.
+      const token = sentOf(c) ?? cookieOf(c)
+      if (!token || !isToken(token)) return null
       try {
         // `verify()` reads the claims before it checks the signature, and takes for granted
         // that they are an object: a token whose payload is `null` would be a fault of ours.
