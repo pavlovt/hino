@@ -1,6 +1,7 @@
 name: Publish
 
 # A GitHub release publishes both packages to npm. They are public at once, with no approval step.
+# A prerelease is published under the tag `next`, so that it does not become `latest`.
 # npm trusts this file by its name (trusted publishing): no token is stored here. The trusted
 # publisher of each package on npmjs.com must allow `npm publish`.
 on:
@@ -15,10 +16,10 @@ concurrency: publish
 # Actions are pinned to a commit: a tag such as v4 can be moved to other code.
 
 jobs:
-  # Installs and builds, and has no right to publish.
+  # Installs, checks and builds, and has no right to publish.
   pack:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -38,6 +39,13 @@ jobs:
             version=$(node -p "require('./$file').version")
             if [ "v$version" != "$TAG" ]; then echo "$file has $version, the release is $TAG"; exit 1; fi
           done
+      # What CI runs without services, as it calls it, so that a release does not publish what
+      # fails. The tests that need Redis, PostgreSQL, S3 or a mail server skip themselves here.
+      # They are left to CI, and so are its other checks, systems and versions of Node.
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm check:pack
       - run: mkdir packed
       - run: pnpm pack --pack-destination "$PWD/packed"
       - run: pnpm -C packages/create-hinojs pack --pack-destination "$PWD/packed"
@@ -54,6 +62,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       id-token: write
+    env:
+      # Empty for a release that is no prerelease: npm then takes `latest`, as it does by itself.
+      TAG_OPTION: ${{ github.event.release.prerelease && '--tag=next' || '' }}
     steps:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -65,7 +76,22 @@ jobs:
           name: packed
           path: packed
       - run: npm --version
-      - run: npm publish ./packed/hinojs-*.tgz --access public
-      # Also when the first one failed: each can be published alone.
-      - run: npm publish ./packed/create-hinojs-*.tgz --access public
+      - name: Publish hinojs
+        id: hinojs
+        run: npm publish ./packed/hinojs-*.tgz --access public $TAG_OPTION
+      # Also when the first one failed, as it does when that version is on npm already: the starter
+      # can be published alone. Never when its `hinojs` is not there, as a new project could not
+      # be installed. The tag is `v` and the version: the `pack` job has compared them.
+      - name: Publish create-hinojs
         if: ${{ !cancelled() }}
+        env:
+          HINOJS: ${{ steps.hinojs.outcome }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${TAG#v}"
+          # Without the settings of setup-node: reading a public package needs no token.
+          if [ "$HINOJS" != success ] && [ "$(npm view "hinojs@$version" version --userconfig=/dev/null)" != "$version" ]; then
+            echo "hinojs $version is not on npm, so create-hinojs is not published"
+            exit 1
+          fi
+          npm publish ./packed/create-hinojs-*.tgz --access public $TAG_OPTION
