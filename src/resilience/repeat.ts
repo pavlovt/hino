@@ -14,6 +14,13 @@ export interface Repeats {
   left?: () => number
 }
 
+/**
+ * @internal The pause after a failed attempt: `backoff`, twice as long after each one. A number also for the
+ * thousands of attempts, where the power would be Infinity, and no number at all times a `backoff` of 0.
+ */
+export const doubled = (backoff: number, attempt: number): number =>
+  Math.min(backoff * 2 ** Math.min(attempt - 1, 1023), Number.MAX_SAFE_INTEGER)
+
 function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -40,7 +47,7 @@ export async function repeat<T>(call: (attempt: number) => T | PromiseLike<T>, r
       return await call(attempt)
     } catch (error) {
       if (signal?.aborted || attempt >= attempts || !when(error)) throw error
-      const pause = Math.random() * Math.min(backoff * 2 ** (attempt - 1), maxBackoff)
+      const pause = Math.random() * Math.min(doubled(backoff, attempt), maxBackoff)
       if (left && left() <= pause) throw error
       await sleep(pause, signal)
     }

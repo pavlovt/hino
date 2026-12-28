@@ -361,7 +361,7 @@ export class Limiter {
   /** Asks the store. `undefined` when it fails and the request may pass. */
   async #hit({ id, window, limit }: Quota, client: string): Promise<RateLimitCount | undefined> {
     const rests = this.#restsUntil !== undefined
-    if (rests && (this.#probe.runs || Date.now() < this.#restsUntil!)) return this.#uncounted()
+    if (rests && (this.#probe.runs || performance.now() < this.#restsUntil!)) return this.#uncounted()
     const end = rests ? this.#probe.begin() : undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     let timedOut = false
@@ -391,7 +391,8 @@ export class Limiter {
     } catch (error) {
       this.#lastError = error
       this.#errorsInRow++
-      if (rests || timedOut || this.#errorsInRow >= STORE_ERRORS) this.#restsUntil = Date.now() + STORE_REST
+      if (rests || timedOut || this.#errorsInRow >= STORE_ERRORS)
+        this.#restsUntil = performance.now() + STORE_REST
       return this.#uncounted()
     } finally {
       clearTimeout(timer)

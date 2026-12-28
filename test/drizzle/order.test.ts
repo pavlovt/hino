@@ -190,14 +190,63 @@ describe('orderBy with an expression', () => {
     )
   })
 
-  test('a `direction` that is neither asc nor desc is not put into the SQL', async () => {
-    const direction = 'asc; drop table accounts; --' as 'asc'
-    const page = await accounts.paginate({ limit: 100, orderBy: byNote, direction })
-    // Read as `desc`, and the table is still there.
-    expect(page.items.map(({ id }) => id)).toEqual(
-      (await accounts.paginate({ limit: 100, orderBy: byNote, direction: 'desc' })).items.map(({ id }) => id),
-    )
+  test('the signature covers the direction, and is all that stands behind the value', async () => {
+    const secret = 'a long secret'
+    for (const orderBy of [byNote, 'balance', undefined] as const) {
+      const page = { limit: 3, secret, ...(orderBy ? { orderBy } : {}) }
+      for (const [direction, other] of [['asc', 'desc'] as const, ['desc', 'asc'] as const]) {
+        const cursor = (await accounts.paginate({ ...page, direction })).nextCursor!
+        expect((await accounts.paginate({ ...page, direction, cursor })).items).toHaveLength(3)
+        expect(await thrown(() => accounts.paginate({ ...page, direction: other, cursor }))).toBeInstanceOf(
+          InvalidCursorError,
+        )
+        for (const more of ['.', '.x', '=', '!', ' ']) {
+          expect(
+            await thrown(() => accounts.paginate({ ...page, direction, cursor: cursor + more })),
+          ).toBeInstanceOf(InvalidCursorError)
+        }
+      }
+      // Without a direction it is `asc`.
+      const { nextCursor } = await accounts.paginate(page)
+      await accounts.paginate({ ...page, direction: 'asc', cursor: nextCursor! })
+    }
   })
+
+  test.each(['toString', 'constructor', 'getSQL', '__proto__', '_', 'enableRLS', 'hasOwnProperty'])(
+    '%s is no column',
+    async (name) => {
+      const orderBy = name as 'balance'
+      const message = `accounts has no column ${name}.`
+      expect((await thrown(() => accounts.paginate({ limit: 1, orderBy }))).message).toContain(message)
+      expect((await thrown(() => accounts.paginateByOffset({ limit: 1, orderBy }))).message).toContain(
+        message,
+      )
+      const target = name as 'id'
+      expect((await thrown(() => accounts.upsert({ owner: 'x' }, { target }))).message).toContain(message)
+      expect(() => Repository('accounts', { version: name as 'balance' })).toThrow('has no column')
+    },
+  )
+
+  test.each(['asc; drop table accounts; --', 'ASC', ' asc', '', 0, null, false])(
+    'a `direction` of %j is an error, and is not put into the SQL',
+    async (given) => {
+      const direction = given as 'asc'
+      for (const work of [
+        () => accounts.paginate({ limit: 100, orderBy: byNote, direction }),
+        () => accounts.paginate({ limit: 100, orderBy: 'balance', direction }),
+        () => accounts.paginate({ limit: 0, direction }),
+        () => accounts.paginateByOffset({ limit: 100, direction }),
+        () => accounts.batches({ direction }).next(),
+      ]) {
+        statements.length = 0
+        expect((await thrown(work)).message).toMatch(/`direction` is 'asc' or 'desc', not /)
+        expect(statements).toEqual([])
+      }
+      expect(
+        (await accounts.paginate({ limit: 100, orderBy: byNote, direction: undefined })).items,
+      ).toHaveLength(30)
+    },
+  )
 
   test('what it cannot do is an error', async () => {
     const wrong = async (orderBy: unknown) =>

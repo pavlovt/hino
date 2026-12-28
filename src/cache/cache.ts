@@ -106,7 +106,7 @@ export class Cache {
   /** Names this instance in what it broadcasts. */
   readonly #id = randomUUID()
   #bus: EventBus | undefined
-  /** Until when a store that did not answer is not read from. */
+  /** Until when a store that did not answer is not read from, by a clock that nobody sets back. */
   #restsUntil = 0
   /** Whether a caller is trying a store that has rested. The others do not wait for it. */
   readonly #probe = new Probe(WAIT)
@@ -255,7 +255,7 @@ export class Cache {
   /** Asks the store for what a caller can do without: `undefined` when it fails. */
   async #read<T>(ask: () => T | PromiseLike<T>): Promise<T | undefined> {
     const until = this.#restsUntil
-    if (until > 0 && (this.#probe.runs || Date.now() < until)) return undefined
+    if (until > 0 && (this.#probe.runs || performance.now() < until)) return undefined
     const end = until > 0 ? this.#probe.begin() : undefined
     try {
       return await this.#bounded(ask)
@@ -279,7 +279,7 @@ export class Cache {
   /** A call of the store, within its time limit. A store that gives no answer is left to rest. */
   #bounded<T>(call: () => T | PromiseLike<T>): Promise<T> {
     return within(call, (after) => {
-      this.#restsUntil = Date.now() + STORE_REST
+      this.#restsUntil = performance.now() + STORE_REST
       return new Error(`The cache store did not answer ${after}`)
     })
   }

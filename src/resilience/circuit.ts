@@ -31,8 +31,12 @@ export class Probe {
  */
 export type CircuitState = 'closed' | 'open' | 'half-open'
 
-/** @internal What a call has shown. `unknown` says nothing, such as one that its caller has broken off. */
-export type Outcome = 'answered' | 'failed' | 'unknown'
+/**
+ * @internal What a call has shown. `unknown` says nothing, such as one that its caller has broken off.
+ * `refused` is an error that came in time: an answer, unless the call began before the circuit last opened.
+ * Then it may be the connection that broke, and says nothing about how it is now.
+ */
+export type Outcome = 'answered' | 'refused' | 'failed' | 'unknown'
 
 /**
  * @internal The counting of a circuit breaker, without its errors: `circuitBreaker` and the `StoreGate` of
@@ -83,7 +87,8 @@ export class Circuit {
     const opened = this.#opened
     return (outcome) => {
       end?.()
-      if (outcome === 'unknown' || (this.#forgetsOld && opened !== this.#opened)) return
+      const isOld = opened !== this.#opened
+      if (outcome === 'unknown' || (isOld && (this.#forgetsOld || outcome === 'refused'))) return
       this.#failures = outcome === 'failed' ? this.#failures + 1 : 0
       const opens = this.#failures >= this.#most
       if (opens) this.#opened++

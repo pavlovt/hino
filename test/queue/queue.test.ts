@@ -220,3 +220,16 @@ test("the log of a failed job is without the data of a driver's error, and the l
   }
   expect(heard[0]).toBe(thrown)
 })
+
+test('a job without a pause uses up more than a thousand attempts', async () => {
+  const adapter = memoryQueue()
+  let runs = 0
+  await adapter.consume('q', { concurrency: 1 }, async () => {
+    runs++
+    throw new Error('down')
+  })
+  await adapter.add('q', {}, { attempts: 1_100, backoff: 0 })
+  await adapter.idle()
+  expect(runs).toBe(1_100)
+  expect(adapter.failed).toHaveLength(1)
+})

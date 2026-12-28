@@ -336,8 +336,8 @@ throws an `InvalidCursorError`, which `databaseErrors()` turns into a `400`. A c
 not signed: one that a client made by hand with values of the right types is a place to go
 on from like any other, and it shows no row that `where` leaves out.
 
-With `secret` a cursor is signed (HMAC-SHA256), and only one that this secret made for this table
-and `orderBy` is taken: any other is an `InvalidCursorError`. Give every instance of the app the same
+With `secret` a cursor is signed (HMAC-SHA256), and only one that this secret made for this table,
+`orderBy` and `direction` is taken: any other is an `InvalidCursorError`. Give every instance of the app the same
 secret, a long random one, and pass it after the request's query:
 `this.paginate({ ...query, orderBy: 'email', secret: this.config.cursorSecret })`. The option without
 a value throws, so that a missing variable does not leave the cursors unsigned. A signature does not

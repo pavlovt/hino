@@ -126,6 +126,21 @@ describe('memoryStore', () => {
     expect(await values.get('kept')).toBe(1)
   })
 
+  test('a claim that nothing is stored for is let go after ten minutes', () => {
+    vi.useFakeTimers()
+    const store = memoryStore()
+    const claim = (key: string) => store.claim(key, 60_000, []) as (value: string) => void
+    const lost = claim('lost')
+    vi.advanceTimersByTime(300_000)
+    const slow = claim('slow')
+    vi.advanceTimersByTime(300_000)
+    claim('new')
+    lost('1')
+    expect(store.get('lost')).toBeUndefined()
+    slow('2')
+    expect(store.get('slow')).toBe('2')
+  })
+
   test('`max` is a number of entries', () => {
     for (const max of [0, 1.5, Number.NaN]) {
       expect(() => memoryStore({ max })).toThrow('`max` is')
@@ -233,6 +248,28 @@ describe('a store that fails', () => {
     await vi.advanceTimersByTimeAsync(1000)
     await change
     expect(store.delete).toHaveBeenCalledTimes(1)
+  })
+
+  test('a clock that is set back does not make the rest longer', async () => {
+    vi.useFakeTimers()
+    const store = storeThat(hangs)
+    const { values } = await failing(store)
+    const first = values.get('k')
+    await vi.advanceTimersByTimeAsync(1000)
+    await first
+    vi.setSystemTime(Date.now() - 3_600_000)
+    await vi.advanceTimersByTimeAsync(2000)
+    vi.mocked(store.get).mockImplementation(async () => '1')
+    expect(await values.get('k')).toBe(1)
+  })
+
+  test('a store that fails at once holds nobody, and is asked each time', async () => {
+    const store = storeThat(down)
+    const { values } = await failing(store)
+    for (let i = 0; i < 5; i++) expect(await values.get('k')).toBeUndefined()
+    expect(store.get).toHaveBeenCalledTimes(5)
+    vi.mocked(store.get).mockImplementation(async () => '1')
+    expect(await values.get('k')).toBe(1)
   })
 
   test('after its rest one caller at a time tries it, and the others do not wait', async () => {

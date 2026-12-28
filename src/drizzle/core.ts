@@ -289,18 +289,16 @@ function decodeCursor(cursor: string, length: number): unknown[] {
   }
 }
 
-/** `scope` is the table and the column of the order: a cursor of one is none of another. */
-const signature = (payload: string, secret: string, scope: string): Buffer =>
-  createHmac('sha256', secret).update(`${scope}\n${payload}`).digest()
-
+/** `scope` is the table, the order and its direction: a cursor of one is none of another. */
 const signed = (payload: string, secret: string, scope: string): string =>
-  `${payload}.${signature(payload, secret, scope).toString('base64url')}`
+  `${payload}.${createHmac('sha256', secret).update(`${scope}\n${payload}`).digest('base64url')}`
 
 /** The cursor without its signature, which has to be the one of this secret and scope. */
 function verified(cursor: string, secret: string, scope: string): string {
-  const [payload = '', mac = ''] = cursor.split('.')
-  const given = Buffer.from(mac, 'base64url')
-  const expected = signature(payload, secret, scope)
+  const payload = cursor.split('.', 1)[0]!
+  // The whole text, so that nothing may stand behind the signature.
+  const given = Buffer.from(cursor)
+  const expected = Buffer.from(signed(payload, secret, scope))
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw new InvalidCursorError()
   return payload
 }
@@ -324,7 +322,12 @@ function isDay(year: number, month: number, day: number, beforeChrist = false): 
  * hand, or for another `orderBy`, has the right shape: what tells is the type of its values.
  * Without this check the database would refuse the value, which is a 500 for a bad request.
  */
-function fitsColumn(column: { dataType: string; getSQLType(): string }, value: unknown): boolean {
+function fitsColumn(
+  column: { dataType: string; dimensions?: number; getSQLType(): string },
+  value: unknown,
+): boolean {
+  // A cursor holds no array: decodeCursor() refuses one.
+  if (column.dimensions) return false
   const [kind, detail] = column.dataType.split(' ')
   if (kind === 'number') {
     if (typeof value !== 'number') return false
@@ -336,7 +339,15 @@ function fitsColumn(column: { dataType: string; getSQLType(): string }, value: u
   const int64 = detail === 'int64' && /^big(?:int|serial)$/.test(column.getSQLType())
   if (kind === 'bigint') return typeof value === 'bigint' && (!int64 || isInt64(value))
   if (kind === 'boolean') return typeof value === 'boolean'
-  if (kind === 'object') return detail !== 'date' || (value instanceof Date && !Number.isNaN(value.getTime()))
+  if (kind === 'object') {
+    if (detail === 'date') return value instanceof Date && !Number.isNaN(value.getTime())
+    // A cursor is JSON, which has no bytes.
+    if (detail === 'buffer') return false
+    if (value === null) return detail === 'json'
+    // What is written as `$date` and so on is no JSON.
+    const isPlain = typeof value !== 'bigint' && !(value instanceof Date)
+    return isPlain && (typeof value !== 'number' || Number.isFinite(value))
+  }
   if (kind !== 'string') return true
   if (typeof value !== 'string') return false
   if (detail === 'uuid') return UUID.test(value)
@@ -345,33 +356,65 @@ function fitsColumn(column: { dataType: string; getSQLType(): string }, value: u
     const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
     return day !== null && isDay(Number(day[1]), Number(day[2]), Number(day[3]))
   }
-  if (detail === 'numeric') return /^(?:-?\d+(?:\.\d+)?|NaN|-?Infinity)$/.test(value)
+  if (detail === 'numeric') {
+    if (!/^(?:-?\d+(?:\.\d+)?|NaN|-?Infinity)$/.test(value)) return false
+    // The most digits that PostgreSQL can hold, in front of the point and behind it.
+    const [whole = '', part = ''] = value.split('.')
+    return whole.replace(/^-?0*/, '').length <= 131_072 && part.length <= 16_383
+  }
   // A string that the driver cannot send: PostgreSQL has no NUL in text.
   return !value.includes('\0')
 }
 
 /** The name of the extra column in which `paginate` reads a timestamp as the database writes it. */
 const EXACT = '__cursor'
-/** PostgreSQL's text for a timestamp, and the ISO form of a `Date`. */
+/** PostgreSQL's text for a timestamp, and the ISO form of a `Date`. A zone is less than 16 hours away. */
 const TIMESTAMP_TEXT =
-  /^(?:-?infinity|\d{4,6}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d(?::?\d\d){0,2})?(?: BC)?)$/
+  /^(\d{4,6})-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)(\.\d{1,6})?(Z|[+-](?:0\d|1[0-5])(?::?[0-5]\d|:[0-5]\d:[0-5]\d)?)?( BC)?$/
 
-/** A timestamp as {@link TIMESTAMP_TEXT} has it, of a day and a time that there are. */
-function isTimestamp(text: string): boolean {
-  if (!TIMESTAMP_TEXT.test(text)) return false
-  const parts = /^(\d+)-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)/.exec(text)
-  if (!parts) return true // infinity
-  const [year, month, day, hour, minute, second] = parts.slice(1).map(Number) as [
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-  ]
-  // 24:00:00 is the end of a day, and second 60 a leap second.
-  const time = hour === 24 ? minute === 0 && second === 0 : hour < 24 && minute < 60 && second <= 60
-  return time && year <= 294_276 && isDay(year, month, day, text.endsWith(' BC'))
+const DAY = 86_400
+/** The seconds from the year 0 to a time of the calendar that PostgreSQL counts in, also for years before it. */
+function secondsAt(year: number, month: number, day: number, second = 0): number {
+  // A year that begins in March, so that a leap day is its last one.
+  const from = month > 2 ? year : year - 1
+  const days =
+    365 * from +
+    Math.floor(from / 4) -
+    Math.floor(from / 100) +
+    Math.floor(from / 400) +
+    Math.floor((153 * ((month + 9) % 12) + 2) / 5) +
+    day
+  return days * DAY + second
+}
+/** What PostgreSQL can hold: from 24 November 4714 BC, and before the year 294277. */
+const FIRST_SECOND = secondsAt(-4713, 11, 24)
+const END_SECOND = secondsAt(294_277, 1, 1)
+
+/**
+ * A timestamp as {@link TIMESTAMP_TEXT} has it, of a day and a time that there are and that the database can
+ * hold. The cast of it is in the SQL, where `databaseErrors()` cannot tell a bad cursor from a bad query. So
+ * what is refused there has to be refused here.
+ */
+function isTimestamp(text: string, zoned: boolean): boolean {
+  if (/^-?infinity$/.test(text)) return true
+  const parts = TIMESTAMP_TEXT.exec(text)
+  if (!parts) return false
+  const [year, month, day, hour, minute, second, part = 0] = parts
+    .slice(1, 8)
+    .map((of) => Number(of ?? 0)) as [number, number, number, number, number, number, number]
+  const [zone, christ] = parts.slice(8)
+  const beforeChrist = christ !== undefined
+  if (minute > 59 || second > 60 || !isDay(year, month, day, beforeChrist)) return false
+  // 24:00:00 is the end of a day, and second 60 a leap second. Nothing of the day comes after them.
+  const time = hour * 3600 + minute * 60 + second
+  if (hour > 24 || time + part > DAY) return false
+  // A type without a zone does not look at the one in the text.
+  const [hours = 0, minutes = 0, seconds = 0] = (zoned && zone?.match(/\d\d/g)?.map(Number)) || []
+  const away = (hours * 3600 + minutes * 60 + seconds) * (zone?.startsWith('-') ? -1 : 1)
+  const moment = secondsAt(beforeChrist ? 1 - year : year, month, day, time) - away
+  // Without a zone it is in that of the connection, which is not known here. The database always writes one.
+  const unknown = zoned && zone === undefined ? 16 * 3600 : 0
+  return moment - unknown >= FIRST_SECOND && moment + unknown < END_SECOND
 }
 
 const FLOAT = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/
@@ -393,7 +436,6 @@ const texts =
   (check: (text: string) => boolean) =>
   (value: unknown): boolean =>
     typeof value === 'string' && check(value)
-const isMoment = texts(isTimestamp)
 
 /** What is a value of each type of {@link OrderExpression} on PostgreSQL, as its text. */
 export const textFits: Record<OrderExpression<any, any>['type'], (value: unknown) => boolean> = {
@@ -408,11 +450,17 @@ export const textFits: Record<OrderExpression<any, any>['type'], (value: unknown
   date: texts(
     (text) =>
       /^-?infinity$/.test(text) ||
-      (/^[\d-]+(?: BC)?$/.test(text) && isTimestamp(text.replace(/(?= BC)|$/, ' 00:00:00'))),
+      (/^[\d-]+(?: BC)?$/.test(text) && isTimestamp(text.replace(/(?= BC)|$/, ' 00:00:00'), false)),
   ),
-  timestamp: isMoment,
-  timestamptz: isMoment,
+  timestamp: texts((text) => isTimestamp(text, false)),
+  timestamptz: texts((text) => isTimestamp(text, true)),
   uuid: like('string uuid'),
+}
+
+/** It may come from a request that nobody has checked, and another word would sort the other way or not at all. */
+function checkDirection(method: string, direction: unknown): void {
+  if (direction === undefined || direction === 'asc' || direction === 'desc') return
+  throw new Error(`hino: ${method}(): \`direction\` is 'asc' or 'desc', not ${JSON.stringify(direction)}.`)
 }
 
 /** Each call gives another value, so the next page would be one of another order. */
@@ -731,14 +779,14 @@ export function define<R extends AnyRelations>(
     const tableName = getTableName(table)
     const config = dialect.tableConfig(table)
     type Column = (typeof config.columns)[number]
-    const columns = table as unknown as Record<string, Column>
+    // Without a prototype, and without what else a table has: `toString` and `getSQL` name no column.
+    const columns: Record<string, Column> = Object.assign(
+      Object.create(null),
+      Object.fromEntries(Object.entries(table).filter(([, value]) => is(value, AnyColumn))),
+    )
     // The real primary key, as the property names of the table. Columns are matched by their
     // name in the database: the objects in a `primaryKey({ columns })` are not the table's own.
-    const propertyOf = new Map(
-      Object.entries(columns)
-        .filter(([, column]) => typeof column?.name === 'string')
-        .map(([property, column]) => [column.name, property]),
-    )
+    const propertyOf = new Map(Object.entries(columns).map(([property, column]) => [column.name, property]))
     const property = (column: { name: string }) => propertyOf.get(column.name) ?? column.name
     const actual =
       config.primaryKeys[0]?.columns.map(property) ??
@@ -764,7 +812,7 @@ export function define<R extends AnyRelations>(
     const version = repositoryOptions.version
     if (version !== undefined) {
       const column = columns[version]
-      if (typeof column?.name !== 'string') {
+      if (column === undefined) {
         throw new Error(
           `hino: Repository('${name}'): ${tableName} has no column ${version} to be the version.`,
         )
@@ -778,6 +826,9 @@ export function define<R extends AnyRelations>(
         )
       }
     }
+    /** A value of a cursor. Drizzle makes NULL of a `null`, and here it is the `null` of JSON, which is a value. */
+    const bound = (of: Column, value: unknown): SQL =>
+      value === null ? sql`cast('null' as ${sql.raw(of.getSQLType())})` : sql`${sql.param(value, of)}`
     const fits = (of: Column, value: unknown) => fitsColumn(of, value) && dialect.fits(value)
     /** Every write through the repository adds one to the version. */
     const bumped = (patch: object): object =>
@@ -978,7 +1029,7 @@ export function define<R extends AnyRelations>(
       async upsert(values: object, upsertOptions: { target?: string | string[]; set?: object } = {}) {
         const target = [upsertOptions.target ?? keys].flat()
         // A unique column named `id` without a primary key works without `target`, so the columns decide.
-        const missing = target.find((key) => typeof columns[key]?.name !== 'string')
+        const missing = target.find((key) => columns[key] === undefined)
         if (missing !== undefined || target.length === 0) {
           throw new Error(
             upsertOptions.target === undefined && !hasKey
@@ -1014,6 +1065,7 @@ export function define<R extends AnyRelations>(
       }
 
       async paginate(page: AnyPageOptions): Promise<Page<unknown> | LazyPage<unknown>> {
+        checkDirection('paginate', page.direction)
         if (!hasKey) throw new Error(`hino: ${tableName} has no primary key, so it cannot be paged by key.`)
         if (composite) {
           throw new Error(
@@ -1044,8 +1096,9 @@ export function define<R extends AnyRelations>(
         // So the cursor of a timestamp is the database's own text for it.
         const sqlType = column.getSQLType()
         const exact = dialect.hasText(sqlType)
+        const zoned = /with time zone/i.test(sqlType)
         const secret = secretOf(page)
-        const scope = JSON.stringify([tableName, order])
+        const scope = JSON.stringify([tableName, order, direction])
         const filters: unknown[] = page.where === undefined ? [] : [page.where]
         if (page.cursor !== undefined) {
           const cursor = secret === undefined ? page.cursor : verified(page.cursor, secret, scope)
@@ -1054,7 +1107,7 @@ export function define<R extends AnyRelations>(
           if (exact) {
             // A cursor from before 0.21.1 holds the date.
             if (value instanceof Date && !Number.isNaN(value.getTime())) value = value.toISOString()
-            if (typeof value !== 'string' || !isTimestamp(value)) throw new InvalidCursorError()
+            if (typeof value !== 'string' || !isTimestamp(value, zoned)) throw new InvalidCursorError()
           } else if (!fits(column, value)) {
             throw new InvalidCursorError()
           }
@@ -1063,12 +1116,11 @@ export function define<R extends AnyRelations>(
           // an index is entered at the first of them, where it reads every row before them for the OR.
           filters.push({
             RAW: (aliased: Record<string, Column>) => {
-              const bound = (name: string, of: unknown) => sql`${sql.param(of, aliased[name]!)}`
-              const from = exact ? sql`${value}::${sql.raw(sqlType)}` : bound(order, value)
+              const from = exact ? sql`${value}::${sql.raw(sqlType)}` : bound(aliased[order]!, value)
               const sign = sql.raw(direction === 'asc' ? '>' : '<')
               return order === key
                 ? sql`${aliased[key]} ${sign} ${from}`
-                : sql`(${aliased[order]}, ${aliased[key]}) ${sign} (${from}, ${bound(key, values[1])})`
+                : sql`(${aliased[order]}, ${aliased[key]}) ${sign} (${from}, ${bound(aliased[key]!, values[1])})`
             },
           })
         }
@@ -1151,8 +1203,8 @@ export function define<R extends AnyRelations>(
           .digest('base64url')
           .slice(0, 16)
         const secret = secretOf(page)
-        const scope = JSON.stringify([tableName, 'expression', order])
         const direction = page.direction ?? 'asc'
+        const scope = JSON.stringify([tableName, 'expression', order, direction])
         const ascending = direction === 'asc'
         const nullsLast = ascending !== dialect.nullIsLowest
         const filters: unknown[] = page.where === undefined ? [] : [page.where]
@@ -1166,7 +1218,7 @@ export function define<R extends AnyRelations>(
             RAW: (aliased: Record<string, Column>) => {
               const own = converted(aliased)
               const sign = sql.raw(ascending ? '>' : '<')
-              const id = sql`${sql.param(last, aliased[key]!)}`
+              const id = bound(aliased[key]!, last)
               if (value === null) {
                 const rest = sql`(${own} is null and ${aliased[key]} ${sign} ${id})`
                 return nullsLast ? rest : sql`(${rest} or ${own} is not null)`
@@ -1181,7 +1233,6 @@ export function define<R extends AnyRelations>(
           ...filtered(filters.length > 1 ? { AND: filters } : filters[0]),
           extras: { [EXACT]: (aliased: unknown) => known.read(converted(aliased)) },
           orderBy: (aliased: Record<string, Column>) => {
-            // Not `direction` itself: it may come from a request that nobody has checked.
             const way = sql.raw(ascending ? 'asc' : 'desc')
             return [sql`${converted(aliased)} ${way}`, sql`${aliased[key]} ${way}`]
           },
@@ -1199,6 +1250,7 @@ export function define<R extends AnyRelations>(
       }
 
       async paginateByOffset(options: NumberedPageOptions<R, Key<R>>): Promise<NumberedPage<unknown>> {
+        checkDirection('paginateByOffset', options.direction)
         const { limit, page = 1 } = options
         for (const [what, value] of [
           ['limit', limit],

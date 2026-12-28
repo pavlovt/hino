@@ -1621,6 +1621,19 @@ describe('the store in memory when it is full', () => {
     expect(store.keep('a', 'p', { request: 'f', response: 'short' }, 1000)).toBe(true)
   })
 
+  test('an owner may take its key again, for that needs no room', () => {
+    vi.useFakeTimers()
+    const store = memoryStore({ maxSize: 1000 })
+    store.claim('a', 'o', 'f', 1000)
+    store.claim('b', 'o', 'f', 1000)
+    expect(() => store.claim('c', 'o', 'f', 1000)).toThrow('full')
+    vi.advanceTimersByTime(900)
+    expect(store.claim('a', 'o', 'f', 1000)).toBeUndefined()
+    // Its time began anew, and nobody else gets it.
+    vi.advanceTimersByTime(900)
+    expect(store.claim('a', 'p', 'f', 1000)).toMatchObject({ request: 'f' })
+  })
+
   test('makes room of what is over, without waiting for the next sweep', () => {
     vi.useFakeTimers()
     const store = memoryStore({ maxSize: 1000 })

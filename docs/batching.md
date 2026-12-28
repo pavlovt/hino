@@ -166,9 +166,9 @@ class ProductLoader extends Loader<number, { id: number }> {
 
 ## One for each request
 
-A loader keeps its rows until the request ends, so the same key is read once. It is not a cache over
-requests, which [`hinojs/cache`](cache.md) is: a row that one user may see must not be there for the
-next, and Hino checks that.
+A loader keeps its rows until the request ends, so the same key is read once. A key that failed is read
+again when it is asked for again. It is not a cache over requests, which [`hinojs/cache`](cache.md) is: a
+row that one user may see must not be there for the next, and Hino checks that.
 
 - A loader without `Scope.REQUEST` is refused, when the app boots or when it is first created. So is a
   singleton that injects one.

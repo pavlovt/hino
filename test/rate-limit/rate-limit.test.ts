@@ -1309,6 +1309,24 @@ describe('a store in trouble', () => {
     expect(calls).toBe(5)
   })
 
+  test('a clock that is set back does not make the rest longer', async () => {
+    vi.useFakeTimers({ now: 10_000_000 })
+    let fails = true
+    const store: RateLimitStore = {
+      hit: () => {
+        if (fails) throw new Error('reset')
+        return { count: 1, resetIn: 1000 }
+      },
+    }
+    const app = await make({}, { store, onStoreError: 'refuse' })
+    expect(await statuses(app, '/things', 3)).toEqual([503, 503, 503])
+    fails = false
+    vi.setSystemTime(Date.now() - 3_600_000)
+    expect(await statuses(app, '/things', 1)).toEqual([503])
+    vi.advanceTimersByTime(2000)
+    expect(await statuses(app, '/things', 1)).toEqual([200])
+  })
+
   test('after errors it is left alone from the third in a row; each failed call is answered', async () => {
     vi.useFakeTimers({ now: 1_000_000 })
     let calls = 0
