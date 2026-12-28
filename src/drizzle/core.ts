@@ -343,9 +343,10 @@ function fitsColumn(
     if (detail === 'date') return value instanceof Date && !Number.isNaN(value.getTime())
     // A cursor is JSON, which has no bytes.
     if (detail === 'buffer') return false
-    // NULL is sent for a `null`, and no row comes after that. What is written as `$date` and so on is no JSON.
+    if (value === null) return detail === 'json'
+    // What is written as `$date` and so on is no JSON.
     const isPlain = typeof value !== 'bigint' && !(value instanceof Date)
-    return value !== null && isPlain && (typeof value !== 'number' || Number.isFinite(value))
+    return isPlain && (typeof value !== 'number' || Number.isFinite(value))
   }
   if (kind !== 'string') return true
   if (typeof value !== 'string') return false
@@ -454,6 +455,12 @@ export const textFits: Record<OrderExpression<any, any>['type'], (value: unknown
   timestamp: texts((text) => isTimestamp(text, false)),
   timestamptz: texts((text) => isTimestamp(text, true)),
   uuid: like('string uuid'),
+}
+
+/** It may come from a request that nobody has checked, and another word would sort the other way or not at all. */
+function checkDirection(method: string, direction: unknown): void {
+  if (direction === undefined || direction === 'asc' || direction === 'desc') return
+  throw new Error(`hino: ${method}(): \`direction\` is 'asc' or 'desc', not ${JSON.stringify(direction)}.`)
 }
 
 /** Each call gives another value, so the next page would be one of another order. */
@@ -819,6 +826,9 @@ export function define<R extends AnyRelations>(
         )
       }
     }
+    /** A value of a cursor. Drizzle makes NULL of a `null`, and here it is the `null` of JSON, which is a value. */
+    const bound = (of: Column, value: unknown): SQL =>
+      value === null ? sql`cast('null' as ${sql.raw(of.getSQLType())})` : sql`${sql.param(value, of)}`
     const fits = (of: Column, value: unknown) => fitsColumn(of, value) && dialect.fits(value)
     /** Every write through the repository adds one to the version. */
     const bumped = (patch: object): object =>
@@ -1055,6 +1065,7 @@ export function define<R extends AnyRelations>(
       }
 
       async paginate(page: AnyPageOptions): Promise<Page<unknown> | LazyPage<unknown>> {
+        checkDirection('paginate', page.direction)
         if (!hasKey) throw new Error(`hino: ${tableName} has no primary key, so it cannot be paged by key.`)
         if (composite) {
           throw new Error(
@@ -1105,12 +1116,11 @@ export function define<R extends AnyRelations>(
           // an index is entered at the first of them, where it reads every row before them for the OR.
           filters.push({
             RAW: (aliased: Record<string, Column>) => {
-              const bound = (name: string, of: unknown) => sql`${sql.param(of, aliased[name]!)}`
-              const from = exact ? sql`${value}::${sql.raw(sqlType)}` : bound(order, value)
+              const from = exact ? sql`${value}::${sql.raw(sqlType)}` : bound(aliased[order]!, value)
               const sign = sql.raw(direction === 'asc' ? '>' : '<')
               return order === key
                 ? sql`${aliased[key]} ${sign} ${from}`
-                : sql`(${aliased[order]}, ${aliased[key]}) ${sign} (${from}, ${bound(key, values[1])})`
+                : sql`(${aliased[order]}, ${aliased[key]}) ${sign} (${from}, ${bound(aliased[key]!, values[1])})`
             },
           })
         }
@@ -1208,7 +1218,7 @@ export function define<R extends AnyRelations>(
             RAW: (aliased: Record<string, Column>) => {
               const own = converted(aliased)
               const sign = sql.raw(ascending ? '>' : '<')
-              const id = sql`${sql.param(last, aliased[key]!)}`
+              const id = bound(aliased[key]!, last)
               if (value === null) {
                 const rest = sql`(${own} is null and ${aliased[key]} ${sign} ${id})`
                 return nullsLast ? rest : sql`(${rest} or ${own} is not null)`
@@ -1223,7 +1233,6 @@ export function define<R extends AnyRelations>(
           ...filtered(filters.length > 1 ? { AND: filters } : filters[0]),
           extras: { [EXACT]: (aliased: unknown) => known.read(converted(aliased)) },
           orderBy: (aliased: Record<string, Column>) => {
-            // Not `direction` itself: it may come from a request that nobody has checked.
             const way = sql.raw(ascending ? 'asc' : 'desc')
             return [sql`${converted(aliased)} ${way}`, sql`${aliased[key]} ${way}`]
           },
@@ -1241,6 +1250,7 @@ export function define<R extends AnyRelations>(
       }
 
       async paginateByOffset(options: NumberedPageOptions<R, Key<R>>): Promise<NumberedPage<unknown>> {
+        checkDirection('paginateByOffset', options.direction)
         const { limit, page = 1 } = options
         for (const [what, value] of [
           ['limit', limit],

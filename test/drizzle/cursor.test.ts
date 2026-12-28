@@ -222,11 +222,12 @@ describe('a value that the cast in the SQL would refuse', () => {
     }
   })
 
-  test('null, bytes and what JSON has no word for are no value of an object column', async () => {
+  test('bytes and what JSON has no word for are no value of an object column', async () => {
     const ids: number[] = []
     for await (const page of rows.batches({ orderBy: 'json', size: 2 })) ids.push(...page.map(({ id }) => id))
     expect(ids).toEqual([1, 2, 3, 4, 5])
-    for (const value of [null, { $bigint: '5' }, { $date: '2024-01-01' }, { $number: 'NaN' }]) {
+    expect(await status('json', null)).toBe('a page')
+    for (const value of [{ $bigint: '5' }, { $date: '2024-01-01' }, { $number: 'NaN' }]) {
       expect([value, await status('json', value)]).toEqual([value, 400])
     }
     for (const orderBy of ['bytes', 'list']) {
