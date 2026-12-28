@@ -16,8 +16,8 @@ of them was left alone is under 0.24.0 in "Open items from finished milestones".
 audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. M40 is Cloudflare. M38 (performance), M41 (against other
 frameworks), M43 (the repository layer and the outbox on SQLite), M45 (`hinojs/graphql` past its core; its
 example project is the store of M49) and M46 (performance of error answers, uploads and events) were
-finished on 2026-12-27. Open: M47 (ready for 1.0), M48 (other ORMs) and M49 (a store with SvelteKit,
-BraceML and GraphQL), which comes before M47 and M48.
+finished on 2026-12-27, and M49 (a store with SvelteKit, BraceML and GraphQL) on 2026-12-28. Open: M47 (ready
+for 1.0) and M48 (other ORMs).
 Both packages are on npm since 2026-12-26, from 0.47.0 on. The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -3542,9 +3542,8 @@ message of the error for one.
 `gql.listen`), so "No `TypedDocumentNode`" above holds only for what `document()` gives. 0.58.0 and 0.58.1
 followed. See M49.
 
-*Part 8 is being built as the store of M49.* Its back end, pages and tests are done, on 2026-12-27, with a
-guard on a field and a subscription. Left is step 9 of M49, the guides and the site. Neither package of the
-store has a README yet.
+*Part 8 is built as the store of M49*, done on 2026-12-28: its back end, pages and tests, with a guard on a
+field and a subscription, the guides and a README in each of its two packages.
 
 *Part 8, a whole project.* `examples/graphql` stays the small one: an endpoint, a guard and a test,
 to copy from. This is a project beside `shop` and `helpdesk`, with its own README, whose name is
@@ -4082,7 +4081,10 @@ in the place of a document's variables are refused, a bug that the store's secon
 has its 31 operations twice, as objects (the default) and as gql.tada text, switched with
 `STORE_OPERATIONS=tada`. A test compares the answers (`integrations/store/TADA.md`).
 
-*Step 9 is in progress:* the store in the guides, the index of the examples and the site.
+*Step 9 done on 2026-12-28, and M49 with it.* The store is in the guides for GraphQL, SvelteKit and views, in the
+index of the examples and in the README of `integrations`, and each of its packages has a README. Ten gaps of the
+guides that the store found (items 10 to 19 of `FOUND.md`) are closed. The site was generated again and the
+live pages were checked.
 
 Still open:
 
