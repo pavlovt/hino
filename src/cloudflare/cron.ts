@@ -66,7 +66,8 @@ const fieldsOf = (expression: string): string[] => expression.trim().toLowerCase
  * configuration has `mon-fri`. A `@Cron()` with such numbers is refused, so none is read wrongly here.
  */
 export function normal(expression: string): string {
-  const fields = fieldsOf(expression)
+  // `05` and `5` are one number.
+  const fields = fieldsOf(expression).map((field) => field.replace(/(?<!\d)0+(?=\d)/g, ''))
   if (fields.length !== 5) return fields.join(' ')
   fields[3] = fields[3]!.replace(/[a-z]{3}/g, (name) => {
     const month = MONTHS.indexOf(name)

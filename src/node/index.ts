@@ -70,6 +70,25 @@ export interface ClosableServer {
   closeAllConnections?(): void
 }
 
+/** The longest time of a timer: a longer one, and one that is no number, ends at once. */
+const LONGEST = 2_147_483_647
+
+/**
+ * A time of the shutdown, as a timer takes it. Not refused, as `createApp` refuses such a time: an app that
+ * has one has started until now.
+ */
+function timeOf(app: App, name: string, given: number | undefined, standard: number): number {
+  const value = given ?? standard
+  const time = Number(value)
+  if (time >= 0 && time <= LONGEST) return time
+  const taken = Number.isNaN(time) ? standard : time < 0 ? 0 : LONGEST
+  app.logger.warn(`hino: ${name} is no time of a timer, which is from 0 to ${LONGEST} milliseconds.`, {
+    given: String(value),
+    taken,
+  })
+  return taken
+}
+
 /**
  * The shutdown of `listen()` for a server you made yourself: one that also serves what is not
  * the app (pages, files, another handler), or that has TLS options of its own. Give it the
@@ -80,9 +99,9 @@ export interface ClosableServer {
  */
 export function gracefulShutdown(app: App, server: ClosableServer, options: ShutdownOptions = {}): Shutdown {
   const signals = options.signals === false ? [] : (options.signals ?? ['SIGTERM', 'SIGINT'])
-  const timeout = options.shutdownTimeout ?? 10_000
-  const delay = options.shutdownDelay ?? 0
-  const closeTimeout = options.closeTimeout ?? 10_000
+  const timeout = timeOf(app, 'shutdownTimeout', options.shutdownTimeout, 10_000)
+  const delay = timeOf(app, 'shutdownDelay', options.shutdownDelay, 0)
+  const closeTimeout = timeOf(app, 'closeTimeout', options.closeTimeout, 10_000)
   let closing: Promise<void> | undefined
   const connections = app._sockets ? connectionsOf(server) : undefined
 
@@ -136,7 +155,7 @@ export function gracefulShutdown(app: App, server: ClosableServer, options: Shut
         app.logger.error('Shutdown timed out; exiting')
         process.exit(1)
       },
-      delay + timeout + closeTimeout,
+      Math.min(delay + timeout + closeTimeout, LONGEST),
     )
     lastResort.unref()
     close(signal)
