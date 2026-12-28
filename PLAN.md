@@ -4159,7 +4159,8 @@ on a commit that changed only this file (`toHaveURL(/search=nothing/)`, run 5226
   `@Options()`. A request that a step of a plugin replaces, in an app without middleware, is tried first.
 - **H7.** `ownAnswer()` does not read `c.res` when it is set to `undefined`: reading it makes a response
   with the headers that `forgetBody()` is taking off.
-- **H9.** A socket that was told to close before it opened sends nothing of what waits for it.
+- **H9.** A socket whose caller was signed out before it opened sends nothing of what waits for it. Another
+  close, such as the handler's own `socket.close()`, still lets it arrive.
 - **H10, M17 and proposal 1: `openapi()` and `mcp()` as a mount, as `graphql()` is.** Both get `guards` and
   `public`. The `guards` of the app run in front of the document, of Swagger UI and of the MCP endpoint
   unless it says `public: true`, and `requireGuards` stops the boot when it has neither. `middleware`
@@ -4206,6 +4207,8 @@ Does not hold:
 - **H8, an unhandled rejection after the time for a handshake is over.** `Promise.race` listens to both
   promises, so a rejection of `next()` that comes later is handled. Tried on Node 26: none is reported.
   Step 1c keeps a test of it.
+- **M10, an unbounded queue of messages that a socket sends.** The first handler that has to be waited for
+  pauses the socket, so only what was read already can wait (measured: under 200 KB). Step 1c keeps a test.
 - **H11, `--provenance`.** Trusted publishing adds the provenance by itself.
 - **M12, `x-amz-acl` on a signed upload.** S3 refuses an `x-amz-*` header that is not signed. The
   `Content-Encoding` is known: `get()` refuses such an object on purpose and says why, and the one who
