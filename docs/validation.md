@@ -148,6 +148,9 @@ Middleware that unpacks a body and puts it into `c.req.raw` is covered, in the a
 `@Use()` and in the `before` step of a plugin: the limit is for what comes out, as it is read. Middleware that unpacks a body **into memory**
 has done so before any limit can stop it: give that middleware one of its own.
 
+**A body that a guard puts in place of the request's is not counted**, nor one of the `afterGuards` step of
+a plugin: both run after the limit. Unpack a body in `@Use()` middleware, not there.
+
 The app's limit applies to `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` and `@All` routes, and to
 every other route that has a `body` schema.
 `@BodyLimit()` sets another one for a controller or a route, and wins over the app's. `false`,
