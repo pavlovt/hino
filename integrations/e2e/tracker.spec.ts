@@ -1,6 +1,23 @@
 import { readFile } from 'node:fs/promises'
 import { type Browser, expect, type Page, test } from '@playwright/test'
 
+/**
+ * An address of its own in each repetition of `--repeat-each`: the server, with its users, stays
+ * between them. Next.js runs in production mode, where Better Auth also limits how often one can sign up.
+ */
+const email = (name: string) => `${name.toLowerCase()}+${test.info().repeatEachIndex}@example.com`
+
+/**
+ * Loads a project's board and waits until it has hydrated: the hydration writes over what was typed
+ * into a field before it. The page follows the project's changes from then on, so its request for
+ * them says that it is ready.
+ */
+async function openBoard(page: Page, board: string) {
+  const following = page.waitForRequest(/\/changes$/)
+  await page.goto(board)
+  await following
+}
+
 /** A browser of its own for each person. Fails the test when a page logs an error. */
 async function signUp(browser: Browser, name: string, errors: string[]): Promise<Page> {
   const page = await (await browser.newContext()).newPage()
@@ -11,7 +28,7 @@ async function signUp(browser: Browser, name: string, errors: string[]): Promise
   await expect(page.getByRole('heading', { name: 'Sign up' })).toBeVisible()
   await page.waitForLoadState('networkidle')
   await page.getByLabel('Name').fill(name)
-  await page.getByLabel('Email').fill(`${name.toLowerCase()}@example.com`)
+  await page.getByLabel('Email').fill(email(name))
   await page.getByLabel('Password').fill('correct horse battery')
   await page.getByRole('button', { name: 'Sign up' }).click()
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
@@ -42,7 +59,7 @@ test('two people work on a project', async ({ browser, request }) => {
   await ana.getByLabel('Email of somebody').fill('nobody@example.com')
   await ana.getByRole('button', { name: 'Add member' }).click()
   await expect(ana.getByRole('alert').filter({ hasText: 'Nobody has signed up' })).toBeVisible()
-  await ana.getByLabel('Email of somebody').fill('ben@example.com')
+  await ana.getByLabel('Email of somebody').fill(email('Ben'))
   await ana.getByRole('button', { name: 'Add member' }).click()
   await expect(ana.getByRole('listitem').filter({ hasText: 'Ben' })).toBeVisible()
   await ana.getByRole('link', { name: 'Website' }).click()
@@ -52,8 +69,7 @@ test('two people work on a project', async ({ browser, request }) => {
   expect(html).toContain('Website')
 
   // Ben has the board open, and sees Ana's task without loading the page again.
-  await ben.goto(board)
-  await ben.waitForLoadState('load')
+  await openBoard(ben, board)
   await ana.getByLabel('New task').fill('Write the texts')
   await ana.getByRole('button', { name: 'Add task' }).click()
   await expect(ana.getByLabel('To do').getByText('Write the texts')).toBeVisible()
@@ -83,7 +99,7 @@ test('two people work on a project', async ({ browser, request }) => {
   await expect(ben.getByRole('article').filter({ hasText: 'Good luck' })).toBeVisible()
   await expect(ben.getByLabel('Description')).toHaveValue('Not saved yet')
   await expect(ben.getByLabel('Status')).toHaveValue('done')
-  await ana.goto(board)
+  await openBoard(ana, board)
 
   // A file, there and back.
   await ben.getByLabel('File, at most 5 MB').setInputFiles({
@@ -108,7 +124,7 @@ test('two people work on a project', async ({ browser, request }) => {
   expect((await request.get('/api/projects')).status()).toBe(401)
   expect(await (await request.get('/api/me')).json()).toEqual({ user: null })
 
-  await ana.goto(board)
+  await openBoard(ana, board)
   await ana.getByRole('link', { name: 'Members and settings' }).click()
   await ana.getByRole('button', { name: 'Delete project' }).click()
   await expect(ana.getByText('You have no projects yet')).toBeVisible()
