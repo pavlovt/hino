@@ -8,6 +8,7 @@ import {
   createApp,
   type ExecutionContext,
   Get,
+  Post,
   Render,
   UseGuards,
   VIEW_RENDERER,
@@ -207,6 +208,34 @@ describe('two mounted routers at one path', () => {
         ],
       }),
     ).rejects.toThrow('the router mounted at /a would never answer')
+  })
+
+  test('a `:` inside a segment is a letter, and two such paths are two', async () => {
+    const posts = (path: string) => new Hono().post(path, (c) => c.text(path))
+    @Controller('batch')
+    class Batch {
+      @Post('items:batchGet')
+      get() {
+        return 'get'
+      }
+
+      @Post('items:batchDelete')
+      delete() {
+        return 'delete'
+      }
+    }
+    const app = await boot({
+      controllers: [Batch],
+      mount: [
+        { path: '/api', router: posts('/items:batchGet') },
+        { path: '/api', router: posts('/items:batchDelete') },
+      ],
+    })
+    for (const prefix of ['api', 'batch']) {
+      const response = await app.request(`/${prefix}/items:batchDelete`, { method: 'POST' })
+      expect(await response.text(), prefix).toContain('elete')
+    }
+    await app.close()
   })
 })
 

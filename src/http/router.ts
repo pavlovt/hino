@@ -761,9 +761,12 @@ export function onlyForVersion(
 /**
  * The requests that a route matches. The name of a parameter does not tell two routes apart:
  * `/users/:id` and `/users/:userId` match the same ones. Its pattern does.
+ *
+ * A name is one where a segment begins. Inside of one, as in `/items:batchGet`, the `:` may be a letter of
+ * the path, and `/items:batchDelete` is then another one.
  */
 export const matchKey = (route: { method: string; path: string }): string =>
-  `${route.method} ${route.path.replace(/:[\w-]+/g, ':')}`
+  `${route.method} ${route.path.replace(/\/:[\w-]+/g, '/:')}`
 
 /**
  * With the version in a header, several routes share one path, and one without a version answers what
