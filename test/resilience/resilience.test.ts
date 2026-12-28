@@ -9,6 +9,7 @@ import {
   TimeoutError,
   timeout,
 } from '../../src/resilience/index.js'
+import { repeat } from '../../src/resilience/repeat.js'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -493,4 +494,30 @@ test('in a request a timeout is a 504, and an open circuit a 503 with Retry-Afte
   ])
   // Whose circuit it is stays in the log.
   expect(await (await app.request('/open')).text()).not.toContain('bank')
+})
+
+test('after more than a thousand attempts a pause is still a number, and is held against what is left', async () => {
+  const waits = vi.spyOn(globalThis, 'setTimeout')
+  const attempts = async (options: { backoff: number; maxBackoff: number; left?: () => number }) => {
+    let calls = 0
+    const work = repeat(
+      () => {
+        calls++
+        throw new Error('down')
+      },
+      { attempts: 1_100, when: () => true, ...options },
+    )
+    const failed = expect(work).rejects.toThrow('down')
+    await vi.runAllTimersAsync()
+    await failed
+    return calls
+  }
+  expect(await attempts({ backoff: 0, maxBackoff: 1_000 })).toBe(1_100)
+  expect(new Set(waits.mock.calls.map(([, ms]) => ms))).toEqual(new Set([0]))
+  waits.mockClear()
+  expect(await attempts({ backoff: 1, maxBackoff: 4 })).toBe(1_100)
+  expect(new Set(waits.mock.calls.map(([, ms]) => ms))).toEqual(new Set([1, 2, 4]))
+  let asked = 0
+  // Nothing is left after 1050 of them.
+  expect(await attempts({ backoff: 0, maxBackoff: 1_000, left: () => (++asked < 1_050 ? 1 : 0) })).toBe(1_050)
 })

@@ -1,4 +1,4 @@
-import { Circuit } from './resilience/circuit.js'
+import { Circuit, type Outcome } from './resilience/circuit.js'
 
 /**
  * How long a store may take to answer. A client that waits for a server that is down would
@@ -50,15 +50,15 @@ export class StoreGate {
       throw new StoreRestsError('The store has not answered lately, and was not asked')
     }
     const end = this.#circuit.begin()
-    let late = false
+    let outcome: Outcome = 'answered'
     try {
       return await answerOf(call())
     } catch (error) {
-      late = error instanceof LateError
+      // An error is an answer too, and holds nobody.
+      outcome = error instanceof LateError ? 'failed' : 'refused'
       throw error
     } finally {
-      // An error is an answer too, and holds nobody.
-      end(late ? 'failed' : 'answered')
+      end(outcome)
     }
   }
 }

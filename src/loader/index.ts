@@ -143,11 +143,9 @@ export abstract class Loader<K, V> {
     const reads = [...this.#waiting.values()]
     this.#waiting.clear()
     const size = this.maxBatch
-    if (!(size >= 1)) {
-      this.#fail(
-        reads,
-        new Error(`hino: maxBatch of ${this.constructor.name} must be 1 or more, not ${size}.`),
-      )
+    if (!(size >= 1) || (size !== Number.POSITIVE_INFINITY && !Number.isInteger(size))) {
+      const what = size >= 1 ? 'a whole number' : '1 or more'
+      this.#fail(reads, new Error(`hino: maxBatch of ${this.constructor.name} must be ${what}, not ${size}.`))
       return
     }
     for (let from = 0; from < reads.length; from += size) void this.#read(reads.slice(from, from + size))
@@ -162,12 +160,13 @@ export abstract class Loader<K, V> {
         )
       }
       let failed: Error | undefined
-      for (const { key, resolve, reject } of reads) {
-        const row = rows.get(key)
+      for (const read of reads) {
+        const row = rows.get(read.key)
         if (row instanceof Error) {
           failed ??= row
-          reject(row)
-        } else resolve(row)
+          this.#forget(read)
+          read.reject(row)
+        } else read.resolve(row)
       }
       // One line for a batch, as when load() itself fails.
       if (failed) this.#unheard('returned an error', failed)
@@ -176,10 +175,14 @@ export abstract class Loader<K, V> {
     }
   }
 
-  /** The keys are forgotten: a `get()` after this tries again, where the database may be back. */
+  /** After an error a `get()` tries again, where the database may be back. */
+  #forget(read: Read<K, V>): void {
+    if (this.#reads.get(read.key) === read) this.#reads.delete(read.key)
+  }
+
   #fail(reads: Array<Read<K, V>>, error: unknown): void {
     for (const read of reads) {
-      if (this.#reads.get(read.key) === read) this.#reads.delete(read.key)
+      this.#forget(read)
       read.reject(error)
     }
     this.#unheard('failed', error)

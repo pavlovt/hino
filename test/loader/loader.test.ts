@@ -466,3 +466,29 @@ describe('the scope', () => {
     )
   })
 })
+
+test('a key whose row was an error is read again, and the others are not', async () => {
+  await inRequest(async (loader) => {
+    answer = async (ids) => new Map(ids.map((id) => [id, id === 1 ? new Error('locked') : `name ${id}`]))
+    const first = loader.get(1)
+    // Who asks for it while it is read shares the answer.
+    expect(loader.get(1)).toBe(first)
+    await Promise.all([expect(first).rejects.toThrow('locked'), loader.get(2)])
+    answer = names
+    expect(await loader.getMany([1, 2])).toEqual(['name 1', 'name 2'])
+    expect(calls).toEqual([[1, 2], [1]])
+  })
+})
+
+test('maxBatch is whole, or Infinity', async () => {
+  await inRequest(async (loader) => {
+    for (const most of [2.5, Number.NaN]) {
+      loader.limit(most)
+      await expect(loader.getMany([1, 2, 3, 4, 5])).rejects.toThrow('maxBatch of NameLoader must be ')
+    }
+    expect(calls).toEqual([])
+    loader.limit(Number.POSITIVE_INFINITY)
+    await loader.getMany([1, 2, 3])
+    expect(calls).toEqual([[1, 2, 3]])
+  })
+})

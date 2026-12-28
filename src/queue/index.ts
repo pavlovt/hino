@@ -14,6 +14,7 @@ import {
   updateMemberMeta,
 } from '../metadata.js'
 import { needsProcess, type Platform } from '../on-demand.js'
+import { doubled } from '../resilience/repeat.js'
 import type { AroundWork } from '../work.js'
 import { checkJobId } from './ids.js'
 
@@ -611,7 +612,7 @@ export class MemoryQueueAdapter implements QueueAdapter {
           () => void this.#ids.delete(keyOf(queue, job.id)),
           (error: unknown) => {
             if (!(error instanceof UnrecoverableJobError) && job.attempt < job.attempts) {
-              this.#enqueue(queue, job, job.backoff * 2 ** (job.attempt - 1))
+              this.#enqueue(queue, job, doubled(job.backoff, job.attempt))
               return
             }
             this.#ids.delete(keyOf(queue, job.id))
