@@ -106,8 +106,9 @@ export function memoryStore(options: { maxSize?: number } = {}): IdempotencyStor
       sweep(SWEEP_EVERY)
       const entry = find(key)
       if (entry && (entry.owner !== owner || entry.response !== undefined)) return entry
-      if (used >= maxSize) sweep(SWEEP_FULL)
-      if (used >= maxSize) {
+      // One that its owner takes again has its place already.
+      if (!entry && used >= maxSize) sweep(SWEEP_FULL)
+      if (!entry && used >= maxSize) {
         throw new Error('The idempotency store in memory is full. Raise `maxSize`, or use redisStore')
       }
       put(key, { owner, request, end: Date.now() + lifetime })

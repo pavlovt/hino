@@ -43,9 +43,10 @@ export function memoryStore(options: { max?: number } = {}): CacheStore {
   if (!Number.isSafeInteger(max) || max < 1) {
     throw new Error(`hino: memoryStore(): \`max\` is ${max}. It is a number of entries, at least 1.`)
   }
-  type Claim = { key: string; tags: readonly string[] }
+  type Claim = { key: string; tags: readonly string[]; end: number }
   // In the order of use: the first one is the one that was not used for the longest.
   const entries = new Map<string, { value: string; tags: readonly string[]; end: number }>()
+  // In the order in which they were made, so the first one ends first.
   const claims = new Set<Claim>()
   let sweepAt = 0
 
@@ -86,7 +87,13 @@ export function memoryStore(options: { max?: number } = {}): CacheStore {
       for (const [key, entry] of entries) if (has(entry)) entries.delete(key)
     },
     claim(key, ttl, tags) {
-      const claim = { key, tags }
+      // A load that never ends gives nothing back. By a clock that nobody sets back.
+      const now = performance.now()
+      for (const old of claims) {
+        if (old.end > now) break
+        claims.delete(old)
+      }
+      const claim = { key, tags, end: now + CLAIM_HOLDS }
       claims.add(claim)
       return (value) => {
         // Gone from the set: something was deleted while the value was being loaded.
