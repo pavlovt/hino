@@ -4149,6 +4149,8 @@ counted against `bodyLimit` (as before 0.58.1 too; the guide says so from step 1
 on a commit that changed only this file (`toHaveURL(/search=nothing/)`, run 52263986437). From the review of step 2e, both older than M50: a
 `date()` column that holds `infinity`, a BC date or a year over 9999 gets a cursor that `paginate()` refuses,
 and `relay.flush()` after `stop()` resolves when nothing is in flight.
+From step 2d: the client cannot call a route with a literal `:` in a segment (`/items:batchGet` throws
+`missing path parameter batchGet`).
 
 *Not a bug, found while building step 2e* (a part of M26): the cache rests a store only after it timed out, not
 after it failed at once. `docs/cache.md` says so, since an error that comes at once holds no request, and a
