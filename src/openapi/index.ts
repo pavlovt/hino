@@ -431,21 +431,30 @@ const isPartial = (path: string): boolean => path.replace(/\{\.[*+]\}/g, '').inc
 class Places {
   readonly #places = new Map<
     string,
-    { whole: Set<string | undefined>; written?: { version: string | undefined; partial: boolean } }
+    {
+      /** The versions whose requests a route in front takes: all of them, and those of a `*` or `{.+}`. */
+      whole: Set<string | undefined>
+      wide: Set<string | undefined>
+      written?: { version: string | undefined; partial: boolean }
+    }
   >()
 
   constructor(private readonly oneVersion: boolean) {}
 
   /** Whether the route is written there, in the place of one that is there already. */
   take(key: string, route: RouteInfo, version: string | undefined, hidden: boolean): boolean {
-    const place = this.#places.get(key) ?? { whole: new Set() }
+    const place = this.#places.get(key) ?? { whole: new Set(), wide: new Set() }
     this.#places.set(key, place)
-    const { whole, written } = place
+    const { written } = place
+    // A `*` or `{.+}` also takes several segments, which a parameter in front of it leaves to it.
+    const wide = /\*|\{\.[*+]\}/.test(route.path)
+    const taken = wide ? place.wide : place.whole
     // It never answers: one in front takes all of its requests.
-    if (whole.has(undefined) || whole.has(version)) return false
-    if (version === undefined && this.oneVersion && whole.size > 0) return false
+    if (taken.has(undefined) || taken.has(version)) return false
+    if (version === undefined && this.oneVersion && taken.size > 0) return false
     const partial = isPartial(route.path)
-    if (!partial) whole.add(version)
+    if (!partial) place.whole.add(version)
+    if (!partial && wide) place.wide.add(version)
     if (hidden) return false
     // Both answer. Of two versions the last is kept, and else the one that takes more.
     const versions = version !== undefined && written?.version !== undefined && written.version !== version
@@ -463,7 +472,8 @@ export function createOpenApiDocument(
   const versioning = 'routes' in source ? source.versioning : undefined
   const listed = 'routes' in source ? source.routes() : source
   // In the order in which the app has them.
-  const all = versioning && versioning.type !== 'path' ? versionsFirst(listed) : listed
+  // A list of routes says nothing of the versioning, and with `path` the order makes no difference.
+  const all = versioning?.type === 'path' ? listed : versionsFirst(listed)
   const routes =
     options.apiVersion === undefined
       ? all

@@ -579,6 +579,48 @@ describe('what the document makes of', () => {
       return (await app.request(path, { headers: { 'x-api-version': '2' } })).text()
     }
 
+    test('a list of routes has the versioned one too', async () => {
+      @Controller()
+      class Listed {
+        @Get('t')
+        rest() {}
+        @Version('2')
+        @Get('t')
+        two() {}
+      }
+      const app = await createApp({ controllers: [Listed], versioning, logger: false })
+      const document = createOpenApiDocument(app.routes(), { info, apiVersion: '2' }) as any
+      expect(document.paths['/t'].get.operationId).toBe('Listed_two')
+    })
+
+    test('a hidden parameter does not hide a `*` or `{.+}` behind it, which takes more', async () => {
+      @Controller()
+      class Wide {
+        @Get('d/:path')
+        @ApiExcludeEndpoint()
+        one() {
+          return 'one'
+        }
+        @Get('d/*')
+        tree() {
+          return 'tree'
+        }
+        @Get('e/:id')
+        @ApiExcludeEndpoint()
+        short() {
+          return 'short'
+        }
+        @Get('e/:id{.+}')
+        deep() {
+          return 'deep'
+        }
+      }
+      expect(await answers(Wide, '/d/a/b')).toContain('tree')
+      expect(await answers(Wide, '/e/a/b')).toContain('deep')
+      expect(await idOf(Wide, '/d/{path}')).toBe('Wide_tree')
+      expect(await idOf(Wide, '/e/{id}')).toBe('Wide_deep')
+    })
+
     test('patterns that differ: the one in front, with a version or without', async () => {
       @Controller()
       class A {
