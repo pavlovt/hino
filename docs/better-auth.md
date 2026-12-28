@@ -282,13 +282,17 @@ answered `403` with the code `cross_site`.
 
 - **The origins that may are better-auth's**: its `baseURL` and `trustedOrigins`, a list with patterns or
   a function. A front end that can sign in from another origin is in it already.
+- An old browser does not send `Sec-Fetch-Site`, and no browser sends it to a plain `http:` address. Then the
+  `Origin` has to be this host's. A page of `http:` is refused when the app is reached by `https:`: it has
+  TLS itself, or the proxy in front sends `X-Forwarded-Proto: https`. Let your proxy send it.
 - `GET` is never refused, so a `GET` route must not change anything.
 - A request without a cookie passes, such as a webhook or a form on another site that needs no session.
 - A bearer token of better-auth's `bearer()` counts, and the cookie beside it does not.
 - [Other credentials](auth.md#several-kinds-of-credentials) beside a cookie need `crossSiteSafe(c)`, and so does
   Basic, which a browser sends by itself.
 - A route of yours under better-auth's base path is not refused with the `403`, since better-auth decides
-  there. Such a request has no caller: a guarded route answers `401`.
+  there. Such a request has no caller: a guarded route answers `401`. With `basePath: '/'` only the paths of
+  better-auth's own endpoints are left to it, and your routes are answered `403` as everywhere.
 - `advanced.disableCSRFCheck` is about better-auth's own routes. For yours it is `crossSite: false`.
 
 ## A browser on another origin

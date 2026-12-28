@@ -533,6 +533,61 @@ test("a request that another site started does not count with the browser's cook
   expect(await add({ ...bo.cookie, ...foreign }, '/notes', off)).toBe(201)
 })
 
+test('without Sec-Fetch-Site the origin says it: its scheme, and its host however that is written', async () => {
+  const app = await build({ controllers: [Notes] })
+  const ana = await signUp(app, 'ana')
+  const add = async (at: string, origin: string, more: Record<string, string> = {}) => {
+    const headers = { ...ana.cookie, host: 'shop.example', origin, ...more }
+    return (await app.request(`${at}/notes`, { method: 'POST', headers })).status
+  }
+  const [plain, tls] = ['http://shop.example', 'https://shop.example']
+  expect(await add(tls, tls)).toBe(201)
+  expect(await add(plain, plain)).toBe(201)
+  // A page of `http:` may be anyone's who is in between.
+  expect(await add(tls, plain)).toBe(403)
+  // A proxy that ends TLS: the app sees `http:`, and the browser said `https:`.
+  expect(await add(plain, tls)).toBe(201)
+  expect(await add(plain, tls, { 'x-forwarded-proto': 'https' })).toBe(201)
+  expect(await add(plain, tls, { 'x-forwarded-proto': 'http' })).toBe(201)
+  // Where that proxy says so, a page of `http:` is refused there too.
+  expect(await add(plain, plain, { 'x-forwarded-proto': 'https' })).toBe(403)
+  expect(await add(plain, plain, { 'x-forwarded-proto': 'HTTPS, http' })).toBe(403)
+  expect(await add(plain, plain, { forwarded: 'for=192.0.2.1;proto=https, for=10.0.0.1' })).toBe(403)
+  expect(await add(plain, plain, { 'x-forwarded-proto': 'http' })).toBe(201)
+
+  expect(await add(tls, tls, { host: 'SHOP.Example' })).toBe(201)
+  expect(await add(tls, tls, { host: 'shop.example:443' })).toBe(201)
+  expect(await add(plain, tls, { host: 'shop.example:443' })).toBe(201)
+  expect(await add(plain, plain, { host: 'shop.example:80' })).toBe(201)
+  expect(await add(tls, tls, { host: 'shop.example:8443' })).toBe(403)
+  expect(await add(tls, 'https://shop.example:8443')).toBe(403)
+  expect(await add(tls, tls, { host: 'not a host' })).toBe(403)
+  // An application or an extension is none of this host's pages.
+  expect(await add(tls, 'capacitor://shop.example')).toBe(403)
+})
+
+test("with better-auth at the root, the application's own routes are still checked", async () => {
+  const app = await build(
+    { controllers: [Notes] },
+    {
+      auth: () =>
+        makeAuth(inject(STORE), { basePath: '/', advanced: { disableOriginCheck: false } } as object),
+    },
+  )
+  const ana = await signUp(app, 'ana', '')
+  const send = (path: string, headers = {}) => app.request(path, post({}, { ...ana.cookie, ...headers }))
+  expect((await send('/notes/open')).status).toBe(201)
+  for (const path of ['/notes/open', '/notes', '/no/such/route']) {
+    const answer = await send(path, foreign)
+    expect([answer.status, await answer.json()], path).toMatchObject([403, { code: 'cross_site' }])
+  }
+  // better-auth's own routes answer for themselves, by the method too.
+  expect(await (await send('/sign-out', foreign)).json()).toMatchObject({ code: 'INVALID_ORIGIN' })
+  const callback = await send('/callback/apple', foreign)
+  expect(((await callback.json().catch(() => ({}))) as { code?: string }).code).not.toBe('cross_site')
+  expect(await (await send('/get-session/more', foreign)).json()).toMatchObject({ code: 'cross_site' })
+})
+
 test("a front end on another origin is one of better-auth's trustedOrigins, as for signing in", async () => {
   const origin = 'https://app.example.com'
   const lists = [
@@ -704,13 +759,15 @@ test('a controller under the base path takes no cookie of another site, whoever 
       },
     )
     const base = basePath === '/' ? '' : basePath
+    // At the root the controller is not under better-auth's path, and is refused like any other.
+    const refused = basePath === '/' ? 403 : 401
     const ana = await signUp(app, 'ana', base)
     const add = async (headers: Record<string, string>) =>
       (await app.request('/api/auth/extra', post({}, headers))).status
     expect(await add({ cookie: 'legacy=1' })).toBe(201)
     expect(await add(ana.cookie)).toBe(201)
-    expect(await add({ cookie: 'legacy=1', ...foreign })).toBe(401)
-    expect(await add({ ...ana.cookie, ...foreign })).toBe(401)
+    expect(await add({ cookie: 'legacy=1', ...foreign })).toBe(refused)
+    expect(await add({ ...ana.cookie, ...foreign })).toBe(refused)
     expect(await add({ 'x-api-key': 'k', cookie: 'legacy=1', ...foreign })).toBe(201)
     expect(await add({ ...ana.bearer, ...foreign })).toBe(201)
     const callback = await app.request(`${base}/callback/apple`, post({}, { ...ana.cookie, ...foreign }))

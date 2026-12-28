@@ -140,7 +140,58 @@ function isForeign(c: Context): boolean {
   if (site) return site !== 'same-origin' && site !== 'none'
   const origin = c.req.header('origin')
   if (!origin) return false
-  return !URL.canParse(origin) || new URL(origin).host !== (c.req.header('host') ?? new URL(c.req.url).host)
+  return !isOwnOrigin(origin, c)
+}
+
+/**
+ * Whether a page of `origin` is one of this host's. A page of `http:` may be anyone's who is in between,
+ * so it is none of an app that is reached by `https:`. The other way around it counts: behind a proxy
+ * that ends TLS the app sees `http:`. The scheme of the origin says which port is left out of the address.
+ */
+function isOwnOrigin(origin: string, c: Context): boolean {
+  try {
+    const { protocol, host } = new URL(origin)
+    // Another scheme is an application or an extension.
+    if (protocol !== 'https:' && (protocol !== 'http:' || isReachedByTls(c))) return false
+    return new URL(`${protocol}//${c.req.header('host') ?? new URL(c.req.url).host}`).host === host
+  } catch {
+    return false
+  }
+}
+
+/**
+ * By the app's own address, or by what a proxy in front says. The first value is that of the outermost
+ * proxy. Whoever sent the header, it can only refuse, and a page cannot add it to a request by itself.
+ */
+function isReachedByTls(c: Context): boolean {
+  const first = (header: string) => c.req.header(header)?.split(',')[0]?.trim() ?? ''
+  return (
+    new URL(c.req.url).protocol === 'https:' ||
+    /^https$/i.test(first('x-forwarded-proto')) ||
+    /(^|;)\s*proto="?https"?\s*(;|$)/i.test(first('forwarded'))
+  )
+}
+
+/** One of better-auth's endpoints, as `auth.api` has them. A stand-in in a test may have none. */
+interface Endpoint {
+  path?: unknown
+  options?: { method?: string | string[] }
+}
+
+/**
+ * Whether a request is for one of better-auth's endpoints when these are at the root, by the method and
+ * the path: `/callback/:id`, and `**` for all the rest of a path.
+ */
+function endpointsOf(api: object): (method: string, path: string) => boolean {
+  const known = (Object.values(api) as (Endpoint | undefined)[]).flatMap((endpoint) => {
+    if (typeof endpoint?.path !== 'string') return []
+    const parts = endpoint.path.split('/').map((part) => {
+      if (part.startsWith('**')) return '.*'
+      return part === '*' || part.startsWith(':') ? '[^/]+' : part.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
+    })
+    return { methods: [endpoint.options?.method ?? []].flat(), path: new RegExp(`^${parts.join('/')}$`) }
+  })
+  return (method, path) => known.some((one) => one.methods.includes(method) && one.path.test(path))
 }
 
 /** Refuses a request that another site started, when it counts by what a browser sends by itself. */
@@ -149,6 +200,7 @@ class OwnPagesOnly implements Middleware {
   readonly #instance = inject(BetterAuth)
   readonly #auth = inject(Auth)
   readonly #authenticator = inject(AUTHENTICATOR)
+  #isEndpoint: ReturnType<typeof endpointsOf> | undefined
 
   async use(c: Context, next: Next) {
     if (SAFE_METHODS.has(c.req.method) || !mayBeAddedByBrowser(c) || !isForeign(c)) return next()
@@ -157,7 +209,7 @@ class OwnPagesOnly implements Middleware {
     // From here on better-auth is asked without the cookies, so whoever it finds came in a header.
     c.set(FOREIGN, true)
     // Its own routes check the origin, and some have to answer another site: Apple posts to the callback.
-    if (c.req.path.startsWith(`${baseOf(trust)}/`)) return next()
+    if (this.#isTheirs(trust, c)) return next()
     const safe = this.#authenticator.crossSiteSafe?.(c) === true
     if (!safe || (await this.#auth.caller(c)) === null) {
       throw new ForbiddenException({
@@ -166,6 +218,14 @@ class OwnPagesOnly implements Middleware {
       })
     }
     return next()
+  }
+
+  /** At the root every path is below the base path, the application's too: there the endpoints say it. */
+  #isTheirs(trust: Trust, c: Context): boolean {
+    const base = baseOf(trust)
+    if (base !== '') return c.req.path.startsWith(`${base}/`)
+    this.#isEndpoint ??= endpointsOf(this.#instance.api)
+    return this.#isEndpoint(c.req.method, c.req.path)
   }
 }
 
