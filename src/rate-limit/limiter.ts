@@ -68,8 +68,8 @@ export class Limiter {
   readonly #named = new Map<string, Policy>()
   /** The limits without a name, by controller, and by method for one on a route. */
   readonly #unnamed = new Map<Class, Map<string | symbol | undefined, Policy>>()
-  /** The policies that have counted a request. */
-  readonly #counted = new WeakMap<Context, Set<Policy>>()
+  /** The policies that have counted a request, each with the client it was counted for. */
+  readonly #counted = new WeakMap<Context, Map<Policy, string | undefined>>()
   /** The headers for a request's response. */
   readonly #headers = new WeakMap<Context, Record<string, string>>()
   /** The requests that guards have not let pass yet, each with what ends its turn at the limit that waits to hear. */
@@ -223,10 +223,31 @@ export class Limiter {
     }
   }
 
-  /** Counts the request, and throws when it is one too many. */
+  /**
+   * Counts the request, and throws when it is one too many. A request can come to a policy twice, at a
+   * mounted router and at a controller below its path, and counts once. A tool call is made for a request
+   * that may have been counted on its way to the MCP endpoint. That count is the call's when it was for the
+   * same client: without guards the endpoint knows no user, and has counted the address. And it is of one
+   * call alone, since a request may carry several.
+   */
   async #count(c: Context, policy: Policy): Promise<void> {
-    if (this.#options.skip?.(c) || this.#isCounted(c, policy)) return
+    if (this.#options.skip?.(c)) return
+    let counted = this.#counted.get(c)
+    if (counted?.has(policy)) return
+    if (!counted) {
+      counted = new Map()
+      this.#counted.set(c, counted)
+    }
+    // Both before the key is asked for, which may take a while or read the body.
+    counted.set(policy, undefined)
+    const origin = originOf(c)
     const client = await this.#clientOf(c, policy)
+    counted.set(policy, client)
+    const theirs = origin && this.#counted.get(origin)
+    if (theirs?.get(policy) === client) {
+      theirs.delete(policy)
+      return
+    }
     const hit = await this.#hit(policy, client)
     if (!hit) return
     if (hit.count > policy.limit) {
@@ -312,24 +333,6 @@ export class Limiter {
     } finally {
       end()
     }
-  }
-
-  /**
-   * Whether the policy has counted this request already, and notes that it does now. A request
-   * can come to a policy twice: at a mounted router and at a controller below its path. And a
-   * tool call is made for a request that may have been counted on its way to the MCP endpoint.
-   * That count is the call's, but of one call alone: a request may carry several.
-   */
-  #isCounted(c: Context, policy: Policy): boolean {
-    let counted = this.#counted.get(c)
-    if (counted?.has(policy)) return true
-    if (!counted) {
-      counted = new Set()
-      this.#counted.set(c, counted)
-    }
-    counted.add(policy)
-    const origin = originOf(c)
-    return origin !== undefined && this.#counted.get(origin)?.delete(policy) === true
   }
 
   /** Whom to count, with a word in front so that no user id is ever another client's address. */

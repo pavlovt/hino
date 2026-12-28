@@ -280,7 +280,7 @@ export interface Mount {
   public?: boolean
 }
 
-/** @internal What a plugin of Hino's own may mount besides: not public, since one plugin needs it. */
+/** @internal What a plugin of Hino's own may mount besides: not public, since one plugin needs each. */
 export interface InnerMount extends Mount {
   /**
    * The router answers a `GET` of `path` and nothing below it, and `path` is not under the app's prefix.
@@ -288,6 +288,11 @@ export interface InnerMount extends Mount {
    * Another route serves those, so they are not in `app.mounts()`.
    */
   readonly exact?: { readonly files: readonly string[] }
+  /**
+   * The router answers `path` and nothing below it, so what is in front of it runs at that one path, for
+   * every method. `before` is the first of that, ahead of what the plugins run there and of the guards.
+   */
+  readonly endpoint?: { readonly before: MiddlewareHandler }
 }
 
 /** A mounted router as `app.mounts()` lists it. */
@@ -928,10 +933,17 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   }
   const mounts = [...(options.mount ?? []), ...plugins.flatMap((plugin) => plugin.mount ?? [])].map(
     (mount: InnerMount) => {
-      const { exact } = mount
+      const { exact, endpoint } = mount
       const path = exact ? mount.path : joinPath(settings.prefix, mount.path)
+      const [prefix, own] = [joinPath(settings.prefix), joinPath(mount.path)]
+      if (endpoint && prefix !== '/' && `${own}/`.startsWith(`${prefix}/`)) {
+        throw new Error(
+          `hino: the path \`${own}\` of a plugin such as mcp() begins with the app's prefix, which is put in ` +
+            `front of it: the endpoint would be at ${path}. Leave the prefix out: \`${joinPath(own.slice(prefix.length))}\`.`,
+        )
+      }
       // The guards of a single path are at that path itself, whatever is in it.
-      const found = exact ? undefined : uncovered(path)
+      const found = exact || endpoint ? undefined : uncovered(path)
       if (found) {
         throw new Error(
           `hino: the router mounted at ${path} ${UNCOVERED[found]}, and its guards would not run for every ` +
@@ -956,6 +968,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
         router: mount.router,
         path,
         exact,
+        endpoint,
         public: mount.public === true,
         // A public router has only guards that prove who sent the request: see SENDER_GUARDS.
         guards: mount.public === true ? (mount.guards ?? []) : [...settings.guards, ...(mount.guards ?? [])],
@@ -1200,7 +1213,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       mounts.map((mount, index) =>
         app._owning(() => {
           const place = placeRoute(mount.path, NoController, mount.guards, '(mounted router)')
-          const guards = guarding(place)
+          const { endpoint } = mount
+          const guards = guarding(place, endpoint ? [endpoint, ...stepsOf(place)] : undefined)
           // With nothing in front, nothing would end the scope of what the router resolves for a request.
           if (guards.length === 0 && !deps.endsOutside) {
             guards.push(endingRequest((_c, next) => next(), logger))
@@ -1213,7 +1227,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
             for (const file of files) hono.on('GET', file, ...(guarding(place, []) as [MiddlewareHandler]))
           } else if (guards.length > 0) {
             // Hono's `/auth/*` is also the path `/auth` itself.
-            hono.use(joinPath(mount.path, '*'), ...guards)
+            hono.use(endpoint ? mount.path : joinPath(mount.path, '*'), ...guards)
           }
           const first = hono.routes.length
           hono.route(mount.path, routers[index]!)
@@ -1227,7 +1241,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
               .filter((route) => route.method !== 'ALL')
               .map((route) => ({ method: route.method, path: route.path })),
           }
-          if (mount.exact) app._exactMounts.add(info)
+          if (mount.exact || endpoint) app._exactMounts.add(info)
           return info
         }),
       ),
