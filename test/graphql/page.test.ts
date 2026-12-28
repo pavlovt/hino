@@ -266,6 +266,24 @@ test('a page on the path of the endpoint stops the boot', async () => {
   expect((await (await start({ ui: 'graphql' }, { prefix: 'api' })).request('/graphql')).status).toBe(200)
 })
 
+test('the page asks an endpoint at the prefix, not the OpenAPI page, which is outside of it', async () => {
+  const app = await createApp({
+    logger: false,
+    prefix: 'api/v1',
+    plugins: [
+      graphql({
+        schema: buildSchema('type Query { hello: String }'),
+        resolvers: [Resolvers],
+        introspection: true,
+        ui: 'graphiql',
+        path: '/',
+      }),
+      openapi({ info: { title: 'Hello', version: '1.0.0' }, ui: 'docs' }),
+    ],
+  })
+  expect(await (await app.request('/graphiql')).text()).toContain('fetch("/api/v1", {')
+})
+
 test('the guards of the OpenAPI page are at its own path, so GraphiQL may be below it', async () => {
   const beside = (ui: string) =>
     createApp({

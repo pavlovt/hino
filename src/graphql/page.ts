@@ -212,6 +212,8 @@ export function endpointOf(app: App, path: string): string {
   // endpoint without a path of its own is at the prefix, and that has no `/` at its end.
   const [endpoint = own] = app
     .mounts()
+    // The OpenAPI document and its page are not under the prefix.
+    .filter((mount) => !app._exactMounts.has(mount))
     .map((mount) => mount.path)
     .filter((each) => own === '/' || each.endsWith(own))
     .sort((a, b) => a.length - b.length)
