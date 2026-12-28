@@ -199,7 +199,16 @@ describe('a client without the file of the schema', () => {
     const two = 'query A($name: String) { a(name: $name) } query B { b }'
     await send(two, { name: 'Ada' }, { name: 'A' })
     expect(calls.at(-1)!.body).toMatchObject({ variables: { name: 'Ada' }, operationName: 'A' })
-    await expect(send(two, { name: 'Ada' }, { name: 'B' })).rejects.toThrow('it has the options')
+    // It is chosen, so `name` is a part of a row, as it is with one operation.
+    await send(two, { name: 'Ada' }, { name: 'B' })
+    expect(calls.at(-1)!.body).toMatchObject({ variables: { name: 'Ada' }, operationName: 'B' })
+    await expect(send(two, { name: 'Ada' }, { name: 'C' })).rejects.toThrow(
+      'the document has no operation "C"',
+    )
+    await expect(send(two, { name: 'Ada', partial: true }, { name: 'B' })).rejects.toThrow(
+      'it has the options',
+    )
+    await expect(send('query Q { a } query R { b }', { name: 'Q' })).rejects.toThrow('it has the options')
 
     // No variable can be one of these.
     const wrong = 'query Q($fetch: Int, $signal: Int) { a }'

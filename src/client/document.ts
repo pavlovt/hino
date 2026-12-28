@@ -191,7 +191,7 @@ const OPTIONS = Object.keys({
 /**
  * The options are the third argument. As the second they would be sent as variables, the token in `headers` too, and
  * `fetch` would not be used. A name that the document declares is a variable: a function or a signal is none. `name` is
- * looked at only where it could say which operation is meant, since a row that is passed whole often has one.
+ * looked at only while nothing says which operation is meant, since a row that is passed whole often has one.
  */
 function refuseOptions(given: unknown, meant: Operation | undefined, all: Operation[], method: string): void {
   if (typeof given !== 'object' || given === null) return
@@ -201,7 +201,8 @@ function refuseOptions(given: unknown, meant: Operation | undefined, all: Operat
     typeof variables.fetch === 'function' ||
     variables.signal instanceof AbortSignal ||
     OPTIONS.some(
-      (name) => variables[name] !== undefined && !declared.has(name) && (name !== 'name' || all.length > 1),
+      (name) =>
+        variables[name] !== undefined && !declared.has(name) && (name !== 'name' || meant === undefined),
     )
   if (!misplaced) return
   throw new Error(
@@ -228,15 +229,15 @@ export function operationOf(
     name === undefined && operations.length > 1
       ? undefined
       : operations.find((each) => name === undefined || each.name === name)
-  // First of all: where `name` is among the variables, it is not known which operation is meant.
-  refuseOptions(variables, operation, operations, method)
-  if (name === undefined && operations.length > 1) {
-    throw new Error(`hino client: the document has several operations: ${names}. Say which with \`name\`.`)
-  }
-  if (!operation) {
+  if (name !== undefined && !operation) {
     throw new Error(
       `hino client: the document has no operation ${JSON.stringify(name)}. What it has: ${names}.`,
     )
+  }
+  // Before the next refusal: `name` among the variables is why it is not known which operation is meant.
+  refuseOptions(variables, operation, operations, method)
+  if (!operation) {
+    throw new Error(`hino client: the document has several operations: ${names}. Say which with \`name\`.`)
   }
   if (PLACES[operation.kind] !== method) {
     const what = operation.name === undefined ? 'the document' : JSON.stringify(operation.name)
