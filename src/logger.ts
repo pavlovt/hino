@@ -401,7 +401,7 @@ class SourcedLogger extends Logger {
       }
     }
     // The target adds these to the line itself.
-    for (const name of Object.keys(this.#bound)) delete all[name]
+    for (const [name, value] of Object.entries(this.#bound)) if (value !== undefined) delete all[name]
     return Object.assign(all, fields)
   }
 

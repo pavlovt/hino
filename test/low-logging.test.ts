@@ -56,6 +56,13 @@ describe('the fields of a child logger', () => {
       { traceId: 'plugin', spanId: 'plugin' },
     ])
   })
+
+  test('one that is undefined takes nothing of a plugin away', () => {
+    const kept = new Kept()
+    const logger = withFields(kept, [{ logFields: () => ({ traceId: 'plugin' }) }])
+    logger.child({ traceId: undefined }).info('one')
+    expect(kept.lines).toEqual([{ traceId: 'plugin' }])
+  })
 })
 
 test('an error that cannot be read is logged with the title of its status', async () => {
