@@ -25,7 +25,8 @@ export function scopeFor(c: Context): RequestScope {
   return scope
 }
 
-function hasHook(instance: unknown): instance is OnRequestEnd {
+/** @internal */
+export function hasHook(instance: unknown): instance is OnRequestEnd {
   return (
     typeof instance === 'object' &&
     instance !== null &&

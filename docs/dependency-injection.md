@@ -224,6 +224,9 @@ after `next()`.
 - Providers are called last created first, so a provider is still usable in the
   `onRequestEnd` of everything that injected it.
 - A hook that throws is logged; the others still run and the response is not changed.
+- After the end, a provider with the hook can no longer be created: in the `onRequestEnd` of another one, in
+  `whenRequestEnds()` or after `next()` in `aroundRequest`. Nobody would call its hook, so to resolve it there
+  throws. One that the request has created already is still returned, and one without the hook is created.
 - On an [`@Sse()` stream](streaming.md) it is called when the stream ends. For a `Response` that streams, such
   as one of Hono's `stream()` or `streamSSE()`, it is called when the handler or the router has returned the
   `Response`, while the stream still runs. What such a stream needs must not be given back there: give it back in

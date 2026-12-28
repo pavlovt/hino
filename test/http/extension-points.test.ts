@@ -11,6 +11,8 @@ import {
   type ExecutionContext,
   Get,
   Injectable,
+  type InjectionToken,
+  type Input,
   inject,
   type LoggerLike,
   type Middleware,
@@ -18,6 +20,7 @@ import {
   type OnRequestEnd,
   Public,
   Scope,
+  Token,
   Use,
   UseGuards,
 } from '../../src/index.js'
@@ -602,5 +605,107 @@ describe('onRequestEnd', () => {
     expect(response.status).toBe(200)
     expect(errors.map((entry) => entry.message)).toEqual(['Faulty.onRequestEnd failed'])
     expect(events).toEqual(['connection created', 'connection ended'])
+  })
+
+  describe('a provider that is first asked for after the end', () => {
+    const POOLED = new Token<Connection>('POOLED')
+
+    @Injectable({ scope: Scope.REQUEST })
+    class Holder {
+      readonly connection = inject(Connection)
+    }
+
+    @Injectable({ scope: Scope.REQUEST })
+    class Plain {}
+
+    @Injectable({ scope: Scope.REQUEST })
+    class Late implements OnRequestEnd {
+      readonly connection = inject.lazy(Connection)
+
+      onRequestEnd() {
+        this.connection()
+      }
+    }
+
+    @Controller({ path: 'late', scope: Scope.REQUEST })
+    class LateController {
+      @Get()
+      ok() {
+        return { ok: true }
+      }
+
+      @Get('hook')
+      hook(_input: Input, c: Context) {
+        app.resolve(Late, c)
+        return { ok: true }
+      }
+
+      @Get('early')
+      early(_input: Input, c: Context) {
+        app.resolve(Connection, c)
+        return { ok: true }
+      }
+    }
+
+    let app: App
+    /** Asks for the token at the two places of a plugin that come after the end. */
+    const askLate = async (token: InjectionToken, path = '/late') => {
+      events = []
+      const { logger, errors } = recordingLogger()
+      const said: string[] = []
+      const ask = (c: Context) => {
+        try {
+          said.push(app.resolve(token, c) ? 'made' : 'nothing')
+        } catch (error) {
+          said.push((error as Error).message)
+        }
+      }
+      app = await createApp({
+        controllers: [LateController],
+        providers: [{ provide: POOLED, useFactory: () => new Connection(), scope: Scope.REQUEST }],
+        plugins: [
+          {
+            name: 'late',
+            aroundRequest: async (c, next) => {
+              await next()
+              ask(c)
+              app.whenRequestEnds(c, () => ask(c))
+            },
+          },
+        ],
+        logger,
+      })
+      expect((await app.request(path)).status).toBe(200)
+      return { said, errors: errors.map((entry) => entry.message) }
+    }
+
+    test('is refused when it has the hook, before it holds anything', async () => {
+      const refusal = expect.stringMatching(
+        /request-scoped Connection was resolved after its request had ended/,
+      )
+      expect((await askLate(Connection)).said).toEqual([refusal, refusal])
+      expect(events).toEqual([])
+      // Also behind another provider.
+      expect((await askLate(Holder)).said).toEqual([refusal, refusal])
+      expect(events).toEqual([])
+    })
+
+    test('is ended at once when only what its factory made says that it has the hook', async () => {
+      const refusal = expect.stringMatching(/request-scoped .*POOLED.* was resolved after/)
+      expect((await askLate(POOLED)).said).toEqual([refusal, refusal])
+      const both = ['connection created', 'connection ended']
+      expect(events).toEqual([...both, ...both])
+    })
+
+    test('is refused in an onRequestEnd too, which is logged', async () => {
+      expect((await askLate(Plain, '/late/hook')).errors).toEqual(['Late.onRequestEnd failed'])
+      expect(events).toEqual([])
+    })
+
+    test('is made when it has no hook, and one that was made before is still given', async () => {
+      expect((await askLate(Plain)).said).toEqual(['made', 'made'])
+      expect((await askLate(Connection, '/late/early')).said).toEqual(['made', 'made'])
+      expect(events).toEqual(['connection created', 'connection ended'])
+    })
   })
 })
