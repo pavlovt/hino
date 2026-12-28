@@ -4139,7 +4139,8 @@ limit, Opus does its reviews.
 Found while building, for step 3: `integrations/`, which the weekly audit now looks at, has 25 advisories (22
 high, 3 moderate, on 2026-12-28), and that run fails until they are gone. All come from packages of
 packages (`tar`, `minimatch` and `parse5`), so it takes `overrides` or an ignored advisory with its reason.
-Also for step 3: the browser test "two people work on a project" of the SvelteKit example failed once in CI
+Also for step 3: a body that a guard or an `afterGuards` step puts in the place of the request is not
+counted against `bodyLimit` (as before 0.58.1 too; the guide says so from step 1b on). And the browser test "two people work on a project" of the SvelteKit example failed once in CI
 on a commit that changed only this file (`toHaveURL(/search=nothing/)`, run 52263986437).
 
 *What the accepted high findings become.*
@@ -4152,7 +4153,10 @@ on a commit that changed only this file (`toHaveURL(/search=nothing/)`, run 5226
 - **M15, with proposal 3.** A default limit for the number of fields after the fragments are expanded,
   also when `cost` is off. With the defaults a query of about 400 tokens asks for about 10^8 fields: eight
   levels of fragments, each with ten aliases of the next.
-- **H4, wildcards.** A `*` in the path of a mounted router or in the prefix of a controller stops the boot.
+- **H4, wildcards.** A path of a mounted router that its guards would not cover stops the boot: one with a
+  `*`, an optional parameter at its end or a pattern with a `/`. A controller with such a prefix boots as
+  before (0.44.0 has tests of it), and with `guardUnknownPaths` its guards are asked at the path in front
+  of the `*` or the parameter too.
 - **H5, first half.** A body without a `Content-Type` is a `415`. A form says more than strings only this
   way, so it is what a page of another site could send that a form cannot.
 - **H6, parts 1 and 2.** The limit of the body is applied to every route with a `body` schema and to
