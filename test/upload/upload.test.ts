@@ -1,4 +1,6 @@
 import { connect } from 'node:net'
+import type { Readable } from 'node:stream'
+import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import { BodyLimit, Controller, createApp, type Input, Post, UseGuards } from 'hinojs'
 import { listen } from 'hinojs/node'
 import { RateLimit, rateLimit } from 'hinojs/rate-limit'
@@ -381,6 +383,82 @@ describe('the end of an upload', () => {
     })
     expect((await send(pieces(file('doc', 'a', 'x'.repeat(200 * KiB)) + END, KiB))).status).toBe(500)
     expect(String(state.error)).toContain('`return await save(part.stream)`')
+  })
+
+  afterEach(() => void vi.restoreAllMocks())
+
+  /** A body whose pieces the test sends. */
+  const byHand = () => {
+    let body!: ReadableStreamDefaultController<Uint8Array>
+    const held = new ReadableStream<Uint8Array>({
+      start(controller) {
+        body = controller
+      },
+    })
+    return { held, body }
+  }
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 20))
+  /** Every file that the parser makes, also one that no loop is given. */
+  const madeFiles = () => {
+    const files: Readable[] = []
+    const emit = Busboy.prototype.emit
+    vi.spyOn(Busboy.prototype, 'emit').mockImplementation(function (
+      this: BusboyInstance,
+      ...args: unknown[]
+    ) {
+      if (args[0] === 'file') files.push(args[2] as Readable)
+      return Reflect.apply(emit, this, args) as boolean
+    } as never)
+    return files
+  }
+
+  test('what arrives after the loop was left is not looked at for files', async () => {
+    const files = madeFiles()
+    const { held, body } = byHand()
+    const { send } = await build(async (parts) => {
+      for await (const _ of parts) {
+        // Until the next piece of the body is waited for.
+        await pause()
+        return 'left'
+      }
+    })
+    const answer = send(held)
+    // A part is known to be whole once the next begins. The parser then waits for more.
+    body.enqueue(encoder.encode(field('title', 'x') + field('more', 'y')))
+    expect(await (await answer).text()).toBe('left')
+    body.enqueue(encoder.encode(file('late', 'late.txt', 'x')))
+    body.enqueue(encoder.encode(END))
+    body.close()
+    await pause()
+    expect(files).toHaveLength(0)
+  })
+
+  test('a body that ends after the loop was left is no error', async () => {
+    const { held, body } = byHand()
+    const end = vi.spyOn(Busboy.prototype, 'end')
+    const { send, state } = await build(async (parts) => {
+      for await (const _ of parts) {
+        // Until the next piece of the body is waited for.
+        await pause()
+        return 'left'
+      }
+    })
+    const answer = send(held)
+    body.enqueue(encoder.encode(field('title', 'x') + field('more', 'y')))
+    expect(await (await answer).text()).toBe('left')
+    body.close()
+    await pause()
+    expect(end).not.toHaveBeenCalled()
+    expect(state.error).toBeUndefined()
+  })
+
+  test('a file behind a refusal, in the same piece of the body, is closed', async () => {
+    const files = madeFiles()
+    const { send } = await build(collect, { maxFieldSize: 2 })
+    const body = field('title', 'too long') + file('doc', 'a.txt', 'x'.repeat(100)) + END
+    expect((await send(body)).status).toBe(413)
+    await pause()
+    expect(files.map((one) => one.destroyed)).toEqual([true])
   })
 
   test('nothing is read ahead of a slow reader', async () => {
