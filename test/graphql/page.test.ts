@@ -1,6 +1,6 @@
 import { runInNewContext } from 'node:vm'
 import { buildSchema, getIntrospectionQuery, parse } from 'graphql'
-import { type Context, Hono } from 'hono'
+import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { afterEach, expect, test, vi } from 'vitest'
 import { type GraphqlOptions, graphql, signalOf } from '../../src/graphql/index.js'
 import {
@@ -133,6 +133,29 @@ test('the page asks the endpoint, under the prefix, with the headers that were t
   expect(app.plainRoutes()).toEqual([{ method: 'GET', path: '/graphiql' }])
 })
 
+test.each(['/', ''])('the page asks an endpoint with the path %j at the prefix', async (path) => {
+  const app = await start({ path }, { prefix: 'api', mount: [{ path: 'x', router: new Hono() }] })
+  expect(await (await app.request('/graphiql')).text()).toContain('fetch("/api", {')
+  const { ask } = await fetcherOf(app)
+  expect(await ask({ query: '{ hello }' })).toEqual({ data: { hello: 'Hello' } })
+  // Without a prefix it is at the root.
+  expect(await (await (await start({ path })).request('/graphiql')).text()).toContain('fetch("/", {')
+})
+
+test('the page is in no frame and in no cache, and a policy of the app stays', async () => {
+  const { headers } = await (await start()).request('/graphiql')
+  expect(headers.get('x-frame-options')).toBe('DENY')
+  expect(headers.get('content-security-policy')).toBe("frame-ancestors 'none'")
+  expect(headers.get('cache-control')).toBe('no-store')
+
+  const policy: MiddlewareHandler = async (c, next) => {
+    c.header('content-security-policy', "base-uri 'none'")
+    await next()
+  }
+  const response = await (await start({}, { middleware: [policy] })).request('/graphiql')
+  expect(response.headers.get('content-security-policy')).toBe("base-uri 'none', frame-ancestors 'none'")
+})
+
 test('with subscriptions the page has a fetcher that listens, and is otherwise the same', async () => {
   const schema = buildSchema('type Query { hello: String } type Subscription { ticks: String }')
   let ended = 0
@@ -241,6 +264,24 @@ test('a page on the path of the endpoint stops the boot', async () => {
   }
   // The endpoint is somewhere else then.
   expect((await (await start({ ui: 'graphql' }, { prefix: 'api' })).request('/graphql')).status).toBe(200)
+})
+
+test('the page asks an endpoint at the prefix, not the OpenAPI page, which is outside of it', async () => {
+  const app = await createApp({
+    logger: false,
+    prefix: 'api/v1',
+    plugins: [
+      graphql({
+        schema: buildSchema('type Query { hello: String }'),
+        resolvers: [Resolvers],
+        introspection: true,
+        ui: 'graphiql',
+        path: '/',
+      }),
+      openapi({ info: { title: 'Hello', version: '1.0.0' }, ui: 'docs' }),
+    ],
+  })
+  expect(await (await app.request('/graphiql')).text()).toContain('fetch("/api/v1", {')
 })
 
 test('the guards of the OpenAPI page are at its own path, so GraphiQL may be below it', async () => {

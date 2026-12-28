@@ -1223,6 +1223,7 @@ export function define<R extends AnyRelations>(
           ...filtered(filters.length > 1 ? { AND: filters } : filters[0]),
           extras: { [EXACT]: (aliased: unknown) => known.read(converted(aliased)) },
           orderBy: (aliased: Record<string, Column>) => {
+            // Not `direction` itself: it may come from a request that nobody has checked.
             const way = sql.raw(ascending ? 'asc' : 'desc')
             return [sql`${converted(aliased)} ${way}`, sql`${aliased[key]} ${way}`]
           },

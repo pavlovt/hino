@@ -179,7 +179,8 @@ const plugin = auth<User>({
 - **Only `true` passes.** An answer that is neither `true` nor `false`, such as a promise, is a `403` with
   an error in the log. An error that the rule throws is a `500`. Nobody passes by mistake.
 - The second function is asked once for a request, and only when something needs a permission. It
-  gets the caller and the request, `(user, c)`, and may be async.
+  gets the caller and the request, `(user, c)`, and may be async. In a GraphQL mutation it is asked again for each field of
+  `Mutation`, with the same caller: a right that it loads itself counts at once, and one that is in `user` does not.
 - **`decide()` is the one of your `definePermissions()`.** It gives `need` its type, so that a misspelt
   resource does not compile in the rule either, and a rule without it does not compile at all.
 - `need.resource === 'order'` tells the compiler which actions there are and that the subject is an

@@ -802,8 +802,11 @@ describe('tool calls', () => {
       {},
     )
 
+  /** The endpoint is a mounted router, which has the default limit. Without it only the calls are counted. */
+  const callsOnly = { skip: (c: Context) => c.req.path === '/mcp' }
+
   test('one call counts once, for the client that sent it', async () => {
-    const app = await options()
+    const app = await options({}, callsOnly)
     expect([
       await send(app, '203.0.113.1'),
       await send(app, '203.0.113.1'),
@@ -820,7 +823,7 @@ describe('tool calls', () => {
   })
 
   test('also after the body limit has run, with a key function that falls back to the address', async () => {
-    const app = await options({}, { key: () => undefined })
+    const app = await options({}, { ...callsOnly, key: () => undefined })
     expect([
       await send(app, '203.0.113.1'),
       await send(app, '203.0.113.1'),
@@ -829,9 +832,58 @@ describe('tool calls', () => {
     expect(await send(app, '203.0.113.2')).toEqual([201])
   })
 
-  test('also when the endpoint itself was counted, as an unknown path behind guards', async () => {
-    const app = await options({ guards: [() => true], guardUnknownPaths: true })
-    expect([await send(app, '203.0.113.1'), await send(app, '203.0.113.1')]).toEqual([[201], [201]])
+  test('also when the endpoint itself was counted, which then refuses the one too many itself', async () => {
+    for (const rest of [{}, { guards: [() => true], guardUnknownPaths: true }]) {
+      const app = await options(rest)
+      expect([await send(app, '203.0.113.1'), await send(app, '203.0.113.1')]).toEqual([[201], [201]])
+      const headers = { 'x-forwarded-for': '203.0.113.1' }
+      const refused = await app.request('/mcp', { method: 'POST', headers }, from('10.0.0.1'))
+      expect([refused.status, refused.headers.get('retry-after')]).toEqual([429, expect.any(String)])
+      expect(await send(app, '203.0.113.2')).toEqual([201])
+    }
+  })
+
+  test('a limit by user holds for the calls of an endpoint without guards, from any address', async () => {
+    const users = new WeakMap<Context, string>()
+    const guards = [
+      ({ c }: ExecutionContext) => {
+        users.set(c, c.req.header('authorization') ?? '')
+        return true
+      },
+    ]
+    const key = (c: Context) => users.get(c)
+    const plugins = [
+      rateLimit({ limit: 2, window: 60_000, key }),
+      mcp({ name: 't', version: '1', public: true }),
+    ]
+    const app = await options({ guards, plugins })
+    // Each from an address of its own, by which the endpoint has counted it.
+    const as = (user: string, client: string) => send(app, client, call(1), { authorization: user })
+    expect([
+      await as('ada', '203.0.113.1'),
+      await as('ada', '203.0.113.2'),
+      await as('ada', '203.0.113.3'),
+      await as('bob', '203.0.113.4'),
+    ]).toEqual([[201], [201], [429], [201]])
+  })
+
+  test('two calls in one request by user are two, and the endpoint has counted one of them', async () => {
+    const app = await options({}, { key: () => 'ada' })
+    expect(await send(app, '203.0.113.1', [call(1), call(2), call(3)])).toEqual([201, 201, 429])
+  })
+
+  test('a limit of the route is counted besides that of the endpoint, and its refusal is a result', async () => {
+    @Controller('notes')
+    class Few {
+      @Post('', note)
+      @RateLimit({ limit: 1, window: 60_000 })
+      @Tool({ name: 'notes_create', description: 'Adds a note' })
+      create({ body }: Input<typeof note>) {
+        return { text: body.text }
+      }
+    }
+    const app = await options({ controllers: [Few] }, { limit: 10 })
+    expect([await send(app, '203.0.113.1'), await send(app, '203.0.113.1')]).toEqual([[201], [429]])
   })
 
   test('tools() in a handler counts for the request it is given', async () => {

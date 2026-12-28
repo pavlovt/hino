@@ -732,7 +732,7 @@ describe('tools()', () => {
     await expect(
       createApp({
         controllers: [Open],
-        plugins: [mcp({ name: 't', version: '1' })],
+        plugins: [mcp({ name: 't', version: '1', public: true })],
         requireGuards: true,
         logger: false,
       }),
@@ -749,7 +749,7 @@ describe('tools()', () => {
     }
     const app = await createApp({
       controllers: [Marked],
-      plugins: [mcp({ name: 't', version: '1' })],
+      plugins: [mcp({ name: 't', version: '1', public: true })],
       requireGuards: true,
       logger: false,
     })

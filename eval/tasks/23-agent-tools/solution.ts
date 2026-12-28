@@ -109,7 +109,8 @@ export async function build(deps: Deps) {
         }),
         roles: (user) => (user.support ? ['support'] : []),
       }),
-      mcp({ name: 'shop', version: '1.0.0' }),
+      // Anyone may connect and read the list; each tool asks the guards of its route.
+      mcp({ name: 'shop', version: '1.0.0', public: true }),
     ],
     guards: [SignedIn, RolesGuard],
     requireGuards: true,

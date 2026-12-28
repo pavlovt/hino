@@ -141,6 +141,84 @@ describe('a client without the file of the schema', () => {
     )
   })
 
+  test.each<[string, object]>([
+    ['headers', { headers: { Authorization: 'Bearer secret' } }],
+    ['headers beside a variable', { id: 1, headers: { Authorization: 'Bearer secret' } }],
+    ['name with another', { name: 'Q', partial: true }],
+    ['partial', { partial: true }],
+    ['retry', { retry: false }],
+    ['fetch', { fetch }],
+    ['signal', { signal: new AbortController().signal }],
+  ])('each option in the place of the variables is refused: %s', async (_name, options) => {
+    const gql = createGraphqlClient({ fetch })
+    const before = calls.length
+    const said = (method: string) =>
+      `hino client: the second argument of ${method}() is the variables, and it has the options. ` +
+      `Write ${method}(document, {}, options).`
+    const send = gql.send as (document: unknown, variables: object, call?: object) => Promise<unknown>
+    const listen = gql.listen as (document: unknown, variables: object) => AsyncIterable<unknown>
+    for (const text of ['query Q($id: Int) { a(id: $id) }', 'query Q { a(b: { headers: 1 }) }', '{ a }']) {
+      await expect(send(text, options)).rejects.toThrow(said('send'))
+      await expect(send(new String(text), options)).rejects.toThrow(said('send'))
+      await expect(send(parse(text), options)).rejects.toThrow(said('send'))
+      await expect(send(bare(text), options)).rejects.toThrow(said('send'))
+    }
+    expect(() => listen('subscription S { a }', options)).toThrow(said('listen'))
+    // Which operation is meant says `name`, and here that is one of the options.
+    await expect(send('query Q { a } query R { b }', options)).rejects.toThrow(said('send'))
+    expect(calls).toHaveLength(before)
+  })
+
+  test('a row with a `name` is sent whole, unless `name` could say which operation is meant', async () => {
+    const gql = createGraphqlClient({ fetch })
+    const send = gql.send as (document: unknown, variables: object) => Promise<unknown>
+    const row = { id: 1, name: 'Ada' }
+    const one = 'mutation Remove($id: Int) { remove(id: $id) } fragment F on A { b }'
+    for (const document of [one, parse(one)]) {
+      await send(document, row)
+      expect(calls.at(-1)!.body).toMatchObject({ variables: row, operationName: 'Remove' })
+    }
+    await expect(send(`${one} query Other { a }`, row)).rejects.toThrow('it has the options')
+  })
+
+  test('a variable that has the name of an option is sent, where the document declares it', async () => {
+    const gql = createGraphqlClient({ fetch })
+    const send = gql.send as (document: unknown, variables: object, call?: object) => Promise<unknown>
+    const all = { name: 'Ada', headers: ['a'], partial: true, retry: 2, signal: 'red', fetch: 'all' }
+    const declared = `(
+      # $none: Int
+      $name: String = "$headers", $ headers: [String!]!, $partial: Boolean = true @x(y: "$z")
+      $retry:Int,$signal: Color = RED, $fetch: In = { a: { b: [1] } }
+    )`
+    const text = `query Q${declared} { a(name: $name) }`
+    for (const document of [text, new String(text), parse(text), bare(text)]) {
+      await send(document, all)
+      expect(calls.at(-1)!.body).toMatchObject({ variables: all })
+    }
+    // Of several operations, the one that is meant.
+    const two = 'query A($name: String) { a(name: $name) } query B { b }'
+    await send(two, { name: 'Ada' }, { name: 'A' })
+    expect(calls.at(-1)!.body).toMatchObject({ variables: { name: 'Ada' }, operationName: 'A' })
+    // It is chosen, so `name` is a part of a row, as it is with one operation.
+    await send(two, { name: 'Ada' }, { name: 'B' })
+    expect(calls.at(-1)!.body).toMatchObject({ variables: { name: 'Ada' }, operationName: 'B' })
+    await expect(send(two, { name: 'Ada' }, { name: 'C' })).rejects.toThrow(
+      'the document has no operation "C"',
+    )
+    await expect(send(two, { name: 'Ada', partial: true }, { name: 'B' })).rejects.toThrow(
+      'it has the options',
+    )
+    await expect(send('query Q { a } query R { b }', { name: 'Q' })).rejects.toThrow('it has the options')
+
+    // No variable can be one of these.
+    const wrong = 'query Q($fetch: Int, $signal: Int) { a }'
+    await expect(send(wrong, { fetch })).rejects.toThrow('it has the options')
+    await expect(send(wrong, { signal: AbortSignal.abort() })).rejects.toThrow('it has the options')
+    // What is `undefined` is not sent, and any other name is for the server to refuse.
+    await send('{ a }', { headers: undefined, other: 1 })
+    expect(calls.at(-1)!.body).toMatchObject({ variables: { other: 1 } })
+  })
+
   test('with no argument at all', () => {
     expect(Object.keys(createGraphqlClient()).sort()).toEqual(['listen', 'send'])
   })
