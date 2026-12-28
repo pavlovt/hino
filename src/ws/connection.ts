@@ -185,6 +185,17 @@ export class Conn implements Opening {
     this.finish(1006, '')
   }
 
+  /**
+   * The caller may see nothing more. What waits for the socket to open was sent before anyone knew
+   * that, so it is dropped here, and `write()` keeps nothing after it. Any other close lets it arrive. A
+   * close that was asked for before gives way: with its code the client might come back and be refused.
+   */
+  signOut(): void {
+    this.#line = []
+    if (this.#state === 'pending') this.#closeWhenOpen = undefined
+    this.shut(4401, 'Signed out')
+  }
+
   /** Closes the socket, and cuts it when the client has not answered after `wait`. */
   shut(code: number, reason: string, wait = TIMES.close): void {
     if (this.#state === 'pending') this.#closeWhenOpen ??= { code, reason, wait }

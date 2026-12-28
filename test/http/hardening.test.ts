@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 import { braceAuthPlugin } from '../../src/brace-auth/index.js'
 import { ownAnswer } from '../../src/http/own-answer.js'
+import { Idempotent, idempotency } from '../../src/idempotency/index.js'
 import {
   type CanActivate,
   Controller,
@@ -244,6 +245,37 @@ describe('an error after the answer was made', () => {
       expect([path, headers.get('cache-control')]).toEqual([path, left])
       expect([headers.get('content-disposition'), headers.get('expires')]).toEqual([null, null])
       expect(headers.get('access-control-allow-origin')).toBe('*')
+    }
+    await app.close()
+  })
+
+  test('nor on a route whose answer is kept, when the handler had set an answer before it failed', async () => {
+    @Controller()
+    class Files {
+      @Post('file')
+      @Idempotent()
+      file(_input: Input, c: Context) {
+        c.header('cache-control', 'public, max-age=31536000')
+        c.header('content-encoding', 'x-own')
+        c.header('x-kept', 'yes')
+        c.res = c.body('abc', 200, { 'content-length': '3' })
+        throw new HttpException('This text is longer than the answer', 409)
+      }
+    }
+    const app = await createApp({
+      logger: false,
+      controllers: [Files],
+      plugins: [idempotency({ caller: () => 'ada' })],
+    })
+    const send = () => app.request('/file', { method: 'POST', headers: { 'idempotency-key': 'key-1' } })
+    // The answer, and what is kept of it for a repeat.
+    for (const response of [await send(), await send()]) {
+      expect(response.status).toBe(409)
+      for (const name of ['cache-control', 'content-encoding', 'content-length']) {
+        expect([name, response.headers.get(name)]).toEqual([name, null])
+      }
+      expect(response.headers.get('x-kept')).toBe('yes')
+      expect(await response.json()).toMatchObject({ detail: 'This text is longer than the answer' })
     }
     await app.close()
   })

@@ -1,7 +1,7 @@
 // The guides and the examples are what a coding agent copies, so they are checked like code:
 // no example is left out of an index, no link leads nowhere, and the guides' code compiles.
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
@@ -111,4 +111,20 @@ test("the guides' TypeScript blocks compile", { timeout: 300_000 }, () => {
   const { status, output } = run('scripts/check-guides.mjs')
   expect(output).toMatch(/^check-guides: \d+ blocks compile/)
   expect(status).toBe(0)
+})
+
+test('a guide cannot import a module that hinojs or hono does not have', { timeout: 300_000 }, () => {
+  const folder = `.tmp/broken-guide-${process.pid}`
+  const page = `${folder}/guide.md`
+  mkdirSync(join(root, folder), { recursive: true })
+  try {
+    for (const module of ['hinojs/does-not-exist', 'hono/does-not-exist']) {
+      writeFileSync(join(root, page), `\`\`\`ts\nimport { nothing } from '${module}'\nnothing()\n\`\`\`\n`)
+      const { status, output } = run('scripts/check-guides.mjs', page)
+      expect(output).toContain(`${page}:2  TS2307: Cannot find module '${module}'`)
+      expect(status).toBe(1)
+    }
+  } finally {
+    rmSync(join(root, folder), { recursive: true, force: true })
+  }
 })

@@ -62,7 +62,9 @@ export async function ownAnswer(c: Context, next: () => Promise<void>): Promise<
       }
       if (before?.set) before.set.call(c, response)
       else Reflect.set(hono, 'res', response, c)
-      if (isInside()) answer = real('res')
+      // Taken away for another one to follow. Hono would make a response of the prepared headers for
+      // whoever reads it now, and give those to the next: an error would get the `cache-control` back.
+      if (isInside()) answer = response === undefined ? undefined : real('res')
       else early = true
     },
   )

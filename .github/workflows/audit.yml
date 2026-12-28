@@ -39,3 +39,8 @@ jobs:
       - run: pnpm audit
         if: always()
         continue-on-error: ${{ github.event_name != 'schedule' }}
+      # `integrations` is a workspace of its own, with its own lockfile, which is all that is read.
+      # It reports as the step before does.
+      - run: pnpm -C integrations audit
+        if: always()
+        continue-on-error: ${{ github.event_name != 'schedule' }}

@@ -16,7 +16,7 @@ import {
   memberLevels,
   ownLevel,
 } from '../metadata.js'
-import { behindLimit, checkBodyLimit } from './body-limit.js'
+import { behindLimit, checkBodyLimit, knowing } from './body-limit.js'
 import {
   BODY_LIMIT,
   CONTROLLER,
@@ -325,6 +325,40 @@ export function joinPath(...parts: string[]): string {
 }
 
 /**
+ * What is in a path that makes middleware on everything below it miss a part, or `undefined`. Hono
+ * answers `/auth` too for `/auth/*` and for `/auth/:id?`, but not once another `/*` is behind them, which
+ * is where the guards are. And one of its routers cuts a path at each `/`, also at one in a pattern.
+ */
+export function uncovered(path: string): 'wildcard' | 'optional' | 'slash' | undefined {
+  let depth = 0
+  let plain = ''
+  for (const char of path) {
+    if (char === '{') depth++
+    if (depth === 0) plain += char
+    else if (char === '/') return 'slash'
+    if (char === '}' && depth > 0) depth--
+  }
+  if (plain.includes('*')) return 'wildcard'
+  return plain.replace(/\/+$/, '').endsWith('?') ? 'optional' : undefined
+}
+
+/**
+ * The path in front of a last `*` or parameter that may be left out, which Hono takes as well: `/files`
+ * for `/files/*` and for `/files/:id{[0-9]+}?`. `undefined` for any other path.
+ */
+export function inFrontOf(path: string): string | undefined {
+  const front = path.replace(/\/(?:\*|:[^/{}?]+(?:\{(?:[^{}]|\{[^{}]*\})*\})?\?)$/, '')
+  return front === path ? undefined : front || '/'
+}
+
+/** What {@link uncovered} found, for the error that names the place. */
+export const UNCOVERED = {
+  wildcard: 'has a `*` in its path',
+  optional: 'ends with a parameter that may be left out',
+  slash: 'has a pattern with a `/` in it',
+} as const
+
+/**
  * Stops the boot for a `@Socket()` route that has something which only an answer has, and for
  * `receive` and `send` on a route that is no socket: neither would do anything.
  */
@@ -375,8 +409,11 @@ function checkSocket(
   }
 }
 
-/** Methods whose requests usually carry a body: the ones `createApp({ bodyLimit })` applies to. */
-const WITH_BODY = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE', 'ALL'])
+/**
+ * Methods whose requests may carry a body: the ones `createApp({ bodyLimit })` applies to. A route of
+ * another method has the limit when it has a `body` schema.
+ */
+const WITH_BODY = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'ALL'])
 
 export interface RouteSettings {
   prefix: string
@@ -620,7 +657,8 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
       version === undefined ? [undefined] : Array.isArray(version) ? version : [version]
 
     for (const definition of definitions) {
-      const limit = routeLimit ?? (WITH_BODY.has(definition.method) ? settings.bodyLimit : undefined)
+      const takesBody = WITH_BODY.has(definition.method) || definition.schemas.body !== undefined
+      const limit = routeLimit ?? (takesBody ? settings.bodyLimit : undefined)
       if (definition.schemas.response && definition.schemas.responses) {
         throw new Error(
           `hino: ${controller.name}.${String(name)} has both \`response\` and \`responses\`. Use one: ` +
@@ -1237,6 +1275,8 @@ export function buildHandlers(
       const place = own === 0 ? 'only' : index === 0 ? 'first' : 'again'
       handlers[at] = behindLimit(route.bodyLimit, handlers[at]!, place)
     }
+    // What the plugins run is in front of the limit, and may put a longer body there too.
+    if (before.length > 0) handlers[0] = knowing(handlers[0]!)
   }
   return handlers
 }

@@ -356,6 +356,7 @@ openapi({
   info: { title: 'Shop', version: '1.0.0' },
   securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
   security: [{ bearer: [] }], // for every route that has guards
+  public: true, // everybody may read the document. Without it, only who the app's guards let in
 })
 ```
 

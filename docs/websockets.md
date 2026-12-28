@@ -165,7 +165,8 @@ class SessionService {
 ```
 
 It needs the option `caller`, which says whose a socket is. The client gets the code 4401, and
-Hino's client then does not connect again.
+Hino's client then does not connect again. A socket that is just opening opens only to say so: what
+was sent to it before that is dropped.
 
 What nobody tells the app, a token that expires for instance, is found by `maxAge`: a socket is
 closed after an hour, or up to a tenth earlier so that not all go at once. The client connects
@@ -183,8 +184,10 @@ A message is one text frame of JSON, in both directions, the same as with Nest's
   event without data has the schema `z.undefined()`.
 - **One at a time.** The messages of one socket are handled in the order they came. While an async
   handler runs nothing more is read from that socket, so a client that sends too fast waits, and
-  memory does not grow. Other sockets go on. Do not `await` something in a handler that only a later
-  message of the same socket brings.
+  memory does not grow, also with `rate: false`. What had been read by then waits in memory: about
+  64 KB for a socket on Node. A Durable Object cannot stop reading, so there a socket is closed with
+  1008 when more than `maxBuffered` waits. Other sockets go on. Do not `await` something in a handler
+  that only a later message of the same socket brings.
 - **Outgoing data** passes its schema as a `response` does: fields that are not in it are not sent.
   `createApp({ validateResponses: false })` turns that off here too. Data that does not match is not
   sent; the promise of `send()` rejects, and it is in the log. So a `send()` need not be awaited.

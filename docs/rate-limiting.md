@@ -320,7 +320,8 @@ export const databaseStore: RateLimitStore = {
 | a [mounted router](controllers.md#a-router-behind-guards) | yes, by the default limit, also when it is `public`. Leave it out with `skip` when it has a limiter of its own. A controller below the router's path passes this limit too, as it passes the router's guards |
 | the routes of [better-auth](better-auth.md) | yes, by the default limit. The `429` has the shape of better-auth's own errors. Leave them out with `skip` when its own limiter is enough |
 | a path with no route | no. With `guardUnknownPaths` yes, because guards are asked there, and credentials could be tried |
-| a plain route on `app.hono`, the OpenAPI document | no |
+| the [OpenAPI document](openapi.md) and its page | yes, by the default limit, as a mounted router. The files that the page loads are not counted |
+| a plain route on `app.hono` | no |
 | a CORS preflight | not when `cors()` is in the app's `middleware`, which answers it first. An `OPTIONS` request that reaches a route counts like any other |
 | an `@Sse()` stream | once, when it is opened. How long it stays open is not limited |
 | a [WebSocket](websockets.md) | once, when it is opened. Its messages have a limit of their own, `sockets({ rate })` |

@@ -18,7 +18,9 @@ const app = await createApp({
 })
 ```
 
-`GET /openapi.json` returns the document. It is built on the first request and kept.
+`GET /openapi.json` returns the document. It is built on the first request and kept. The document
+and the page have the paths that you give, without the app's `prefix`. When the app has `guards`,
+[they run here too](#protecting-the-document).
 
 ## What comes from the routes
 
@@ -130,18 +132,39 @@ A path parameter is always required in OpenAPI, so a route with an optional one,
 
 ## Protecting the document
 
-The document and the page are plain Hono routes, so guards do not apply to them and
-`requireGuards` does not see them. Put
-middleware in front when they should not be public:
+The guards of the app run in front of the document and of the page, as they do for a
+[mounted router](controllers.md#a-router-behind-guards):
+
+| You write | Who gets in |
+|---|---|
+| nothing | whoever the app's `guards` let in. Everybody, when the app has none |
+| `guards: [AdminGuard]` | the app's `guards` run first, then these |
+| `public: true` | everybody: no guard runs, the app's included |
+
+With `requireGuards` the app does not start when there is neither a guard nor `public: true`.
+`app.mounts()` lists the document and the page, each with its guards.
+
+**A browser sends no token when it opens a page.** So when the guard of your app reads a bearer
+token, nobody can open the page. A guard that reads a session cookie has no such problem. For a token, make
+both `public`, and put middleware in front if not everybody may read them:
 
 ```ts
 import { basicAuth } from 'hono/basic-auth'
 
-openapi({ info, ui: 'docs', middleware: [basicAuth({ username, password })] })
+openapi({ info, ui: 'docs', public: true, middleware: [basicAuth({ username, password })] })
 ```
 
-Options: `path` (default `openapi.json`), `ui`, `uiAssets`, `middleware`, `servers`, `tags`,
-`apiVersion`.
+- **`middleware` runs after the guards**, and is not a guard: `requireGuards` does not see it, so an
+  app with that option needs `public: true` too, as above. Without `public: true` a caller must pass
+  the guards **and** the middleware.
+- **The guards cover a `GET` of these paths and nothing else.** With `ui: 'docs'` a route of your own at
+  `/docs/guide` keeps the guards that it has. A `@Get()` or `@All()` of a controller at the very same
+  path stops the boot, since it would never answer.
+- **No other site can show the page in a frame.** It is sent with `X-Frame-Options: DENY` and
+  `Content-Security-Policy: frame-ancestors 'none'`.
+
+Options: `path` (default `openapi.json`), `ui`, `uiAssets`, `guards`, `public`, `middleware`, `servers`,
+`tags`, `apiVersion`.
 
 The page loads Swagger UI from jsDelivr: one fixed version, with an `integrity` that lets the
 browser run it only unchanged. To serve it yourself, for a network without internet or a strict
@@ -162,7 +185,9 @@ app.hono.use(
 )
 ```
 
-The page has a small inline script of its own, which such a policy has to allow.
+The page has a small inline script of its own, which such a policy has to allow. The guards of the
+page also run in front of the two files that it loads from your app, `swagger-ui.css` and
+`swagger-ui-bundle.js`.
 
 ## Without the plugin
 

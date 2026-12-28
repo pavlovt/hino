@@ -445,6 +445,65 @@ describe('close() of the app', () => {
     }
   })
 
+  test('a guard or a method that fails after its upgrade was refused is no unhandled rejection', async () => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    let fail!: () => void
+    const failLater = () =>
+      new Promise<never>((_resolve, reject) => {
+        fail = () => reject(new Error('after the refusal'))
+      })
+    @Controller('guarded')
+    class Guarded {
+      @Socket()
+      @UseGuards(failLater)
+      open() {}
+    }
+    @Controller('slow')
+    class Slow {
+      @Socket()
+      open() {
+        return failLater()
+      }
+    }
+    // What a guard or a method throws is made an answer inside the route. Only when that fails too, as
+    // with this logger, does the route itself reject, long after nobody waits for it any more.
+    const broken = {
+      ...lines().logger,
+      error: () => {
+        throw new Error('the logger is broken')
+      },
+    }
+    try {
+      // The time to open is over only for a socket whose guards have let it in.
+      for (const [cls, path, refusedBy, logger] of [
+        [Guarded, '/guarded', 'the end of the app', false],
+        [Guarded, '/guarded', 'the end of the app', broken],
+        [Slow, '/slow', 'the end of the app', broken],
+        [Slow, '/slow', 'the time to open', false],
+        [Slow, '/slow', 'the time to open', broken],
+      ] as const) {
+        vi.useFakeTimers()
+        fail = undefined as never
+        const app = await socketApp([cls], { streamGrace: 40, logger })
+        const { response } = handmade(app, path)
+        await settle(50)
+        expect(fail, path).toBeDefined()
+        const ending = refusedBy === 'the end of the app' ? app.endSockets() : undefined
+        await vi.advanceTimersByTimeAsync(ending ? 40 : 30_000)
+        expect((await response).status, `${path}, ${refusedBy}`).toBe(503)
+        await ending
+        fail()
+        // Node tells of it after the microtasks of the turn.
+        vi.useRealTimers()
+        await new Promise((done) => setTimeout(done, 5))
+        expect(unhandled, `${path}, ${refusedBy}`).not.toHaveBeenCalled()
+      }
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+
   test('waits for a handler that runs and for onClose, before a plugin stops and the database goes', async () => {
     const events: string[] = []
     @Injectable()

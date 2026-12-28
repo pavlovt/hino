@@ -305,7 +305,7 @@ export class Hub implements SocketsHost {
     try {
       if (signedOut) {
         // The socket opens only to say so: a refused upgrade has no code, and the client would come back.
-        conn.shut(4401, 'Signed out')
+        conn.signOut()
       } else {
         const calling = (async () => instance[route.handlerName]!(input, conn))()
         this.track(calling)
@@ -503,7 +503,7 @@ export class Hub implements SocketsHost {
 
   signOut(caller: string): void {
     if (this.#upgrading.size > 0) this.#disconnected.set(caller, ++this.#disconnects)
-    for (const conn of [...(this.#byCaller.get(caller) ?? [])]) conn.shut(4401, 'Signed out')
+    for (const conn of [...(this.#byCaller.get(caller) ?? [])]) conn.signOut()
   }
 
   // The other instances.

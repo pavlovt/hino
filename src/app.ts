@@ -5,7 +5,7 @@ import type { Backlog } from './backlog.js'
 import { Container, type Provider } from './di/container.js'
 import { type InjectionToken, Scope } from './di/tokens.js'
 import { forLog } from './error-for-log.js'
-import { checkBodyLimit, DEFAULT_BODY_LIMIT, knowRequest, overLimit } from './http/body-limit.js'
+import { checkBodyLimit, DEFAULT_BODY_LIMIT, knowing, knowRequest, overLimit } from './http/body-limit.js'
 import { arrive, compileTrust, type TrustProxy } from './http/client-address.js'
 import { CONTROLLER } from './http/decorators.js'
 import {
@@ -35,6 +35,7 @@ import {
   guardsAsMiddleware,
   type InnerRoute,
   type InnerSteps,
+  inFrontOf,
   joinPath,
   offRoute,
   onlyForVersion,
@@ -42,6 +43,8 @@ import {
   ROUTE_OF,
   type RouteInfo,
   type RouteSteps,
+  UNCOVERED,
+  uncovered,
   type Versioning,
   versionReader,
   versionsFirst,
@@ -231,7 +234,7 @@ export interface AppOptions {
   validateResponses?: boolean
   /**
    * The largest request body in bytes for routes that take one (`POST`, `PUT`, `PATCH`,
-   * `DELETE`, `@All`). A larger body is answered with `413`. `@BodyLimit()` on a controller
+   * `DELETE`, `OPTIONS`, `@All`, and any with a `body` schema). A larger body is answered with `413`. `@BodyLimit()` on a controller
    * or a route wins. Default 1 MiB; `false` for none. It covers the routes of controllers, not
    * the routers in `mount` or plain Hono routes, which have limits of their own.
    */
@@ -277,9 +280,19 @@ export interface Mount {
   public?: boolean
 }
 
+/** @internal What a plugin of Hino's own may mount besides: not public, since one plugin needs it. */
+export interface InnerMount extends Mount {
+  /**
+   * The router answers a `GET` of `path` and nothing below it, and `path` is not under the app's prefix.
+   * The guards run in front of that one path, and of `files`: what the page there loads from the app.
+   * Another route serves those, so they are not in `app.mounts()`.
+   */
+  readonly exact?: { readonly files: readonly string[] }
+}
+
 /** A mounted router as `app.mounts()` lists it. */
 export interface MountInfo {
-  /** Full path, with the app's prefix. */
+  /** Full path, with the app's prefix. The document and the page of `hinojs/openapi` have none. */
   readonly path: string
   readonly public: boolean
   /** The guards that run in front of it, the app's first. Empty when it is public. */
@@ -374,6 +387,8 @@ export class App {
   _sockets: SocketsHost | undefined
   /** @internal The paths under which `guardUnknownPaths` asks guards, before a plugin's `setup` runs. */
   _guardedPlaces: readonly string[] = []
+  /** @internal The mounted routers whose guards cover their own path and nothing below it. */
+  readonly _exactMounts = new WeakSet<MountInfo>()
   /** @internal The app's `validateResponses` option. */
   _validateResponses = true
   /** @internal What an error comes to, with the app's `mapError`. Set before the routes are registered. */
@@ -912,7 +927,21 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     )
   }
   const mounts = [...(options.mount ?? []), ...plugins.flatMap((plugin) => plugin.mount ?? [])].map(
-    (mount) => {
+    (mount: InnerMount) => {
+      const { exact } = mount
+      const path = exact ? mount.path : joinPath(settings.prefix, mount.path)
+      // The guards of a single path are at that path itself, whatever is in it.
+      const found = exact ? undefined : uncovered(path)
+      if (found) {
+        throw new Error(
+          `hino: the router mounted at ${path} ${UNCOVERED[found]}, and its guards would not run for every ` +
+            `path that it takes. ${
+              found === 'wildcard'
+                ? 'Leave the `*` out: a mounted router has every path under its own.'
+                : 'Mount it without that part, and write it in the routes of the router.'
+            }`,
+        )
+      }
       if (mount.public === true) {
         assertNotTakenOff(mount.guards ?? [], '`public: true`', `the router mounted at ${mount.path}`)
       }
@@ -925,13 +954,22 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       }
       return {
         router: mount.router,
-        path: joinPath(settings.prefix, mount.path),
+        path,
+        exact,
         public: mount.public === true,
         // A public router has only guards that prove who sent the request: see SENDER_GUARDS.
         guards: mount.public === true ? (mount.guards ?? []) : [...settings.guards, ...(mount.guards ?? [])],
       }
     },
   )
+  for (const { path } of mounts.filter((mount) => mount.exact)) {
+    const same = routes.find((route) => route.path === path && ['GET', 'ALL'].includes(route.method))
+    if (!same) continue
+    throw new Error(
+      `hino: ${same.method} ${path} (${same.controller.name}.${String(same.handlerName)}) would never answer: a ` +
+        `plugin such as openapi() has GET ${path} itself. Give one of them another path.`,
+    )
+  }
   const open = mounts.filter((mount) => !mount.public && mount.guards.length === 0)
   if (options.requireGuards && open.length > 0) {
     throw new Error(
@@ -1136,13 +1174,14 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     // The guards in front of something that is not a controller's handler, with what the
     // plugins run there. The request scope ends after the first and what follows, unless the
     // app's middleware ends it already.
-    const guarding = (place: RouteInfo): MiddlewareHandler[] => {
-      const steps = stepsOf(place)
+    const guarding = (place: RouteInfo, steps = stepsOf(place)): MiddlewareHandler[] => {
       const handlers = steps.flatMap((step) => step.before ?? [])
       if (place.guards.length > 0 || steps.some((step) => step.afterGuards)) {
         handlers.push(guardsAsMiddleware(place, container, steps))
       }
       if (!deps.endsOutside && handlers.length > 0) handlers[0] = endingRequest(handlers[0]!, logger)
+      // A limit of the router's own is behind these, and one of them may put another body there.
+      if (handlers.length > 0) handlers[0] = knowing(handlers[0]!)
       return handlers
     }
     app._setStepsAt((path) => guarding(placeRoute(path, NoController, [], '(mounted router)')))
@@ -1160,24 +1199,36 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     app._setMounts(
       mounts.map((mount, index) =>
         app._owning(() => {
-          const guards = guarding(placeRoute(mount.path, NoController, mount.guards, '(mounted router)'))
+          const place = placeRoute(mount.path, NoController, mount.guards, '(mounted router)')
+          const guards = guarding(place)
           // With nothing in front, nothing would end the scope of what the router resolves for a request.
           if (guards.length === 0 && !deps.endsOutside) {
             guards.push(endingRequest((_c, next) => next(), logger))
           }
-          // Hono's `/auth/*` is also the path `/auth` itself.
-          if (guards.length > 0) hono.use(joinPath(mount.path, '*'), ...guards)
+          if (mount.exact) {
+            // For `GET` alone: a controller may have another method at the same path.
+            if (guards.length > 0) hono.on('GET', mount.path, ...(guards as [MiddlewareHandler]))
+            // The guards without what the plugins run, so that a page is one request for a rate limit.
+            const files = mount.guards.length > 0 ? mount.exact.files : []
+            for (const file of files) hono.on('GET', file, ...(guarding(place, []) as [MiddlewareHandler]))
+          } else if (guards.length > 0) {
+            // Hono's `/auth/*` is also the path `/auth` itself.
+            hono.use(joinPath(mount.path, '*'), ...guards)
+          }
           const first = hono.routes.length
           hono.route(mount.path, routers[index]!)
-          return {
+          // Of a single path the last one answers. In front of it is the middleware, for `GET` alone.
+          const added = hono.routes.slice(mount.exact ? -1 : first)
+          const info: MountInfo = {
             path: mount.path,
             public: mount.public,
             guards: mount.guards,
-            routes: hono.routes
-              .slice(first)
+            routes: added
               .filter((route) => route.method !== 'ALL')
               .map((route) => ({ method: route.method, path: route.path })),
           }
+          if (mount.exact) app._exactMounts.add(info)
+          return info
         }),
       ),
     )
@@ -1209,25 +1260,41 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       // specific place asks its guards; then the request goes on to whatever is registered
       // later, or to the 404.
       const asked = new WeakMap<Request, RouteInfo>()
-      const places = controllers.flatMap((controller) => controllerPlaces(controller, routes, settings))
-      if (settings.guards.length > 0) {
-        places.push(placeRoute(joinPath(settings.prefix), NoController, settings.guards, '(no route)'))
+      // Each place with what is asked there, and where. `whole` is everything below the path.
+      const places = controllers
+        .flatMap((controller) => controllerPlaces(controller, routes, settings))
+        .map((place) => ({ place, path: place.path, whole: true }))
+      // Hono takes `/files/*` and `/files/:id?` for `/files` too, but not once another `/*` is behind
+      // them. A controller that has that very path is asked for it before the one with such a prefix.
+      for (const { place, path } of [...places]) {
+        const front = inFrontOf(path)
+        if (front !== undefined) places.push({ place, path: front, whole: false })
       }
-      app._guardedPlaces = places.map((place) => place.path)
-      for (const place of places.sort((a, b) => bySpecificity(a.path, b.path))) {
-        const once = guarding(place).map(
-          (handler): MiddlewareHandler =>
-            (c, next) => {
-              if (!asked.has(c.req.raw)) asked.set(c.req.raw, place)
-              if (asked.get(c.req.raw) !== place) return next()
-              // A guard that reads the body puts another request in the place of this one.
-              return handler(c, () => {
-                asked.set(c.req.raw, place)
-                return next()
-              })
-            },
-        )
-        hono.use(place.path === '/' ? '*' : joinPath(place.path, '*'), ...once)
+      if (settings.guards.length > 0) {
+        const place = placeRoute(joinPath(settings.prefix), NoController, settings.guards, '(no route)')
+        places.push({ place, path: place.path, whole: true })
+      }
+      app._guardedPlaces = places.map(({ path }) => path)
+      const handlersOf = new Map<RouteInfo, MiddlewareHandler[]>()
+      for (const { place, path, whole } of places.sort((a, b) => bySpecificity(a.path, b.path))) {
+        const once =
+          handlersOf.get(place) ??
+          guarding(place).map(
+            (handler): MiddlewareHandler =>
+              (c, next) => {
+                if (!asked.has(c.req.raw)) asked.set(c.req.raw, place)
+                if (asked.get(c.req.raw) !== place) return next()
+                // A guard that reads the body puts another request in the place of this one.
+                return handler(c, () => {
+                  asked.set(c.req.raw, place)
+                  return next()
+                })
+              },
+          )
+        handlersOf.set(place, once)
+        // Without the `?`, which Hono reads only at the end: `:id{[0-9]+}?` in front of a `/*` is a text to it.
+        if (whole) hono.use(path === '/' ? '*' : joinPath(path.replace(/\?$/, ''), '*'), ...once)
+        else for (const at of path === '/' ? [path] : [path, `${path}/`]) hono.use(at, ...once)
       }
     }
     app._owning(addRoutes)

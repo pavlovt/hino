@@ -56,6 +56,7 @@ export async function build() {
         info: { title: 'Catalogue', version: '2.1.0' },
         securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
         security: [{ bearer: [] }],
+        public: true,
       }),
     ],
     guards: [SignedIn],

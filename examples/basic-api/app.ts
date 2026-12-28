@@ -152,6 +152,8 @@ export const options = {
       securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
       security: [{ bearer: [] }],
       ui: 'docs',
+      // A browser sends no token when it opens a page, so the guard above would refuse everybody.
+      public: true,
     }),
   ],
 } satisfies AppOptions

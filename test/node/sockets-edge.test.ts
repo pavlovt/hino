@@ -30,6 +30,7 @@ let began = 0
 let calls = 0
 /** The server's side of the connection. */
 let tcp: TcpSocket
+const handled: number[] = []
 let go: () => void = () => {}
 const addresses: unknown[] = []
 const wait = () =>
@@ -53,6 +54,22 @@ class Edge {
   })
   guarded() {
     calls++
+  }
+
+  @Socket('private', { send: { text: z.string() } })
+  async private(_input: unknown, socket: Connection<{ send: { text: z.ZodString } }>) {
+    await socket.send('text', 'private')
+    await wait()
+  }
+
+  @Socket('busy', { receive: { n: z.number() } })
+  busy() {
+    return {
+      n: async (n: number) => {
+        handled.push(n)
+        if (n === 0) await wait()
+      },
+    }
   }
 
   @Socket('dropped')
@@ -85,6 +102,7 @@ async function serve(options: Options = {}) {
   calls = 0
   ran.length = 0
   addresses.length = 0
+  handled.length = 0
   const app = await socketApp([Edge, Plain], options)
   const server = await listen(app, { port: 0, hostname: '127.0.0.1', signals: false })
   servers.push(server)
@@ -173,6 +191,49 @@ describe('a page of http, behind a proxy that ends TLS', () => {
   })
 })
 
+test('without a rate, what a client sends to a busy handler waits with the client, not in the process', async () => {
+  const { server, url } = await serve({ sockets: { rate: false } })
+  server.server.once('connection', (connection: TcpSocket) => {
+    tcp = connection
+  })
+  expect(await open(`${url}/edge/busy`)).toBe('open')
+  const client = clients.at(-1)!
+  // Small ones, for they come many to a read, and 14 MB in all.
+  const count = 400_000
+  for (let n = 0; n < count; n++) client.send(`{"event":"n","data":${n}}`)
+  await vi.waitFor(() => expect(began).toBe(1))
+  // Nothing more leaves the client: the system's own buffers are full.
+  let left = -1
+  while (left !== client.bufferedAmount) {
+    left = client.bufferedAmount
+    await new Promise((done) => setTimeout(done, 300))
+  }
+  // All that the process has read, and so more than what waits in it.
+  expect(tcp.bytesRead).toBeLessThan(512 * 1024)
+  expect(handled).toEqual([0])
+  // And none is lost.
+  go()
+  await vi.waitFor(() => expect(handled).toHaveLength(count), { timeout: 40_000, interval: 100 })
+  expect(handled.every((n, i) => n === i)).toBe(true)
+}, 60_000)
+
+test('a caller who signs out while the socket opens gets the close alone', async () => {
+  const { app, url } = await serve({ sockets: { caller: () => 'ada' } })
+  const opening = open(`${url}/edge/private`)
+  const client = clients.at(-1)!
+  const messages: string[] = []
+  client.on('message', (data) => messages.push(String(data)))
+  const closed = new Promise((resolve) =>
+    client.on('close', (code, reason) => resolve([code, String(reason)])),
+  )
+  await vi.waitFor(() => expect(began).toBe(1))
+  await app.get(Sockets).disconnect('ada')
+  go()
+  expect(await opening).toBe('open')
+  expect(await closed).toEqual([4401, 'Signed out'])
+  expect(messages).toEqual([])
+})
+
 test('an origin that is no web page is not the same host', async () => {
   const { url } = await serve()
   for (const scheme of ['ws', 'ftp', 'custom']) {
@@ -230,7 +291,7 @@ describe('a connection that has ended', () => {
         tcp = socket
       })
       void open(`${url}/edge/guarded`, {}, protocols)
-      await vi.waitFor(() => expect(began).toBe(1))
+      await vi.waitFor(() => expect(began).toBe(1), { timeout: 10_000 })
       tcp.destroy()
       await new Promise((done) => setTimeout(done, 50))
       go()

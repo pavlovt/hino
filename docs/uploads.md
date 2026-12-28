@@ -75,8 +75,8 @@ object has a `File` in it.
 
 ## The size of the request
 
-`bodyLimit` is on by default, at 1 MiB, for every `POST`, `PUT`, `PATCH`, `DELETE` and `@All`
-route of a controller. An upload route almost always needs its own:
+`bodyLimit` is on by default, at 1 MiB, for every `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` and
+`@All` route of a controller, and for every other one with a `body` schema. An upload route almost always needs its own:
 
 ```ts
 @Controller('documents')
