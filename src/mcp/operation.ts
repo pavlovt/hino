@@ -146,6 +146,8 @@ export function operationOf(app: App, route: RouteInfo, where: string, options: 
     '$defs' | 'definitions',
     Record<string, JsonSchema>
   >
+  // Two that differ under `definitions` stop no boot: the tool is without that word then.
+  let isSplit = false
   const source = new Map<string, 'params' | 'query' | 'body'>()
   const add = (part: 'params' | 'query' | 'body', json: JsonSchema) => {
     if (json.type !== 'object' && !json.properties) {
@@ -157,7 +159,8 @@ export function operationOf(app: App, route: RouteInfo, where: string, options: 
     for (const word of ['$defs', 'definitions'] as const) {
       for (const [key, value] of Object.entries((json[word] ?? {}) as Record<string, JsonSchema>)) {
         if (defs[word][key] && JSON.stringify(defs[word][key]) !== JSON.stringify(value)) {
-          throw new Error(`hino: ${where}: two schemas define "${key}" differently.`)
+          if (word === '$defs') throw new Error(`hino: ${where}: two schemas define "${key}" differently.`)
+          isSplit = true
         }
         defs[word][key] = value
       }
@@ -199,7 +202,11 @@ export function operationOf(app: App, route: RouteInfo, where: string, options: 
     type: 'object',
     properties,
     ...(required.size > 0 ? { required: [...required] } : {}),
-    ...Object.fromEntries(Object.entries(defs).filter(([, named]) => Object.keys(named).length > 0)),
+    ...Object.fromEntries(
+      Object.entries(defs).filter(
+        ([word, named]) => !(isSplit && word === 'definitions') && Object.keys(named).length > 0,
+      ),
+    ),
   }
   const output = response ? jsonSchemaOf(response, 'output', options, `${where} (response)`) : undefined
   const hasBody = body !== undefined

@@ -725,6 +725,16 @@ describe('tools()', () => {
       expect(() => tools(app, { toJsonSchema: withColor({ type: 'number' }) })).toThrow(
         'hino: @Tool() on LabelController.add: two schemas define "Color" differently.',
       )
+
+      // Under `definitions` they stop no boot, as before those were read: the tool is without them.
+      const [split] = tools(app, {
+        toJsonSchema: (schema: unknown) => ({
+          type: 'object',
+          properties: { [`${part(schema)}Color`]: { $ref: '#/definitions/Color' } },
+          definitions: { Color: { type: part(schema) === 'query' ? 'string' : 'number' } },
+        }),
+      })
+      expect(Object.keys(split!.inputSchema)).toEqual(['type', 'properties'])
     })
   })
 
