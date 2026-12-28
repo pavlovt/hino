@@ -4137,7 +4137,10 @@ is 0.61.0 if it adds or refuses anything, and a patch otherwise. Step 3 is a pat
 limit, Opus does its reviews.
 
 Found while building, for step 3: `integrations/`, which the weekly audit now looks at, has 25 advisories (22
-high, 3 moderate, on 2026-12-28), and that run fails until they are gone.
+high, 3 moderate, on 2026-12-28), and that run fails until they are gone. All come from packages of
+packages (`tar`, `minimatch` and `parse5`), so it takes `overrides` or an ignored advisory with its reason.
+Also for step 3: the browser test "two people work on a project" of the SvelteKit example failed once in CI
+on a commit that changed only this file (`toHaveURL(/search=nothing/)`, run 52263986437).
 
 *What the accepted high findings become.*
 
