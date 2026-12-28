@@ -4087,17 +4087,17 @@ index of the examples and in the README of `integrations`, and each of its packa
 guides that the store found (items 10 to 19 of `FOUND.md`) are closed. The site was generated again and the
 live pages were checked.
 
+*The wishes done on 2026-12-28, as 0.59.0:* items 20 to 26 of `FOUND.md`. The store uses `defineLoader()`, the
+option `scalars`, `graphqlCost()`, the logger of `memoryDatabase()`, and `paginate()` for one of its lists
+(`integrations/store-api/FOUND.md`).
+
 Still open:
 
-- Wish, FOUND.md 20: `paginate()` takes no expression for `orderBy`, no `limit: 0` and no late `total`. A list
-  of the store did not fit it.
-- Wish, FOUND.md 21: a function that checks a value with a schema outside of a route. A resolver has none.
-- Wish, FOUND.md 22: a function that says what an operation costs. The store's check of its operations imports
-  it from `src/graphql/`.
-- Wish, FOUND.md 23: an option `scalars` of `graphql()`. It would end the trap of `parseValue` (item 8).
-- Wish, FOUND.md 24: a loader from a function, for less to write than a class.
-- Wish, FOUND.md 25: a logger for `memoryDatabase()`, so that a test can count queries.
-- Wish, FOUND.md 26: one refusal of a guard is an error for each row. GraphQL does so; a sentence in the guide.
+- From the move to 0.59.0: `paginate()` takes no `with`, columns or extra fields, and its cursor has no direction.
+  These keep the store's other lists by hand.
+- From the move to 0.59.0: `checkValue()` takes no `detail`, so the store kept its own check.
+- From the move to 0.59.0: a loader of `defineLoader()` written in the call has no name in errors without the option
+  `name`, and the example of the guide has none.
 - TYPES.md: `extensions.reason` and `extensions.issues` of an error are `unknown`, so the store casts them.
 - TYPES.md: in the object form, a spread of a fragment constant replaces a key and does not merge it, without
   an error. `CheckoutDetails` joins `lines` by hand.
