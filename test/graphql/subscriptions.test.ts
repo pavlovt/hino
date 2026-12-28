@@ -541,6 +541,17 @@ describe('guards', () => {
     expect(got.map(({ data }) => data.rows.guarded)).toEqual([1, 2, 3])
     expect(ran).toEqual(['row guard'])
   })
+
+  test('neither is asked again for an event, though the loaders forget their rows', async () => {
+    const app = await start(true, { fieldGuards: [note('all')] })
+    const { results: got } = await results(ask(app, 'subscription { rows(to: 3) { guarded name } }'))
+    expect(got.map(({ data }) => data.rows)).toEqual([
+      { guarded: 1, name: 'name 1' },
+      { guarded: 2, name: 'name 2' },
+      { guarded: 3, name: 'name 3' },
+    ])
+    expect(ran).toEqual(['all', 'row guard'])
+  })
 })
 
 describe('errors', () => {

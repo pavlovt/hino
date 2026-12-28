@@ -358,6 +358,7 @@ const asked = new WeakMap<object, Map<FieldRow, true | Promise<void>>>()
 /**
  * Runs the guards of a field, once for each `key` however often the field is asked for: 1,000 rows wait
  * for one answer, and a refusal is one for all of them. `true` at once when they have passed already.
+ * A mutation asks them again for each of its root fields: see {@link forgetGuards}.
  */
 export function guardField(row: FieldRow, c: Context, key: object = c): true | Promise<void> {
   if (!row.ask) return true
@@ -374,6 +375,12 @@ export function guardField(row: FieldRow, c: Context, key: object = c): true | P
   states.set(row, asking)
   return asking
 }
+
+/**
+ * The guards of the fields are asked again from here on. The answers are dropped and not emptied: a guard that is
+ * still running for the field before writes its answer to those, and not to the new ones.
+ */
+export const forgetGuards = (c: Context): void => void asked.delete(c)
 
 /** The resolver behind the guards of its field. One without guards stays as it is. */
 export function behindGuards(row: FieldRow, resolver: FieldResolver): FieldResolver {

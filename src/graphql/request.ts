@@ -123,6 +123,7 @@ export function createRouter(options: GraphqlOptions): Hono {
     ...collectFields(schema, options, app),
     maxDepth: options.maxDepth ?? DEFAULT_LIMITS.maxDepth,
     maxRootFields: options.maxRootFields ?? DEFAULT_LIMITS.maxRootFields,
+    maxFields: options.maxFields ?? DEFAULT_LIMITS.maxFields,
     maxTokens: options.maxTokens ?? DEFAULT_LIMITS.maxTokens,
     introspection: options.introspection === true,
     validationRules: [...(endpoint ? [subscriptionHasField] : []), ...(options.validationRules ?? [])],

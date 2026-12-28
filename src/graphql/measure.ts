@@ -12,14 +12,25 @@ import {
 } from 'graphql'
 import { costMeter } from './cost.js'
 import type { GraphqlOptions } from './index.js'
-import { checkLimit, DEFAULT_LIMITS, depthLimit, depthMeter, rootFieldLimit, rootFieldsOf } from './limits.js'
+import {
+  checkLimit,
+  DEFAULT_LIMITS,
+  depthLimit,
+  fieldLimit,
+  rootFieldLimit,
+  rootFieldsOf,
+  sizeMeter,
+} from './limits.js'
 import { operationOf, parseQuery } from './run.js'
 import { withScalars } from './scalars.js'
 import { assertSchema } from './table.js'
 
 /** What {@link graphqlCost} takes: the limits as `graphql()` takes them, and what a client sends. */
 export interface GraphqlCostOptions
-  extends Pick<GraphqlOptions, 'maxDepth' | 'maxRootFields' | 'maxTokens' | 'cost' | 'scalars'> {
+  extends Pick<
+    GraphqlOptions,
+    'maxDepth' | 'maxRootFields' | 'maxFields' | 'maxTokens' | 'cost' | 'scalars'
+  > {
   /** The variables of the query. */
   variables?: Readonly<Record<string, unknown>>
   /** Which operation to measure, for a text with more than one. */
@@ -29,7 +40,7 @@ export interface GraphqlCostOptions
 /** A limit that refuses a query: a part of {@link GraphqlCost}. */
 export interface GraphqlRefusal {
   /** The option of `graphql()` that refuses it. */
-  readonly limit: 'maxTokens' | 'maxDepth' | 'maxRootFields' | 'cost'
+  readonly limit: 'maxTokens' | 'maxDepth' | 'maxRootFields' | 'maxFields' | 'cost'
   /** The `extensions.code` that the client gets. */
   readonly code: string
   /** The message that the client gets. */
@@ -43,7 +54,7 @@ export interface GraphqlCost {
    * its cost is known, since the size of a list is missing or too large: `refusals` says which.
    */
   readonly cost: number | undefined
-  /** How deep the fields are nested. `maxDepth` is compared with it. */
+  /** How deep the fields are nested. `maxDepth` is compared with it. What is under `__schema` or `__type` is not in it. */
   readonly depth: number
   /** How many fields of `Query` or `Mutation` it asks for. `maxRootFields` is compared with it. */
   readonly rootFields: number
@@ -71,13 +82,15 @@ export function graphqlCost(
   options: GraphqlCostOptions = {},
 ): GraphqlCost {
   const { variables, operationName, cost } = options
-  const { maxDepth, maxRootFields, maxTokens } = {
+  const { maxDepth, maxRootFields, maxFields, maxTokens } = {
     maxDepth: options.maxDepth ?? DEFAULT_LIMITS.maxDepth,
     maxRootFields: options.maxRootFields ?? DEFAULT_LIMITS.maxRootFields,
+    maxFields: options.maxFields ?? DEFAULT_LIMITS.maxFields,
     maxTokens: options.maxTokens ?? DEFAULT_LIMITS.maxTokens,
   }
   checkLimit(maxDepth, 'maxDepth')
   checkLimit(maxRootFields, 'maxRootFields')
+  checkLimit(maxFields, 'maxFields')
   checkLimit(maxTokens, 'maxTokens')
   assertSchema(schema)
   const used = withScalars(schema, options.scalars)
@@ -109,12 +122,13 @@ export function graphqlCost(
   if (read instanceof GraphQLError) refuse('maxTokens', read)
   if (maxDepth !== false) apply('maxDepth', depthLimit(maxDepth))
   if (maxRootFields !== false) apply('maxRootFields', rootFieldLimit(maxRootFields))
+  if (maxFields !== false) apply('maxFields', fieldLimit(maxFields))
   const measured = cost ? costMeter(used, cost)(parsed, operation, variables) : undefined
   if (measured?.refusal) refuse('cost', measured.refusal)
 
   return {
     cost: measured?.cost,
-    depth: depthMeter(parsed)(operation),
+    depth: sizeMeter(parsed)(operation).depth,
     rootFields: rootFieldsOf(operation, (name) =>
       parsed.definitions.find(
         (each): each is FragmentDefinitionNode =>

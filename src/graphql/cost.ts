@@ -22,12 +22,15 @@ import {
   isObjectType,
   Kind,
   type OperationDefinitionNode,
+  SchemaMetaFieldDef,
   type SelectionNode,
   type SelectionSetNode,
+  TypeMetaFieldDef,
   type ValueNode,
   valueFromAST,
 } from 'graphql'
 import type { GraphqlCode } from './codes.js'
+import { MOST, SCHEMA_ROOM } from './limits.js'
 
 export interface FieldCost {
   /** What the field itself costs. From 0 up. Default 1. */
@@ -88,8 +91,11 @@ export type MeasureCost = (...args: Parameters<CheckCost>) => {
   readonly refusal?: GraphQLError
 }
 
-/** Fragments that spread one another twice reach numbers that are no longer exact, and then `Infinity`. */
-const MOST = Number.MAX_SAFE_INTEGER
+/** The fields that read the schema, which no type lists among its own. */
+const READS_SCHEMA: ReadonlyMap<string, GraphQLField<unknown, unknown>> = new Map([
+  ['__schema', SchemaMetaFieldDef],
+  ['__type', TypeMetaFieldDef],
+])
 
 const stop = (reason: string): never => {
   throw new Error(`hinojs/graphql: ${reason}`)
@@ -261,6 +267,9 @@ export function costMeter(schema: GraphQLSchema, options: CostOptions): MeasureC
     // Each set is added up once for a type. Fragments that spread one another twice would otherwise double
     // the work with each of them.
     const known = new Map<SelectionSetNode, Map<string, number>>()
+    /** Whether `__schema` or `__type` is in it, and whether they cost something now. */
+    let readsIt = false
+    let countsIt = true
 
     const valueIn = (node: ValueNode, type: GraphQLInputType): unknown => {
       if (node.kind !== Kind.VARIABLE) return valueFromAST(node, type)
@@ -309,9 +318,14 @@ export function costMeter(schema: GraphQLSchema, options: CostOptions): MeasureC
 
     const costOfField = (node: FieldNode, parent: GraphQLObjectType, page: Page | undefined): number => {
       const name = node.name.value
-      if (name.startsWith('__')) return 0
+      if (name === '__typename') return 0
+      const reads = READS_SCHEMA.get(name)
+      if (reads) {
+        readsIt = true
+        if (!countsIt) return 0
+      }
       const place = `${parent.name}.${name}`
-      const field = parent.getFields()[name]!
+      const field = reads ?? parent.getFields()[name]!
       const rule = rules.get(place)
       const named = getNamedType(field.type)
 
@@ -319,7 +333,8 @@ export function costMeter(schema: GraphQLSchema, options: CostOptions): MeasureC
       if (page?.lists.has(name)) size = page.size
       else if (typeof rule?.size === 'object') size = sizeOf(node, rule.size, rule.most)
       else if (rule?.size !== undefined) size = rule.size
-      else if (needsSize(field)) size = listSize! ** nesting(field.type)
+      // The lists of the schema are in memory and no resolver runs for them, so each field of it costs 1.
+      else if (needsSize(field) && !isIntrospectionType(parent)) size = listSize! ** nesting(field.type)
 
       const lists = rule?.lists
       const inner = lists && size !== undefined ? { lists, size, key: `${place} ${size}` } : undefined
@@ -370,7 +385,14 @@ export function costMeter(schema: GraphQLSchema, options: CostOptions): MeasureC
     const root = schema.getRootType(operation.operation)
     if (!root) return {}
     try {
-      const cost = costOf(operation.selectionSet, root)
+      let cost = costOf(operation.selectionSet, root)
+      if (readsIt) {
+        // Once more without it: the query of GraphiQL is free, and only what goes beyond that counts.
+        countsIt = false
+        known.clear()
+        const others = costOf(operation.selectionSet, root)
+        cost = others + Math.max(0, cost - others - SCHEMA_ROOM.fields)
+      }
       if (cost <= max) return { cost }
       const refusal = new GraphQLError(`The query costs ${cost}, and ${max} is the most`, {
         nodes: operation,

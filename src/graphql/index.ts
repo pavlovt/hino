@@ -59,19 +59,24 @@ export interface GraphqlOptions {
   public?: boolean
   /**
    * Guards for each field of `Query`, `Mutation` and `Subscription` that is not `@Public()`, in front of the
-   * field's own. They run once for a request and a field, and a refusal is the error of that field. Not for a
-   * field of another type, and not for reading the schema: with `introspection` that is as open as the endpoint.
+   * field's own. They run once for a request and a field, in a mutation again for each of its fields, and a refusal
+   * is the error of that field. Not for a field of another type, and not for reading the schema: with `introspection` that is as open as the endpoint.
    */
   fieldGuards?: GuardLike[]
   /** Largest body in bytes. Default 102400 (100 KiB). `false` for none. */
   bodyLimit?: number | false
-  /** Deepest nesting of fields. Default 8. `false` for none. */
+  /** Deepest nesting of fields. Default 8. `false` for none. Reading the schema may always be 15 deep. */
   maxDepth?: number | false
   /**
    * Most fields of `Query` or `Mutation` that one operation may ask for, each alias counted. Default 10.
    * `false` for none.
    */
   maxRootFields?: number | false
+  /**
+   * Most fields that one operation may ask for on all its levels, with each alias, and with what a fragment asks for at
+   * each place where it is spread. Default 2000. `false` for none.
+   */
+  maxFields?: number | false
   /** Most tokens in the text of a query. Default 2000. `false` for none. */
   maxTokens?: number | false
   /** What a query may cost, by the fields and the sizes of the lists that it asks for. Default: no limit. */
@@ -114,6 +119,7 @@ export function graphql(options: GraphqlOptions): Plugin {
   checkBodyLimit(options.bodyLimit, 'graphql({ bodyLimit })')
   checkLimit(options.maxDepth, 'maxDepth')
   checkLimit(options.maxRootFields, 'maxRootFields')
+  checkLimit(options.maxFields, 'maxFields')
   checkLimit(options.maxTokens, 'maxTokens')
   checkLimit(options.cache, 'cache')
   const events = subscriptionSettings(options.subscriptions)

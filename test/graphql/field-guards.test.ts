@@ -1,7 +1,7 @@
 // Guards, roles and `@Public()` on a field.
 import { buildSchema, GraphQLError, GraphQLObjectType, GraphQLSchema, GraphQLString } from 'graphql'
-import type { Context } from 'hono'
-import { beforeEach, describe, expect, test } from 'vitest'
+import { type Context, Hono } from 'hono'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { auth, definePermissions, RolesGuard, SignedIn } from '../../src/auth/index.js'
 import { behindGuards, type FieldResolver } from '../../src/graphql/fields.js'
 import {
@@ -83,6 +83,15 @@ async function ask(app: App, query: string, headers: Record<string, string> = {}
     body: JSON.stringify({ query }),
   })
   return { status: response.status, body: (await response.json()) as Answer }
+}
+
+/** `Mutation.open`, without a guard. */
+@Resolver()
+class Opens {
+  @Mutation()
+  open() {
+    return {}
+  }
 }
 
 const AB = 'type Query { a: String, b: String }'
@@ -277,6 +286,105 @@ describe('when guards run', () => {
     expect(other.body.errors).toHaveLength(1)
   })
 
+  test('again for each field of a mutation, which may have changed what they read', async () => {
+    let admin = true
+    const isAdmin: GuardFunction = async () => {
+      ran.push('admin?')
+      return admin
+    }
+    @Resolver('Row')
+    class Some {
+      @Query()
+      row() {
+        return {}
+      }
+      @Mutation()
+      @UseGuards(isAdmin)
+      act() {
+        return {}
+      }
+      @Mutation()
+      resign() {
+        admin = false
+        return 'done'
+      }
+      @ResolveField()
+      @UseGuards(isAdmin)
+      secret() {
+        return 'secret'
+      }
+    }
+    const app = await boot(
+      [Some],
+      'type Row { secret: String } type Query { row: Row } type Mutation { act: Row, open: Row, resign: String }',
+      { resolvers: [Some, Opens] },
+    )
+    const query = 'mutation { a: act { x: secret y: secret } resign b: act { secret } c: open { secret } }'
+    const { body } = await ask(app, query)
+    expect(body.data).toEqual({
+      a: { x: 'secret', y: 'secret' },
+      resign: 'done',
+      b: null,
+      c: { secret: null },
+    })
+    expect(body.errors?.map(({ path, extensions }) => [path.join('.'), extensions?.code])).toEqual([
+      ['b', 'FORBIDDEN'],
+      ['c.secret', 'FORBIDDEN'],
+    ])
+    // Inside of one field they are asked once: twice for `a`, and once for each of the two others.
+    expect(ran).toEqual(['admin?', 'admin?', 'admin?', 'admin?'])
+  })
+
+  test('again, also when a guard of the field before answers late', async () => {
+    let answer = () => {}
+    let answered = () => {}
+    const slow = new Promise<void>((resolve) => {
+      answer = resolve
+    })
+    const passed = new Promise<void>((resolve) => {
+      answered = resolve
+    })
+    let admin = true
+    @Resolver('Row')
+    class Some {
+      @Query()
+      row() {}
+      @Mutation()
+      open() {
+        return {}
+      }
+      @Mutation()
+      async resign() {
+        admin = false
+        answer()
+        await passed
+        return {}
+      }
+      @ResolveField()
+      async fails() {
+        throw new Error('no')
+      }
+      @ResolveField()
+      @UseGuards(async () => {
+        const was = admin
+        await slow
+        setTimeout(answered)
+        return was
+      })
+      secret() {
+        return 'secret'
+      }
+    }
+    // `fails` empties the whole field while the guard of `secret` still runs. It passes while `resign` runs.
+    const text =
+      'type Row { secret: String, fails: Int! } type Query { row: Row } type Mutation { open: Row, resign: Row }'
+    const { body } = await ask(
+      await boot([Some], text),
+      'mutation { open { secret fails } resign { secret } }',
+    )
+    expect(body.data).toEqual({ open: null, resign: { secret: null } })
+  })
+
   test('not for a query that is refused by a limit', async () => {
     @Resolver('Row')
     class Some {
@@ -393,6 +501,30 @@ describe('what a guard sees', () => {
       ['a', 'UNAUTHENTICATED'],
       ['b', 'UNAUTHENTICATED'],
     ])
+  })
+
+  test('the caller is looked up once for a mutation, though its guards are asked for each field', async () => {
+    const looked = vi.fn(async (c: Context) => ({ id: c.req.header('x-user')! }))
+    @Resolver()
+    @UseGuards(guard('asked'), SignedIn)
+    class Some {
+      @Query()
+      a() {}
+      @Mutation()
+      act() {
+        return 'done'
+      }
+    }
+    const app = await boot(
+      [Some],
+      'type Query { a: String } type Mutation { act: String }',
+      {},
+      { plugins: [auth({ authenticator: () => ({ authenticate: looked }) })] },
+    )
+    const { body } = await ask(app, 'mutation { x: act y: act z: act }', { 'x-user': 'ada' })
+    expect(body).toEqual({ data: { x: 'done', y: 'done', z: 'done' } })
+    expect(ran).toEqual(['asked', 'asked', 'asked'])
+    expect(looked).toHaveBeenCalledTimes(1)
   })
 
   test('a permission on a field', async () => {
@@ -611,6 +743,32 @@ test('two endpoints under a prefix, each with its own path for a guard', async (
   }
   expect(paths).toEqual(['/api/graphql', '/api/v2/graphql'])
   expect(graphqlFields(app).map(({ endpoint }) => endpoint)).toEqual(['graphql', 'v2/graphql'])
+})
+
+test.each([
+  ['/', 'api', '/api'],
+  ['', 'api/v1', '/api/v1'],
+  ['/', undefined, '/'],
+  ['', undefined, '/'],
+])('an endpoint with the path %j and the prefix %j is at %s for a guard', async (path, prefix, at) => {
+  const paths: string[] = []
+  @Resolver()
+  class Some {
+    @Query()
+    @UseGuards(({ route }: ExecutionContext) => paths.push(route.path) > 0)
+    a() {
+      return 'a'
+    }
+  }
+  const mount = [{ path: 'x', router: new Hono(), public: true }]
+  const app = await boot([Some], 'type Query { a: String }', { path }, { prefix, mount })
+  const response = await app.request(at, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{"query":"{ a }"}',
+  })
+  expect(await response.json()).toEqual({ data: { a: 'a' } })
+  expect(paths).toEqual([at])
 })
 
 test('a subclass without a decorator of its own has the fields and the guards of its base', async () => {
