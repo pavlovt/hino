@@ -93,6 +93,49 @@ async function connect(app: App, headers: Record<string, string> = {}) {
 const make = () =>
   createApp({ controllers: [DocsController], plugins: [mcp({ name: 'shop', version: '1' })] })
 
+describe('a template with text behind a variable', () => {
+  const byName = { params: z.object({ name: z.string() }) }
+  const byBoth = { params: z.object({ owner: z.string(), name: z.string() }) }
+
+  @Controller('files')
+  class Files {
+    @Get(':name', byName)
+    @Resource({ uri: 'shop://file/{name}.json', description: 'A file' })
+    file({ params }: Input<typeof byName>) {
+      return { file: params.name }
+    }
+
+    @Get('old/:name', byName)
+    @Resource({ uri: 'shop://file/{name}.min.json', description: 'A small file' })
+    small({ params }: Input<typeof byName>) {
+      return { small: params.name }
+    }
+
+    @Get(':owner/:name', byBoth)
+    @Resource({ uri: 'shop://repo/{owner}-v-{name}', description: 'A repository' })
+    repository({ params }: Input<typeof byBoth>) {
+      return params
+    }
+  }
+
+  test('reads a value that has a character of that text', async () => {
+    const app = await createApp({
+      controllers: [Files],
+      plugins: [mcp({ name: 'shop', version: '1' })],
+      logger: false,
+    })
+    const client = await connect(app)
+    const read = async (uri: string) =>
+      JSON.parse(((await client.readResource({ uri })).contents[0] as { text: string }).text)
+    expect(await read('shop://file/v1.2.json')).toEqual({ file: 'v1.2' })
+    expect(await read('shop://repo/my-team-v-my-app')).toEqual({ owner: 'my-team', name: 'my-app' })
+    // What was read before is read as before: the first template that matched so stays in front.
+    expect(await read('shop://file/a.min.json')).toEqual({ small: 'a' })
+    expect(await read('shop://file/a.json')).toEqual({ file: 'a' })
+    await app.close()
+  })
+})
+
 describe('mcp() resources', () => {
   test('lists and reads fixed and templated resources', async () => {
     const client = await connect(await make())

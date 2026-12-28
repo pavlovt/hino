@@ -81,6 +81,8 @@ function compileTemplate(uri: string, where: string) {
   const parts = uri.split(/\{([\w-]+)\}/)
   const names: string[] = []
   let pattern = ''
+  /** As `pattern`, where a value may have a character of the text behind it: `v1.2` in `{name}.json`. */
+  let loose = ''
   for (let i = 0; i < parts.length; i += 2) {
     const literal = parts[i]!
     const last = i === parts.length - 1
@@ -91,6 +93,7 @@ function compileTemplate(uri: string, where: string) {
       )
     }
     pattern += escaped(literal)
+    loose += escaped(literal)
     if (last) break
     const name = parts[i + 1]!
     if (names.includes(name)) throw new Error(`hino: ${where}: "${uri}" has {${name}} twice.`)
@@ -99,8 +102,10 @@ function compileTemplate(uri: string, where: string) {
     // By its number: under the `u` flag most punctuation may not be written with a backslash.
     const next = parts[i + 2]!.codePointAt(0)
     pattern += `([^/?#${next === undefined ? '' : `\\u{${next.toString(16)}}`}]*)`
+    // Still one way: the last value ends where the last text begins, any other at the first of the next.
+    loose += i + 2 === parts.length - 1 ? '([^/?#]*)' : `((?:(?!${escaped(parts[i + 2]!)})[^/?#])*)`
   }
-  return { pattern: new RegExp(`^${pattern}$`, 'u'), names }
+  return { pattern: new RegExp(`^${pattern}$`, 'u'), loose: new RegExp(`^${loose}$`, 'u'), names }
 }
 
 /** The value of a variable, or `undefined` for one that may not be a part of a path. */
@@ -237,17 +242,20 @@ export function offerResourcesAndPrompts(app: App, options: ToolsOptions) {
     if (uri.length > MAX_URI) throw new McpError(ErrorCode.InvalidParams, 'The URI is too long')
     const exact = fixed.get(uri)
     if (exact) return [exact, {}]
-    for (const template of templates) {
-      const match = template.pattern.exec(uri)
-      if (!match) continue
-      const entries = template.names.map((name, i) => {
-        const value = segmentOf(match[i + 1]!)
-        if (value === undefined) {
-          throw new McpError(ErrorCode.InvalidParams, `The value of {${name}} is empty or is a path`)
-        }
-        return [name, value] as const
-      })
-      return [template, Object.fromEntries(entries)]
+    // First those that match as they are, so that a URI keeps the resource it has had.
+    for (const pattern of ['pattern', 'loose'] as const) {
+      for (const template of templates) {
+        const match = template[pattern].exec(uri)
+        if (!match) continue
+        const entries = template.names.map((name, i) => {
+          const value = segmentOf(match[i + 1]!)
+          if (value === undefined) {
+            throw new McpError(ErrorCode.InvalidParams, `The value of {${name}} is empty or is a path`)
+          }
+          return [name, value] as const
+        })
+        return [template, Object.fromEntries(entries)]
+      }
     }
     throw notFound()
   }

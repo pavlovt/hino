@@ -214,6 +214,8 @@ export function mcp(options: McpOptions): Plugin {
       ? allowedOrigins
       : (origin: string) => allowedOrigins.includes(origin)
   const maxBody = options.bodyLimit ?? 1024 * 1024
+  // The name of a host is the same in any case.
+  const hosts = allowedHosts?.map((host) => host.toLowerCase())
   checkBodyLimit(maxBody, 'mcp({ bodyLimit })')
   const limit = maxBody === false ? undefined : bodyLimited(maxBody, tooLarge)
 
@@ -222,7 +224,7 @@ export function mcp(options: McpOptions): Plugin {
     // Here and not in the SDK, for which an empty list is no check at all.
     const [origin, host] = [c.req.header('origin'), c.req.header('host')]
     const wrong =
-      allowedHosts && (host === undefined || !allowedHosts.includes(host))
+      hosts && (host === undefined || !hosts.includes(host.toLowerCase()))
         ? `Invalid Host header: ${host}`
         : origin !== undefined && !mayCall(origin, c)
           ? `Invalid Origin header: ${origin}. A page may call this when \`allowedOrigins\` of mcp() has its origin.`
