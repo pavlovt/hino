@@ -189,6 +189,62 @@ async function check(
   return result.value
 }
 
+/** Options of {@link checkValue} and {@link checkValueAsync}. */
+export interface CheckValueOptions {
+  /** The status of the exception. Default 400, as for a route. */
+  status?: number
+  /**
+   * What stands in front of the path of each issue. With `'input'` the issue of `address.postcode` has the
+   * path `input.address.postcode`, and an issue of the whole value has the path `input`.
+   */
+  path?: string
+  /** Which part of the request the value came from: `in` of each issue. Default `'body'`. */
+  in?: ValidationIssue['in']
+}
+
+function passed<T>(result: StandardSchemaV1.Result<T>, options: CheckValueOptions): T {
+  if (!result.issues) return result.value
+  const issues = result.issues.map((issue) => ({
+    in: options.in ?? 'body',
+    path: [options.path, pathOf(issue)].filter(Boolean).join('.'),
+    message: issue.message,
+  }))
+  throw new ValidationException(issues, { status: options.status })
+}
+
+/**
+ * Checks a value against a schema, outside of a route: `const book = checkValue(NewBook, args.input)`. It
+ * returns what the schema makes of the value. When the value does not fit, it throws the
+ * `ValidationException` that a route throws, with every issue.
+ *
+ * For a schema that checks at once. One that needs to wait makes it throw an ordinary `Error`, which is a
+ * 500: use {@link checkValueAsync} for that schema.
+ */
+export function checkValue<S extends StandardSchemaV1>(
+  schema: S,
+  value: unknown,
+  options: CheckValueOptions = {},
+): StandardSchemaV1.InferOutput<S> {
+  const result = schema['~standard'].validate(value)
+  if (result instanceof Promise) {
+    // Nobody waits for it, and a rejection that nobody handles ends the process.
+    result.catch(() => {})
+    throw new Error(
+      'hino: checkValue() got a schema that validates asynchronously. Use `await checkValueAsync(...)`.',
+    )
+  }
+  return passed(result, options)
+}
+
+/** The same as {@link checkValue} for a schema that may have to wait, such as one that asks the database. */
+export async function checkValueAsync<S extends StandardSchemaV1>(
+  schema: S,
+  value: unknown,
+  options: CheckValueOptions = {},
+): Promise<StandardSchemaV1.InferOutput<S>> {
+  return passed(await schema['~standard'].validate(value), options)
+}
+
 /** Repeated query keys become arrays; single ones stay strings. */
 function queryOf(c: Context): Record<string, string | string[]> {
   const all = c.req.queries()

@@ -1,7 +1,7 @@
 // A repository layer for Drizzle on PostgreSQL: the database as one provider, a base class for
 // the services that read and write one table, and transactions without a `tx` argument.
 // `hinojs/drizzle/sqlite` is the same for SQLite. Experimental until Drizzle 1.0 is final.
-import { type AnyRelations, sql } from 'drizzle-orm'
+import { type AnyRelations, type Logger, sql } from 'drizzle-orm'
 import {
   getTableConfig,
   type LockStrength,
@@ -21,7 +21,16 @@ import {
 } from '../http/exceptions.js'
 import { suspicious } from '../http/suspicious.js'
 import type { Class } from '../metadata.js'
-import { connections, type Dialect, define, defined, InvalidCursorError, StaleRowError } from './core.js'
+import {
+  connections,
+  type Dialect,
+  define,
+  defined,
+  InvalidCursorError,
+  type OrderType,
+  StaleRowError,
+  textFits,
+} from './core.js'
 import type { ColumnOf, DatabaseServiceOf, Key, NumberColumnOf, RepositoryOf } from './types.js'
 
 export { InvalidCursorError, type QueryLoggerOptions, queryLogger, StaleRowError } from './core.js'
@@ -32,10 +41,12 @@ export type {
   ColumnOf,
   IdOf,
   Key,
+  LazyPage,
   NewRow,
   NumberColumnOf,
   NumberedPage,
   NumberedPageOptions,
+  OrderExpression,
   Page,
   PageOptions,
   Row,
@@ -101,6 +112,20 @@ const inParameter = (error: { code: string; where?: unknown }) =>
   typeof error.where === 'string' &&
   /\$\d+/.test(error.where.slice(error.where.lastIndexOf('\n') + 1))
 
+/** The cursor has the text of each type, and `::text` first, so that no driver reads the parameter in its own way. */
+const orderTypes = Object.fromEntries(
+  Object.entries(textFits).map(([type, fits]) => {
+    const cast = sql.raw(`::${type}`)
+    const order: OrderType = {
+      as: (expression) => sql`(${expression})${cast}`,
+      read: (converted) => sql`${converted}::text`,
+      bound: (value) => sql`${value}::text${cast}`,
+      fits,
+    }
+    return [type, order]
+  }),
+)
+
 const postgres: Dialect = {
   name: 'PostgreSQL',
   tableConfig: (table) => getTableConfig(table as PgTable),
@@ -124,6 +149,8 @@ const postgres: Dialect = {
   },
   hasText: (sqlType) => /^timestamp/i.test(sqlType),
   fits: () => true,
+  nullIsLowest: false,
+  orderTypes,
 }
 
 /**
@@ -255,6 +282,11 @@ const PGLITE = ['drizzle-orm', 'pglite'].join('/')
 export interface MemoryDatabaseOptions {
   /** The folder of the committed migrations, as given to Drizzle Kit's `out`. Applied at boot. */
   migrations?: string
+  /**
+   * Drizzle's own option: an object with `logQuery(query, params)`, or `true` for the console. It sees each
+   * query, so a test can count them. The migrations are not in it.
+   */
+  logger?: boolean | Logger
 }
 
 /**
@@ -279,7 +311,7 @@ export async function memoryDatabase<R extends AnyRelations>(
       })
     },
   )
-  const { migrations } = options
+  const { migrations, logger } = options
   const migrate = migrations
     ? ((await import(/* @vite-ignore */ `${PGLITE}/migrator`)) as PgliteMigrator).migrate
     : undefined
@@ -289,10 +321,15 @@ export async function memoryDatabase<R extends AnyRelations>(
     implements OnApplicationBootstrap
   {
     async onApplicationBootstrap(): Promise<void> {
-      if (migrate && migrations) await migrate(this.root as never, { migrationsFolder: migrations })
+      if (!migrate || !migrations) return
+      // On the same connection, without the logger.
+      const { $client: client } = this.root as unknown as ReturnType<typeof drizzle>
+      await migrate(drizzle({ client }), { migrationsFolder: migrations })
     }
   }
-  connections.set(MemoryDatabase, () => drizzle({ relations: info.relations }))
+  connections.set(MemoryDatabase, () =>
+    drizzle({ relations: info.relations, ...(logger !== undefined && { logger }) }),
+  )
   return { provide: Database, useClass: MemoryDatabase as never }
 }
 

@@ -7,6 +7,7 @@ import { drizzle as pgliteDrizzle } from 'drizzle-orm/pglite'
 import {
   type Db,
   defineDatabase,
+  type LazyPage,
   memoryDatabase,
   type NumberedPage,
   type Page,
@@ -178,6 +179,19 @@ export async function pages(users: UserService) {
   const schema = pageOf(pageQuery())
   const parsed = schema.parse(page)
 
+  const lazy = await users.paginate({ ...query, total: 'lazy' })
+  const counted: number = await lazy.total()
+  const byName = await users.paginate({
+    limit: 0,
+    orderBy: { expression: (t) => sql`lower(${t.name})`, type: 'text' },
+  })
+  for await (const rows of users.batches({ orderBy: { expression: (t) => t.name, type: 'text' } })) {
+    rows.map(({ email }) => email)
+  }
+  // @ts-expect-error no such column in the table that the expression gets
+  await users.paginate({ limit: 1, orderBy: { expression: (t) => t.nope, type: 'text' } })
+  // @ts-expect-error the type is needed
+  await users.paginate({ limit: 1, orderBy: { expression: (t) => t.name } })
   // @ts-expect-error no such column to order by
   await users.paginate({ limit: 1, orderBy: 'nope' })
   // @ts-expect-error `limit` is required
@@ -186,6 +200,9 @@ export async function pages(users: UserService) {
   return {} as [
     Expect<Equal<typeof query, { limit: number; cursor?: string | undefined }>>,
     Expect<Equal<typeof page, Page<User>>>,
+    Expect<Equal<typeof lazy, LazyPage<User>>>,
+    Expect<Equal<typeof byName, Page<User>>>,
+    Expect<Equal<typeof counted, number>>,
     Expect<Equal<(typeof parsed)['nextCursor'], string | null>>,
   ]
 }

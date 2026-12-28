@@ -2,13 +2,15 @@
 // for the services of one table. What differs from one database to the other is a `Dialect`.
 // The types inside are PostgreSQL's. Those of SQLite's builders have the same methods, where they are used here.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import {
+  Column as AnyColumn,
   type AnyRelations,
   and,
   eq,
   getTableName,
-  type SQL,
+  is,
+  SQL,
   type SQLWrapper,
   sql,
   type Table,
@@ -26,7 +28,16 @@ import { repeat } from '../resilience/repeat.js'
 import { type DatabaseName, type Enlist, enlisting } from './enlist.js'
 import { completeFilter } from './filter.js'
 import type { DatabaseOptions, DatabaseService, Db, ReadOptions, TransactionOptions } from './index.js'
-import type { BatchOptions, Key, NumberedPage, NumberedPageOptions, Page, PageOptions } from './types.js'
+import type {
+  BatchOptions,
+  Key,
+  LazyPage,
+  NumberedPage,
+  NumberedPageOptions,
+  OrderExpression,
+  Page,
+  PageOptions,
+} from './types.js'
 
 /** What a database does in its own way. */
 export interface Dialect {
@@ -50,6 +61,22 @@ export interface Dialect {
   /** Whether a `Date` of this column holds less than the database, so that a cursor needs its text. */
   hasText(sqlType: string): boolean
   /** Whether the driver can send a value of a cursor that is of its column's type. */
+  fits(value: unknown): boolean
+  /** Whether NULL is sorted as the smallest value. */
+  readonly nullIsLowest: boolean
+  /** The types that an expression can order a page by. */
+  readonly orderTypes: Readonly<Partial<Record<OrderExpression<any, any>['type'], OrderType>>>
+}
+
+/** How an expression of one type is compared, and how its value gets into a cursor and out of it again. */
+export interface OrderType {
+  /** The expression as this type. What a page is sorted by is what is compared, so it is always converted. */
+  as(expression: SQLWrapper): SQL
+  /** The converted expression as the cursor has it: nothing of the value is lost. */
+  read(converted: SQL): SQL
+  /** The value of a cursor as this type again. */
+  bound(value: unknown): SQL
+  /** Whether the value of a cursor is one that `bound` can convert. */
   fits(value: unknown): boolean
 }
 
@@ -346,6 +373,50 @@ function isTimestamp(text: string): boolean {
   const time = hour === 24 ? minute === 0 && second === 0 : hour < 24 && minute < 60 && second <= 60
   return time && year <= 294_276 && isDay(year, month, day, text.endsWith(' BC'))
 }
+
+const FLOAT = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/
+
+/** Whether a text is one of a float: PostgreSQL refuses one that is too large, or so small that it would be 0. */
+function isFloat(text: string, round: (value: number) => number): boolean {
+  if (/^(?:NaN|-?Infinity)$/.test(text)) return true
+  const value = round(Number(text))
+  return FLOAT.test(text) && Number.isFinite(value) && (value !== 0 || !/[1-9]/.test(text.split('e')[0]!))
+}
+
+const like = (dataType: string, sqlType = '') => {
+  const column = { dataType, getSQLType: () => sqlType }
+  return (value: unknown) => fitsColumn(column, value)
+}
+const isText = like('string')
+export const isInt64Text = like('string int64', 'bigint')
+const texts =
+  (check: (text: string) => boolean) =>
+  (value: unknown): boolean =>
+    typeof value === 'string' && check(value)
+const isMoment = texts(isTimestamp)
+
+/** What is a value of each type of {@link OrderExpression} on PostgreSQL, as its text. */
+export const textFits: Record<OrderExpression<any, any>['type'], (value: unknown) => boolean> = {
+  text: isText,
+  integer: texts((text) => /^-?\d{1,10}$/.test(text) && Number(text) >= -(2 ** 31) && Number(text) < 2 ** 31),
+  bigint: isInt64Text,
+  numeric: like('string numeric'),
+  real: texts((text) => isFloat(text, Math.fround)),
+  'double precision': texts((text) => isFloat(text, Number)),
+  boolean: texts((text) => text === 'true' || text === 'false'),
+  // With the time that a day begins with it is a timestamp.
+  date: texts(
+    (text) =>
+      /^-?infinity$/.test(text) ||
+      (/^[\d-]+(?: BC)?$/.test(text) && isTimestamp(text.replace(/(?= BC)|$/, ' 00:00:00'))),
+  ),
+  timestamp: isMoment,
+  timestamptz: isMoment,
+  uuid: like('string uuid'),
+}
+
+/** Each call gives another value, so the next page would be one of another order. */
+const RANDOM = /\b(?:random|randomblob|gen_random_uuid|clock_timestamp)\s*\(/i
 
 /**
  * Thrown by `paginate` for a cursor that cannot be read, or whose values are not of the
@@ -728,8 +799,20 @@ export function define<R extends AnyRelations>(
     const one = sql<number>`1`
 
     type AnyQuery = {
-      findMany(config?: object): Promise<any[]> & SQLWrapper & { toSQL(): { sql: string } }
+      findMany(config?: object): Promise<any[]> & SQLWrapper & { toSQL(): { sql: string; params: unknown[] } }
       findFirst(config?: object): Promise<any>
+    }
+
+    type AnyPageOptions = Omit<PageOptions<R, Key<R>>, 'total'> & { total?: boolean | 'lazy' }
+    const secretOf = (page: AnyPageOptions): string | undefined => {
+      const { secret } = page
+      if ('secret' in page && (typeof secret !== 'string' || secret === '')) {
+        throw new Error(
+          'hino: paginate(): `secret` is empty or not a text, which would leave the cursors unsigned. ' +
+            'Give the secret, or leave the option out.',
+        )
+      }
+      return secret
     }
 
     abstract class TableRepositoryBase {
@@ -930,17 +1013,20 @@ export function define<R extends AnyRelations>(
         )
       }
 
-      async paginate(page: PageOptions<R, Key<R>>): Promise<Page<unknown>> {
+      async paginate(page: AnyPageOptions): Promise<Page<unknown> | LazyPage<unknown>> {
         if (!hasKey) throw new Error(`hino: ${tableName} has no primary key, so it cannot be paged by key.`)
         if (composite) {
           throw new Error(
             `hino: paginate() needs a primary key of one column; ${tableName} has ${keys.length}.`,
           )
         }
-        if (!Number.isInteger(page.limit) || page.limit < 1) {
-          throw new Error('hino: paginate(): `limit` is a whole number from 1.')
+        if (!Number.isInteger(page.limit) || page.limit < 0) {
+          throw new Error('hino: paginate(): `limit` is a whole number from 0.')
         }
         const key = keys[0]!
+        if (typeof page.orderBy === 'object' && page.orderBy !== null) {
+          return this.#byExpression(page, page.orderBy as OrderExpression<R, Key<R>>, key)
+        }
         const order = (page.orderBy as string | undefined) ?? key
         const column = columns[order]
         if (!column) throw new Error(`hino: paginate(): ${tableName} has no column ${order}.`)
@@ -958,13 +1044,7 @@ export function define<R extends AnyRelations>(
         // So the cursor of a timestamp is the database's own text for it.
         const sqlType = column.getSQLType()
         const exact = dialect.hasText(sqlType)
-        const { secret } = page
-        if ('secret' in page && (typeof secret !== 'string' || secret === '')) {
-          throw new Error(
-            'hino: paginate(): `secret` is empty or not a text, which would leave the cursors unsigned. ' +
-              'Give the secret, or leave the option out.',
-          )
-        }
+        const secret = secretOf(page)
         const scope = JSON.stringify([tableName, order])
         const filters: unknown[] = page.where === undefined ? [] : [page.where]
         if (page.cursor !== undefined) {
@@ -992,6 +1072,7 @@ export function define<R extends AnyRelations>(
             },
           })
         }
+        if (page.limit === 0) return this.#paged(page, [], null)
         const rows = await this.query.findMany({
           ...filtered(filters.length > 1 ? { AND: filters } : filters[0]),
           ...(exact
@@ -1012,12 +1093,108 @@ export function define<R extends AnyRelations>(
         if (exact) for (const item of items) delete (item as Record<string, unknown>)[EXACT]
         const next =
           more && last ? encodeCursor(order === key ? [orderValue] : [orderValue, last[key]]) : null
-        const result: Page<unknown> = {
+        return this.#paged(
+          page,
           items,
-          nextCursor: next === null || secret === undefined ? next : signed(next, secret, scope),
+          next === null || secret === undefined ? next : signed(next, secret, scope),
+        )
+      }
+
+      async #paged(
+        { total, where }: { total?: boolean | 'lazy'; where?: unknown },
+        items: unknown[],
+        nextCursor: string | null,
+      ): Promise<Page<unknown> | LazyPage<unknown>> {
+        const count = () => this.count(where as object | undefined)
+        if (total === 'lazy') return { items, nextCursor, total: count }
+        return total ? { items, nextCursor, total: await count() } : { items, nextCursor }
+      }
+
+      /** `paginate()` by an expression. NULL has its place here: nothing says that there is none. */
+      async #byExpression(
+        page: AnyPageOptions,
+        { type, expression }: OrderExpression<R, Key<R>>,
+        key: string,
+      ): Promise<Page<unknown> | LazyPage<unknown>> {
+        const known = Object.hasOwn(dialect.orderTypes, type) ? dialect.orderTypes[type] : undefined
+        if (!known) {
+          throw new Error(
+            `hino: paginate(): \`type\` of \`orderBy\` is ${String(type)}. On ${dialect.name} it is one of ` +
+              `${Object.keys(dialect.orderTypes).join(', ')}.`,
+          )
         }
-        if (page.total) result.total = await this.count(page.where as object | undefined)
-        return result
+        if (typeof expression !== 'function') {
+          throw new Error(
+            'hino: paginate(): `expression` of `orderBy` is a function that gets the table and returns SQL.',
+          )
+        }
+        const converted = (aliased: unknown): SQL => {
+          const given: unknown = expression(aliased as never)
+          if (is(given, SQL) || is(given, AnyColumn)) return known.as(given)
+          throw new Error(
+            'hino: paginate(): `expression` of `orderBy` has to return a piece of SQL or a column, without `.as()`.',
+          )
+        }
+        // The SQL and its parameters are the name of the order: a cursor of another one is refused.
+        const plain = this.query.findMany({ columns: {}, extras: { [EXACT]: converted } }).toSQL()
+        if (RANDOM.test(plain.sql)) {
+          throw new Error(
+            'hino: paginate(): the expression of `orderBy` has another value at each call, so there is no next page.',
+          )
+        }
+        const order = createHash('sha256')
+          .update(
+            JSON.stringify([plain.sql, plain.params], (_, value: unknown) =>
+              typeof value === 'bigint' ? `${value}n` : value,
+            ),
+          )
+          .digest('base64url')
+          .slice(0, 16)
+        const secret = secretOf(page)
+        const scope = JSON.stringify([tableName, 'expression', order])
+        const direction = page.direction ?? 'asc'
+        const ascending = direction === 'asc'
+        const nullsLast = ascending !== dialect.nullIsLowest
+        const filters: unknown[] = page.where === undefined ? [] : [page.where]
+        if (page.cursor !== undefined) {
+          const cursor = secret === undefined ? page.cursor : verified(page.cursor, secret, scope)
+          const [from, value, last] = decodeCursor(cursor, 3)
+          if (from !== order || !(value === null || known.fits(value)) || !fits(columns[key]!, last)) {
+            throw new InvalidCursorError()
+          }
+          filters.push({
+            RAW: (aliased: Record<string, Column>) => {
+              const own = converted(aliased)
+              const sign = sql.raw(ascending ? '>' : '<')
+              const id = sql`${sql.param(last, aliased[key]!)}`
+              if (value === null) {
+                const rest = sql`(${own} is null and ${aliased[key]} ${sign} ${id})`
+                return nullsLast ? rest : sql`(${rest} or ${own} is not null)`
+              }
+              const after = sql`(${own}, ${aliased[key]}) ${sign} (${known.bound(value)}, ${id})`
+              return nullsLast ? sql`(${after} or ${own} is null)` : after
+            },
+          })
+        }
+        if (page.limit === 0) return this.#paged(page, [], null)
+        const rows = (await this.query.findMany({
+          ...filtered(filters.length > 1 ? { AND: filters } : filters[0]),
+          extras: { [EXACT]: (aliased: unknown) => known.read(converted(aliased)) },
+          orderBy: (aliased: Record<string, Column>) => {
+            const way = sql.raw(direction)
+            return [sql`${converted(aliased)} ${way}`, sql`${aliased[key]} ${way}`]
+          },
+          limit: page.limit + 1,
+        })) as Record<string, unknown>[]
+        const items = rows.slice(0, page.limit)
+        const last = items.at(-1)
+        const next = rows.length > page.limit && last ? encodeCursor([order, last[EXACT], last[key]]) : null
+        for (const item of items) delete item[EXACT]
+        return this.#paged(
+          page,
+          items,
+          next === null || secret === undefined ? next : signed(next, secret, scope),
+        )
       }
 
       async paginateByOffset(options: NumberedPageOptions<R, Key<R>>): Promise<NumberedPage<unknown>> {

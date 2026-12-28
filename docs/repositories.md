@@ -321,12 +321,12 @@ class UserController {
 
 | Option | Meaning |
 |---|---|
-| `limit` | the size of the page. `pageQuery({ default: 20, max: 100 })` sets what a request may ask for |
+| `limit` | the size of the page. `0` reads no rows, for `total` alone. `pageQuery({ default: 20, max: 100 })` sets what a request may ask for |
 | `cursor` | `nextCursor` of the page before. Without it, the first page |
-| `orderBy` | one column that is `NOT NULL`. The primary key breaks ties. Default: the primary key |
+| `orderBy` | one column that is `NOT NULL`, or [an expression](#order-by-an-expression). The primary key breaks ties. Default: the primary key |
 | `direction` | `'asc'` (default) or `'desc'` |
 | `where` | the filter that `findMany` takes |
-| `total` | `true` also counts every row that matches. It is a second query, so it is off by default |
+| `total` | `true` also counts every row that matches. It is a second query, so it is off by default. `'lazy'` [counts later](#count-later) |
 | `secret` | signs the cursors: see below |
 
 `nextCursor` is `null` on the last page. A cursor is opaque to the client, and belongs to
@@ -347,13 +347,66 @@ A cursor is not secret either. It holds the `orderBy` value and the key of the l
 the page, as base64 that anyone can read, and a client can make cursors to learn by trial
 where rows lie. So do not order by, or page on behalf of a client by, a column that the
 client may not see, whether or not the response schema leaves it out. The table needs a primary key of one column. A column
-that can be `NULL` cannot order a page: `paginate()` throws for it, because its rows without
-a value would be on no page.
+that can be `NULL` cannot order a page by its name: `paginate()` throws for it, because its rows without
+a value would be on no page. As an expression it can.
 
-### An order that is no column
+### Count later
 
-`orderBy` takes a column of the table. For an order by an expression, such as the length of a text, write the page as a
-query of your own. The condition compares the value and the key of the last row as a pair, so that rows with the same value
+With `total: 'lazy'` the `total` of the page is a function. It counts when it is called, once for each call. In
+[GraphQL](graphql.md) it is a resolver, so the rows are counted only when somebody asks for the field:
+
+```ts
+@Injectable()
+class NoteService extends Repository('notes') {
+  // { items: [...], nextCursor: '...', total: () => Promise<number> }
+  page(limit: number, cursor?: string) {
+    return this.paginate({ limit, cursor, total: 'lazy' })
+  }
+}
+```
+
+`limit: 0` with a `total` reads no rows and only counts. Its `nextCursor` is `null`.
+
+### Order by an expression
+
+`orderBy` also takes a piece of SQL, with the type of its value:
+
+```ts
+import { sql } from 'drizzle-orm'
+
+@Injectable()
+class UserService extends Repository('users') {
+  byName(limit: number, cursor?: string) {
+    return this.paginate({
+      orderBy: { expression: (t) => sql`lower(${t.name})`, type: 'text' },
+      limit,
+      cursor,
+    })
+  }
+}
+```
+
+- **Take the columns from `t`**, and not from `this.table`: the query gives the table another name. A subquery on
+  another table works: ``sql`(select count(*) from ${notes} where ${notes.userId} = ${t.id})` ``.
+- **`type`** is `text`, `integer`, `bigint`, `numeric`, `real`, `double precision`, `boolean`, `date`, `timestamp`,
+  `timestamptz` or `uuid`. SQLite has `text`, `integer` and `real`. The value is converted to it, and the rows are
+  sorted by the result, so `integer` for a fraction sorts by the whole number.
+- **`NULL` is allowed.** Those rows are where the database sorts them: PostgreSQL has them last with `asc` and first
+  with `desc`, SQLite the other way round.
+- **A cursor belongs to one expression, with its parameters.** One of another order is an `InvalidCursorError`, also
+  without a `secret`. So is one from before a change of the expression.
+- **For speed it needs an index** on the expression and the primary key, such as
+  ``index().on(sql`lower(${t.name})`, t.id)``. On SQLite the index is on `cast(lower(name) as text)`. The index
+  saves the sorting. PostgreSQL goes straight to the page only with `desc`: with `asc`, and on SQLite, it still reads the
+  rows before the page.
+
+A row must have the same value on each page. `paginate()` refuses `random()`. It cannot see that `now()` is in the
+expression in a way that moves the rows: sort by `created_at`, and not by `now() - created_at`. An aggregate or a window
+function of the query itself is refused by the database, for it cannot be in a `where`. Put it into a subquery.
+
+### A page as a query of your own
+
+For a page that is not the rows of one table, such as one with a join, write a query of your own. The condition compares the value and the key of the last row as a pair, so that rows with the same value
 are not lost:
 
 ```ts
@@ -568,7 +621,10 @@ export const { Database, Repository } = defineDatabase(relations, () =>
   queries, let PostgreSQL log them: `log_min_duration_statement = 200` writes every
   statement that took more than 200 ms to the server's log.
 - The request's id is not on the line. Hino keeps no current request in a global.
-- `memoryDatabase()` makes its own connection, so tests log no queries.
+- `memoryDatabase()` makes its own connection, so it has a `logger` of its own. With it a test can
+  [count the queries](batching.md#count-the-queries-in-a-test):
+  `memoryDatabase(Database, { migrations, logger: { logQuery: (query) => queries.push(query) } })`. The migrations are
+  not in it.
 
 ## One database for several tenants
 

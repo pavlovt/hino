@@ -107,6 +107,7 @@ The version follows the milestones:
 | 0.57.0 | M45 part 7: the client sends typed documents of gql.tada and other tools, and clearer messages for queries as objects |
 | 0.58.0 | `createGraphqlClient` without the file of the schema, for a project that only sends documents |
 | 0.58.1 | A fix: options in the place of a document's variables are refused |
+| 0.59.0 | The wishes of the store of M49: pages by an expression, a loader from a function, `checkValue`, `graphqlCost` and `scalars` |
 
 M21 has no version of its own.
 

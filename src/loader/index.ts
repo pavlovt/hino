@@ -1,11 +1,12 @@
 import type { Context } from 'hono'
 import { CONTEXT } from '../di/container.js'
 import { Injectable } from '../di/decorators.js'
-import { creatingScope, inject } from '../di/inject.js'
+import { creatingScope, inject, keepInjectionContext } from '../di/inject.js'
 import { Scope } from '../di/tokens.js'
 import { forLog } from '../error-for-log.js'
 import { type OnRequestEnd, onRenew } from '../http/request-scope.js'
 import { Logger } from '../logger.js'
+import type { Class } from '../metadata.js'
 
 /** A key that was asked for, and what its callers wait for. */
 interface Read<K, V> {
@@ -191,4 +192,87 @@ export abstract class Loader<K, V> {
       .forRequest(this.#c)
       .error(`${this.constructor.name}.load() ${what} after its request had ended`, { error: forLog(error) })
   }
+}
+
+/** What {@link defineLoader} takes beside `load`. */
+export interface LoaderOptions<K> {
+  /**
+   * The text or the number that stands for a key. Two keys with the same one are the same key. It is needed
+   * when a key is an object: `key: ({ id, first }) => \`${id}:${first}\``.
+   */
+  key?: (key: K) => string | number | bigint
+  /** The largest number of keys for one call of `load`. Default 1000. */
+  maxBatch?: number
+  /** The name of the loader in errors and in the log. Default: the name of the function `load`. */
+  name?: string
+}
+
+/**
+ * Makes a loader from a function. What it returns is a class as one that extends {@link Loader}: inject it, or
+ * resolve it with `app.resolve(AuthorLoader, c)`. Each request has one of its own.
+ *
+ * ```ts
+ * const AuthorLoader = defineLoader(async (ids: readonly number[]) => {
+ *   const authors = await inject(Library).authorsById(ids)
+ *   return new Map(authors.map((author) => [author.id, author]))
+ * })
+ * ```
+ *
+ * `load` may call `inject()`, but only before it has waited for something: call it first. It returns a map from
+ * the key to its row. A key that is not in the map has no row, and an `Error` as the row fails that key alone.
+ * The types of the key and of the row come from `load`.
+ */
+export function defineLoader<K, V>(
+  load: (keys: readonly K[]) => Promise<ReadonlyMap<K, V | Error>> | ReadonlyMap<K, V | Error>,
+  options: LoaderOptions<K> = {},
+): Class<Loader<K, V>> {
+  const { key: keyOf, maxBatch, name = load.name || 'defineLoader()' } = options
+
+  @Injectable({ scope: Scope.REQUEST })
+  class FunctionLoader extends Loader<K, V> {
+    readonly #inContext = keepInjectionContext()
+    /** The first key of each text: the base class compares the keys themselves. */
+    readonly #known = new Map<unknown, K>()
+
+    constructor() {
+      super()
+      if (maxBatch !== undefined) this.maxBatch = maxBatch
+    }
+
+    #same(key: K): K {
+      if (!keyOf) {
+        if (typeof key !== 'object' || key === null) return key
+        throw new Error(
+          `hino: a key of the loader ${name} is an object, and two objects are never the same key. Give ` +
+            'defineLoader() the option `key`, which makes a text of it.',
+        )
+      }
+      const text = keyOf(key)
+      if (!this.#known.has(text)) this.#known.set(text, key)
+      return this.#known.get(text)!
+    }
+
+    override get(key: K): Promise<V | undefined> {
+      let same: K
+      try {
+        same = this.#same(key)
+      } catch (error) {
+        return handled(Promise.reject(error))
+      }
+      return super.get(same)
+    }
+
+    override clear(key?: K): void {
+      super.clear(key === undefined ? undefined : this.#same(key))
+    }
+
+    protected override async load(keys: readonly K[]): Promise<ReadonlyMap<K, V | Error>> {
+      const rows = await this.#inContext(() => load(keys))
+      // Without `key` they are compared already. What is no map is refused by the base class.
+      if (!keyOf || !(rows instanceof Map)) return rows
+      return new Map([...(rows as ReadonlyMap<K, V | Error>)].map(([key, row]) => [this.#same(key), row]))
+    }
+  }
+  Object.defineProperty(FunctionLoader, 'name', { value: name })
+  return FunctionLoader
 }

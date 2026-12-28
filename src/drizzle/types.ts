@@ -2,6 +2,7 @@
 import type {
   AnyRelations,
   BuildQueryResult,
+  Column,
   InferInsertModel,
   InferSelectModel,
   SQL,
@@ -44,19 +45,46 @@ export type IdOf<RowType, KeyColumns> = KeyColumns extends readonly (infer Colum
     ? RowType[KeyColumns]
     : never
 
+/**
+ * An SQL expression to order a page by, such as
+ * `{ expression: (t) => sql\`lower(${t.name})\`, type: 'text' }`. It may be `NULL`: those rows are where the
+ * database sorts them, first or last. The expression has to give the same value for a row on each page.
+ */
+export interface OrderExpression<R extends AnyRelations, K extends Key<R>> {
+  /** The expression, or a column, of the table that it gets. Use that one, and not `this.table`. */
+  expression: (table: TableOf<R, K>) => SQL | Column
+  /**
+   * The type of its value in the database. The expression is converted to it, and the rows are sorted by the
+   * result. SQLite has `text`, `integer` and `real`.
+   */
+  type:
+    | 'text'
+    | 'integer'
+    | 'bigint'
+    | 'numeric'
+    | 'real'
+    | 'double precision'
+    | 'boolean'
+    | 'date'
+    | 'timestamp'
+    | 'timestamptz'
+    | 'uuid'
+}
+
 export interface PageOptions<R extends AnyRelations, K extends Key<R>> {
   where?: Where<R, K>
   /**
    * The column to order by, which must be `NOT NULL`: `paginate` throws for one that can be
-   * `NULL`. The primary key breaks ties. Default: the primary key alone.
+   * `NULL`. Or an {@link OrderExpression}. The primary key breaks ties. Default: the primary key alone.
    */
-  orderBy?: ColumnOf<R, K>
+  orderBy?: ColumnOf<R, K> | OrderExpression<R, K>
   /** Default `asc`. */
   direction?: 'asc' | 'desc'
+  /** The size of the page. With 0 no rows are read, and `nextCursor` is `null`: for `total` alone. */
   limit: number
   /** `nextCursor` of the page before. Without it, the first page. */
   cursor?: string | undefined
-  /** Also count every row that matches `where`. A second query. */
+  /** Also count every row that matches `where`. A second query. See {@link LazyPage} for `'lazy'`. */
   total?: boolean
   /**
    * Signs the cursors with this secret (HMAC-SHA256): one that was made or changed without it is an
@@ -72,6 +100,12 @@ export interface Page<T> {
   nextCursor: string | null
   /** Only with `total: true`. */
   total?: number
+}
+
+/** The page of `paginate({ ..., total: 'lazy' })`: the rows are counted when somebody asks. */
+export interface LazyPage<T> extends Omit<Page<T>, 'total'> {
+  /** Counts every row that matches `where`, with a query at each call. */
+  total: () => Promise<number>
 }
 
 export interface NumberedPageOptions<R extends AnyRelations, K extends Key<R>> {
@@ -96,8 +130,8 @@ export interface NumberedPage<T> {
 
 export interface BatchOptions<R extends AnyRelations, K extends Key<R>> {
   where?: Where<R, K>
-  /** As in `paginate`: a column that is `NOT NULL`. Default: the primary key. */
-  orderBy?: ColumnOf<R, K>
+  /** As in `paginate`: a column that is `NOT NULL`, or an expression. Default: the primary key. */
+  orderBy?: ColumnOf<R, K> | OrderExpression<R, K>
   direction?: 'asc' | 'desc'
   /** Rows in one batch. Default 500. */
   size?: number
@@ -164,6 +198,12 @@ export interface RepositoryOf<
   /** Deletes every row that matches and returns how many. The filter is required, as in `updateMany`. */
   deleteMany(where: NonNullable<Where<R, K>>): Promise<number>
   /** One page by key, not by offset: stable while rows are added, and as fast on page 500 as on page 1. */
+  paginate(
+    options: Omit<PageOptions<R, K>, 'total'> & {
+      /** `total` of the page is a function that counts when it is called. */
+      total: 'lazy'
+    },
+  ): Promise<LazyPage<Row<R, K>>>
   paginate(options: PageOptions<R, K>): Promise<Page<Row<R, K>>>
   /**
    * One page by its number, with the count of all rows: for a screen with page numbers.

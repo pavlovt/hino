@@ -14,6 +14,7 @@ import { buildSchema } from 'graphql'
 import {
   type AppOptions,
   type CanActivate,
+  checkValue,
   createApp,
   createContextKey,
   type ExecutionContext,
@@ -29,6 +30,7 @@ import {
 import { createEvent, EventBus, events, memoryTransport } from 'hinojs/events'
 import {
   feed,
+  type GraphqlCostOptions,
   graphql,
   Mutation,
   Query,
@@ -38,6 +40,7 @@ import {
   Subscriptions,
 } from 'hinojs/graphql'
 import type { Context } from 'hono'
+import { z } from 'zod'
 
 interface User {
   name: string
@@ -232,10 +235,17 @@ export class AuthorResolvers {
 interface Review {
   bookId: string
   stars: number
-  text?: string
+  text?: string | null
 }
 
 const ReviewAdded = createEvent<Review>('review.added')
+
+/** What the schema of GraphQL cannot say. */
+const NewReview = z.object({
+  bookId: z.string(),
+  stars: z.number().min(1).max(5),
+  text: z.string().max(500).nullish(),
+})
 
 @Resolver()
 export class ReviewResolvers {
@@ -243,7 +253,9 @@ export class ReviewResolvers {
   private library = inject(Library)
 
   @Mutation()
-  async addReview(review: Review) {
+  async addReview(args: Review) {
+    // The client gets each issue in `extensions.errors`.
+    const review = checkValue(NewReview, args, { status: 422 })
     this.library.find(review.bookId)
     // With `events({ transport })` every instance hears it, and so do the subscriptions that it has open.
     await this.bus.broadcast(ReviewAdded, review)
@@ -291,6 +303,16 @@ export class OpenResolvers {
   }
 }
 
+/** In a constant of their own, so that a test can measure the queries of the front end with `graphqlCost()`. */
+export const limits = {
+  maxDepth: 6,
+  // A field costs 1, and a list what is asked of each item, as many times as it has items.
+  cost: {
+    max: 500,
+    fields: { 'Query.books': { size: 'first', most: 50 }, 'Author.books': { size: 20 } },
+  },
+} satisfies GraphqlCostOptions
+
 export const optionsFor = (development: boolean) =>
   ({
     plugins: [
@@ -304,12 +326,7 @@ export const optionsFor = (development: boolean) =>
         fieldGuards: [AuthGuard, RolesGuard],
         // For one instance. With more, `redisTransport()` carries `disconnect()` and the events to all.
         subscriptions: { caller: (c) => CurrentUser.get(c).name, transport: memoryTransport() },
-        maxDepth: 6,
-        // A field costs 1, and a list what is asked of each item, as many times as it has items.
-        cost: {
-          max: 500,
-          fields: { 'Query.books': { size: 'first', most: 50 }, 'Author.books': { size: 20 } },
-        },
+        ...limits,
         // GraphiQL at `/graphiql`: type {"authorization": "Bearer token-of-ada"} under "Headers".
         introspection: development,
         ui: development && 'graphiql',

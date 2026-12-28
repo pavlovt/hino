@@ -9,7 +9,7 @@
  * injects it.
  */
 import { type AppOptions, Controller, createApp, Get, Injectable, inject, Scope } from 'hinojs'
-import { Loader } from 'hinojs/loader'
+import { defineLoader, Loader } from 'hinojs/loader'
 
 interface Author {
   id: number
@@ -43,6 +43,12 @@ export class Library {
     this.calls++
     return this.#authors.filter((author) => ids.includes(author.id))
   }
+
+  /** select … where author_id in (…) */
+  async booksOf(authorIds: readonly number[]): Promise<Book[]> {
+    this.calls++
+    return this.#books.filter((book) => authorIds.includes(book.authorId))
+  }
 }
 
 @Injectable({ scope: Scope.REQUEST })
@@ -56,16 +62,32 @@ class AuthorLoader extends Loader<number, Author> {
   }
 }
 
+/** The same from a function, for a loader that needs no more than its `load`. */
+const TitlesLoader = defineLoader(async (authorIds: readonly number[]) => {
+  const books = await inject(Library).booksOf(authorIds)
+  return new Map(
+    authorIds.map((id) => [id, books.filter((book) => book.authorId === id).map(({ title }) => title)]),
+  )
+})
+
 // It injects a loader, so it is one for each request too.
 @Controller('books', { scope: Scope.REQUEST })
 class BookController {
   private library = inject(Library)
   private authors = inject(AuthorLoader)
+  private titles = inject(TitlesLoader)
 
   @Get()
   async list() {
     const books = await this.library.books()
     return Promise.all(books.map((book) => this.withAuthor(book)))
+  }
+
+  /** Each author with their books: the titles of all of them are one call. */
+  @Get('by-author')
+  async byAuthor() {
+    const authors = await this.library.authorsById([1, 2, 3])
+    return Promise.all(authors.map(async ({ id, name }) => ({ name, titles: await this.titles.get(id) })))
   }
 
   /** The same answer, for comparison: every book asks the database for itself. */

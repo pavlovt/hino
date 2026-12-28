@@ -18,6 +18,17 @@ test('50 books with their authors are 2 calls of the database, and 51 without th
   expect(batched).toEqual(oneByOne)
 })
 
+test('a loader from a function collects too', async () => {
+  const app = await createTestApp(options)
+  const authors = (await (await app.request('/books/by-author')).json()) as unknown[]
+  expect(authors).toHaveLength(3)
+  expect(authors[1]).toEqual({
+    name: 'Author 2',
+    titles: ['Book 2', 'Book 12', 'Book 22', 'Book 32', 'Book 42'],
+  })
+  expect(app.get(Library).calls).toBe(2)
+})
+
 test('the next request reads again: nothing is kept from one user for another', async () => {
   const app = await createTestApp(options)
 

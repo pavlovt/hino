@@ -10,6 +10,7 @@ import type { CostOptions } from './cost.js'
 import { checkLimit } from './limits.js'
 import { addPage } from './page.js'
 import { createRouter } from './request.js'
+import type { GraphqlScalar } from './scalars.js'
 import { openStreams, type SubscriptionOptions, subscriptionSettings } from './subscriptions.js'
 
 export type { GraphqlCode } from './codes.js'
@@ -25,6 +26,13 @@ export {
 } from './decorators.js'
 export { type GraphqlFieldInfo, graphqlFields } from './fields.js'
 export { depthLimit } from './limits.js'
+export {
+  type GraphqlCost,
+  type GraphqlCostOptions,
+  type GraphqlRefusal,
+  graphqlCost,
+} from './measure.js'
+export type { GraphqlScalar } from './scalars.js'
 export { feed, type SubscriptionOptions, Subscriptions, signalOf } from './subscriptions.js'
 export { createGraphqlTypes, type GraphqlTypesOptions } from './types.js'
 
@@ -33,6 +41,12 @@ export interface GraphqlOptions {
   path?: string
   /** GraphQL's own: from `buildSchema` or from any library. It is not changed. */
   schema: GraphQLSchema
+  /**
+   * The functions of the scalars of your own, by the name of the scalar: `{ Money: { parseValue } }`. A schema of
+   * `buildSchema` has only their names, and takes any value for them. The endpoint then works with a copy of the
+   * schema, so `info.schema` is not the object that you gave. A name that the schema does not have stops the boot.
+   */
+  scalars?: Readonly<Record<string, GraphqlScalar>>
   /**
    * Classes with `@Resolver()`, whose decorated methods answer fields and may have guards of their own. Or
    * injectable classes without it: there a method or a property that is a function, and whose name is a field

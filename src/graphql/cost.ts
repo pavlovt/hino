@@ -82,6 +82,12 @@ export type CheckCost = (
   variables: Record<string, unknown> | null | undefined,
 ) => GraphQLError | undefined
 
+/** What an operation costs, or why that is refused before it is added up. Neither for wrong variables. */
+export type MeasureCost = (...args: Parameters<CheckCost>) => {
+  readonly cost?: number
+  readonly refusal?: GraphQLError
+}
+
 /** Fragments that spread one another twice reach numbers that are no longer exact, and then `Infinity`. */
 const MOST = Number.MAX_SAFE_INTEGER
 
@@ -220,6 +226,12 @@ function unsized(schema: GraphQLSchema, rules: ReadonlyMap<string, Rule>): strin
  * answer would be kept with the text of the query.
  */
 export function costCheck(schema: GraphQLSchema, options: CostOptions): CheckCost {
+  const measure = costMeter(schema, options)
+  return (document, operation, variables) => measure(document, operation, variables).refusal
+}
+
+/** The same with the cost itself, also of an operation that may run. */
+export function costMeter(schema: GraphQLSchema, options: CostOptions): MeasureCost {
   const { max, listSize, fields = {} } = options
   if (max === undefined) stop('`cost` needs `max`, the most that one operation may cost.')
   checkWhole(max, '`cost.max`')
@@ -240,7 +252,7 @@ export function costCheck(schema: GraphQLSchema, options: CostOptions): CheckCos
       maxErrors: 50,
     })
     // Then nothing runs: `execute` finds the same and says what is wrong.
-    if (!read.coerced) return undefined
+    if (!read.coerced) return {}
     const variables = read.coerced
     const fragments = new Map<string, FragmentDefinitionNode>()
     for (const definition of document.definitions) {
@@ -356,16 +368,17 @@ export function costCheck(schema: GraphQLSchema, options: CostOptions): CheckCos
     }
 
     const root = schema.getRootType(operation.operation)
-    if (!root) return undefined
+    if (!root) return {}
     try {
       const cost = costOf(operation.selectionSet, root)
-      if (cost <= max) return undefined
-      return new GraphQLError(`The query costs ${cost}, and ${max} is the most`, {
+      if (cost <= max) return { cost }
+      const refusal = new GraphQLError(`The query costs ${cost}, and ${max} is the most`, {
         nodes: operation,
         extensions: { code: 'COST' satisfies GraphqlCode, cost, max },
       })
+      return { cost, refusal }
     } catch (error) {
-      if (error instanceof GraphQLError) return error
+      if (error instanceof GraphQLError) return { refusal: error }
       throw error
     }
   }

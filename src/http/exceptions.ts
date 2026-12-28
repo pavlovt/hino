@@ -141,10 +141,19 @@ export interface ValidationIssue {
   message: string
 }
 
-/** Thrown when a request does not match the route's schemas. Rendered as a 400 with an `errors` list. */
+/**
+ * Thrown when a request does not match the route's schemas, and by `checkValue()`. Rendered with an `errors`
+ * list, as a 400 unless `status` says another.
+ */
 export class ValidationException extends BadRequestException {
-  constructor(readonly issues: ValidationIssue[]) {
+  override readonly status: number
+
+  constructor(
+    readonly issues: ValidationIssue[],
+    options: { status?: number } = {},
+  ) {
     super({ detail: 'Request validation failed', errors: issues })
+    this.status = options.status ?? 400
   }
 }
 
