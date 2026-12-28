@@ -4131,9 +4131,13 @@ the plan was written: H1 to H5, H7 to H9, H11, D1, M1, M8, M12 and M18. H8 was r
 | 2e | M21 to M26 | Drizzle, outbox, stores, resilience | Opus, medium | Fable, high |
 | 3 | the low findings, D2 to D4, a new `docs/security.md` | the rest | Sonnet, medium | Opus, medium |
 
-Steps with the same number touch different files and can run at the same time. Step 1 is 0.59.0, since it
-refuses what was accepted before. Step 2 is 0.60.0 if it adds or refuses anything, and a patch otherwise.
-Step 3 is a patch. When Fable is out of its limit, Opus does its reviews.
+Steps with the same number touch different files and can run at the same time. Step 1 is 0.60.0, since it
+refuses what was accepted before (0.59.0 was released while this was planned; the steps are built on it). Step 2
+is 0.61.0 if it adds or refuses anything, and a patch otherwise. Step 3 is a patch. When Fable is out of its
+limit, Opus does its reviews.
+
+Found while building, for step 3: `integrations/`, which the weekly audit now looks at, has 25 advisories (22
+high, 3 moderate, on 2026-12-28), and that run fails until they are gone.
 
 *What the accepted high findings become.*
 
@@ -4212,7 +4216,7 @@ Declined for what they are:
   fewer. The guide for rate limits says it, and `docs/controllers.md` gets the sentence.
 - **H10, Swagger UI refused in production.** GraphiQL is, as it needs introspection. Swagger UI shows only
   the document, and the documentation of a public API in production is an ordinary use. Behind the app's
-  guards, which is the default from 0.59.0 on, it needs the gate even less.
+  guards, which is the default from 0.60.0 on, it needs the gate even less.
 - **H11, an environment with an approval for publishing.** The owner chose to publish without one on
   2026-12-27, and the workflow says so.
 - **H11, a push that fails for an advisory in a development tool, and `bench/frameworks` in the audit.**
