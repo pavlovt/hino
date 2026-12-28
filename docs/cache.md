@@ -128,7 +128,7 @@ back. An entry whose `delete` failed stays until its lifetime ends.
 **Memory** is the default. It holds 10000 entries; when it is full, the one that was not used
 for the longest goes. `cache({ store: memoryStore({ max: 1000 }) })` sets another limit. The
 limit counts entries and not their size. Each instance has its own memory, and a restart
-empties it. `deleteTags` looks at every entry.
+empties it. `deleteTags` looks at every entry. A load that takes more than ten minutes may not be stored.
 
 On Cloudflare Workers, take `durableStores(env.HINO).cache`: see [Cloudflare Workers](cloudflare.md#shared-state).
 
