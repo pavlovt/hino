@@ -18,6 +18,47 @@ allowBuilds:
   "@swc/core": false
   vue-demi: false
 
+# Advisories that `pnpm audit` passes over, each for a reason that holds for these examples. All are
+# in packages that the newest version of the direct dependency still brings, and are fixed only in a
+# new major version of the package, which those that require it do not take. Look again when nuxt,
+# nitropack or @braceml/convert moves, and take out what an upgrade has fixed.
+audit:
+  ignore:
+    # tar 7, fixed in 8. nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp 2.0.3, the newest,
+    # which requires tar ^7. nft asks node-pre-gyp only where the native binaries are, when Nitro
+    # builds; only node-pre-gyp's commands that install and pack archives load tar.
+    - GHSA-25mm-r35j-6hgm # UnpackSync never completes after a failing entry
+    - GHSA-mhqm-9wj8-w7r4 # symlink containment bypass through a nested symlink and '..'
+    - GHSA-jmj2-9c5q-vw73 # linkpath containment bypass with entry paths ending in '/.'
+    - GHSA-hqgx-p3r3-2cfg # symlink escapes through a backslash separator
+    - GHSA-gvrf-jx37-rjv5 # lexical check of the symlink linkpath
+    - GHSA-6wwr-g865-f46r # nested symlink target escapes the extraction root
+    - GHSA-4pf9-5fpx-xmr6 # escape through a chain of symlinks in the archive
+    - GHSA-3wwj-8j6r-q339 # tar.x() creates links that resolve outside, through chained symlinks
+    - GHSA-98v3-7xjr-fg83 # async extraction deadlocks on a linkpath related to its own path
+    - GHSA-wpwg-r92p-fjjh # incomplete NUL truncation in names
+    - GHSA-rgjp-p5j7-w36x # PAX headers split by newline
+    - GHSA-qv2w-fc3h-pm27 # PAX size applied to meta entries
+    - GHSA-p96f-8xj2-g85p # file smuggled through a pending PAX size
+    - GHSA-mpg7-vg3p-wc3m # newline injection in PAX records
+    - GHSA-ffhw-4r4q-5cwv # global PAX header injects a linkpath
+    - GHSA-7c32-79xj-j3jp # small archive exhausts memory or CPU through path reservations
+    - GHSA-72fp-85cc-g945 # crash on a zstd magic header without native zstd
+    - GHSA-xm6h-2993-3ch9 # quadratic memory on a deep symlink linkpath
+    - GHSA-9hmx-4f52-v64x # decompressed data buffered without backpressure
+    - GHSA-5qxq-cgm8-6j7r # quadratic getDirs on a deep symlink linkpath
+    - GHSA-343g-5v7x-x325 # uncapped linkpath in path reservation
+    - GHSA-9239-v992-p74f # unbounded allocation past maxDecompressionRatio
+    # minimatch 10, fixed in 11. nuxt > nitropack > archiver 8.0.0, the newest, > readdir-glob 3,
+    # which requires minimatch ^10. Nitro loads archiver only in its Azure preset, which these
+    # examples do not build, and the patterns are Nitro's own, not from a request.
+    - GHSA-g3hv-75wg-m249 # denial of service through a pattern's parts
+    - GHSA-c859-jr93-m5j4 # escape() matches more or less than the literal
+    # parse5 7, fixed in 8. @braceml/cli > @braceml/convert 0.8.1, the newest, which requires
+    # parse5 ^7. A development tool of the store: it parses the project's own files, and the
+    # store does not run `braceml convert`.
+    - GHSA-wp8c-jm64-5g84 # denial of service through a low surrogate
+
 minimumReleaseAgeExclude:
   - hinojs@0.53.2
   - hinojs@0.55.0
