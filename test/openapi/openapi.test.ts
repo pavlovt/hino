@@ -569,6 +569,153 @@ describe('what the document makes of', () => {
     expect(paths['/things/one'].post.operationId).toBe('Things_others_post')
     expect(paths['/things/files/{id}'].get.operationId).toBe('Things_file')
   })
+
+  describe('several routes that meet at one path and method', () => {
+    const versioning = { type: 'header', header: 'x-api-version' } as const
+    const idOf = async (controller: any, path: string, more: object = {}, method = 'get') =>
+      (await documentOf(controller, more, { versioning })).paths[path]?.[method]?.operationId
+    const answers = async (controller: any, path: string) => {
+      const app = await createApp({ controllers: [controller], versioning, logger: false })
+      return (await app.request(path, { headers: { 'x-api-version': '2' } })).text()
+    }
+
+    test('patterns that differ: the one in front, with a version or without', async () => {
+      @Controller()
+      class A {
+        @Get('files/:id?')
+        rest() {
+          return 'rest'
+        }
+        @Version('2')
+        @Get('files')
+        two() {
+          return 'two'
+        }
+      }
+      @Controller()
+      class B {
+        @Get('files')
+        rest() {
+          return 'rest'
+        }
+        @Version('2')
+        @Get('files/:id?')
+        two() {
+          return 'two'
+        }
+      }
+      for (const [controller, name] of [
+        [A, 'A'],
+        [B, 'B'],
+      ] as const) {
+        expect(await answers(controller, '/files')).toContain('rest')
+        expect(await idOf(controller, '/files', { apiVersion: '2' })).toBe(`${name}_rest`)
+      }
+    })
+
+    test('a route that is not in the document hides the one behind it', async () => {
+      @Controller()
+      class Hidden {
+        @Get('files')
+        @ApiExcludeEndpoint()
+        files() {
+          return 'files'
+        }
+        @Get('files/:id?')
+        file() {
+          return 'file'
+        }
+        @Version('1')
+        @Get('old')
+        @ApiExcludeEndpoint()
+        old() {}
+        @Get('old')
+        current() {}
+      }
+      expect(await answers(Hidden, '/files')).toContain('files')
+      expect(await idOf(Hidden, '/files')).toBeUndefined()
+      expect(await idOf(Hidden, '/files/{id}')).toBe('Hidden_file')
+      // It hides nothing from who asks for no version.
+      expect(await idOf(Hidden, '/old')).toBe('Hidden_current')
+      expect(await idOf(Hidden, '/old', { apiVersion: '1' })).toBeUndefined()
+
+      // A page and a socket are no part of the API, and answer as well.
+      const app = await createApp({ controllers: [Hidden], versioning, logger: false })
+      for (const kind of ['view', 'socket'] as const) {
+        const routes = app
+          .routes()
+          .filter((route) => route.path !== '/old')
+          .map((route) => (route.handlerName === 'files' ? { ...route, kind } : route))
+        expect(Object.keys(createOpenApiDocument(routes, { info }).paths), kind).toEqual(['/files/{id}'])
+      }
+    })
+
+    test('an @All() behind a route of its version, with another version between them', async () => {
+      @Controller()
+      class C {
+        @Version('1')
+        @Get('o')
+        one() {}
+        @Version('2')
+        @Get('o')
+        two() {}
+        @Version('1')
+        @All('o')
+        all() {}
+      }
+      expect(await idOf(C, '/o')).toBe('C_two')
+      expect(await idOf(C, '/o', {}, 'post')).toBe('C_all_post')
+    })
+
+    test('a pattern in front of the same parameter without one: the one that takes more', async () => {
+      @Controller()
+      class D {
+        @Get('u/:id{[0-9]+}')
+        byNumber() {}
+        @Get('u/:id')
+        byName() {}
+        @Get('all/:id{.+}')
+        everything() {}
+        @Get('all/:id')
+        never() {}
+      }
+      expect(await idOf(D, '/u/{id}')).toBe('D_byName')
+      expect(await idOf(D, '/all/{id}')).toBe('D_everything')
+    })
+  })
+
+  test('a file behind a reference to a part of a shared definition', async () => {
+    const file = { type: 'string', format: 'binary' }
+    const refer = ($ref: string) =>
+      json({
+        type: 'object',
+        properties: { image: { $ref } },
+        $defs: {
+          U: { type: 'object', properties: { pic: file, 'a/b': file, again: { $ref: '#/$defs/File' } } },
+          File: file,
+          Loop: { $ref: '#/$defs/Loop' },
+        },
+      })
+    @Controller()
+    class Files {
+      @Post('pic', { body: refer('#/$defs/U/properties/pic') })
+      pic() {}
+      @Post('escaped', { body: refer('#/$defs/U/properties/a~1b') })
+      escaped() {}
+      @Post('again', { body: refer('#/$defs/U/properties/again') })
+      again() {}
+      @Post('loop', { body: refer('#/$defs/Loop') })
+      loop() {}
+      @Post('nowhere', { body: refer('#/$defs/U/properties/none/x') })
+      nowhere() {}
+    }
+    const app = await createApp({ controllers: [Files], logger: false })
+    const { paths } = createOpenApiDocument(app, { info }) as any
+    const typeOf = (path: string) => Object.keys(paths[path].post.requestBody.content)
+    for (const path of ['/pic', '/escaped', '/again'])
+      expect(typeOf(path), path).toEqual(['multipart/form-data'])
+    for (const path of ['/loop', '/nowhere']) expect(typeOf(path), path).toEqual(['application/json'])
+  })
 })
 
 describe('who may read the document', () => {

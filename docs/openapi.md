@@ -133,7 +133,8 @@ A path parameter is always required in OpenAPI, so a route with an optional one,
 `/files/{year}/{month}`.
 
 When two routes have the same path and method, as `@Get('files')` and `@Get('files/:id?')` do, the
-document has the one that answers.
+document has the one that answers. When that one is left out of the document, so is the path. Of
+`@Get(':id{[0-9]+}')` and `@Get(':id')` both answer, and the document has the one without a pattern.
 
 ## Protecting the document
 

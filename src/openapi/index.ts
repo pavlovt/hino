@@ -5,7 +5,7 @@ import { inject } from '../di/inject.js'
 import type { ClassOrMethodDecorator, MethodDecorator } from '../http/decorators.js'
 import type { GuardLike } from '../http/guards.js'
 import { segmentsOf } from '../http/pinned.js'
-import type { InnerRoute, RouteInfo } from '../http/router.js'
+import { type InnerRoute, type RouteInfo, versionsFirst } from '../http/router.js'
 import {
   type Class,
   createMetaKey,
@@ -233,11 +233,18 @@ function acceptsNothing(schema: StandardSchemaV1): boolean {
  * types it takes. Empty when the schema does not say which.
  */
 function filesOf(schema: JsonSchema, components: Record<string, JsonSchema>): Map<string, string[]> {
-  const resolve = (value: unknown): JsonSchema | undefined => {
-    if (typeof value !== 'object' || value === null) return undefined
+  const resolve = (value: unknown, above: readonly unknown[] = []): JsonSchema | undefined => {
+    if (typeof value !== 'object' || value === null || above.includes(value)) return undefined
     const ref = (value as JsonSchema).$ref
     if (typeof ref !== 'string') return value as JsonSchema
-    return components[ref.replace('#/components/schemas/', '')]
+    // A shared definition, or a part of one: `User/properties/id`.
+    const [name, ...rest] = ref.replace('#/components/schemas/', '').split('/')
+    let found: unknown = components[name!]
+    for (const key of rest) {
+      const part = key.replaceAll('~1', '/').replaceAll('~0', '~')
+      found = typeof found === 'object' && found !== null ? (found as JsonSchema)[part] : undefined
+    }
+    return resolve(found, [...above, value])
   }
   const branches = (field: JsonSchema) =>
     [field.anyOf, field.oneOf, field.allOf].flatMap((list) => list ?? []) as unknown[]
@@ -414,16 +421,49 @@ function withoutOptional(route: RouteInfo): RouteInfo[] {
   return [...paths.add(path)].map((path) => ({ ...route, path }))
 }
 
+/** Whether a parameter has a pattern, so that the route leaves some requests to the one behind it. */
+const isPartial = (path: string): boolean => path.replace(/\{\.[*+]\}/g, '').includes('{')
+
+/**
+ * Which route the document has where several meet at one path and method. The routes are asked in
+ * the order in which they answer, also those that the document leaves out: they answer too.
+ */
+class Places {
+  readonly #places = new Map<
+    string,
+    { whole: Set<string | undefined>; written?: { version: string | undefined; partial: boolean } }
+  >()
+
+  constructor(private readonly oneVersion: boolean) {}
+
+  /** Whether the route is written there, in the place of one that is there already. */
+  take(key: string, route: RouteInfo, version: string | undefined, hidden: boolean): boolean {
+    const place = this.#places.get(key) ?? { whole: new Set() }
+    this.#places.set(key, place)
+    const { whole, written } = place
+    // It never answers: one in front takes all of its requests.
+    if (whole.has(undefined) || whole.has(version)) return false
+    if (version === undefined && this.oneVersion && whole.size > 0) return false
+    const partial = isPartial(route.path)
+    if (!partial) whole.add(version)
+    if (hidden) return false
+    // Both answer. Of two versions the last is kept, and else the one that takes more.
+    const versions = version !== undefined && written?.version !== undefined && written.version !== version
+    if (written && !versions && !(written.partial && !partial)) return false
+    place.written = { version, partial }
+    return true
+  }
+}
+
 /** Builds an OpenAPI 3.1 document from the app's route table. */
 export function createOpenApiDocument(
   source: App | readonly RouteInfo[],
   options: OpenApiOptions,
 ): OpenApiDocument {
-  // A page is not part of the API.
-  const all = ('routes' in source ? source.routes() : source).filter(
-    ({ kind }) => kind !== 'view' && kind !== 'socket',
-  )
   const versioning = 'routes' in source ? source.versioning : undefined
+  const listed = 'routes' in source ? source.routes() : source
+  // In the order in which the app has them.
+  const all = versioning && versioning.type !== 'path' ? versionsFirst(listed) : listed
   const routes =
     options.apiVersion === undefined
       ? all
@@ -432,19 +472,21 @@ export function createOpenApiDocument(
   const paths: OpenApiDocument['paths'] = {}
   const tagNames = new Set<string>()
   const operationIds = new Set<string>()
+  const places = new Places(options.apiVersion !== undefined)
 
   for (const route of routes.flatMap(withoutOptional)) {
     const controller = route.controller as Class
-    if (getClassMeta(controller, EXCLUDE) || getMemberMeta(controller, route.handlerName, EXCLUDE)) continue
+    // A page and a socket are not part of the API.
+    const hidden =
+      route.kind === 'view' ||
+      route.kind === 'socket' ||
+      Boolean(getClassMeta(controller, EXCLUDE) || getMemberMeta(controller, route.handlerName, EXCLUDE))
     const name = `${controller.name}.${String(route.handlerName)}`
     const { path, params } = toOpenApiPath(route.path)
-    // Of two routes at one path the first answers, and one with a version before one without. Of two
-    // versions, which only a document without `apiVersion` has both of, it holds the last.
+    // A version in the path is a part of it, and nothing else tells the routes apart.
+    const version = versioning?.type === 'path' ? undefined : route.version
     const methods = (route.method === 'ALL' ? METHODS_OF_ALL : [route.method.toLowerCase()]).filter(
-      (method) => {
-        const other = paths[path]?.[method]
-        return !other || (route.version !== undefined && other['x-api-version'] !== route.version)
-      },
+      (method) => places.take(`${method} ${path}`, route, version, hidden),
     )
     if (methods.length === 0) continue
     const meta = getMemberMeta(controller, route.handlerName, OPERATION) ?? {}
