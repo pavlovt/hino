@@ -50,8 +50,8 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
 - M50, on 2026-12-28: the audit of 0.58.1, with what of it is not taken over and why.
 - M51, on 2026-12-29: the tracker with Angular, and torioki as the HTTP client of the trackers with React,
   Vue and Angular. Planned, not built.
-- M52, on 2026-12-29: the store's front end again with re-runes, in React first and then, if that holds, in
-  Vue and Angular. Planned, not built; its first step is a trial that decides the rest.
+- M52, on 2026-12-29: the store's front end again with re-runes. A trial in React comes first, in the
+  repository of re-runes; Vue and Angular follow when what it found is fixed. Planned, not built.
 
 The version follows the milestones:
 
@@ -4322,9 +4322,12 @@ What is known, read on 2026-12-29 in the documentation of torioki and not tried:
 - Vue and Angular have no `query()` yet, and Nuxt has no entry: `dehydrate()` and `hydrate()` are carried by
   hand. So in those two torioki is the client and its cache, and the page reads it through the framework's
   own state.
-- Open, and for the owner: "React" and "Vue" are taken here as the trackers that exist, with Next.js and
-  Nuxt. If plain React and plain Vue without a server framework are meant, steps 3 and 4 become two new
-  front ends, and the API needs a server of its own to run in.
+- Confirmed by the owner on 2026-12-29: "React" and "Vue" are the trackers that exist, with Next.js and
+  Nuxt. They go over to torioki; no new front end is built for them.
+- What torioki lacks is in torioki's own plan since 2026-12-29, under "Asked for by Hino's trackers": its
+  steps 22 (Vue), 23 (Nuxt), 24 (Angular) and 26 (their review) no longer wait for its 1.0. Steps 3 and 4
+  here wait for them: the Angular tracker for step 24, the Nuxt one for steps 22 and 23. The tracker with
+  Next.js waits for nothing.
 
 | Step | What | Builds | Reviews |
 | --- | --- | --- | --- |
@@ -4334,15 +4337,17 @@ What is known, read on 2026-12-29 in the documentation of torioki and not tried:
 | 4 | torioki in `integrations/nextjs` and `integrations/nuxt`. Both still pass the browser test, and a test counts the requests that the cache saves | Opus, medium | Fable, high: one user's answer must not reach another |
 | 5 | The guides: a new `docs/angular.md`, torioki in `docs/web-frameworks.md`, `docs/nextjs.md` and `docs/nuxt.md`, `integrations/README.md`, the index, `llms.txt`, `for-agents.md` and the site | Sonnet, medium | Opus, medium |
 
-What torioki lacks for this is not built here: it is written down as a wish for torioki, with the code that
-showed it, as the store of M49 did for Hino. No version of `hinojs` comes from this milestone unless step 2
+What torioki still lacks when the trackers are built is not built here: it is written down in torioki's
+plan, with the code that showed it, as the store of M49 did for Hino. No version of `hinojs` comes from this milestone unless step 2
 finds something to change in the client.
 
 *Done when* four trackers pass one browser test, three of them through torioki, and the live site has the
 guide for Angular.
 
-**M52. The store with re-runes, in React, Vue and Angular.** Added on 2026-12-29 by the owner, who is not
-sure of it. Planned only. The store with SvelteKit and BraceML (M49) stays as it is. The idea is the same
+**M52. The store with re-runes, in React, Vue and Angular.** Added on 2026-12-29 by the owner. Planned
+only. Decided by the owner the same day: the stores are wanted, the trial in React comes first and lives in
+the repository of re-runes (`D:\work\small\re-runes`), how it reaches GraphQL is the builder's choice, and
+the other stores follow only after the trial is built and what it found in re-runes with GraphQL is fixed. The store with SvelteKit and BraceML (M49) stays as it is. The idea is the same
 store with [re-runes](https://pavlovt.github.io/projects/re-runes/), the owner's runes for React, Vue and
 Angular, on the same `store-api`. It would show re-runes more than Hino, since the Hino part is the same
 each time.
@@ -4377,15 +4382,16 @@ that repeat one Hino feature. So the first step is small and decides the rest.
 
 | Step | What | Builds | Reviews |
 | --- | --- | --- | --- |
-| 1 | A trial that is kept if it holds: the shop without the admin (catalogue, search with its suggestions, a product with its live stock, cart, checkout, sign-in, orders) in React with re-runes, on `store-api` unchanged. It passes the shop part of `e2e/store.spec.ts`. It reports the lines against the SvelteKit store, the requests, which resources each mutation has to name, and wishes for re-runes and for Hino | Opus, high | Fable, high |
-| 2 | The owner decides from step 1: go on or stop; where it lives (`integrations/`, as one back end with several front ends, or the repository of re-runes); with the admin or without | the owner | |
+| 1 | The trial, in the repository of re-runes, as one of its `examples/`: the shop without the admin (catalogue, search with its suggestions, a product with its live stock, cart, checkout, sign-in, orders) in React with re-runes, on `store-api` unchanged. Its GraphQL part: `createGraphqlClient` of `hinojs/client` with documents of gql.tada, each query a `resource`, each mutation a function that calls `set()` with its answer or `invalidate()`, and `gql.listen` for the stock; no second cache. Open in it: how the example gets `store-api`, which is a private package of `integrations/` (published, or read from a clone of Hino beside it). It passes the shop part of `e2e/store.spec.ts`. It reports the lines against the SvelteKit store, the requests, which resources each mutation has to name, and what is missing in re-runes and in Hino | Opus, high | Fable, high |
+| 2 | What step 1 found in re-runes with GraphQL is fixed in re-runes, and what it found in Hino here. Then the owner decides where the other stores live (`integrations/`, as one back end with several front ends, or the repository of re-runes) and whether they have the admin | each repository by its own plan; the owner | |
 | 3 | The same in Vue and in Angular. The documents of the queries are shared by all front ends; the rune files are not, since each imports its own package of re-runes | Sonnet, medium, after the React one as the model | Opus, medium |
 | 4 | The guides and the site: `integrations/README.md` with the store as one back end and its front ends, `docs/graphql.md`, and a page in re-runes about GraphQL | Sonnet, medium | Opus, medium |
 
 If it lives in `integrations/`: `store-api`, `store` (SvelteKit, unchanged), `store-react`, `store-vue` and
 `store-angular`, and the documents of the queries in a package that all four read.
 
-*Done when* the owner has decided in step 2, and what was decided is built and passes the browser test.
+*Done when* the trial passes the browser test, what it found is fixed, and the stores that the owner
+decided on in step 2 are built and pass it too.
 
 ### Open items from finished milestones
 
@@ -4476,10 +4482,12 @@ tested on the version applications use.
     adds, so 1.0 does not wait for it.
 27. **M50** (the audit of 0.58.1), before M47 and M48: its step 1 is a security matter, and it changes
     exports that M47 would freeze.
-28. **M51** (the tracker with Angular, torioki in three trackers), when the owner says. It needs 0.62.0,
-    which is out, and nothing that is open. It adds examples, so 1.0 does not wait for it.
-29. **M52** (the store with re-runes). Its step 1 can come at any time; the rest waits for the owner's
-    decision in step 2. After M51, since both change `integrations/` and its browser tests.
+28. **M51** (the tracker with Angular, torioki in three trackers). It needs 0.62.0, which is out. Its
+    steps for Angular and Nuxt wait for steps 22 to 24 of torioki's plan; the one for Next.js does not. It
+    adds examples, so 1.0 does not wait for it.
+29. **M52** (the store with re-runes). Its step 1 is built in the repository of re-runes and can come at
+    any time; the rest waits for step 2. Step 3 comes after M51 if the stores live in `integrations/`, since
+    both change it and its browser tests.
 
 Decided on 2026-12-26: M18 and M40 are built before v1 after all, since a change that they need in the
 core is cheaper now. Step 5 of M39 (adapters for Azure and SQS) stays out until an application asks. No
