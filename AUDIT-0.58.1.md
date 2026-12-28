@@ -1,5 +1,10 @@
 # Hino (`hinojs` `0.58.1`) — Detailed Project, Security & Documentation Audit
 
+> **Answered by M50 in [PLAN.md](PLAN.md)** ("M50. The audit of 0.58.1"). It has a step for each finding
+> that is fixed, and the list "Not taken over" with the reason for each finding that is not: decided
+> before, does not hold, or declined for what it is. A later audit that finds one of them again should
+> read that reason first.
+
 - **Audited version:** `hinojs` `0.58.1` (commit `6b67ffe`, 2026-12-28)
 - **Scope:** 145 source files in `src/`, 65 guides in `docs/`, `packages/create-hinojs/`, `scripts/`, `.github/`, plus live baseline checks (`pnpm lint`, `pnpm typecheck`, `pnpm check:guides`, `pnpm check:pack`).
 

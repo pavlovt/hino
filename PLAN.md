@@ -17,7 +17,7 @@ audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. M40 
 frameworks), M43 (the repository layer and the outbox on SQLite), M45 (`hinojs/graphql` past its core; its
 example project is the store of M49) and M46 (performance of error answers, uploads and events) were
 finished on 2026-12-27, and M49 (a store with SvelteKit, BraceML and GraphQL) on 2026-12-28. Open: M47 (ready
-for 1.0) and M48 (other ORMs).
+for 1.0), M48 (other ORMs) and M50 (the audit of 0.58.1, `AUDIT-0.58.1.md`), which is being built.
 Both packages are on npm since 2026-12-26, from 0.47.0 on. The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -47,6 +47,7 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
 - M48, on 2026-12-27: a guide for Prisma and Kysely, and the outbox for applications without Drizzle.
 - M49, on 2026-12-27: a store with SvelteKit and BraceML that takes its data through GraphQL, with the
   types of its queries from Hino. It takes parts 7 and 8 of M45.
+- M50, on 2026-12-28: the audit of 0.58.1, with what of it is not taken over and why.
 
 The version follows the milestones:
 
@@ -4109,6 +4110,134 @@ Still open:
 - Not verified anywhere: the store on a real PostgreSQL server and with real concurrency, behind a proxy, and
   with a screen reader.
 
+**M50. The audit of 0.58.1.** Added on 2026-12-28, from `AUDIT-0.58.1.md` (11 high, 26 medium and 22 low
+findings, four groups about the documentation and the tools, six proposals). The findings are claims until
+they are tried, as in M37: each step first reproduces its findings on 0.58.1, then fixes those that hold with
+a test that fails without the fix, and names those that do not hold with the reason. Read in the code before
+the plan was written: H1 to H5, H7 to H9, H11, D1, M1, M8, M12 and M18. H8 was run.
+
+| Step | Findings | Where | Builds | Reviews |
+| --- | --- | --- | --- | --- |
+| 1a | H1 (mutations only), H2, M15, M16, M18, frame headers for GraphiQL | GraphQL, its client | Opus, high | Fable, high |
+| 1b | H4 (wildcards), H5 (no `Content-Type`), H6 (parts 1 and 2), H7, M1, `openapi()` as a mount, frame headers for Swagger UI | `app.ts`, `src/http`, OpenAPI | Opus, high | Fable, high |
+| 1c | H9, M10, a test that keeps H8 away | WebSockets | Opus, medium | Fable, high |
+| 1d | H11 (the accepted parts), D1 | workflows, scripts | Sonnet, medium | Opus, medium |
+| 1e | `mcp()` as a mount (M17) | MCP | Opus, high | Fable, high |
+| 2a | M2 to M6 | Cloudflare, the container, SSE | Opus, medium | Opus, high |
+| 2b | M7, M8, M9, M13, M14 | both auth plugins, JWT, BraceML, mail | Opus, medium | Fable, high |
+| 2c | M11, M12 (the `+` in a path, plain `http://`, the ETag) | uploads, S3 | Opus, medium | Opus, high |
+| 2d | M19, M20 | MCP, the client, OpenAPI | Opus, medium | Opus, medium |
+| 2e | M21 to M26 | Drizzle, outbox, stores, resilience | Opus, medium | Fable, high |
+| 3 | the low findings, D2 to D4, a new `docs/security.md` | the rest | Sonnet, medium | Opus, medium |
+
+Steps with the same number touch different files and can run at the same time. Step 1 is 0.59.0, since it
+refuses what was accepted before. Step 2 is 0.60.0 if it adds or refuses anything, and a patch otherwise.
+Step 3 is a patch. When Fable is out of its limit, Opus does its reviews.
+
+*What the accepted high findings become.*
+
+- **H1, mutations.** The guards of a field are asked again before each field of `Mutation`, where the
+  loaders forget their rows already. The caller is still looked up once for a request, so the rule of the
+  guide stays: sign-in and sign-out go alone in an operation.
+- **H2.** Only `__typename` stays free. `__schema` and `__type` count for the depth, the root fields and
+  the cost, with room for the query that GraphiQL sends.
+- **M15, with proposal 3.** A default limit for the number of fields after the fragments are expanded,
+  also when `cost` is off. With the defaults a query of about 400 tokens asks for about 10^8 fields: eight
+  levels of fragments, each with ten aliases of the next.
+- **H4, wildcards.** A `*` in the path of a mounted router or in the prefix of a controller stops the boot.
+- **H5, first half.** A body without a `Content-Type` is a `415`. A form says more than strings only this
+  way, so it is what a page of another site could send that a form cannot.
+- **H6, parts 1 and 2.** The limit of the body is applied to every route with a `body` schema and to
+  `@Options()`. A request that a step of a plugin replaces, in an app without middleware, is tried first.
+- **H7.** `ownAnswer()` does not read `c.res` when it is set to `undefined`: reading it makes a response
+  with the headers that `forgetBody()` is taking off.
+- **H9.** A socket that was told to close before it opened sends nothing of what waits for it.
+- **H10, M17 and proposal 1: `openapi()` and `mcp()` as a mount, as `graphql()` is.** Both get `guards` and
+  `public`. The `guards` of the app run in front of the document, of Swagger UI and of the MCP endpoint
+  unless it says `public: true`, and `requireGuards` stops the boot when it has neither. `middleware`
+  stays. For MCP the check of the origin and the limit of the body stay in front of the guards, and a
+  tool call still runs the guards of its route. M37 had declined this (step 1), when both guides said
+  that the endpoints are open. Reversed by the owner on 2026-12-28: `graphql()` was built as a mount
+  after that decision, so the three differed, and `requireGuards` promised more than it kept. An app
+  whose guard reads a bearer token makes Swagger UI `public` or keeps `middleware` such as `basicAuth`,
+  as a browser sends no token when it opens a page. Both Swagger UI and GraphiQL forbid being framed.
+- **H11.** A prerelease is published under the tag `next`, not `latest`. The `pack` job runs the lint, the
+  type check, the tests and `check:pack`. `create-hinojs` is published only when its version of `hinojs`
+  is on npm. `integrations` goes into the weekly audit and into Dependabot.
+- **D1.** The regular expression in `scripts/check-guides.mjs` is from before the package was renamed and
+  lets every broken import of `hinojs/*` pass. Guides that fail once it is right are fixed in the same step.
+
+*Not taken over.* For the next audit: each line has the reason, and a finding that comes again needs an
+argument that is not answered here.
+
+Decided before, and the audit has no new argument:
+
+- **H3, a shared check of the refusals in front of the guards** (an optional `peek` of the store). M37,
+  step 2: a round trip to the store for every request. The count is shared already, so each instance
+  learns of the lockout at its next refusal: the limit plus one guess for each further instance in a
+  window, and not an open door. The guide for rate limits gets this number if it does not have it.
+- **H5, second half, forms only where a route asks for them.** M37, step 1. What keeps a page of another
+  site out is in the authenticators (`crossSiteSafe`), and not in what reads the body.
+- **H6, part 3, counting a body whose length is known.** M37, step 1, and measured in M38: it halves the
+  speed of a small `POST`. A request with a wrong length over a service binding or `app.fetch()` is made
+  by the application's own code, and a server reads no more than the length says.
+- **`reply(200, null)` and the response schema** (a low finding). Declined in the second audit and in M37;
+  it is under "Open items from finished milestones". The types refuse it.
+- **A deep freeze of the configuration** (a low finding). M37, step 3.
+- **Proposal 6, the adapters as packages of their own.** Decided on 2026-12-26: `hinojs` stays one package.
+- **Upper bounds for the peer ranges** (D4) are not declined: they are step 4 of M47 and are not repeated here.
+
+Does not hold:
+
+- **H8, an unhandled rejection after the time for a handshake is over.** `Promise.race` listens to both
+  promises, so a rejection of `next()` that comes later is handled. Tried on Node 26: none is reported.
+  Step 1c keeps a test of it.
+- **H11, `--provenance`.** Trusted publishing adds the provenance by itself.
+- **M12, `x-amz-acl` on a signed upload.** S3 refuses an `x-amz-*` header that is not signed. The
+  `Content-Encoding` is known: `get()` refuses such an object on purpose and says why, and the one who
+  uploads spoils only the own object.
+- **The scripts of the locks without `redis.replicate_commands()`** (a low finding). From Redis 5 on, the
+  effects of a script are what is replicated.
+- **`sideEffects` and `READS_NO_ROLES.add()`** (D4). A module of which an export is used keeps its
+  statements. Only a module that nobody uses is dropped, and then nothing needs what it would have added.
+- **Proposal 5, a helper to test one service.** `createService()` and `startService()`, since 0.45.0.
+
+Declined for what they are:
+
+- **H1, the guards of a field for each event of a subscription.** The guide says that no guard runs for
+  an event: the caller is looked up once when the stream opens, so a guard would answer the same.
+  `Subscriptions` cuts the streams of a user whose right was taken away, and `maxAge` ends the others.
+- **H4, the guards of a mounted router in front of routes below its path.** More guards are asked, never
+  fewer. The guide for rate limits says it, and `docs/controllers.md` gets the sentence.
+- **H10, Swagger UI refused in production.** GraphiQL is, as it needs introspection. Swagger UI shows only
+  the document, and the documentation of a public API in production is an ordinary use. Behind the app's
+  guards, which is the default from 0.59.0 on, it needs the gate even less.
+- **H11, an environment with an approval for publishing.** The owner chose to publish without one on
+  2026-12-27, and the workflow says so.
+- **H11, a push that fails for an advisory in a development tool, and `bench/frameworks` in the audit.**
+  The weekly run fails for them. The versions of the benchmark are fixed for its numbers and run nowhere.
+- **D2, removing the old audits, `REVIEW.md` and the four design files.** They are what the milestones
+  answer, and none is in the npm package. Each old audit gets a line that names the milestone which
+  answered it, and `SECURITY.md` the reviews that it does not list.
+- **D4, `llms-full.txt` and the sources in the source maps.** The guides are in the package for coding
+  agents (M9), and the sources for a debugger.
+- **D4, cancelling a run of CI for a newer push.** Every push goes to `main`, where each commit keeps its
+  result.
+- **`Accept-Language: de_AT`** (a low finding). An underscore is no language tag, and browsers write `-`.
+- **Proposal 4, presigned POST policies for S3.** A new feature, and not every S3-compatible service takes
+  them. It waits until an application asks, as the adapters for Azure and SQS do (M39, step 5).
+
+*Step 3, `docs/security.md`* (proposal 2). The settings that matter for safety are in 29 guides, and no
+page says what to switch on before production. The page is a list, each line with the option, what happens
+without it and a link to its guide, and it repeats no guide: `requireGuards` and `guardUnknownPaths`,
+`trustProxy`, cookies and requests from other sites, `bodyLimit` and what it does not cover, Redis, S3,
+GraphQL, OpenAPI and MCP as mounts, WebSockets, and what the logs leave out. Then what Hino leaves to the
+application, and the known limits that this milestone declines. It is written after step 1, whose mounts
+change two of its lines, and it goes into the index of the guides, `llms.txt`, `for-agents.md` and the site.
+
+*Done when* every finding of the audit is fixed with a test, or is named here or in its step with the
+reason, the three releases are out, and the live site has the new guide.
+
 ### Open items from finished milestones
 
 - M41: an upload read into memory is about 2.4 times slower than on Fastify in the benchmark,
@@ -4196,6 +4325,8 @@ tested on the version applications use.
 26. **M48** (other ORMs). Steps 1 and 4 need nothing that is open and can come at any time. Steps 2 and
     3 come with step 1 of M43 or after it, since both change how the outbox reaches the database. It
     adds, so 1.0 does not wait for it.
+27. **M50** (the audit of 0.58.1), before M47 and M48: its step 1 is a security matter, and it changes
+    exports that M47 would freeze.
 
 Decided on 2026-12-26: M18 and M40 are built before v1 after all, since a change that they need in the
 core is cheaper now. Step 5 of M39 (adapters for Azure and SQS) stays out until an application asks. No
@@ -4224,7 +4355,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
-| M37 to M49, without M18 | see their tables | | | a model for each step |
+| M37 to M50, without M18 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
