@@ -289,18 +289,16 @@ function decodeCursor(cursor: string, length: number): unknown[] {
   }
 }
 
-/** `scope` is the table and the column of the order: a cursor of one is none of another. */
-const signature = (payload: string, secret: string, scope: string): Buffer =>
-  createHmac('sha256', secret).update(`${scope}\n${payload}`).digest()
-
+/** `scope` is the table, the order and its direction: a cursor of one is none of another. */
 const signed = (payload: string, secret: string, scope: string): string =>
-  `${payload}.${signature(payload, secret, scope).toString('base64url')}`
+  `${payload}.${createHmac('sha256', secret).update(`${scope}\n${payload}`).digest('base64url')}`
 
 /** The cursor without its signature, which has to be the one of this secret and scope. */
 function verified(cursor: string, secret: string, scope: string): string {
-  const [payload = '', mac = ''] = cursor.split('.')
-  const given = Buffer.from(mac, 'base64url')
-  const expected = signature(payload, secret, scope)
+  const payload = cursor.split('.', 1)[0]!
+  // The whole text, so that nothing may stand behind the signature.
+  const given = Buffer.from(cursor)
+  const expected = Buffer.from(signed(payload, secret, scope))
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw new InvalidCursorError()
   return payload
 }
@@ -774,14 +772,14 @@ export function define<R extends AnyRelations>(
     const tableName = getTableName(table)
     const config = dialect.tableConfig(table)
     type Column = (typeof config.columns)[number]
-    const columns = table as unknown as Record<string, Column>
+    // Without a prototype, and without what else a table has: `toString` and `getSQL` name no column.
+    const columns: Record<string, Column> = Object.assign(
+      Object.create(null),
+      Object.fromEntries(Object.entries(table).filter(([, value]) => is(value, AnyColumn))),
+    )
     // The real primary key, as the property names of the table. Columns are matched by their
     // name in the database: the objects in a `primaryKey({ columns })` are not the table's own.
-    const propertyOf = new Map(
-      Object.entries(columns)
-        .filter(([, column]) => typeof column?.name === 'string')
-        .map(([property, column]) => [column.name, property]),
-    )
+    const propertyOf = new Map(Object.entries(columns).map(([property, column]) => [column.name, property]))
     const property = (column: { name: string }) => propertyOf.get(column.name) ?? column.name
     const actual =
       config.primaryKeys[0]?.columns.map(property) ??
@@ -807,7 +805,7 @@ export function define<R extends AnyRelations>(
     const version = repositoryOptions.version
     if (version !== undefined) {
       const column = columns[version]
-      if (typeof column?.name !== 'string') {
+      if (column === undefined) {
         throw new Error(
           `hino: Repository('${name}'): ${tableName} has no column ${version} to be the version.`,
         )
@@ -1021,7 +1019,7 @@ export function define<R extends AnyRelations>(
       async upsert(values: object, upsertOptions: { target?: string | string[]; set?: object } = {}) {
         const target = [upsertOptions.target ?? keys].flat()
         // A unique column named `id` without a primary key works without `target`, so the columns decide.
-        const missing = target.find((key) => typeof columns[key]?.name !== 'string')
+        const missing = target.find((key) => columns[key] === undefined)
         if (missing !== undefined || target.length === 0) {
           throw new Error(
             upsertOptions.target === undefined && !hasKey
@@ -1089,7 +1087,7 @@ export function define<R extends AnyRelations>(
         const exact = dialect.hasText(sqlType)
         const zoned = /with time zone/i.test(sqlType)
         const secret = secretOf(page)
-        const scope = JSON.stringify([tableName, order])
+        const scope = JSON.stringify([tableName, order, direction])
         const filters: unknown[] = page.where === undefined ? [] : [page.where]
         if (page.cursor !== undefined) {
           const cursor = secret === undefined ? page.cursor : verified(page.cursor, secret, scope)
@@ -1195,8 +1193,8 @@ export function define<R extends AnyRelations>(
           .digest('base64url')
           .slice(0, 16)
         const secret = secretOf(page)
-        const scope = JSON.stringify([tableName, 'expression', order])
         const direction = page.direction ?? 'asc'
+        const scope = JSON.stringify([tableName, 'expression', order, direction])
         const ascending = direction === 'asc'
         const nullsLast = ascending !== dialect.nullIsLowest
         const filters: unknown[] = page.where === undefined ? [] : [page.where]
@@ -1225,7 +1223,7 @@ export function define<R extends AnyRelations>(
           ...filtered(filters.length > 1 ? { AND: filters } : filters[0]),
           extras: { [EXACT]: (aliased: unknown) => known.read(converted(aliased)) },
           orderBy: (aliased: Record<string, Column>) => {
-            const way = sql.raw(direction)
+            const way = sql.raw(ascending ? 'asc' : 'desc')
             return [sql`${converted(aliased)} ${way}`, sql`${aliased[key]} ${way}`]
           },
           limit: page.limit + 1,

@@ -1,6 +1,6 @@
 // The values at the edge of a type, in the cursor that paginate() makes itself and in one made by hand.
 import { PGlite } from '@electric-sql/pglite'
-import { defineRelations, type SQLWrapper } from 'drizzle-orm'
+import { type AnyColumn, defineRelations } from 'drizzle-orm'
 import * as pg from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/pglite'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
@@ -132,7 +132,7 @@ describe('a value that the cast in the SQL would refuse', () => {
     rows = own.get(Moments)
   })
 
-  const status = (orderBy: object | string, value: unknown, id: unknown = 1) =>
+  const status = (orderBy: string, value: unknown, id: unknown = 1) =>
     rows
       .paginate({
         orderBy: orderBy as 'plain',
@@ -176,8 +176,7 @@ describe('a value that the cast in the SQL would refuse', () => {
       ]
       const sql = (type: 'timestamp' | 'timestamptz') => ({
         type,
-        expression: (t: { plain: SQLWrapper; zoned: SQLWrapper }) =>
-          type === 'timestamp' ? t.plain : t.zoned,
+        expression: (t: { plain: AnyColumn; zoned: AnyColumn }) => (type === 'timestamp' ? t.plain : t.zoned),
       })
       for (const orderBy of ['plain', 'zoned']) {
         for (const value of good) expect([value, await status(orderBy, value)]).toEqual([value, 'a page'])
@@ -206,7 +205,7 @@ describe('a value that the cast in the SQL would refuse', () => {
   )
 
   test('a number with more digits than PostgreSQL holds', async () => {
-    const orderBy = { type: 'numeric', expression: (t: { id: SQLWrapper }) => t.id } as const
+    const orderBy = { type: 'numeric', expression: (t: { id: AnyColumn }) => t.id } as const
     const { nextCursor } = await rows.paginate({ orderBy, limit: 1 })
     const [name] = JSON.parse(Buffer.from(nextCursor!, 'base64url').toString()) as [string]
     const page = (value: string) =>

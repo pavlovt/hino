@@ -190,6 +190,43 @@ describe('orderBy with an expression', () => {
     )
   })
 
+  test('the signature covers the direction, and is all that stands behind the value', async () => {
+    const secret = 'a long secret'
+    for (const orderBy of [byNote, 'balance', undefined] as const) {
+      const page = { limit: 3, secret, ...(orderBy ? { orderBy } : {}) }
+      for (const [direction, other] of [['asc', 'desc'] as const, ['desc', 'asc'] as const]) {
+        const cursor = (await accounts.paginate({ ...page, direction })).nextCursor!
+        expect((await accounts.paginate({ ...page, direction, cursor })).items).toHaveLength(3)
+        expect(await thrown(() => accounts.paginate({ ...page, direction: other, cursor }))).toBeInstanceOf(
+          InvalidCursorError,
+        )
+        for (const more of ['.', '.x', '=', '!', ' ']) {
+          expect(
+            await thrown(() => accounts.paginate({ ...page, direction, cursor: cursor + more })),
+          ).toBeInstanceOf(InvalidCursorError)
+        }
+      }
+      // Without a direction it is `asc`.
+      const { nextCursor } = await accounts.paginate(page)
+      await accounts.paginate({ ...page, direction: 'asc', cursor: nextCursor! })
+    }
+  })
+
+  test.each(['toString', 'constructor', 'getSQL', '__proto__', '_', 'enableRLS', 'hasOwnProperty'])(
+    '%s is no column',
+    async (name) => {
+      const orderBy = name as 'balance'
+      const message = `accounts has no column ${name}.`
+      expect((await thrown(() => accounts.paginate({ limit: 1, orderBy }))).message).toContain(message)
+      expect((await thrown(() => accounts.paginateByOffset({ limit: 1, orderBy }))).message).toContain(
+        message,
+      )
+      const target = name as 'id'
+      expect((await thrown(() => accounts.upsert({ owner: 'x' }, { target }))).message).toContain(message)
+      expect(() => Repository('accounts', { version: name as 'balance' })).toThrow('has no column')
+    },
+  )
+
   test('what it cannot do is an error', async () => {
     const wrong = async (orderBy: unknown) =>
       (await thrown(() => accounts.paginate({ limit: 1, orderBy: orderBy as Order }))).message
