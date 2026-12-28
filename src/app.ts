@@ -35,6 +35,7 @@ import {
   guardsAsMiddleware,
   type InnerRoute,
   type InnerSteps,
+  inFrontOf,
   joinPath,
   offRoute,
   onlyForVersion,
@@ -1250,29 +1251,41 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       // specific place asks its guards; then the request goes on to whatever is registered
       // later, or to the 404.
       const asked = new WeakMap<Request, RouteInfo>()
-      const places = controllers.flatMap((controller) => controllerPlaces(controller, routes, settings))
-      if (settings.guards.length > 0) {
-        places.push(placeRoute(joinPath(settings.prefix), NoController, settings.guards, '(no route)'))
+      // Each place with what is asked there, and where. `whole` is everything below the path.
+      const places = controllers
+        .flatMap((controller) => controllerPlaces(controller, routes, settings))
+        .map((place) => ({ place, path: place.path, whole: true }))
+      // Hono takes `/files/*` and `/files/:id?` for `/files` too, but not once another `/*` is behind
+      // them. A controller that has that very path is asked for it before the one with such a prefix.
+      for (const { place, path } of [...places]) {
+        const front = inFrontOf(path)
+        if (front !== undefined) places.push({ place, path: front, whole: false })
       }
-      // Hono takes `/files/*` for `/files` too, but not `/files/*/*`: a prefix that ends in a wildcard
-      // has its guards at that one, and not behind another.
-      const startOf = (place: RouteInfo) => joinPath(place.path.replace(/\/\*$/, ''))
-      app._guardedPlaces = places.map(startOf)
-      for (const place of places.sort((a, b) => bySpecificity(a.path, b.path))) {
-        const once = guarding(place).map(
-          (handler): MiddlewareHandler =>
-            (c, next) => {
-              if (!asked.has(c.req.raw)) asked.set(c.req.raw, place)
-              if (asked.get(c.req.raw) !== place) return next()
-              // A guard that reads the body puts another request in the place of this one.
-              return handler(c, () => {
-                asked.set(c.req.raw, place)
-                return next()
-              })
-            },
-        )
-        const start = startOf(place)
-        hono.use(start === '/' ? '*' : joinPath(start, '*'), ...once)
+      if (settings.guards.length > 0) {
+        const place = placeRoute(joinPath(settings.prefix), NoController, settings.guards, '(no route)')
+        places.push({ place, path: place.path, whole: true })
+      }
+      app._guardedPlaces = places.map(({ path }) => path)
+      const handlersOf = new Map<RouteInfo, MiddlewareHandler[]>()
+      for (const { place, path, whole } of places.sort((a, b) => bySpecificity(a.path, b.path))) {
+        const once =
+          handlersOf.get(place) ??
+          guarding(place).map(
+            (handler): MiddlewareHandler =>
+              (c, next) => {
+                if (!asked.has(c.req.raw)) asked.set(c.req.raw, place)
+                if (asked.get(c.req.raw) !== place) return next()
+                // A guard that reads the body puts another request in the place of this one.
+                return handler(c, () => {
+                  asked.set(c.req.raw, place)
+                  return next()
+                })
+              },
+          )
+        handlersOf.set(place, once)
+        // Without the `?`, which Hono reads only at the end: `:id{[0-9]+}?` in front of a `/*` is a text to it.
+        if (whole) hono.use(path === '/' ? '*' : joinPath(path.replace(/\?$/, ''), '*'), ...once)
+        else for (const at of path === '/' ? [path] : [path, `${path}/`]) hono.use(at, ...once)
       }
     }
     app._owning(addRoutes)

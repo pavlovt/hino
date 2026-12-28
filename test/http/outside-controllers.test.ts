@@ -238,6 +238,69 @@ describe('guardUnknownPaths', () => {
     await app.close()
   })
 
+  test('so is the path in front of a last parameter that may be left out', async () => {
+    for (const [prefix, below] of [
+      ['files/:id?', '/api/files/7'],
+      ['files/:id{[0-9]{1,3}}?', '/api/files/7'],
+      ['shelf/:name{[a-z]+}/:id{[0-9]+}?', '/api/shelf/a/7'],
+    ] as const) {
+      let calls = 0
+      @Controller(prefix)
+      @UseGuards((context: ExecutionContext) => {
+        calls++
+        return admin(context)
+      })
+      class Files {
+        @Get()
+        list() {
+          return []
+        }
+      }
+      const app = await createApp({
+        controllers: [Files],
+        prefix: 'api',
+        guardUnknownPaths: true,
+        logger: false,
+      })
+      const front = below.replace(/\/7$/, '')
+      for (const path of [front, `${front}/`, below, `${below}/a`]) {
+        calls = 0
+        expect([path, (await app.request(path, { method: 'POST' })).status, calls]).toEqual([path, 403, 1])
+      }
+      expect((await app.request('/api/shelf', { method: 'POST' })).status).toBe(404)
+      await app.close()
+    }
+  })
+
+  test('the controller that has that very path is asked for it, and not the one with the wildcard', async () => {
+    for (const open of ['files/*', 'files/:id?', 'files/:id{[0-9]+}?']) {
+      @Controller(open)
+      @UseGuards(() => true)
+      class Below {
+        @Get('list')
+        list() {}
+      }
+      @Controller('files')
+      @UseGuards(admin)
+      class Files {
+        @Get('all')
+        all() {}
+      }
+      for (const controllers of [
+        [Below, Files],
+        [Files, Below],
+      ]) {
+        const app = await createApp({ controllers, guardUnknownPaths: true, logger: false })
+        const status = async (path: string) => (await app.request(path, { method: 'POST' })).status
+        expect([open, await status('/files')]).toEqual([open, 403])
+        expect([open, await status('/files/7')]).toEqual([open, 404])
+        // A pattern takes no more than it says.
+        expect([open, await status('/files/abc')]).toEqual([open, open.includes('{') ? 403 : 404])
+        await app.close()
+      }
+    }
+  })
+
   test('a plain route added afterwards under a guarded place is behind its guards too', async () => {
     const app = await make(true)
     app.hono.get('/api/keys/export', (c) => c.text('rows'))

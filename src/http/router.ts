@@ -342,6 +342,15 @@ export function uncovered(path: string): 'wildcard' | 'optional' | 'slash' | und
   return plain.replace(/\/+$/, '').endsWith('?') ? 'optional' : undefined
 }
 
+/**
+ * The path in front of a last `*` or parameter that may be left out, which Hono takes as well: `/files`
+ * for `/files/*` and for `/files/:id{[0-9]+}?`. `undefined` for any other path.
+ */
+export function inFrontOf(path: string): string | undefined {
+  const front = path.replace(/\/(?:\*|:[^/{}?]+(?:\{(?:[^{}]|\{[^{}]*\})*\})?\?)$/, '')
+  return front === path ? undefined : front || '/'
+}
+
 /** What {@link uncovered} found, for the error that names the place. */
 export const UNCOVERED = {
   wildcard: 'has a `*` in its path',
