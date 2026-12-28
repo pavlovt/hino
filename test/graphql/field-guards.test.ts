@@ -527,6 +527,59 @@ describe('what a guard sees', () => {
     expect(looked).toHaveBeenCalledTimes(1)
   })
 
+  test('a permission is asked again for each field of a mutation, and the caller is not', async () => {
+    const { Permission, Access, decide } = definePermissions<{ book: { actions: 'remove' } }>()
+    const rights = new Set(['ada'])
+    let rules = 0
+    @Resolver()
+    class Some {
+      private access = inject(Access)
+      @Query()
+      async may(_args: unknown, c: Context) {
+        return (await this.access.of(c)).can('book', 'remove')
+      }
+      @Mutation()
+      @Permission('book', 'remove')
+      async removeBook(_args: unknown, c: Context) {
+        return (await this.access.of(c)).can('book', 'remove')
+      }
+      @Mutation()
+      resign() {
+        return rights.delete('ada')
+      }
+    }
+    const looked = vi.fn(async () => ({ id: 'ada' }))
+    const app = await boot(
+      [Some],
+      'type Query { may: Boolean } type Mutation { removeBook: Boolean, resign: Boolean }',
+      {},
+      {
+        plugins: [
+          auth<{ id: string }>({
+            authenticator: () => ({ authenticate: looked }),
+            permissions:
+              () =>
+              async ({ id }) => {
+                rules++
+                const has = rights.has(id)
+                return decide(() => has)
+              },
+          }),
+        ],
+      },
+    )
+    // Inside of one field the guard and the method share the answer.
+    expect((await ask(app, 'mutation { removeBook }')).body).toEqual({ data: { removeBook: true } })
+    expect((await ask(app, '{ x: may y: may }')).body.data).toEqual({ x: true, y: true })
+    expect(rules).toBe(2)
+
+    looked.mockClear()
+    const { body } = await ask(app, 'mutation { a: removeBook resign b: removeBook }')
+    expect(body.data).toEqual({ a: true, resign: true, b: null })
+    expect(body.errors).toMatchObject([{ path: ['b'], extensions: { code: 'FORBIDDEN' } }])
+    expect(looked).toHaveBeenCalledTimes(1)
+  })
+
   test('a permission on a field', async () => {
     @Resolver()
     class Rows {

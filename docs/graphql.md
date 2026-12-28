@@ -262,7 +262,8 @@ comes on top.
   [Permissions](permissions.md).
 - **In a mutation it runs again for each field of `Mutation`**, since the field before may have changed what it reads. In
   `mutation { a: removeBook(id: 1) resign b: removeBook(id: 2) }` the guard of `removeBook` runs twice, and one that reads
-  the rights from the database refuses `b`. Below one field of `Mutation` it still runs once.
+  the rights from the database refuses `b`. The rule of [`@Permission()`](permissions.md) is asked again too. Below one field
+  of `Mutation` each still runs once.
 - **One refusal is an error for each row.** When a guard refuses a field of a list with three rows, the guard runs once,
   and `errors` has three entries that differ in `path`: `["rows", 0, "secret"]` to `["rows", 2, "secret"]`. This is how
   GraphQL reports failed fields. A page that shows errors shows the first one, or one for each `code`. The client of
@@ -610,8 +611,7 @@ The answer is a `422` with `{ "code": "COST", "cost": 1101, "max": 1000 }` in `e
   `@include` leave out is free, and so is `__typename`. A field that is asked for twice, for
   example by two fragments, counts twice, though GraphQL answers it once, so the cost may be too high. It is
   too low where a list is longer than the size that you gave, or has none.
-- **[Reading the schema](#reading-the-schema)** is free up to 250 fields. Each further field under `__schema` and
-  `__type` costs 1, and a list of them counts once, however long it is.
+- **[Reading the schema](#reading-the-schema)** is free up to 250 fields, and refused with `COST` beyond that, whatever `max` is.
 
 Where the size is in an input object, such as `page: { first: 10 }`, give the largest size as a number. The
 [rate limit](rate-limiting.md) counts requests and does not know their cost.
@@ -683,10 +683,15 @@ the wrong way. A front end gets its types [from a file](#types-for-the-front-end
 other tools send. That query is 15 fields deep and asks for 230:
 
 - **Depth:** what is under `__schema` and `__type` may be 15 fields deep, or `maxDepth` if that is more.
-- **`maxFields` and `cost`:** the first 250 fields that read the schema are free. The rest counts.
-- **`maxRootFields`:** each `__schema` and `__type` is one, with its aliases.
+- **Fields:** 250 in one operation. They do not count for `maxFields` and `cost`, and a larger number there gives no more of them.
+- **Aliases:** `__schema` and `__type` may have them, and each counts for `maxRootFields`. The fields below may not.
+- **Lists:** two in one another, such as `fields` in `types`, and that at one place of an operation. These count: `types`,
+  `directives`, `fields`, `interfaces`, `possibleTypes`, `enumValues` and `inputFields`.
+- **Place:** the two are asked for at the top of a query, and not below a field that gives `Query` again.
 
-So a smaller limit does not keep GraphiQL from reading the schema. `__typename` counts for `maxFields` only.
+What is over the depth is refused with `TOO_DEEP`, and all else with `TOO_MANY_FIELDS`. Without these rules a short query makes an
+answer of many times the size of the schema. A smaller limit does not keep GraphiQL from reading it, and `maxFields: false` turns
+off all but the depth. `__typename` elsewhere counts for `maxFields` only.
 
 ### Rules of your own
 
@@ -1261,8 +1266,8 @@ a stream that was cut is opened again. In addition:
 - `send` with a subscription, or `listen` with a query or a mutation, throws before anything is sent.
 - The options are always the third argument. For a document without variables write `gql.send(SignOut, {}, { fetch })`:
   options in the place of the variables are an error of the compiler, and of the client when it runs. The client goes by the
-  names: `headers`, `signal`, `fetch`, `name`, `partial` and `retry` are refused among the variables, unless the operation declares a
-  variable of that name.
+  names: `headers`, `signal`, `fetch`, `partial` and `retry` are refused among the variables, unless the operation declares a
+  variable of that name. `name` is refused only when the document has several operations, so a row with a name can be sent whole.
 
 A function that passes variables on takes their type from the document, with `VariablesOf` of gql.tada:
 

@@ -128,7 +128,7 @@ export function graphqlCost(
 
   return {
     cost: measured?.cost,
-    depth: sizeMeter(parsed)(operation).depth,
+    depth: sizeMeter(parsed)(operation).own.depth,
     rootFields: rootFieldsOf(operation, (name) =>
       parsed.definitions.find(
         (each): each is FragmentDefinitionNode =>

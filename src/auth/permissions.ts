@@ -8,10 +8,8 @@ import { type CanActivate, type ExecutionContext, READS_NO_ROLES, WRITTEN_AS } f
 import { livesOn } from '../http/socket.js'
 import { Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
+import { PERMISSIONS_HELD } from '../operation.js'
 import { Auth } from './index.js'
-
-/** The Hono variable that holds the rule's answer for the caller, pending or there. */
-const HELD = 'hino.auth.permissions'
 
 /** One kind of thing: its actions, and the type of one record, where there are records. */
 type Kind<K> = K extends { actions: string }
@@ -66,7 +64,8 @@ export interface PermissionDecision {
 }
 
 /**
- * The application's rule. It is asked once for a request, may be async, and loads what it needs;
+ * The application's rule. It is asked once for a request, in a GraphQL mutation once for each of its fields. It may
+ * be async, and loads what it needs;
  * what it returns decides, at once, and only `true` passes:
  * `(user) => decide((need) => user.role === 'admin' || need.action === 'read')`.
  */
@@ -136,13 +135,13 @@ class Checks {
     this.#rule = rule
   }
 
-  /** Asked once for a request. A rule that fails has failed for the whole request. */
+  /** Asked once for a request, or for a field of `Mutation`. A rule that fails has failed for all of it. */
   of(c: Context): Promise<Answers> {
     if (livesOn(c)) return this.#read(c, this.#auth._callerNow(c))
-    let held = c.get(HELD) as Promise<Answers> | undefined
+    let held = PERMISSIONS_HELD.find(c) as Promise<Answers> | undefined
     if (!held) {
       held = this.#read(c, this.#auth.caller(c))
-      c.set(HELD, held)
+      PERMISSIONS_HELD.set(c, held)
     }
     return held
   }

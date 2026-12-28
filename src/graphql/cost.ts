@@ -30,7 +30,7 @@ import {
   valueFromAST,
 } from 'graphql'
 import type { GraphqlCode } from './codes.js'
-import { MOST, SCHEMA_ROOM } from './limits.js'
+import { MOST, SCHEMA_ROOM, tooMuchOfSchema } from './limits.js'
 
 export interface FieldCost {
   /** What the field itself costs. From 0 up. Default 1. */
@@ -387,11 +387,17 @@ export function costMeter(schema: GraphQLSchema, options: CostOptions): MeasureC
     try {
       let cost = costOf(operation.selectionSet, root)
       if (readsIt) {
-        // Once more without it: the query of GraphiQL is free, and only what goes beyond that counts.
+        // Once more without it. It has a room of its own, which `max` does not make larger.
+        const all = cost
         countsIt = false
         known.clear()
-        const others = costOf(operation.selectionSet, root)
-        cost = others + Math.max(0, cost - others - SCHEMA_ROOM.fields)
+        cost = costOf(operation.selectionSet, root)
+        const message = tooMuchOfSchema(all - cost)
+        if (message !== undefined) {
+          const code: GraphqlCode = 'COST'
+          const extensions = { code, cost: all - cost, max: SCHEMA_ROOM.fields }
+          return { cost, refusal: new GraphQLError(message, { nodes: operation, extensions }) }
+        }
       }
       if (cost <= max) return { cost }
       const refusal = new GraphQLError(`The query costs ${cost}, and ${max} is the most`, {

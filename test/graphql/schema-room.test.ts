@@ -89,9 +89,13 @@ describe('reading the schema', () => {
     const messages = (rule: Parameters<typeof validate>[2]) =>
       validate(schema, parse(GRAPHIQL), rule).map(({ message }) => message)
     const query = parse(GRAPHIQL)
-    const { schemaDepth, schemaFields } = sizeMeter(query)(operationOf(query, undefined)!)
-    expect(schemaDepth).toBe(SCHEMA_ROOM.depth)
-    expect(schemaFields).toBe(230)
+    expect(sizeMeter(query)(operationOf(query, undefined)!).schema).toEqual({
+      depth: SCHEMA_ROOM.depth,
+      fields: 230,
+      aliased: false,
+      lists: SCHEMA_ROOM.lists,
+      nested: SCHEMA_ROOM.nested,
+    })
     expect(messages([depthLimit(1)])).toEqual([])
     expect(messages([fieldLimit(1)])).toEqual([])
     expect(validate(schema, parse(ofType(SCHEMA_ROOM.depth)), [depthLimit(1)])).toEqual([])
@@ -112,7 +116,7 @@ describe('reading the schema', () => {
     ])
     // Through fragments, and below a field that gives `Query` again.
     expect((await ask({}, `{ ...f } fragment f on Query ${ofType(16)}`)).codes).toEqual(['TOO_DEEP'])
-    expect((await ask({}, `{ row { api ${ofType(16)} } }`)).codes).toEqual(['TOO_DEEP'])
+    expect((await ask({}, `{ row { api ${ofType(16)} } }`)).codes).toEqual(['TOO_DEEP', 'TOO_MANY_FIELDS'])
 
     const recursive = `{ __schema { types { ${'fields { type { '.repeat(8)} name ${'} }'.repeat(8)} } } }`
     expect((await ask({}, recursive)).codes).toContain('TOO_DEEP')
@@ -138,25 +142,114 @@ describe('reading the schema', () => {
     expect((await ask({}, `{ ${reads(9)} hello row { name } }`)).codes).toEqual(['TOO_MANY_FIELDS'])
   })
 
-  test('costs what goes beyond the room', async () => {
+  test('has a room that no option makes larger', async () => {
+    const wide = { maxRootFields: false } as const
+    expect((await ask({ ...wide, maxFields: 1 }, `{ ${reads(83)} }`)).status).toBe(200)
+    for (const options of [wide, { ...wide, maxFields: 1 }, { ...wide, maxFields: 100_000 }]) {
+      const { status, body } = await ask(options, `{ ${reads(84)} }`)
+      expect(status).toBe(422)
+      expect(body.errors).toMatchObject([
+        {
+          message: 'The query reads 252 fields of the schema, and 250 is the most',
+          extensions: { code: 'TOO_MANY_FIELDS' },
+        },
+      ])
+    }
+    expect((await ask({ ...wide, maxFields: false }, `{ ${reads(84)} }`)).status).toBe(200)
+  })
+
+  test('takes no alias below its first field', async () => {
+    const message = 'An alias is not for a field below `__schema` or `__type`'
+    const inside = 'fragment t on __Type { fields { a: name } }'
+    for (const query of [
+      '{ __schema { types { a: name } } }',
+      '{ __schema { types { a: __typename } } }',
+      `{ x: __type(name: "Row") { ...t } } ${inside}`,
+      `{ ...q } fragment q on Query { __type(name: "Row") { ... on __Type { ...t } } } ${inside}`,
+      '{ __schema { types { fields { type { fields { args { a0: name a1: name } } } } } } }',
+    ]) {
+      const { body, codes } = await ask({}, query)
+      expect(body.errors?.map((error) => error.message)).toEqual([message])
+      expect(codes).toEqual(['TOO_MANY_FIELDS'])
+    }
+    // The first field has them, and the fields of the app. An alias with the own name is none.
+    const fine =
+      '{ a: hello x: __schema { types { name: name } } y: __type(name: "Row") { name } row { b: name } }'
+    expect((await ask({}, fine)).status).toBe(200)
+  })
+
+  test('has no list in a list in a list, and one list in a list only once', async () => {
+    const nested = 'The query reads 3 lists of the schema in one another, and 2 is the most'
+    const again = 'The query reads lists in a list of the schema at 2 places, and 1 is the most'
+    for (const [query, message] of [
+      ['{ __schema { types { fields { type { fields { name } } } } } }', nested],
+      [
+        '{ __schema { types { ...t } } } fragment t on __Type { possibleTypes { enumValues { name } } }',
+        nested,
+      ],
+      ['{ __type(name: "Row") { fields { type { interfaces { fields { name } } } } } }', undefined],
+      ['{ a: __schema { types { fields { name } } } b: __schema { types { fields { name } } } }', again],
+      [
+        '{ a: __type(name: "Row") { ...t } b: __type(name: "Row") { ...t } } fragment t on __Type { fields { type { fields { name } } } }',
+        again,
+      ],
+    ] as const) {
+      const { body } = await ask({}, query)
+      const said = body.errors?.map((error) => error.message)
+      // Three of those lists GraphQL refuses itself, with a rule that does not count `types` and `enumValues`.
+      expect(said).toEqual(message ? [message] : [nested, 'Maximum introspection depth exceeded'])
+    }
+    for (const query of [
+      '{ __type(name: "Row") { fields { args { name } type { fields { name } enumValues { name } } } } }',
+      `{ ${Array.from({ length: 10 }, (_, i) => `t${i}: __type(name: "Row") { fields { name args { name } } }`).join(' ')} }`,
+      '{ a: __schema { types { name } } b: __schema { types { name } directives { name args { name } } } }',
+    ]) {
+      expect((await ask({}, query)).body.errors).toBeUndefined()
+    }
+  })
+
+  test('is not for a place below a field of the app', async () => {
+    for (const query of [
+      '{ rows { api { __schema { description } } } }',
+      '{ row { ...r } } fragment r on Row { api { __type(name: "Row") { name } } }',
+    ]) {
+      const { body } = await ask({}, query)
+      expect(body.errors).toMatchObject([
+        {
+          message: '`__schema` and `__type` are not for a place below another field',
+          extensions: { code: 'TOO_MANY_FIELDS' },
+        },
+      ])
+    }
+  })
+
+  test('costs nothing in its room, and is refused beyond it', async () => {
     const cost = { max: 100, listSize: 10 }
     const of = (query: string) => graphqlCost(schema, query, { cost, maxRootFields: false }).cost
     const room = SCHEMA_ROOM.fields
     expect(of(GRAPHIQL)).toBe(0)
     expect(of(`{ hello ${reads(10)} }`)).toBe(1)
-    const over = Math.ceil((room + 100) / 3)
-    expect(of(`{ ${reads(over)} }`)).toBe(over * 3 - room)
-    // What `@skip` leaves out gives no room to the other fields.
-    expect(
-      of(`{ ${reads(over)} ...f @skip(if: true) } fragment f on Query { x: __schema { description } }`),
-    ).toBe(over * 3 - room)
+    const over = Math.ceil((room + 1) / 3)
     expect(of(`{ rows { name } ...f @skip(if: true) } fragment f on Query { ${reads(5)} }`)).toBe(11)
-    // Below a list it is read for each item.
-    expect(of('{ rows { api { __schema { description } } } }')).toBe(11 + 10 * 2 - 20)
-    expect(of(`{ rows { api { ${reads(20)} } } }`)).toBe(11 + 10 * 60 - room)
-
-    const { codes } = await ask({ cost, maxRootFields: false }, `{ ${reads(over)} }`)
-    expect(codes).toEqual(['COST'])
+    // Not a sum with `max`: 100,000 leaves no more room than 1.
+    for (const max of [1, 100_000]) {
+      const wide = { cost: { max, listSize: 10 }, maxRootFields: false, maxFields: false } as const
+      const { body } = await ask(wide, `{ ${reads(over)} }`)
+      expect(body.errors).toMatchObject([
+        {
+          message: 'The query reads 252 fields of the schema, and 250 is the most',
+          extensions: { code: 'COST', cost: 252, max: 250 },
+        },
+      ])
+      expect((await ask(wide, `{ ${reads(over - 1)} }`)).status).toBe(200)
+      // What `@skip` leaves out is not read.
+      expect(
+        (await ask(wide, `{ ${reads(5)} ...f @skip(if: true) } fragment f on Query { ${reads(over)} }`))
+          .status,
+      ).toBe(200)
+      // Below a list it is read for each item: 10 times 30 fields.
+      expect((await ask(wide, `{ rows { api { ${reads(10)} } } }`)).codes).toEqual(['COST'])
+    }
   })
 })
 
@@ -173,9 +266,22 @@ test.each<[string, string, GraphqlCostOptions, string[]]>([
   ['a deep read', ofType(16), {}, ['maxDepth']],
   ['a deep read with a room that is larger', ofType(20), { maxDepth: 20 }, []],
   ['many reads', `{ ${reads(11)} }`, {}, ['maxRootFields']],
-  ['many fields that read', `{ ${reads(100)} }`, { maxRootFields: false, maxFields: 49 }, ['maxFields']],
-  ['as many as may be', `{ ${reads(100)} }`, { maxRootFields: false, maxFields: 50 }, []],
-  ['what the reads cost', `{ ${reads(120)} }`, { maxRootFields: false, cost }, ['cost']],
+  ['many fields that read', `{ ${reads(84)} }`, { maxRootFields: false, maxFields: 5000 }, ['maxFields']],
+  ['as many as may be', `{ ${reads(83)} }`, { maxRootFields: false, maxFields: 1 }, []],
+  ['what the reads cost', `{ ${reads(84)} }`, { maxRootFields: false, maxFields: false, cost }, ['cost']],
+  [
+    'aliases below nested lists',
+    `{ __schema { types { fields { args { ${Array.from({ length: 240 }, (_, i) => `a${i}: name`).join(' ')} } } } } }`,
+    { maxDepth: 1, maxFields: 1, cost: { ...cost, max: 1 } },
+    ['maxFields'],
+  ],
+  [
+    'a list in a list in a list',
+    '{ __schema { types { fields { type { fields { name } } } } } }',
+    {},
+    ['maxFields'],
+  ],
+  ['the schema below a field', '{ row { api { __schema { description } } } }', {}, ['maxFields']],
   ['fragments that multiply', BOMB, {}, ['maxFields']],
   ['the same without the limit of the fields', BOMB, { maxFields: false, cost }, ['cost']],
   [

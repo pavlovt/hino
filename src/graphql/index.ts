@@ -74,7 +74,8 @@ export interface GraphqlOptions {
   maxRootFields?: number | false
   /**
    * Most fields that one operation may ask for on all its levels, with each alias, and with what a fragment asks for at
-   * each place where it is spread. Default 2000. `false` for none.
+   * each place where it is spread. Default 2000. `false` for none. It brings what bounds reading the schema with
+   * `introspection`: 250 fields without aliases, whatever the number here is.
    */
   maxFields?: number | false
   /** Most tokens in the text of a query. Default 2000. `false` for none. */

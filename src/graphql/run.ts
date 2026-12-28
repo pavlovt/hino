@@ -16,6 +16,7 @@ import {
 } from 'graphql'
 import type { Context } from 'hono'
 import { renewRequest } from '../http/request-scope.js'
+import { PERMISSIONS_HELD } from '../operation.js'
 import { forgetGuards, guardField } from './fields.js'
 import { depthLimit, fieldLimit, noIntrospection, rootFieldLimit } from './limits.js'
 import { noted, noteValue, runnable } from './purpose.js'
@@ -65,13 +66,14 @@ export function parseQuery(query: string, maxTokens: number | false): DocumentNo
 /**
  * The fields of `Mutation` run one after the other so that each sees what the one before it wrote. So the loaders
  * forget their rows before each, and still collect inside of it. The guards of a field are asked again for the same
- * reason: what they read may be what the field before took away.
+ * reason: what they read may be what the field before took away. So is the rule of `@Permission()`, not the caller.
  */
 function renewForMutation(c: Context, info: GraphQLResolveInfo): void {
   if (info.path.prev !== undefined || info.operation.operation !== 'mutation') return
   renewRequest(c)
   // Not with `onRenew()`: a subscription renews the request before each event, and no guard runs for an event.
   forgetGuards(c)
+  PERMISSIONS_HELD.set(c, undefined)
 }
 
 /** The longest text of a query that is kept, in characters: a parsed query is many times its text. */
