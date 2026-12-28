@@ -194,3 +194,32 @@ describe('a socket', () => {
     expect(caught).toMatchObject([{ message: 'in a listener' }])
   })
 })
+
+test('an optional path parameter behind one that is left out is refused, and not sent as the first', async () => {
+  const paths: string[] = []
+  const send = async (path: string, params?: object) => {
+    const client = createClient(
+      { a: { get: { method: 'GET', path } } },
+      {
+        fetch: (url) => {
+          paths.push(String(url))
+          return new Response('')
+        },
+      },
+    ) as unknown as Record<string, Record<string, Method>>
+    await client.a!.get!({ params })
+    return paths.pop()
+  }
+  const two = '/items/:a?/:b{[0-9]+}?'
+  expect(await send(two)).toBe('/items')
+  expect(await send(two, { a: 1 })).toBe('/items/1')
+  expect(await send(two, { a: 1, b: 42 })).toBe('/items/1/42')
+  await expect(send(two, { b: 42 })).rejects.toThrow(/"b".*needs "a"/)
+  await expect(send(two, { a: null, b: 42 })).rejects.toThrow(/"b".*needs "a"/)
+  // The text between the two goes with the first, or it would be taken for it.
+  expect(await send('/items/:a?/x/:b?')).toBe('/items')
+  expect(await send('/items/:a?/x/:b?', { a: 1 })).toBe('/items/1/x')
+  // Hono reads a `?` only when the path ends with one.
+  await expect(send('/items/:a?/x')).rejects.toThrow(/missing path parameter a/)
+  expect(paths).toEqual([])
+})

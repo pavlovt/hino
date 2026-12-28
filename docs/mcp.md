@@ -118,7 +118,8 @@ called.
 the path and `text` in the body. For that, each name can be used once: the same name in
 `params` and `body` stops the boot, and so does a `body` schema on a `GET`. `headers` and `cookies` schemas are not arguments. A path
 argument of `.` or `..` is answered as a `400` and no request is made: in a URL it would
-name another route.
+name another route. So is an optional one whose neighbour in front is left out: with
+`/files/:year?/:month?`, a `month` alone would arrive as the year.
 
 **Hints.** A client may use them to decide whether to ask a person first.
 

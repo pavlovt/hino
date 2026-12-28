@@ -203,13 +203,25 @@ const given = <T>(from: Record<string, T> | undefined, name: string): T | undefi
   from === undefined || (name in Object.prototype && !Object.hasOwn(from, name)) ? undefined : from[name]
 
 function buildPath(path: string, params: Record<string, unknown> = {}): string {
+  // The first optional parameter that is not given. The path ends in front of it, as it does in
+  // Hono: what comes behind it would be taken for its value.
+  let left: string | undefined
   const built = path.replace(
     /(\/)?:([\w-]+)(\{(?:[^{}]|\{[^{}]*\})*\})?(\?)?|\*/g,
     (match, slash: string | undefined, name: string | undefined, _pattern, optional: string | undefined) => {
       const value = given(params, name ?? 'path')
       if (value === undefined || value === null) {
-        if (optional) return ''
+        if (optional && path.endsWith('?')) {
+          left ??= name
+          // Where the path is cut below. A value has it as `%3F`.
+          return '?'
+        }
         throw new Error(`hino client: missing path parameter ${name ?? 'path'} for ${path}`)
+      }
+      if (left !== undefined) {
+        throw new Error(
+          `hino client: the path parameter "${name}" for ${path} needs "${left}", which is in front of it`,
+        )
       }
       // A URL drops "." and takes ".." as "one segment up": the request would go to another
       // route than the one that was called, with whatever a user put in the parameter.
@@ -231,7 +243,7 @@ function buildPath(path: string, params: Record<string, unknown> = {}): string {
     },
   )
   // `/:id?` without its parameter. An empty URL is the page that is open, not the root.
-  return built || '/'
+  return built.split('?')[0] || '/'
 }
 
 /** The cookies of a call, and those of a `cookie` header that it does not name itself. */

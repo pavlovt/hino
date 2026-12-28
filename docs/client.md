@@ -73,7 +73,8 @@ A call takes the same parts as the route: `params`, `query`, `headers`, `cookies
 
 Path parameters are encoded, arrays in `query` become repeated keys, and `body` is sent as
 JSON. A path parameter cannot be empty, or `.` or `..`, and a wildcard cannot start or end
-with `/`: the request would go to another path than the route's.
+with `/`: the request would go to another path than the route's. Of several optional ones,
+`/files/:year?/:month?`, a `month` without a `year` throws, since it would arrive as the year.
 
 **Files and forms.** A body with a `File` or a `Blob` in it is sent as
 `multipart/form-data`, since JSON has no word for a file: the field names are the
