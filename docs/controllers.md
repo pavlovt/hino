@@ -225,8 +225,9 @@ is there, even a `@Public()` one: its request passes the guards of the router fi
 Give the router a path that no controller shares when you do not want that.
 
 Several routers may share a path, such as one that adds routes to another's. The one listed first
-answers where both have a route. A router of which every route is in one before it would never
-answer, so it stops the boot: two `mcp()` or two `graphql()` plugins at one path, for example.
+answers where both have a route. A router of which every route is in one before it, with no
+`all()` or `mount()` that may answer something else, would never answer, so it stops the boot: two
+`mcp()` or two `graphql()` plugins at one path, for example.
 
 The path takes everything under it, so it is written without a `*`: `'auth'`, not `'auth/*'`. Three
 things in it stop the boot, because the guards would not run for every path that the router takes:

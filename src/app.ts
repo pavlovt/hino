@@ -1238,8 +1238,10 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       }
       routers.push(router)
     }
-    // The routes of the mounted routers that have a handler which answers: one without `next`.
+    // The routes of the mounted routers that have a handler which answers, one without `next`, and all
+    // that they have.
     const answered = new Set<string>()
+    const had = new Set<string>()
     // The mounted routers first: a router has fixed paths, which a controller's `/:name` would take.
     app._setMounts(
       mounts.map((mount, index) =>
@@ -1266,14 +1268,24 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
           // Of a single path the last one answers. In front of it is the middleware, for `GET` alone.
           const added = hono.routes.slice(mount.exact ? -1 : first)
           const own = added.filter((route) => route.method !== 'ALL')
-          if (own.length > 0 && own.every((route) => answered.has(matchKey(route)))) {
+          // `use()` and `all()` look alike, so one that may answer something of its own lets the app boot: one
+          // without `next`, or one with it, as of `mount()`, of a wildcard or of a path that nothing in front has.
+          const more = added.some((route) => {
+            const key = matchKey(route)
+            if (route.method !== 'ALL' || answered.has(key)) return false
+            return route.handler.length < 2 || route.path.includes('*') || !had.has(key)
+          })
+          if (!more && own.length > 0 && own.every((route) => answered.has(matchKey(route)))) {
             throw new Error(
               `hino: the router mounted at ${mount.path} would never answer: a mounted router in front of it ` +
                 `has every route of it, such as ${own[0]!.method} ${own[0]!.path}. Leave one of them out, or ` +
                 'mount it at another path.',
             )
           }
-          for (const route of own) if (route.handler.length < 2) answered.add(matchKey(route))
+          for (const route of added) {
+            had.add(matchKey(route))
+            if (route.handler.length < 2) answered.add(matchKey(route))
+          }
           const info: MountInfo = {
             path: mount.path,
             public: mount.public,

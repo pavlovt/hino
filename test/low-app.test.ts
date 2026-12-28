@@ -1,5 +1,6 @@
 import { buildSchema } from 'graphql'
 import { type Context, Hono } from 'hono'
+import { mount as mountApp } from 'hono/mount'
 import { describe, expect, test } from 'vitest'
 import { graphql } from '../src/graphql/index.js'
 import {
@@ -160,6 +161,52 @@ describe('two mounted routers at one path', () => {
     expect(await (await app.request('/a/y')).text()).toBe('y')
     expect(await (await app.request('/b/x')).text()).toBe('b')
     await app.close()
+  })
+
+  test('boot when the second answers something through all() or mount()', async () => {
+    const second = () => router('second')
+    const app = await boot({
+      mount: [
+        { path: '/api', router: router('first').use('/seen/*', async (_c, next) => next()) },
+        { path: '/api', router: second().all('/rpc/*', (c) => c.text('rpc')) },
+        {
+          path: '/api',
+          router: second().all(
+            '/mounted/*',
+            mountApp(() => new Response('mounted')),
+          ),
+        },
+        {
+          path: '/api',
+          router: second().all(
+            '/exact',
+            mountApp(() => new Response('exact')),
+          ),
+        },
+        { path: '/api', router: second().all('/seen/*', (c) => c.text('seen')) },
+      ],
+    })
+    for (const [path, text] of [
+      ['rpc/x', 'rpc'],
+      ['mounted/x', 'mounted'],
+      ['exact', 'exact'],
+      ['seen/x', 'seen'],
+    ]) {
+      expect(await (await app.request(`/api/${path}`)).text(), path).toBe(text)
+    }
+    await app.close()
+  })
+
+  test('stop the boot when its all() is answered in front of it too', async () => {
+    const both = () => router('x').all('/rpc/*', (c) => c.text('rpc'))
+    await expect(
+      boot({
+        mount: [
+          { path: '/a', router: both() },
+          { path: '/a', router: both() },
+        ],
+      }),
+    ).rejects.toThrow('the router mounted at /a would never answer')
   })
 })
 
