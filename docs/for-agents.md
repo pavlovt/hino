@@ -63,6 +63,7 @@ Where to go for common tasks:
 | Receive a webhook | [webhooks](webhooks.md) | `examples/webhooks` |
 | Tools for an AI agent | [mcp](mcp.md) | `examples/mcp` |
 | Test without a server | [testing](testing.md) | `examples/testing` |
+| What to switch on before production | [security](security.md) | `examples/deployment` |
 | A whole API project | [getting-started](getting-started.md) | `examples/shop` |
 | A whole project with pages | [views](views.md) | `examples/helpdesk` |
 
