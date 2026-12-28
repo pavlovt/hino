@@ -157,7 +157,7 @@ The view's data is the [problem](errors.md) that an API route would have sent: `
 |---|---|
 | matches a `@Render()` route | a page, wherever it was thrown: a guard, a schema, middleware or the handler |
 | matches no route, and accepts `text/html`, as a browser does | the page for `404` |
-| anything else, such as an API route | a problem document, as before |
+| anything else, such as an API route, or a route of a mounted router | a problem document, as before |
 
 - An error that `mapError` turned into a `Response` is sent as it is.
 - A status without a view, when there is no `default`, is a problem document, or what

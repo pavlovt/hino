@@ -37,6 +37,7 @@ import {
   type InnerSteps,
   inFrontOf,
   joinPath,
+  matchKey,
   offRoute,
   onlyForVersion,
   placeRoute,
@@ -391,7 +392,7 @@ export class App {
   /** @internal The sockets of the app: set by the `sockets()` plugin when a route has one. */
   _sockets: SocketsHost | undefined
   /** @internal The paths under which `guardUnknownPaths` asks guards, before a plugin's `setup` runs. */
-  _guardedPlaces: readonly string[] = []
+  _guardedPlaces: ReadonlyArray<readonly [place: string, pattern: string]> = []
   /** @internal The mounted routers whose guards cover their own path and nothing below it. */
   readonly _exactMounts = new WeakSet<MountInfo>()
   /** @internal The app's `validateResponses` option. */
@@ -1039,9 +1040,12 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     const firstHandlers = new Map<unknown, RouteInfo>()
     const answering = (c: Context): RouteInfo | undefined => {
       const asked = readVersion?.(c)
-      for (const matched of matchedRoutes(c)) {
-        const route = firstHandlers.get(matched.handler)
+      for (const { handler, method } of matchedRoutes(c)) {
+        const route = firstHandlers.get(handler)
         if (route && (!readVersion || route.version === undefined || route.version === asked)) return route
+        // A handler without `next` answers, and nothing behind it: such as one of a mounted router,
+        // whose errors are not a page's. Not one of `use()` or `all()`, which may be middleware.
+        if (!route && method !== 'ALL' && handler.length < 2 && !ROUTE_OF.has(handler)) return undefined
       }
       return undefined
     }
@@ -1234,6 +1238,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       }
       routers.push(router)
     }
+    // The routes of the mounted routers that have a handler which answers: one without `next`.
+    const answered = new Set<string>()
     // The mounted routers first: a router has fixed paths, which a controller's `/:name` would take.
     app._setMounts(
       mounts.map((mount, index) =>
@@ -1259,13 +1265,20 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
           hono.route(mount.path, routers[index]!)
           // Of a single path the last one answers. In front of it is the middleware, for `GET` alone.
           const added = hono.routes.slice(mount.exact ? -1 : first)
+          const own = added.filter((route) => route.method !== 'ALL')
+          if (own.length > 0 && own.every((route) => answered.has(matchKey(route)))) {
+            throw new Error(
+              `hino: the router mounted at ${mount.path} would never answer: a mounted router in front of it ` +
+                `has every route of it, such as ${own[0]!.method} ${own[0]!.path}. Leave one of them out, or ` +
+                'mount it at another path.',
+            )
+          }
+          for (const route of own) if (route.handler.length < 2) answered.add(matchKey(route))
           const info: MountInfo = {
             path: mount.path,
             public: mount.public,
             guards: mount.guards,
-            routes: added
-              .filter((route) => route.method !== 'ALL')
-              .map((route) => ({ method: route.method, path: route.path })),
+            routes: own.map((route) => ({ method: route.method, path: route.path })),
           }
           if (mount.exact || endpoint) app._exactMounts.add(info)
           return info
@@ -1314,7 +1327,15 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
         const place = placeRoute(joinPath(settings.prefix), NoController, settings.guards, '(no route)')
         places.push({ place, path: place.path, whole: true })
       }
-      app._guardedPlaces = places.map(({ path }) => path)
+      // The patterns of Hono that the guards of a place are asked at.
+      const patterns = (path: string, whole: boolean): string[] => {
+        // Without the `?`, which Hono reads only at the end: `:id{[0-9]+}?` in front of a `/*` is a text to it.
+        if (whole) return [path === '/' ? '*' : joinPath(path.replace(/\?$/, ''), '*')]
+        return path === '/' ? [path] : [path, `${path}/`]
+      }
+      app._guardedPlaces = places.flatMap(({ path, whole }) =>
+        patterns(path, whole).map((at) => [path, at] as const),
+      )
       const handlersOf = new Map<RouteInfo, MiddlewareHandler[]>()
       for (const { place, path, whole } of places.sort((a, b) => bySpecificity(a.path, b.path))) {
         const once =
@@ -1332,9 +1353,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
               },
           )
         handlersOf.set(place, once)
-        // Without the `?`, which Hono reads only at the end: `:id{[0-9]+}?` in front of a `/*` is a text to it.
-        if (whole) hono.use(path === '/' ? '*' : joinPath(path.replace(/\?$/, ''), '*'), ...once)
-        else for (const at of path === '/' ? [path] : [path, `${path}/`]) hono.use(at, ...once)
+        for (const at of patterns(path, whole)) hono.use(at, ...once)
       }
     }
     app._owning(addRoutes)

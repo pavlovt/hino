@@ -225,7 +225,8 @@ export class Limiter {
 
   /**
    * Counts the request, and throws when it is one too many. A request can come to a policy twice, at a
-   * mounted router and at a controller below its path, and counts once. A tool call is made for a request
+   * mounted router and at a controller below its path, and counts once: a limit by user that knew no user
+   * the first time, as at a public router, counts the user the second time too. A tool call is made for a request
    * that may have been counted on its way to the MCP endpoint. That count is the call's when it was for the
    * same client: without guards the endpoint knows no user, and has counted the address. And it is of one
    * call alone, since a request may carry several.
@@ -233,7 +234,10 @@ export class Limiter {
   async #count(c: Context, policy: Policy): Promise<void> {
     if (this.#options.skip?.(c)) return
     let counted = this.#counted.get(c)
-    if (counted?.has(policy)) return
+    const again = counted?.has(policy) === true
+    const before = counted?.get(policy)
+    // Nothing is left to find out, or it is being asked right now.
+    if (again && (policy.key === 'address' || before === undefined || before.startsWith('key:'))) return
     if (!counted) {
       counted = new Map()
       this.#counted.set(c, counted)
@@ -243,6 +247,8 @@ export class Limiter {
     const origin = originOf(c)
     const client = await this.#clientOf(c, policy)
     counted.set(policy, client)
+    // Still no user: the address has been counted.
+    if (again && !client.startsWith('key:')) return
     const theirs = origin && this.#counted.get(origin)
     if (theirs?.get(policy) === client) {
       theirs.delete(policy)

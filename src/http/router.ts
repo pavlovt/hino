@@ -724,13 +724,17 @@ export function versionReader(versioning: Versioning): ((c: Context) => string |
     return (c) => c.req.header(header)?.trim() || undefined
   }
   if (versioning.type === 'media-type') {
-    const key = versioning.key ?? 'v='
+    const key = (versioning.key ?? 'v=').toLowerCase()
     return (c) => {
       const accept = c.req.header('accept')
       if (!accept) return undefined
       for (const part of accept.split(/[;,]/)) {
         const text = part.trim()
-        if (text.startsWith(key)) return text.slice(key.length).trim() || undefined
+        // RFC 9110: the name of a parameter is in any case, and a value in quotes is the value.
+        if (text.slice(0, key.length).toLowerCase() === key) {
+          const value = text.slice(key.length).trim()
+          return value.replace(/^"(.*)"$/, '$1') || undefined
+        }
       }
       return undefined
     }
