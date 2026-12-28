@@ -144,11 +144,12 @@ schema wants a list. Name the field `tags[]`, which is always a list, or accept 
 const app = await createApp({ controllers, bodyLimit: 100 * 1024 })
 ```
 
-Middleware that unpacks a body and puts it into `c.req.raw` is covered, in the app's `middleware`, on the instance given as `createApp({ hono })` and in
-`@Use()`: the limit is for what comes out, as it is read. Middleware that unpacks a body **into memory**
+Middleware that unpacks a body and puts it into `c.req.raw` is covered, in the app's `middleware`, on the instance given as `createApp({ hono })`, in
+`@Use()` and in the `before` step of a plugin: the limit is for what comes out, as it is read. Middleware that unpacks a body **into memory**
 has done so before any limit can stop it: give that middleware one of its own.
 
-The app's limit applies to `POST`, `PUT`, `PATCH`, `DELETE` and `@All` routes, not to `GET`.
+The app's limit applies to `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` and `@All` routes, and to
+every other route that has a `body` schema.
 `@BodyLimit()` sets another one for a controller or a route, and wins over the app's. `false`,
 in either place, is no limit:
 

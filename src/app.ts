@@ -5,7 +5,7 @@ import type { Backlog } from './backlog.js'
 import { Container, type Provider } from './di/container.js'
 import { type InjectionToken, Scope } from './di/tokens.js'
 import { forLog } from './error-for-log.js'
-import { checkBodyLimit, DEFAULT_BODY_LIMIT, knowRequest, overLimit } from './http/body-limit.js'
+import { checkBodyLimit, DEFAULT_BODY_LIMIT, knowing, knowRequest, overLimit } from './http/body-limit.js'
 import { arrive, compileTrust, type TrustProxy } from './http/client-address.js'
 import { CONTROLLER } from './http/decorators.js'
 import {
@@ -233,7 +233,7 @@ export interface AppOptions {
   validateResponses?: boolean
   /**
    * The largest request body in bytes for routes that take one (`POST`, `PUT`, `PATCH`,
-   * `DELETE`, `@All`). A larger body is answered with `413`. `@BodyLimit()` on a controller
+   * `DELETE`, `OPTIONS`, `@All`, and any with a `body` schema). A larger body is answered with `413`. `@BodyLimit()` on a controller
    * or a route wins. Default 1 MiB; `false` for none. It covers the routes of controllers, not
    * the routers in `mount` or plain Hono routes, which have limits of their own.
    */
@@ -1157,6 +1157,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
         handlers.push(guardsAsMiddleware(place, container, steps))
       }
       if (!deps.endsOutside && handlers.length > 0) handlers[0] = endingRequest(handlers[0]!, logger)
+      // A limit of the router's own is behind these, and one of them may put another body there.
+      if (handlers.length > 0) handlers[0] = knowing(handlers[0]!)
       return handlers
     }
     app._setStepsAt((path) => guarding(placeRoute(path, NoController, [], '(mounted router)')))

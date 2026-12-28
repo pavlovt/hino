@@ -15,6 +15,7 @@ import {
   Get,
   type Input,
   keepRawBody,
+  Options,
   Post,
   rawBody,
   Sse,
@@ -26,6 +27,7 @@ import { rateLimit } from 'hinojs/rate-limit'
 import { type Context, Hono } from 'hono'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
+import { bodyLimited } from '../../src/http/body-limit.js'
 
 type BodyInit = NonNullable<RequestInit['body']>
 
@@ -149,6 +151,40 @@ describe('the default limit', () => {
     expect(await refused.json()).toMatchObject({ detail: 'The request body may be 1048576 bytes at most' })
     expect((await app.request('/all')).status).toBe(200)
     expect((await app.request('/open', { method: 'POST', body: text(2 * MiB) })).status).toBe(201)
+  })
+
+  test('is also there for @Options(), and for any route with a body schema', async () => {
+    @Controller()
+    class Others {
+      @Options('notes', note)
+      ask({ body }: Input<typeof note>) {
+        return { length: body.text.length }
+      }
+      @Options('raw')
+      async raw(_input: Input, c: Context) {
+        return { length: (await c.req.arrayBuffer()).byteLength }
+      }
+      @Get('notes', note)
+      find() {}
+      @Get('plain')
+      plain() {}
+      @Options('open')
+      @BodyLimit(false)
+      open() {}
+    }
+    const app = await build({ controllers: [Others], bodyLimit: 1000 })
+    expect(app.routes().map((route) => [route.method, route.path, route.bodyLimit])).toEqual([
+      ['OPTIONS', '/notes', 1000],
+      ['OPTIONS', '/raw', 1000],
+      ['GET', '/notes', 1000],
+      ['GET', '/plain', undefined],
+      ['OPTIONS', '/open', undefined],
+    ])
+    for (const path of ['/notes', '/raw']) {
+      const send = async (size: number) =>
+        (await app.request(path, { method: 'OPTIONS', body: text(size), headers: json })).status
+      expect([path, await send(2000), await send(10)]).toEqual([path, 413, 200])
+    }
   })
 
   test('`false` for the app is no limit, and a route can still have one', async () => {
@@ -560,6 +596,33 @@ describe('a body that is not the one the length was said of', () => {
       }
       expect([path, (await send(20 * MiB)).status]).toEqual([path, 413])
       expect([path, (await send(1000)).status]).toEqual([path, 201])
+    }
+  })
+
+  test('one that a step of a plugin puts there is counted, also in an app without middleware', async () => {
+    const quiet = async (c: Context, next: () => Promise<void>) => {
+      const headers = new Headers(c.req.raw.headers)
+      headers.delete('content-encoding')
+      const body = c.req.raw.body!.pipeThrough(new DecompressionStream('gzip'))
+      c.req.raw = new Request(c.req.raw.url, { method: 'POST', headers, body, duplex: 'half' } as RequestInit)
+      await next()
+    }
+    const mounted = new Hono()
+      .use(bodyLimited(1000, (c) => c.text('too large', 413)))
+      .post('/', async (c) => c.json({ length: (await c.req.arrayBuffer()).byteLength }))
+    const app = await build({
+      plugins: [{ name: 'unzip', route: () => ({ before: quiet }) }],
+      mount: [{ path: 'mounted', router: mounted }],
+      bodyLimit: 1000,
+    })
+    for (const path of ['/raw', '/mounted']) {
+      const send = async (size: number) => {
+        const packed = gzipSync(Buffer.alloc(size))
+        const length = { 'content-length': String(packed.length), 'content-encoding': 'gzip' }
+        return (await app.request(post(path, packed, length))).status
+      }
+      expect([path, await send(50_000)]).toEqual([path, 413])
+      expect([path, await send(500)]).toEqual([path, path === '/raw' ? 201 : 200])
     }
   })
 

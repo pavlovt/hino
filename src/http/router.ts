@@ -16,7 +16,7 @@ import {
   memberLevels,
   ownLevel,
 } from '../metadata.js'
-import { behindLimit, checkBodyLimit } from './body-limit.js'
+import { behindLimit, checkBodyLimit, knowing } from './body-limit.js'
 import {
   BODY_LIMIT,
   CONTROLLER,
@@ -400,8 +400,11 @@ function checkSocket(
   }
 }
 
-/** Methods whose requests usually carry a body: the ones `createApp({ bodyLimit })` applies to. */
-const WITH_BODY = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE', 'ALL'])
+/**
+ * Methods whose requests may carry a body: the ones `createApp({ bodyLimit })` applies to. A route of
+ * another method has the limit when it has a `body` schema.
+ */
+const WITH_BODY = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'ALL'])
 
 export interface RouteSettings {
   prefix: string
@@ -645,7 +648,8 @@ export function collectRoutes(controller: Class, settings: RouteSettings): Route
       version === undefined ? [undefined] : Array.isArray(version) ? version : [version]
 
     for (const definition of definitions) {
-      const limit = routeLimit ?? (WITH_BODY.has(definition.method) ? settings.bodyLimit : undefined)
+      const takesBody = WITH_BODY.has(definition.method) || definition.schemas.body !== undefined
+      const limit = routeLimit ?? (takesBody ? settings.bodyLimit : undefined)
       if (definition.schemas.response && definition.schemas.responses) {
         throw new Error(
           `hino: ${controller.name}.${String(name)} has both \`response\` and \`responses\`. Use one: ` +
@@ -1262,6 +1266,8 @@ export function buildHandlers(
       const place = own === 0 ? 'only' : index === 0 ? 'first' : 'again'
       handlers[at] = behindLimit(route.bodyLimit, handlers[at]!, place)
     }
+    // What the plugins run is in front of the limit, and may put a longer body there too.
+    if (before.length > 0) handlers[0] = knowing(handlers[0]!)
   }
   return handlers
 }
