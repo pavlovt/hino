@@ -3,7 +3,7 @@ import type { Container } from '../di/container.js'
 import { Scope } from '../di/tokens.js'
 import type { Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
-import { fail, scopeFor, settle } from './request-scope.js'
+import { claimRequest, fail, scopeFor, settle, unclaimRequest } from './request-scope.js'
 
 // biome-ignore lint/suspicious/noConfusingVoidType: middleware that only calls next() returns nothing
 type MiddlewareResult = Response | void
@@ -37,22 +37,32 @@ export function compileMiddleware(middleware: MiddlewareLike, container: Contain
 
 /**
  * Wraps the outermost middleware of a chain, so that the request scope ends after every
- * middleware has finished. It adds one promise continuation, and no layer to the chain.
+ * middleware has finished. It adds one promise continuation, and no layer to the chain. In an app that is
+ * mounted in another one it leaves the end to that one, whose middleware still runs.
  */
 export function endingRequest(first: MiddlewareHandler, logger: Logger): MiddlewareHandler {
+  const settled = <T>(c: Context, value: T) => {
+    unclaimRequest(c)
+    // An error thrown further down the chain was already rendered by Hono; it is in `c.error`.
+    return settle(c, value, c.error, logger)
+  }
+  const failed = (c: Context, error: unknown) => {
+    unclaimRequest(c)
+    return fail(c, error, logger)
+  }
   return (c, next) => {
+    if (!claimRequest(c)) return first(c, next)
     let result: MiddlewareResult | Promise<MiddlewareResult>
     try {
       result = first(c, next)
     } catch (error) {
-      return fail(c, error, logger)
+      return failed(c, error)
     }
-    // An error thrown further down the chain was already rendered by Hono; it is in `c.error`.
     return result instanceof Promise
       ? result.then(
-          (value) => settle(c, value, c.error, logger),
-          (error) => fail(c, error, logger),
+          (value) => settled(c, value),
+          (error) => failed(c, error),
         )
-      : (settle(c, result, c.error, logger) as Promise<MiddlewareResult>)
+      : (settled(c, result) as Promise<MiddlewareResult>)
   }
 }

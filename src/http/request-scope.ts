@@ -16,6 +16,20 @@ export interface OnRequestEnd {
 const scopes = new WeakMap<Context, RequestScope>()
 /** The requests that ended before anything asked for their scope: most of them, so they get none for it. */
 const endedWithout = new WeakSet<Context>()
+/** The requests that the outermost middleware ends, and nothing further in. */
+const claimed = new WeakSet<Context>()
+
+/**
+ * Leaves the end of the request to the caller, until {@link unclaimRequest}. `false` when it is another's
+ * already: that of the app in which this one is mounted.
+ */
+export function claimRequest(c: Context): boolean {
+  if (claimed.has(c)) return false
+  claimed.add(c)
+  return true
+}
+
+export const unclaimRequest = (c: Context): boolean => claimed.delete(c)
 
 /** The request scope of a context, created on first use. */
 export function scopeFor(c: Context): RequestScope {
@@ -50,9 +64,14 @@ async function runHooks(hooks: OnRequestEnd[], error: unknown, logger: Logger): 
 /**
  * Calls `onRequestEnd` on the request's instances, last created first, once per request. After
  * {@link renderFailure} has opened it again, on those that came since.
- * Returns nothing when there is nothing to wait for, which is the usual case.
+ * Returns nothing when there is nothing to wait for, which is the usual case. Does nothing while the request
+ * is claimed.
  */
 export function endRequest(c: Context, error: unknown, logger: Logger): Promise<void> | undefined {
+  return claimed.has(c) ? undefined : endNow(c, error, logger)
+}
+
+function endNow(c: Context, error: unknown, logger: Logger): Promise<void> | undefined {
   const scope = scopes.get(c)
   if (!scope) {
     endedWithout.add(c)
@@ -60,15 +79,13 @@ export function endRequest(c: Context, error: unknown, logger: Logger): Promise<
   }
   if (scope.ended || scope.held) return undefined
   scope.ended = true
-  let instances = [...scope.instances.values()]
-  const told = scope.told ?? 0
+  // Each once: a factory may give the instance of another provider.
+  const instances = [...new Set(scope.instances.values())]
+  const hooks = instances
+    .slice(scope.told ?? 0)
+    .filter(hasHook)
+    .reverse()
   scope.told = instances.length
-  if (told > 0) {
-    // A factory may have given one that was told already.
-    const before = new Set(instances.slice(0, told))
-    instances = instances.slice(told).filter((instance) => !before.has(instance))
-  }
-  const hooks = instances.filter(hasHook).reverse()
   return hooks.length === 0 ? undefined : runHooks(hooks, error, logger)
 }
 
@@ -84,7 +101,8 @@ export const isHeld = (c: Context): boolean => scopes.get(c)?.held === true
 export function releaseRequest(c: Context, error: unknown, logger: Logger): Promise<void> | undefined {
   const scope = scopes.get(c)
   if (scope) scope.held = false
-  const ending = endRequest(c, error, logger)
+  // Also when it is claimed: the end is that of the stream, with what made it fail.
+  const ending = endNow(c, error, logger)
   const released = scope?.released
   if (!released) return ending
   return Promise.resolve(ending).then(() => {

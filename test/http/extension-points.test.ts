@@ -816,8 +816,7 @@ describe('onRequestEnd', () => {
           path,
         )
         expect(answer.status).toBe(409)
-        expect(events.slice(0, 2)).toEqual(['connection created', 'mapped'])
-        expect(events.slice(2)).toContain('connection ended with boom')
+        expect(events).toEqual(['connection created', 'mapped', 'connection ended with boom'])
       })
 
       test('is not ended twice when the handler had it', async () => {
@@ -842,6 +841,112 @@ describe('onRequestEnd', () => {
         expect(answer.status).toBe(409)
         expect(events).toEqual(['connection created', 'connection ended with boom'])
       })
+    })
+
+    test('is made for the answer to an unknown path, also on an instance of the app', async () => {
+      @Controller({ path: 'versioned', version: '1' })
+      class VersionedController {
+        @Get()
+        ok() {
+          return { ok: true }
+        }
+      }
+      for (const hono of [undefined, new Hono()]) {
+        events = []
+        let made: App | undefined
+        const app = await createApp({
+          controllers: [VersionedController],
+          versioning: { type: 'header', header: 'x-version' },
+          ...(hono && { hono }),
+          logger: false,
+          renderProblem: (problem, c) => {
+            made!.resolve(Connection, c)
+            return c.json(problem, 404)
+          },
+        })
+        made = app
+        expect((await app.request('/nowhere')).status).toBe(404)
+        expect(events).toEqual(['connection created', 'connection ended'])
+        // Its route lets a request for another version pass.
+        events = []
+        expect((await app.request('/versioned', { headers: { 'x-version': '2' } })).status).toBe(404)
+        expect(events).toEqual(['connection created', 'connection ended'])
+      }
+    })
+
+    test('is made after `c.notFound()` in a handler that still runs', async () => {
+      let made: App | undefined
+      const goOn = async (c: Context) => {
+        const answer = await c.notFound()
+        made!.resolve(Connection, c)
+        events.push('handler done')
+        return answer
+      }
+
+      @Controller('asks')
+      class AskingController {
+        @Get()
+        ask(_input: Input, c: Context) {
+          return goOn(c)
+        }
+      }
+      const app = await createApp({ controllers: [AskingController], logger: false })
+      made = app
+      app.hono.get('/plain', (c) => goOn(c))
+      app.hono.get('/plain-next', (c, _next) => goOn(c))
+      events = []
+      expect((await app.request('/asks')).status).toBe(404)
+      expect(events).toEqual(['connection created', 'handler done', 'connection ended'])
+      for (const path of ['/plain', '/plain-next']) {
+        events = []
+        expect((await app.request(path)).status).toBe(404)
+        // Nothing ends the request of a plain Hono route.
+        expect(events).toEqual(['connection created', 'handler done'])
+      }
+    })
+
+    test('is made in the middleware of an app that has another one mounted', async () => {
+      const inner = await createApp({ controllers: [BareController], logger: false })
+      for (const path of ['/in/bare', '/in/bare/fails', '/in/nowhere']) {
+        events = []
+        let made: App | undefined
+        const app = await createApp({
+          mount: [{ path: '/in', router: inner.hono, public: true }],
+          middleware: [
+            async (c, next) => {
+              await next()
+              made!.resolve(Connection, c)
+              events.push('middleware done')
+            },
+          ],
+          logger: false,
+        })
+        made = app
+        expect((await app.request(path)).status).toBe({ '/in/bare': 200, '/in/bare/fails': 500 }[path] ?? 404)
+        const error =
+          path === '/in/bare/fails' ? expect.stringMatching(/^connection ended/) : 'connection ended'
+        expect(events).toEqual(['connection created', 'middleware done', error])
+      }
+    })
+
+    test('is ended once when a factory gives the instance of another provider', async () => {
+      @Controller({ path: 'twice', scope: Scope.REQUEST })
+      class TwiceController {
+        readonly connection = inject(SAME)
+
+        @Get()
+        ok() {
+          return { ok: true }
+        }
+      }
+      const app = await createApp({
+        controllers: [TwiceController],
+        providers: [{ provide: SAME, useFactory: () => inject(Connection), scope: Scope.REQUEST }],
+        logger: false,
+      })
+      events = []
+      await app.request('/twice')
+      expect(events).toEqual(['connection created', 'connection ended'])
     })
 
     test('is made when it has no hook, and one that was made before is still given', async () => {

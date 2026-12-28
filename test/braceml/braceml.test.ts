@@ -107,7 +107,7 @@ describe('braceml()', () => {
         readonly name = 'Ada'
 
         onRequestEnd(error?: unknown) {
-          log.push(`ended with ${(error as Error).message}`)
+          log.push(error ? `ended with ${(error as Error).message}` : 'ended')
         }
       }
       let app: App | undefined
@@ -127,6 +127,15 @@ describe('braceml()', () => {
       expect(missing.status).toBe(404)
       expect(await page(missing)).toContain('<h1>404 Not Found</h1>')
       expect(log).toEqual(['ended with No post 2'])
+
+      // Nor is there a route that would end the request.
+      for (const method of ['GET', 'HEAD']) {
+        log.length = 0
+        const nowhere = await app.request('/nowhere', { method, headers: { accept: 'text/html' } })
+        expect(nowhere.status).toBe(404)
+        if (method === 'GET') expect(await page(nowhere)).toContain('No route for GET /nowhere')
+        expect(log).toEqual(['ended'])
+      }
     },
   )
 

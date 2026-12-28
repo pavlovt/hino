@@ -70,7 +70,7 @@ export interface RequestScope {
   instances: Map<InjectionToken, unknown>
   /** Set once `onRequestEnd` has been called for the request. */
   ended?: boolean
-  /** How many of `instances` were there when `onRequestEnd` was last called. */
+  /** How many different `instances` there were when `onRequestEnd` was last called. */
   told?: number
   /** Set once a `@Socket()` route's socket is open: the request is over, and its context lives on. */
   over?: boolean

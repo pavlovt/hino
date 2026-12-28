@@ -228,7 +228,7 @@ after `next()`.
   `whenRequestEnds()` or after `next()` in `aroundRequest`. Nobody would call its hook, so to resolve it there
   throws. One that the request has created already is still returned, and one without the hook is created.
   The callback of `stream()` runs after the end too: resolve what it needs in the handler, in front of
-  `stream()`. What `mapError` or the globals of an error page resolve is created, and gets its hook when the
+  `stream()`. What `mapError` or the globals of an error page, also that of an unknown path, resolve is created, and gets its hook when the
   answer is built.
 - On an [`@Sse()` stream](streaming.md) it is called when the stream ends. For a `Response` that streams, such
   as one of Hono's `stream()` or `streamSSE()`, it is called when the handler or the router has returned the
@@ -237,7 +237,8 @@ after `next()`.
 - Only request-scoped providers get it. A request that created none calls nothing.
 
 It covers controller routes and mounted routers, and every request when the app has `middleware`. A plain
-Hono route added to `app.hono` in an app without `middleware` is outside it.
+Hono route added to `app.hono` in an app without `middleware` is outside it. An app that is
+mounted in another one leaves the end to the `middleware` of that one.
 
 ## Built-in providers
 
