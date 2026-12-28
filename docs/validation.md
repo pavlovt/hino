@@ -123,8 +123,10 @@ It returns what the schema makes of the value, with defaults and conversions. Wh
 
 A route with a `body` schema reads JSON (`application/json` and the types built on it, such
 as `application/merge-patch+json`) and forms. A request that names another content type,
-for example `text/plain` or `application/xml`, gets a `415 Unsupported Media Type`. A body
-without a `Content-Type` header is read as JSON.
+for example `text/plain` or `application/xml`, gets a `415 Unsupported Media Type`, and so does
+a body without a `Content-Type` header. A page of another site can send such a body with the
+user's cookies, and the browser does not ask your application first. A request without a body
+needs no header.
 
 To take another format, leave the `body` schema out and read the request yourself, with
 `c.req.text()` or `c.req.arrayBuffer()`.

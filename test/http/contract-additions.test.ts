@@ -106,7 +106,7 @@ describe('the content type of a body', () => {
     expect((await app.request('/notes', json('<note/>', 'application/xml'))).status).toBe(415)
   })
 
-  test('JSON, the types built on JSON, forms and a body without a type are read', async () => {
+  test('JSON, the types built on JSON and forms are read', async () => {
     const app = await createApp({ controllers: [NoteController], logger: false })
 
     expect((await app.request('/notes', json({ text: 'a' }))).status).toBe(201)
@@ -126,11 +126,31 @@ describe('the content type of a body', () => {
       body: 'text=from+a+form',
     })
     expect(await form.json()).toEqual({ text: 'from a form' })
+  })
 
-    // No Content-Type at all: nothing says that the body is not JSON.
-    const untyped = new Request('http://localhost/notes', { method: 'POST', body: '{"text":"c"}' })
-    untyped.headers.delete('content-type')
-    expect(await (await app.request(untyped)).json()).toEqual({ text: 'c' })
+  test('a body without a Content-Type is a 415, and no body at all is no body', async () => {
+    const optional = { body: note.body.optional() }
+    @Controller('optional')
+    class OptionalController {
+      @Post('', optional)
+      create({ body }: Input<typeof optional>) {
+        return { body: body ?? null }
+      }
+    }
+    const app = await createApp({ controllers: [NoteController, OptionalController], logger: false })
+    const send = (path: string, body?: Blob) => app.request(path, { method: 'POST', body: body ?? null })
+
+    // What a page of another site can send with `mode: 'no-cors'`, and no preflight comes before.
+    const untyped = await send('/notes', new Blob(['{"text":"c"}']))
+    expect(untyped.status).toBe(415)
+    expect(await untyped.json()).toMatchObject({
+      detail:
+        'This route takes application/json or a form, and the request has a body without a Content-Type',
+    })
+    expect((await send('/optional', new Blob(['{"text":"c"}']))).status).toBe(415)
+    for (const nothing of [undefined, new Blob([])]) {
+      expect(await (await send('/optional', nothing)).json()).toEqual({ body: null })
+    }
   })
 })
 

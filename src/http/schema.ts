@@ -330,9 +330,15 @@ async function bodyOf(c: Context, lists: () => ReadonlySet<string>): Promise<unk
       )
     }
   }
-  // JSON, or no content type at all: nothing claims that the body is something else.
   const text = await c.req.text()
   if (text === '') return undefined
+  // A page of another site can leave the type out, and the browser then sends the body with the user's
+  // cookies and does not ask the app first. A form it can send too, but no nested values that way.
+  if (!type) {
+    throw new UnsupportedMediaTypeException(
+      'This route takes application/json or a form, and the request has a body without a Content-Type',
+    )
+  }
   try {
     return JSON.parse(text)
   } catch (cause) {
