@@ -202,6 +202,22 @@ createClient<Api>(manifest, {
 await client.users.get({ params: { id: 7 } }, { signal, headers: { 'x-trace': id } })
 ```
 
+## A call for another client
+
+`request()` of a method gives the call as it would be sent, at once and without sending it: the URL,
+the method, the headers and the body. It is for a client that sends and keeps the answer itself, such as
+[torioki](https://pavlovt.github.io/projects/torioki/), whose `query` takes it as its source.
+
+```ts
+const request = client.users.get.request({ params: { id: 7 } })
+// { url: 'https://api.example.com/users/7', method: 'GET', headers: { accept: '…' } }
+```
+
+The type of what comes back travels with it: `ClientRequest<T>` has the type of the body of a `2xx`
+answer, for a stream of events a `ReadableStream`. The `headers` of `createClient()` are in it when they
+are an object, or a function that gives one at once. A function that gives a promise throws here: give
+those headers to the client that sends. A socket has no `request()`.
+
 ## In tests
 
 The same client can call an app in-process, which gives typed integration tests:

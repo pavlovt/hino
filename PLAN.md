@@ -112,6 +112,7 @@ The version follows the milestones:
 | 0.60.0 | Step 1 of M50, the high findings of the audit of 0.58.1 |
 | 0.61.0 | Step 2 of M50, its medium findings |
 | 0.61.1 | Step 3 of M50, its low findings and `docs/security.md` |
+| 0.62.0 | `request()` of the typed client: a call that is not sent, for torioki |
 
 M21 has no version of its own.
 

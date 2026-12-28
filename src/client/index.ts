@@ -163,6 +163,35 @@ type CallResult<I, R> = '~schemas' extends keyof I
     : ClientResult<R>
   : ClientResult<R>
 
+/**
+ * A call as it would be sent, for another client to send: `client.users.get.request(input)`.
+ * torioki's `query` takes one as its source. `T` is the type of the parsed body of the answer.
+ */
+export interface ClientRequest<T = unknown> {
+  url: string
+  method: string
+  headers: Record<string, string>
+  body?: string | FormData
+  /** Never there. It carries the type of the answer. */
+  '~data'?: T
+}
+
+type SuccessKey<M> = {
+  [K in keyof M]: `${K & (string | number)}` extends `2${string}` ? K : never
+}[keyof M]
+
+type DeclaredData<S> = S extends StandardSchemaV1 ? Jsonify<StandardSchemaV1.InferOutput<S>> : undefined
+
+/** A stream of events is handed over as it arrives, the rest as the call gives it. */
+type Unread<T> = T extends AsyncIterable<unknown> ? ReadableStream<Uint8Array> : T
+
+/** What the body of a 2xx answer is, for a client that takes any other status for a failure. */
+type BodyResult<I, R> = '~schemas' extends keyof I
+  ? NonNullable<I['~schemas']> extends { responses: infer M }
+    ? DeclaredData<M[SuccessKey<M>]>
+    : Unread<ClientResult<R>>
+  : Unread<ClientResult<R>>
+
 /** A socket takes no headers and no cookies: a browser lets nobody set them, and sends its own cookies. */
 type SocketInput<I> = Omit<ClientInput<I>, 'headers' | 'cookies' | 'body'>
 
@@ -176,8 +205,22 @@ type SocketCall<F> = F extends (input: infer I, ...rest: any[]) => unknown
 
 type RequestCall<F> = F extends (input: infer I, ...rest: any[]) => infer R
   ? {} extends ClientInput<I>
-    ? (input?: ClientInput<I>, options?: CallOptions) => Promise<CallResult<I, R>>
-    : (input: ClientInput<I>, options?: CallOptions) => Promise<CallResult<I, R>>
+    ? {
+        (input?: ClientInput<I>, options?: CallOptions): Promise<CallResult<I, R>>
+        /** The call as it would be sent. Nothing is sent. */
+        request(
+          input?: ClientInput<I>,
+          options?: Pick<CallOptions, 'headers'>,
+        ): ClientRequest<BodyResult<I, R>>
+      }
+    : {
+        (input: ClientInput<I>, options?: CallOptions): Promise<CallResult<I, R>>
+        /** The call as it would be sent. Nothing is sent. */
+        request(
+          input: ClientInput<I>,
+          options?: Pick<CallOptions, 'headers'>,
+        ): ClientRequest<BodyResult<I, R>>
+      }
   : never
 
 type ControllerClient<C> = { [M in keyof C as C[M] extends (...args: any[]) => any ? M : never]: Call<C[M]> }
@@ -352,14 +395,13 @@ export function createClient<Api extends Record<string, ControllerClass>>(
     return openSocket(url.href, Socket, typeof headers === 'function' ? headers : () => headers)
   }
 
-  const call = async (
-    group: string,
-    name: string,
-    input: Partial<LooseInput> = {},
-    callOptions: CallOptions = {},
+  /** The URL and what `fetch` is given, for a call that is sent and for one that is only described. */
+  const prepare = (
+    route: ClientManifest[string][string],
+    input: Partial<LooseInput>,
+    callOptions: CallOptions,
+    defaults: Record<string, string> | undefined,
   ) => {
-    const route = routeOf(group, name)
-    const defaults = typeof options.headers === 'function' ? await options.headers() : options.headers
     const headers = mergeHeaders({ accept: 'application/json, text/event-stream' }, [
       defaults,
       route.headers,
@@ -384,10 +426,23 @@ export function createClient<Api extends Record<string, ControllerClass>>(
         init.body = JSON.stringify(input.body)
       }
     }
-    const response = await send(
-      `${base}${buildPath(route.path, input.params)}${buildQuery(input.query)}`,
+    return {
+      url: `${base}${buildPath(route.path, input.params)}${buildQuery(input.query)}`,
       init,
-    )
+      headers,
+    }
+  }
+
+  const call = async (
+    group: string,
+    name: string,
+    input: Partial<LooseInput> = {},
+    callOptions: CallOptions = {},
+  ) => {
+    const route = routeOf(group, name)
+    const defaults = typeof options.headers === 'function' ? await options.headers() : options.headers
+    const { url, init } = prepare(route, input, callOptions, defaults)
+    const response = await send(url, init)
     const type = response.headers.get('content-type') ?? ''
     if (!response.ok) throw new ClientError(response.status, await problemIn(response), response)
     if (type.startsWith('text/event-stream')) return readEvents(response, callOptions.onEventId)
@@ -396,6 +451,31 @@ export function createClient<Api extends Record<string, ControllerClass>>(
     // Nothing, and nothing that says what it would have been: an empty response.
     if (data === '' && !type) data = undefined
     return route.withStatus ? { status: response.status, data } : data
+  }
+
+  const describe = (
+    group: string,
+    name: string,
+    input: Partial<LooseInput> = {},
+    callOptions: Pick<CallOptions, 'headers'> = {},
+  ): ClientRequest => {
+    const route = routeOf(group, name)
+    if (route.socket) {
+      throw new Error(`hino client: ${group}.${name} is a socket: there is no request to give.`)
+    }
+    const defaults = typeof options.headers === 'function' ? options.headers() : options.headers
+    if (typeof (defaults as PromiseLike<unknown> | undefined)?.then === 'function') {
+      // It was started for nothing: its failure must not end the process.
+      void Promise.resolve(defaults).catch(() => {})
+      throw new Error(
+        'hino client: `.request()` gives the call at once, and the `headers` of createClient() are a ' +
+          'promise here. Give them to what sends the request.',
+      )
+    }
+    const { url, init, headers } = prepare(route, input, callOptions, defaults as Record<string, string>)
+    const request: ClientRequest = { url, method: route.method, headers }
+    if (init.body) request.body = init.body as string | FormData
+    return request
   }
 
   const groups = new Map<string, unknown>()
@@ -409,15 +489,16 @@ export function createClient<Api extends Record<string, ControllerClass>>(
           {
             // Not `then`: an object that has it is a promise to `await` and to an async
             // function's `return`, which would call it as a route and wait for ever.
-            get: (_methods, name) =>
-              typeof name === 'string' && name !== 'then'
-                ? (input?: Partial<LooseInput>, callOptions?: CallOptions) => {
-                    const route = given(given(manifest, group), name)
-                    return route?.socket
-                      ? open(route, input, callOptions)
-                      : call(group, name, input, callOptions)
-                  }
-                : undefined,
+            get: (_methods, name) => {
+              if (typeof name !== 'string' || name === 'then') return undefined
+              const method = (input?: Partial<LooseInput>, callOptions?: CallOptions) => {
+                const route = given(given(manifest, group), name)
+                return route?.socket ? open(route, input, callOptions) : call(group, name, input, callOptions)
+              }
+              method.request = (input?: Partial<LooseInput>, callOptions?: Pick<CallOptions, 'headers'>) =>
+                describe(group, name, input, callOptions)
+              return method
+            },
           },
         )
         groups.set(group, proxy)

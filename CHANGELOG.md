@@ -2,6 +2,14 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.62.0
+
+Added:
+
+- `hinojs/client`: `request()` on every method that is not a socket gives the call as it would be sent,
+  without sending it: URL, method, headers and body, with the type of the answer. It is what torioki's
+  `query` takes, so that a typed call can be cached.
+
 ## 0.61.1
 
 The low findings of the same audit, and what its documentation findings ask for.
