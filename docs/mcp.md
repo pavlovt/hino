@@ -321,7 +321,7 @@ are. With `public: true` that is anyone. Reading one runs the route's guards.
 | `allowedHosts` | the `Host` values the endpoint answers to, with the port. Default: any |
 | `toJsonSchema` | JSON Schema for a schema library that does not make it itself |
 | `apiVersion` | the version of the API that the tools call, for routes with several |
-| `bodyLimit` | the largest request body the endpoint reads, in bytes. Default 1 MB; `false` for none. The app's own `bodyLimit` does not cover the endpoint, and it does cover the tool call: arguments over the limit of the route, 1 MiB by default, are a `413` for the model |
+| `bodyLimit` | the largest request body the endpoint reads, in bytes. Default 1 MiB; `false` for none. The app's own `bodyLimit` does not cover the endpoint, and it does cover the tool call: arguments over the limit of the route, 1 MiB by default, are a `413` for the model |
 
 **A browser is refused** with a `403` unless `allowedOrigins` has the origin of its page. Otherwise
 any site that is open in a browser could call the endpoint, on localhost too. Agents and SDKs

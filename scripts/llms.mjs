@@ -38,26 +38,57 @@ export function sections() {
   return found.filter((section) => section.pages.length)
 }
 
-/** The first paragraph of a guide, as one line of plain text. */
-export function blurb(markdown) {
+/**
+ * The first paragraph of a page, as one line of plain text. One that leads into a list or a sample ends
+ * with a colon, which leads nowhere here: its last sentence is left out, when it is not the only one.
+ */
+export function firstParagraph(markdown) {
   const paragraph = markdown
     .replace(/```[\s\S]*?```/g, '')
     .split(/\n\n+/)
     .map((block) => block.trim())
     .find((block) => block && !/^(#|[-*>|]|\d+\.|<)/.test(block))
-  const text = plain((paragraph ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_]/g, '')).replace(/\s+/g, ' ')
+  const text = plain((paragraph ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_]/g, ''))
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!text.endsWith(':')) return text
+  const before = /^.*[.!?](?= )/.exec(text)?.[0]
+  return before ?? `${text.slice(0, -1)}.`
+}
+
+/** The first paragraph of a guide, cut to the length of a line in llms.txt. */
+export function blurb(markdown) {
+  const text = firstParagraph(markdown)
   return text.length <= 200 ? text : `${text.slice(0, 197).replace(/\s+\S*$/, '')}…`
+}
+
+/**
+ * The table of import paths of docs/for-agents.md, with its links as `guide(name)` gives them. It must
+ * have a line for every path that `exports` in package.json names.
+ */
+function imports(guide) {
+  const table = /^## Import paths\n[\s\S]*?\n((?:\|.*\n)+)/m.exec(read('docs/for-agents.md'))?.[1]
+  if (!table) throw new Error('docs/for-agents.md has no table under "## Import paths"')
+  const missing = Object.keys(JSON.parse(read('package.json')).exports)
+    .filter((path) => path !== './package.json')
+    .map((path) => `hinojs${path.slice(1)}`)
+    .filter((path) => !table.includes(`\n| \`${path}\` |`))
+  if (missing.length) throw new Error(`docs/for-agents.md, "Import paths", has no line for ${missing}`)
+  return table.replace(/\]\(([\w-]+)\.md\)/g, (_, name) => `](${guide(name)})`)
 }
 
 /** The names that the files import from hinojs, a decorator written as \`@Name()\`. */
 function importedNames(files) {
   const names = new Set()
   const code = files.map(({ text }) => text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')).join('\n')
-  for (const [, typeOnly, list] of code.matchAll(/^import\s+(type\s+)?\{([^}]*)\}\s*from\s*'hinojs[^']*'/gm)) {
+  for (const [, typeOnly, list] of code.matchAll(
+    /^import\s+(type\s+)?\{([^}]*)\}\s*from\s*'hinojs[^']*'/gm,
+  )) {
     if (typeOnly) continue
     for (const item of list.split(',')) {
       const name = item.trim().split(/\s+as\s+/)[0]
-      if (name && !name.startsWith('type ')) names.add(new RegExp(`@${name}\\b`).test(code) ? `@${name}()` : name)
+      if (name && !name.startsWith('type '))
+        names.add(new RegExp(`@${name}\\b`).test(code) ? `@${name}()` : name)
     }
   }
   return names
@@ -79,7 +110,9 @@ function withNames(all) {
     for (const name of new Set([...own, ...tested])) count.set(name, (count.get(name) ?? 0) + 1)
   }
   const rare = (names) =>
-    [...names].filter((name) => count.get(name) <= 8).sort((a, b) => count.get(a) - count.get(b) || a.localeCompare(b))
+    [...names]
+      .filter((name) => count.get(name) <= 8)
+      .sort((a, b) => count.get(a) - count.get(b) || a.localeCompare(b))
   return each.map(({ example, own, tested }) => ({
     ...example,
     names: [...new Set([...rare(own), ...rare(tested)])].slice(0, 8),
@@ -97,9 +130,14 @@ export function examples() {
         .filter((file) => file.endsWith('.ts'))
         .sort((a, b) => order(a) - order(b) || a.localeCompare(b))
         .map((file) => ({ file, text: read(`examples/${name}/${file}`) }))
-      const header = /^\/\*\*\n([\s\S]*?)\n \*\//.exec(files.find(({ file }) => file === 'app.ts')?.text ?? '')?.[1]
+      const header = /^\/\*\*\n([\s\S]*?)\n \*\//.exec(
+        files.find(({ file }) => file === 'app.ts')?.text ?? '',
+      )?.[1]
       if (!header) throw new Error(`examples/${name}/app.ts has no header comment`)
-      const shows = header.replace(/^ \* ?/gm, '').split(/\n\n/)[0].replace(/\s+/g, ' ')
+      const shows = header
+        .replace(/^ \* ?/gm, '')
+        .split(/\n\n/)[0]
+        .replace(/\s+/g, ' ')
       return { name, shows: plain(shows), files }
     })
   return withNames(found)
@@ -122,7 +160,13 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
  * llms.txt. `guide(name)` and `example(name)` give the link for a guide and for an example,
  * and `markdownOf(name)` the text of a guide.
  */
-export function llmsTxt({ guide, example, examplesIndex, markdownOf = (name) => read(`docs/${name}.md`), extra = [] }) {
+export function llmsTxt({
+  guide,
+  example,
+  examplesIndex,
+  markdownOf = (name) => read(`docs/${name}.md`),
+  extra = [],
+}) {
   const lists = sections().map(({ title, pages }) => {
     const all = title === 'Reference' ? [...pages, ...extra] : pages
     return `## ${title}\n\n${all.map((page) => `- [${plain(page.title)}](${guide(page.name)}): ${page.blurb ?? blurb(markdownOf(page.name))}`).join('\n')}\n`
@@ -131,7 +175,7 @@ export function llmsTxt({ guide, example, examplesIndex, markdownOf = (name) => 
     ({ name, shows, names }) =>
       `- [${name}](${example(name)}): ${shows}${names.length ? ` Uses ${names.join(', ')}.` : ''}`,
   )
-  return `${HEAD}${lists.join('\n')}\n## Examples\n\nSmall apps for one feature each, and a few whole projects. Each has \`app.ts\`, \`main.ts\` and a test in \`app.test.ts\`. [By task](${examplesIndex}): which example to copy for what.\n\n${list.join('\n')}\n`
+  return `${HEAD}${lists.join('\n')}\n## Import paths\n\n${imports(guide)}\n## Examples\n\nSmall apps for one feature each, and a few whole projects. Each has \`app.ts\`, \`main.ts\` and a test in \`app.test.ts\`. [By task](${examplesIndex}): which example to copy for what.\n\n${list.join('\n')}\n`
 }
 
 /** llms-full.txt: every guide, then every example. `guideText(name)` gives a guide ready to include. */
@@ -155,7 +199,10 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     }
   } else {
     writeFileSync(join(repo, 'docs/llms.txt'), index)
-    writeFileSync(join(repo, 'docs/llms-full.txt'), llmsFull({ guideText: (name) => read(`docs/${name}.md`) }))
+    writeFileSync(
+      join(repo, 'docs/llms-full.txt'),
+      llmsFull({ guideText: (name) => read(`docs/${name}.md`) }),
+    )
     console.log('wrote docs/llms.txt and docs/llms-full.txt')
   }
 }

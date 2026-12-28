@@ -1,5 +1,8 @@
 # Hino Project Audit Report
 
+> **Answered** by 0.23.1 and 0.24.0, before the work had milestones: see `CHANGELOG.md`, and
+> "Open items from finished milestones" in `PLAN.md` for what was left alone. It describes 0.23.0.
+
 - **Audited version:** `hino` `0.23.0` (commit `c26a200`, 2026-12-23)
 - **Scope:** All 38 source files in `src/`, starter package `packages/create-hino/`, scripts in `scripts/`, build/test/CI configs (`package.json`, `tsconfig.json`, `tsconfig.build.json`, `biome.json`, `vitest.config.ts`, `.github/workflows/ci.yml`), plus live execution of `pnpm lint`, `pnpm typecheck`, `pnpm test`, and targeted runtime verification against `dist/`.
 - **Methodology:** Static code review across every module followed by empirical reproduction scripts run directly against the compiled build (`dist/`) and PGlite in-memory PostgreSQL.

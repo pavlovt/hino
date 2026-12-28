@@ -105,6 +105,7 @@ for a coding agent.
 
 ### Deploy
 
+- [Security](security.md): what to switch on before production, and what stays your work.
 - [Containers and cloud](deployment.md): images, Kubernetes, AWS and Azure.
 - [More than one instance](instances.md): what copies of the app must share.
 - [Other runtimes](runtimes.md): Bun, Deno, AWS Lambda and Azure Functions.

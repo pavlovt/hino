@@ -122,7 +122,7 @@ authenticator.
 | `apiKeys` | take brace-auth's [API keys](#api-keys) beside its sessions, from `x-api-key` or `{ header }`. Default `false` |
 | `crossSite` | `false` turns off the check of [requests from other sites](#requests-from-other-sites). Default `true` |
 | `problems` | `true` answers brace-auth's refusals as [problem documents](#the-shape-of-a-refusal). Default `false` |
-| `bodyLimit` | the largest body, in bytes, that the routes read. Default 100 kB; `false` for none |
+| `bodyLimit` | the largest body, in bytes, that the routes read. Default 100 KiB; `false` for none |
 
 ## Where the routes are
 

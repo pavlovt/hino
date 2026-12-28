@@ -92,7 +92,12 @@ const moduleFor = (name, start) =>
 const named = process.argv.slice(2).filter((argument) => !argument.startsWith('--'))
 const pages = named.length
   ? named
-  : ['README.md', ...readdirSync(join(root, 'docs')).filter((name) => name.endsWith('.md')).map((name) => `docs/${name}`)]
+  : [
+      'README.md',
+      ...readdirSync(join(root, 'docs'))
+        .filter((name) => name.endsWith('.md'))
+        .map((name) => `docs/${name}`),
+    ]
 
 const blocks = []
 let skipped = 0
@@ -253,7 +258,9 @@ for (let pass = 0; pass < MODULES.length + 10; pass++) {
 
 if (process.argv.includes('--imports')) {
   for (const block of blocks) {
-    console.log(`${block.page}:${block.line}  imports ${[...block.imports.keys()].join(', ') || '-'}  own ${[...block.own].join(', ') || '-'}`)
+    console.log(
+      `${block.page}:${block.line}  imports ${[...block.imports.keys()].join(', ') || '-'}  own ${[...block.own].join(', ') || '-'}`,
+    )
   }
 }
 if (errors.length) {

@@ -63,8 +63,59 @@ Where to go for common tasks:
 | Receive a webhook | [webhooks](webhooks.md) | `examples/webhooks` |
 | Tools for an AI agent | [mcp](mcp.md) | `examples/mcp` |
 | Test without a server | [testing](testing.md) | `examples/testing` |
+| What to switch on before production | [security](security.md) | `examples/deployment` |
 | A whole API project | [getting-started](getting-started.md) | `examples/shop` |
 | A whole project with pages | [views](views.md) | `examples/helpdesk` |
+
+## Import paths
+
+Everything is in the package `hinojs`, under these paths. Some need a package of their own
+beside it, which the guide names.
+
+| Import | What is there | Guide |
+| --- | --- | --- |
+| `hinojs` | `createApp`, controllers, `inject()`, guards, errors, configuration, logger | [getting-started](getting-started.md) |
+| `hinojs/node` | `listen()` and `gracefulShutdown()` for Node | [lifecycle](lifecycle.md) |
+| `hinojs/testing` | `createTestApp()`, `createService()`, `connect()` | [testing](testing.md) |
+| `hinojs/vite` | `decorators()`, for Vite and Vitest | [build-tools](build-tools.md) |
+| `hinojs/tasks` | `runTask()` and `runCommands()` for scripts | [tasks](tasks.md) |
+| `hinojs/auth` | `auth()`, `SignedIn`, `RolesGuard`, `definePermissions()` | [auth](auth.md), [permissions](permissions.md) |
+| `hinojs/auth/jwt` | `jwtAuth()`, `jwtAuthenticator()` | [auth](auth.md) |
+| `hinojs/better-auth` | `betterAuthPlugin()` | [better-auth](better-auth.md) |
+| `hinojs/brace-auth` | `braceAuthPlugin()` | [brace-auth](brace-auth.md) |
+| `hinojs/openapi` | `openapi()`, `@ApiOperation()` | [openapi](openapi.md) |
+| `hinojs/client` | `createClient()`, `createGraphqlClient()` | [client](client.md) |
+| `hinojs/client/manifest` | `createClientManifest()` | [client](client.md) |
+| `hinojs/graphql` | `graphql()`, `@Resolver()`, `Subscriptions` | [graphql](graphql.md) |
+| `hinojs/mcp` | `mcp()`, `@Tool()` | [mcp](mcp.md) |
+| `hinojs/ws` | `sockets()`, `@Socket()` | [websockets](websockets.md) |
+| `hinojs/webhooks` | `webhookSignature()` | [webhooks](webhooks.md) |
+| `hinojs/braceml` | `braceml()`, pages with BraceML | [views](views.md) |
+| `hinojs/i18n` | `defineMessages()`, `i18n()` | [i18n](i18n.md) |
+| `hinojs/upload` | `uploadParts()` | [uploads](uploads.md) |
+| `hinojs/storage` | `storage()`, `diskStorage()`, `memoryStorage()` | [storage](storage.md) |
+| `hinojs/storage/s3` | `s3Storage()` | [storage](storage.md) |
+| `hinojs/mail` | `mail()`, `Mailer` | [mail](mail.md) |
+| `hinojs/mail/smtp` | `smtp()` | [mail](mail.md) |
+| `hinojs/drizzle` | `defineDatabase()`, `databaseErrors()` for PostgreSQL | [repositories](repositories.md) |
+| `hinojs/drizzle/sqlite` | the same for SQLite | [repositories](repositories.md) |
+| `hinojs/drizzle/node-sqlite` | `nodeSqlite()`, the SQLite of Node | [database](database.md) |
+| `hinojs/drizzle/zod` | `pageQuery()`, `pageOf()` | [repositories](repositories.md) |
+| `hinojs/drizzle/factory` | `factory()` for rows of tests | [testing](testing.md) |
+| `hinojs/outbox` | `outbox()`, jobs and events stored with the data | [outbox](outbox.md) |
+| `hinojs/queue` | `queues()`, `createQueue()`, `@Consume()` | [queues](queues.md) |
+| `hinojs/queue/bullmq` | `bullmq()`, queues in Redis | [queues](queues.md) |
+| `hinojs/schedule` | `schedule()`, `@Cron()`, `@Interval()` | [jobs](jobs.md) |
+| `hinojs/events` | `events()`, `@OnEvent()` | [events](events.md) |
+| `hinojs/cache` | `cache()`, `Cache` | [cache](cache.md) |
+| `hinojs/rate-limit` | `rateLimit()`, `@RateLimit()` | [rate-limiting](rate-limiting.md) |
+| `hinojs/idempotency` | `idempotency()`, `@Idempotent()` | [idempotency](idempotency.md) |
+| `hinojs/lock` | `locks()` | [locks](locks.md) |
+| `hinojs/resilience` | `timeout()`, `retry()`, `circuitBreaker()` | [resilience](resilience.md) |
+| `hinojs/loader` | `defineLoader()` | [batching](batching.md) |
+| `hinojs/otel` | `otel()`, traces and metrics | [opentelemetry](opentelemetry.md) |
+| `hinojs/cloudflare` | `createWorker()` | [cloudflare](cloudflare.md) |
+| `hinojs/cloudflare/objects` | the Durable Objects of Hino | [cloudflare](cloudflare.md) |
 
 ## Request data: `@Body()`, `@Param()`, `@Query()`
 

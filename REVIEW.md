@@ -1,5 +1,8 @@
 # Hino Framework Review
 
+> **Answered** by 0.24.0, before the work had milestones: see `CHANGELOG.md`, and "Open items from
+> finished milestones" in `PLAN.md` for what was left alone. It describes 0.23.0, not Hino today.
+
 - **Reviewed version:** `hino` `0.23.0` (2026-12-23)
 - **Companion audit:** See [AUDIT.md](AUDIT.md) for the detailed bug, security, and reliability findings.
 

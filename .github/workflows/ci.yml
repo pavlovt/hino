@@ -297,6 +297,8 @@ jobs:
             integrations/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter store-api typecheck
+      # The migration history is consistent. Those of the examples are checked by `pnpm check:migrations`.
+      - run: pnpm --filter store-api exec drizzle-kit check
       - run: pnpm --filter store-api test
       - run: pnpm --filter store-api build
       # The types that gql.tada makes from the schema are checked in: they have to be the ones of today.

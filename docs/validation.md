@@ -208,9 +208,13 @@ To set a cookie, use Hono's helper with the context, the handler's second argume
 
 ## The response schema
 
-The returned value is passed through `response` before it is sent. With zod, valibot and
-arktype object schemas, fields that are not declared are removed, so `internalFlag` above
-never leaves the server. This is the cheap way to make sure a password hash cannot leak.
+The returned value is passed through `response` before it is sent. With zod's `z.object` and
+valibot's `v.object`, fields that are not declared are removed, so `internalFlag` above never
+leaves the server. This is the cheap way to make sure a password hash cannot leak.
+
+The schema library decides this, not Hino. ArkType keeps undeclared fields unless the type says
+`'+': 'delete'`, and a loose or passthrough object keeps them too. The same holds for a `body`
+schema and what the handler gets.
 
 If the value does not match the schema, the client gets a `500` without details and the
 mismatch is logged with the route's name. Empty results are not checked: a handler that returns
