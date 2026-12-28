@@ -207,7 +207,8 @@ function buildPath(path: string, params: Record<string, unknown> = {}): string {
   // Hono: what comes behind it would be taken for its value.
   let left: string | undefined
   const built = path.replace(
-    /(\/)?:([\w-]+)(\{(?:[^{}]|\{[^{}]*\})*\})?(\?)?|\*/g,
+    // A parameter is where a segment begins: in `/items:batchGet` the `:` is a letter of the path.
+    /(\/|^):([\w-]+)(\{(?:[^{}]|\{[^{}]*\})*\})?(\?)?|\*/g,
     (match, slash: string | undefined, name: string | undefined, _pattern, optional: string | undefined) => {
       const value = given(params, name ?? 'path')
       if (value === undefined || value === null) {

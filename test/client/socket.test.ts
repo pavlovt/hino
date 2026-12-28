@@ -330,3 +330,14 @@ test('against a real server, with the WebSocket of Node and that of `ws`', async
   }
   await server.close()
 })
+
+test('a socket that opens after close() is closed again', async () => {
+  const room = make().chat.join({ params: { room: 'lobby' } })
+  await tick()
+  room.close()
+  // As a `WebSocket` of its own that does not give up a connection that is on its way.
+  last().closing = false
+  last().onopen?.({})
+  expect(last().closing).toBe(true)
+  expect(room.state).toBe('closed')
+})
