@@ -289,6 +289,29 @@ These stop the boot, since they would do nothing or less than they say:
 - `fieldGuards` with a field of `Query` or `Mutation` that has a resolver in the schema: move it to a class;
 - a guard on a method that answers no field.
 
+## Several mutations in one operation
+
+The fields of `Mutation` run one after the other, in one request. Three things follow:
+
+- [Loaders](batching.md#in-graphql) forget their rows before each field, so the second reads what the first wrote.
+- The caller stays the same: see [Guards on a field](#guards-on-a-field).
+- A request keeps the cookies that it came with. A cookie that the first field sets with `setCookie()` is not there when
+  the second reads it. Keep what has changed in a value of the request, and read that first:
+
+```ts
+import type { Context } from 'hono'
+import { getCookie, setCookie } from 'hono/cookie'
+
+const NewCart = createContextKey<string>('newCart')
+
+const cartOf = (c: Context) => NewCart.find(c) ?? getCookie(c, 'cart')
+
+function startCart(c: Context, id: string) {
+  setCookie(c, 'cart', id, { httpOnly: true, sameSite: 'Lax', path: '/' })
+  NewCart.set(c, id)
+}
+```
+
 ## What is answered
 
 | The request | Status | `extensions.code` |
@@ -1252,5 +1275,21 @@ an open `login`, and a subscription that ends when the user signs out, with a te
 error, a refused form and a query that is too deep or
 costs too much. Its folder [`web`](https://github.com/pavlovt/hino/blob/main/examples/graphql/web/books.ts) is a front end with typed queries. Started with
 `NODE_ENV=development`, it has the GraphiQL page.
+
+### A larger example: the store
+
+The [store](https://github.com/pavlovt/hino/tree/main/integrations/store-api) is a shop on this page's features, with a
+[front end](https://github.com/pavlovt/hino/tree/main/integrations/store) in SvelteKit. It is not part of the npm package. It shows:
+
+- [resolver classes](https://github.com/pavlovt/hino/tree/main/integrations/store-api/src/resolvers) over services, and
+  [loaders](https://github.com/pavlovt/hino/blob/main/integrations/store-api/src/rows.ts), also for a field with arguments;
+- guards on the endpoint's fields and on single fields, such as the supplier's price, which only an admin reads;
+- the limits and the [cost](https://github.com/pavlovt/hino/blob/main/integrations/store-api/src/list-sizes.ts) of a query, set to what its pages need;
+- a subscription for the stock of a product;
+- the same operations written twice: as [typed objects](#types-for-the-front-end) and as
+  [GraphQL text with gql.tada](#graphql-text-with-gqltada).
+
+It is an example and not a product: its database is PGlite in a folder unless you give `DATABASE_URL`, and its payment
+provider is a fake.
 
 All the examples are described in [Examples](examples.md).

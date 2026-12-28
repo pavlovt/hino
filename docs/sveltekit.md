@@ -240,6 +240,23 @@ pnpm --filter tracker-sveltekit start
   An open live stream is a request that does not finish, so the adapter waits for `SHUTDOWN_TIMEOUT`, which is 30 seconds, before
   it closes them. Set a shorter time if your platform waits less.
 
+## A larger example: the store
+
+The [store](https://github.com/pavlovt/hino/tree/main/integrations/store) is a shop with SvelteKit 3 and Hino, whose pages are written in BraceML.
+Its `load` functions and form actions call a [GraphQL](graphql.md) endpoint of the Hino app that SvelteKit's server holds,
+in the same way as above. Three things to look at:
+
+- **The visitor's address.** [`server/store.ts`](https://github.com/pavlovt/hino/blob/main/integrations/store/src/lib/server/store.ts) passes
+  `event.getClientAddress()` to Hino as the other end of the connection, `app.fetch(request, { remoteAddr: { hostname } })`,
+  so the app needs no `trustProxy`. It also replaces `x-forwarded-for` for better-auth's own routes.
+- **Cookies.** The `fetch` of the event sends the visitor's cookie with a request to `/api`, and SvelteKit adds the cookies
+  that the answer sets to the answer of the page. So a mutation in a form action can sign a visitor in, also without JavaScript.
+- **The `fetch` of each call.** One [typed client](graphql.md#types-for-the-front-end) is made for the app, and each call
+  gets the `fetch` of its event: `home({ fetch })`, where `home` is an operation of the store that passes it to `gql.query`.
+
+The built app needs `ORIGIN`, and `BODY_SIZE_LIMIT` for the photos. Its
+[README](https://github.com/pavlovt/hino/blob/main/integrations/store/README.md) says how to run it.
+
 ## Mistakes and what they look like
 
 | What you see | Why |

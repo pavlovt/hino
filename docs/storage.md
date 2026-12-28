@@ -156,6 +156,22 @@ class FileController {
   deleted while it is read fails the stream.
 - It is for one machine. With more than one instance, use a store that they share.
 
+The `adapter` of `storage()` is made when the app is described, before any provider exists, so it cannot take its folder from
+an injected setting. Read the settings before with [`parseConfig`](configuration.md#other-sources), or leave the plugin out
+and provide `Storage` yourself:
+
+```ts
+import { createApp, createConfig, inject } from 'hinojs'
+import { diskStorage, Storage } from 'hinojs/storage'
+import { z } from 'zod'
+
+const Env = createConfig(z.object({ FILES_DIR: z.string().default('files') }))
+
+export const app = await createApp({
+  providers: [{ provide: Storage, useFactory: () => new Storage(diskStorage(inject(Env).FILES_DIR)) }],
+})
+```
+
 ## S3 and what speaks like it
 
 `s3Storage` is an entry of its own, `hinojs/storage/s3`, and needs `aws4fetch`:

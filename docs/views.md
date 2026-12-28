@@ -256,3 +256,7 @@ const app = await createApp({
 
 The [site example](../examples/site/app.ts) has pages, a form, error pages and an API in
 one app.
+
+BraceML also writes the pages of a SvelteKit front end, with `@braceml/svelte`, in place of Svelte's own markup. Hino
+does not render those pages: SvelteKit does. The [store](https://github.com/pavlovt/hino/tree/main/integrations/store) is an example, with
+[Hino behind it](sveltekit.md#a-larger-example-the-store).

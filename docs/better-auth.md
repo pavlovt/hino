@@ -144,6 +144,10 @@ The plugin reads the base path from the instance (`/api/auth`, or the `basePath`
   is a `413` in better-auth's shape.
 - The boot log has one line with the path.
 
+To take one of these routes away, use better-auth's option `disabledPaths`, with the path without the base path:
+`betterAuth({ disabledPaths: ['/sign-in/email'], ... })`. The route answers `404`, and `auth.api.signInEmail()` still
+works. That is what you want when a controller or a resolver of yours signs people in.
+
 ## The session in a handler
 
 ```ts
@@ -240,6 +244,33 @@ a problem document with better-auth's status and message, and its `code` as a fi
 ```json
 { "type": "about:blank", "title": "Not Found", "status": 404, "detail": "User not found", "code": "USER_NOT_FOUND" }
 ```
+
+### Sign in from your own code
+
+A call of `auth.api` sends no cookie by itself. With `returnHeaders: true` it gives the headers of better-auth's answer.
+Add their cookies to your response with `append`, so that each `Set-Cookie` stays. The same works in a resolver, which has
+the context as its second argument.
+
+```ts
+// The token with the type of your instance, so that `auth.api` has its endpoints.
+const AppAuth = betterAuthToken<AuthInstance>()
+
+@Controller('session')
+@Public()
+class SessionController {
+  private auth = inject(AppAuth)
+
+  @Post('', signIn)
+  async create({ body }: Input<typeof signIn>, c: Context) {
+    const { headers } = await this.auth.api.signInEmail({ body, headers: c.req.raw.headers, returnHeaders: true })
+    for (const cookie of headers.getSetCookie()) c.header('set-cookie', cookie, { append: true })
+    return { ok: true }
+  }
+}
+```
+
+A call of `auth.api` is also not counted by [better-auth's rate limit](#the-rate-limit). To limit the tries, see
+[counting in a service](rate-limiting.md#counting-in-a-service).
 
 ## Requests from other sites
 

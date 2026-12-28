@@ -193,6 +193,46 @@ The fields of `Mutation` run one after the other, and every loader forgets its r
 of one field the keys are collected as always. A method that asks a loader, writes, and asks again still calls `clear(key)`
 after the write. The fields of a query share the rows.
 
+### A field with arguments
+
+A loader has one key for each row that is asked for. For a field with arguments, such as `Category.books(first:)`, put the
+arguments into the key, as text beside the id. In `load`, read the keys with the same arguments together:
+
+```ts
+import type { Context } from 'hono'
+
+@Injectable({ scope: Scope.REQUEST })
+class CategoryBooksLoader extends Loader<string, Book[]> {
+  private library = inject(Library)
+
+  protected async load(keys: readonly string[]) {
+    const groups = new Map<string, number[]>() // arguments -> the ids that asked with them
+    for (const key of keys) {
+      const [id, args] = JSON.parse(key) as [number, string]
+      groups.set(args, [...(groups.get(args) ?? []), id])
+    }
+    const found = new Map<string, Book[]>()
+    for (const [args, ids] of groups) {
+      const books = await this.library.booksOfCategories(ids, JSON.parse(args))
+      for (const id of ids) found.set(JSON.stringify([id, args]), books.get(id) ?? [])
+    }
+    return found
+  }
+}
+
+@Resolver('Category')
+class CategoryResolvers {
+  private app = inject(App)
+
+  @ResolveField()
+  books(category: { id: number }, args: { first: number }, c: Context) {
+    return this.app.resolve(CategoryBooksLoader, c).get(JSON.stringify([category.id, JSON.stringify(args)]))
+  }
+}
+```
+
+GraphQL gives the arguments in the order of the schema, so equal arguments are equal as text.
+
 The endpoint itself is in [GraphQL](graphql.md).
 
 ## Example

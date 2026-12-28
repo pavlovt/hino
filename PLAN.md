@@ -106,6 +106,7 @@ The version follows the milestones:
 | 0.56.1 | M46, the rest of M38, and fixes that the store of M49 asked for |
 | 0.57.0 | M45 part 7: the client sends typed documents of gql.tada and other tools, and clearer messages for queries as objects |
 | 0.58.0 | `createGraphqlClient` without the file of the schema, for a project that only sends documents |
+| 0.58.1 | A fix: options in the place of a document's variables are refused |
 
 M21 has no version of its own.
 
@@ -3537,6 +3538,14 @@ and behind an alias, the arguments, the values of an enum, the cases and the fie
 object with arguments it also offers `valueOf`, and in an empty selection the text `ask for a field here`, which is the
 message of the error for one.
 
+*Since 0.57.0, on 2026-12-27,* the client also sends typed documents of gql.tada and other tools (`gql.send`,
+`gql.listen`), so "No `TypedDocumentNode`" above holds only for what `document()` gives. 0.58.0 and 0.58.1
+followed. See M49.
+
+*Part 8 is being built as the store of M49.* Its back end, pages and tests are done, on 2026-12-27, with a
+guard on a field and a subscription. Left is step 9 of M49, the guides and the site. Neither package of the
+store has a README yet.
+
 *Part 8, a whole project.* `examples/graphql` stays the small one: an endpoint, a guard and a test,
 to copy from. This is a project beside `shop` and `helpdesk`, with its own README, whose name is
 open (`examples/library` fits the books of the small one). It is a server and a front end in one
@@ -4055,6 +4064,49 @@ Not planned: a real payment provider, a design system, translations, and the sto
 through GraphQL with types that Hino gives, and the check of step 3 passes; the types are released and
 in the guides; and every item of the list of step 8 is fixed or has its place in M45.
 
+*Steps 1 to 7 are done, on 2026-12-27.* The trial; the schema and 31 operations; the typed operations (28
+said exactly as objects, 3 another way); the back end; the pages; tests and CI. `store-api` has 222 tests,
+six browser tests with Playwright run against the store built with each set of operations, and the CI job
+`store` passes on GitHub.
+
+*Step 8.* The list is `integrations/store-api/FOUND.md`, section "Triage". Items 1 to 9 are fixed in 0.56.0
+and 0.56.1. Items 10 to 19, gaps of the guides, are being written into them. Items 20 to 26 are wishes,
+below. Four are withdrawn. The typed client had six gaps of its own (`integrations/store/TYPES.md`). 0.57.0
+closed five: the messages, the selection that conditions left empty, a type for the arguments of a field
+(`ArgumentsOf`), the wrong advice for an extra argument, and `slug && {...}` with a string. The sixth is below.
+
+*Decided by the owner on 2026-12-27:* Hino keeps its own generated types and the object form, and also sends
+the typed documents of gql.tada and other tools. Released as 0.57.0 (`gql.send`, `gql.listen`, a printer of
+its own, `TypedDocument`), 0.58.0 (`createGraphqlClient` without the file of the schema) and 0.58.1 (options
+in the place of a document's variables are refused, a bug that the store's second set found). The store
+has its 31 operations twice, as objects (the default) and as gql.tada text, switched with
+`STORE_OPERATIONS=tada`. A test compares the answers (`integrations/store/TADA.md`).
+
+*Step 9 is in progress:* the store in the guides, the index of the examples and the site.
+
+Still open:
+
+- Wish, FOUND.md 20: `paginate()` takes no expression for `orderBy`, no `limit: 0` and no late `total`. A list
+  of the store did not fit it.
+- Wish, FOUND.md 21: a function that checks a value with a schema outside of a route. A resolver has none.
+- Wish, FOUND.md 22: a function that says what an operation costs. The store's check of its operations imports
+  it from `src/graphql/`.
+- Wish, FOUND.md 23: an option `scalars` of `graphql()`. It would end the trap of `parseValue` (item 8).
+- Wish, FOUND.md 24: a loader from a function, for less to write than a class.
+- Wish, FOUND.md 25: a logger for `memoryDatabase()`, so that a test can count queries.
+- Wish, FOUND.md 26: one refusal of a guard is an error for each row. GraphQL does so; a sentence in the guide.
+- TYPES.md: `extensions.reason` and `extensions.issues` of an error are `unknown`, so the store casts them.
+- TYPES.md: in the object form, a spread of a fragment constant replaces a key and does not merge it, without
+  an error. `CheckoutDetails` joins `lines` by hand.
+- TADA.md: `send` of a subscription and `listen` of a query are no error at the call, since the type of a
+  document does not say which it is.
+- Known and not Hino's: gql.tada's `A[] & B[]`, `null` for a value with a default, and its `__typename` that
+  the answer does not have (TADA.md).
+- TADA.md: the store's switch uses `typescript.config`, which SvelteKit 3.7 calls deprecated.
+- TADA.md: documents of GraphQL Code Generator are only checked as types, and no real editor was tried.
+- Not verified anywhere: the store on a real PostgreSQL server and with real concurrency, behind a proxy, and
+  with a screen reader.
+
 ### Open items from finished milestones
 
 - M41: an upload read into memory is about 2.4 times slower than on Fastify in the benchmark,
@@ -4071,6 +4123,10 @@ in the guides; and every item of the list of step 8 is fixed or has its place in
   instead), and, under load, two of `examples/shop/servers.test.ts`. CI passes them. Under load on the same machine, now and then also: the hooks of
   `test/storage/storage.test.ts` and of the server examples run out of time, and in `test:workers`
   the bundle tests, two tests of the shared stores and one of the WebSockets. All pass alone.
+- Two tests that measure memory are sensitive to load and are to be made steadier. Each failed once on
+  2026-12-27 and passed when run again: "nothing over the limit is held in memory"
+  (`test/http/body-limit-server.test.ts`, on a developer's machine) and "memory stays flat while a large file
+  goes through" (`test/upload/upload.test.ts`, in CI's coverage job, 110 MB against a bound of 100).
 - A `not_null_violation` (`23502`) stays a `500` in `databaseErrors()`: PostgreSQL names no
   constraint to map it by, and a missing value is the application's to say in its schema.
 - `reply(200, null)` on a route whose `responses` has a schema for 200 sends an empty 200 (L3 of

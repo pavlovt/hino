@@ -60,6 +60,16 @@ const app = await createTestApp({
 })
 ```
 
+The value of an override is not read by the schema, so it gets no defaults: a setting that you leave out is `undefined`.
+To have them, let the schema read your values:
+
+```ts
+const app = await createTestApp({
+  controllers,
+  overrides: [{ provide: Env, useValue: parseConfig(schema, { source: { DATABASE_URL: 'postgres://test' } }) }],
+})
+```
+
 ## Example
 
 The [config example](../examples/config/app.ts) has a schema, a service that injects the values and a test

@@ -84,7 +84,8 @@ compile, and fails when the class is defined, with the list of the names that ar
 | `transaction(fn)`, `afterCommit(fn)` | see [Transactions](#transactions) |
 
 The names are Drizzle's verbs, so `create`, `register` and `remove` stay free for the
-service's own methods.
+service's own methods. The names in the table are taken, also for a `private` method: a `private count()` in your class
+does not compile.
 
 Everything else is a query on `this.db`, with `this.table`:
 
@@ -329,7 +330,8 @@ class UserController {
 | `secret` | signs the cursors: see below |
 
 `nextCursor` is `null` on the last page. A cursor is opaque to the client, and belongs to
-one `orderBy`. One that cannot be read, or whose values are not of the columns' types,
+one `orderBy`. The direction is not part of it, also with a `secret`: a client that turns the order around starts again
+without a cursor. One that cannot be read, or whose values are not of the columns' types,
 throws an `InvalidCursorError`, which `databaseErrors()` turns into a `400`. A cursor is
 not signed: one that a client made by hand with values of the right types is a place to go
 on from like any other, and it shows no row that `where` leaves out.
@@ -347,6 +349,36 @@ where rows lie. So do not order by, or page on behalf of a client by, a column t
 client may not see, whether or not the response schema leaves it out. The table needs a primary key of one column. A column
 that can be `NULL` cannot order a page: `paginate()` throws for it, because its rows without
 a value would be on no page.
+
+### An order that is no column
+
+`orderBy` takes a column of the table. For an order by an expression, such as the length of a text, write the page as a
+query of your own. The condition compares the value and the key of the last row as a pair, so that rows with the same value
+are not lost:
+
+```ts
+import { sql } from 'drizzle-orm'
+
+@Injectable()
+class NoteService extends Repository('notes') {
+  async longestLast(limit: number, after?: { length: number; id: number }) {
+    const length = sql<number>`length(${this.table.text})`
+    const rows = await this.db
+      .select({ id: this.table.id, text: this.table.text, length })
+      .from(this.table)
+      .where(after && sql`(${length}, ${this.table.id}) > (${after.length}, ${after.id})`)
+      .orderBy(length, this.table.id)
+      .limit(limit + 1)
+    const items = rows.slice(0, limit)
+    const last = rows.length > limit ? items.at(-1) : undefined
+    return { items, next: last ? { length: last.length, id: last.id } : null }
+  }
+}
+```
+
+The client gets `next` as it likes, for example as base64 text. Check what comes back before it goes into the query. When
+the value is a time, note that PostgreSQL keeps microseconds and a `Date` milliseconds: a cursor made from a `Date` points
+beside its row. Give the column `precision: 3`, or keep the time in the cursor as the database's own text.
 
 ## Pages by number
 

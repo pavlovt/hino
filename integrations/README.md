@@ -17,6 +17,17 @@ The guides explain how it works and why:
 [Web frameworks](../docs/web-frameworks.md), [Next.js](../docs/nextjs.md),
 [SvelteKit](../docs/sveltekit.md) and [Nuxt](../docs/nuxt.md).
 
+## The store
+
+A second application, a shop. It is not built three times: it has one front end.
+
+| Folder | What it is |
+| --- | --- |
+| [`store-api`](store-api) | The Hino app: a GraphQL endpoint, services, database, sign-in with better-auth and photo uploads. |
+| [`store`](store) | The pages with SvelteKit, written in BraceML. They reach `store-api` inside SvelteKit's server. |
+
+It starts with `pnpm --filter store dev`; [`store/README.md`](store/README.md) says more.
+
 ## Start one
 
 This folder is a workspace of its own. It takes `hinojs` from npm. You need Node 22.17 or newer, and no
@@ -47,7 +58,7 @@ pnpm test
 pnpm test:e2e
 ```
 
-The first tests the API. The second starts the three builds, each with an empty database, and goes
+The first tests the two APIs. The second starts the three builds of the tracker, each with an empty database, and goes
 through them with a browser. It needs `pnpm build` before it, and a browser:
 `pnpm --filter tracker-e2e exec playwright install chromium`, or `$env:BROWSER_CHANNEL = 'msedge'` for one
 that is installed.

@@ -93,6 +93,10 @@ logger is silent. Every call makes a new service, so tests share nothing.
 What nothing provides is an error that names it and who needs it: `no provider for Token(REGION)
 (needed by Prices -> Pool)`.
 
+`mapError` does not run for a service that a test calls, since it belongs to a request. An insert of a key that exists
+throws the database's own error here, not the `409` that a route answers. Test what the mapper makes of it by calling it,
+for example `databaseErrors()(error)`, or send a request through the app.
+
 ### With what waits
 
 `createService()` waits for nothing. `startService()` makes the service the same way, and also

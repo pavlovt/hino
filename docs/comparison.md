@@ -153,6 +153,9 @@ app.get('/users/:id', async (req, res) => {
 | WebSockets | yes, `ws` | `@nestjs/websockets`, Socket.IO or `ws` | `@fastify/websocket` | library | yes; on Node with `ws` |
 | GraphQL | [yes](graphql.md), subscriptions over SSE, [typed queries](graphql.md#types-for-the-front-end) for a front end, also with [gql.tada](graphql.md#graphql-text-with-gqltada) | `@nestjs/graphql` | library (`mercurius`) | library | `@hono/graphql-server` |
 
+An example that uses GraphQL, its guards, subscriptions and typed queries together is the
+[store](https://github.com/pavlovt/hino/tree/main/integrations/store-api).
+
 ### Access
 
 | | Hino | NestJS | Fastify | Express | Hono |

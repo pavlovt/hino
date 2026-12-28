@@ -59,6 +59,15 @@ live together; for one feature, take its example below.
 | [shop](../examples/shop/README.md) | An API over products, orders and payment: a transaction over several services, sign-in by token, permissions for each order, idempotent payment, a signed webhook, mail through the outbox, a cache and files. | See [its README](../examples/shop/README.md): PostgreSQL, and its settings. |
 | [helpdesk](../examples/helpdesk/README.md) | Tickets with server-rendered pages and forms, a JSON API, a WebSocket room per ticket, a feed that resumes, two languages, uploads, a job on one instance and tools for an AI agent, behind one access rule. | See [its README](../examples/helpdesk/README.md). |
 
+## A larger app: a store
+
+The store is in the folder `integrations` of the repository, which is not part of the npm package. Its back end is Hino with
+GraphQL, and its front end is SvelteKit with pages in BraceML.
+
+| Project | What it shows | To start it |
+| --- | --- | --- |
+| [store-api](https://github.com/pavlovt/hino/tree/main/integrations/store-api) and [store](https://github.com/pavlovt/hino/tree/main/integrations/store) | A shop: catalogue, cart, checkout with a fake payment, accounts and an admin. Resolver classes, loaders, guards on fields, limits, a subscription, sign-in with better-auth, photo uploads, and typed operations as objects or with gql.tada. Tests of the back end, and of the pages in a browser. | In `integrations`: `pnpm install`, then `pnpm --filter store dev`. PGlite keeps the database in a folder. See [GraphQL](graphql.md#a-larger-example-the-store) and [SvelteKit](sveltekit.md#a-larger-example-the-store). |
+
 ## Routes and requests
 
 | Example | What it shows | Guide |
