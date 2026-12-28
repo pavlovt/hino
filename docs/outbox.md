@@ -219,7 +219,8 @@ export const outboxMessages = sqliteOutboxTable()
   commit whose message was sent, so do not set it on the connection.
 - The times are those of the computer's clock. Processes on one file have the same one.
 - On Workers, over HTTP, messages are written, and `flush()` in a `@Cron()` job sends them: see
-  [Cloudflare Workers](cloudflare.md#outbox).
+  [Cloudflare Workers](cloudflare.md#outbox). It rejects when the table cannot be read, so that the job
+  fails.
 
 It works on libSQL over HTTP too, tried with `libsql-server` 0.24, with several processes on one
 server. Two things differ from a file:

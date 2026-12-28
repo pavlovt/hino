@@ -216,7 +216,7 @@ export class Outbox {
    * Sends what is due now, and resolves when each message has been tried and the listeners of
    * each `emit` have run. For tests, and for a `@Cron()` job in an app of `createWorker()`: an app that
    * serves with `listen()` does it by itself. Rejects inside `transaction()`,
-   * whose messages are not written yet.
+   * whose messages are not written yet, and when the table cannot be read.
    */
   async flush(): Promise<void> {
     const { service, relay } = this.#linked()
