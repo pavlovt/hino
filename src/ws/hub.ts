@@ -211,8 +211,20 @@ export class Hub implements SocketsHost {
       await Promise.race([next(), refused])
     } finally {
       this.#upgrading.delete(c)
-      if (this.#upgrading.size === 0) this.#disconnected.clear()
+      this.#forgetDisconnected()
       this.#checkEmpty()
+    }
+  }
+
+  /**
+   * What was disconnected before the oldest upgrade that is left began concerns none of them. Both maps
+   * are in the order of their numbers.
+   */
+  #forgetDisconnected(): void {
+    const oldest = this.#upgrading.values().next().value?.since ?? Number.POSITIVE_INFINITY
+    for (const [caller, number] of this.#disconnected) {
+      if (number > oldest) break
+      this.#disconnected.delete(caller)
     }
   }
 
@@ -502,7 +514,11 @@ export class Hub implements SocketsHost {
   }
 
   signOut(caller: string): void {
-    if (this.#upgrading.size > 0) this.#disconnected.set(caller, ++this.#disconnects)
+    if (this.#upgrading.size > 0) {
+      // Deleted first, so that it goes to the end.
+      this.#disconnected.delete(caller)
+      this.#disconnected.set(caller, ++this.#disconnects)
+    }
     for (const conn of [...(this.#byCaller.get(caller) ?? [])]) conn.signOut()
   }
 
