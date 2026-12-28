@@ -4,6 +4,9 @@ A list for step 8 of M49: what was hard, what a guide did not say, and what an e
 step 5 (the database and the services) wrote the sections up to "Smaller things", with `hinojs` 0.53.2. The second half
 (the resolvers and the app) wrote the rest, with 0.55.0. Each of its items was tried, unless it says that it was read.
 
+The store is now on 0.59.0, which did the wishes 20 to 25. Under [Wishes](#wishes) each says what the store does with
+it. The sections after that say how the code was before.
+
 ## Triage
 
 Step 8 of M49. Each item was tried against the source of 0.55.0 with a small script, unless its entry says otherwise. A
@@ -33,12 +36,12 @@ designed, and the store wanted more. The items below that start with "Good" are 
 | 17 | The names of a repository are taken | guide | small surprise |
 | 18 | How to leave out better-auth's sign-in route | guide | small surprise |
 | 19 | `storage()` with a folder from `Env` | guide | small surprise |
-| 20 | `paginate()`: an expression, `limit: 0`, a late `total` | wish | costs an hour |
-| 21 | A function that checks a value with a schema outside of a route | wish | small surprise |
-| 22 | A function that says what an operation costs | wish | small surprise |
-| 23 | An option `scalars` of `graphql()` | wish | small surprise |
-| 24 | A loader from a function | wish | small surprise |
-| 25 | A logger for `memoryDatabase()` | wish | small surprise |
+| 20 | `paginate()`: an expression, `limit: 0`, a late `total` | wish, done in 0.59.0 | costs an hour |
+| 21 | A function that checks a value with a schema outside of a route | wish, done in 0.59.0 | small surprise |
+| 22 | A function that says what an operation costs | wish, done in 0.59.0 | small surprise |
+| 23 | An option `scalars` of `graphql()` | wish, done in 0.59.0 | small surprise |
+| 24 | A loader from a function | wish, done in 0.59.0 | small surprise |
+| 25 | A logger for `memoryDatabase()` | wish, done in 0.59.0 | small surprise |
 | 26 | One refusal is an error for each row | wish | small surprise |
 | 27 | An ordinary error in `parseValue` gives no reason | withdrawn | |
 | 28 | The warning about `disconnect()` at each start | withdrawn | |
@@ -232,16 +235,40 @@ no function either; the guide shows them with a configuration that is read befor
 
 - **20. `paginate()`.** `limit: 0` throws `limit is a whole number from 1`, and an expression throws as in item 12. `total` is a boolean. **Fix:** in
   `src/drizzle/core.ts`, let `total` be a function that counts when it is called, and `orderBy` an SQL expression. Item 12 helps without it.
+  - **Done in 0.59.0. Used for the reviews only.** `ReviewService.ofProduct()` is one `paginate()` with `total: 'lazy'`.
+    Its cursor has another text, and a wrong one has the message of Hino. The other lists stay by hand, in
+    `src/page.ts`:
+    - The catalogue and the stock list of the admin show sums of the variants and the reviews. `paginate()` returns
+      rows of one table and takes no other fields and no join, so a second query would read the cards, and the sums
+      would be written twice, once for the order.
+    - `Category.products` reads a page of many categories in one query, which `paginate()` cannot do. It has to
+      share its cursor with `Query.products`.
+    - The orders are read with their items, events, payments and customer. `paginate()` takes no `with`. A customer
+      sees them the newest first and an admin the oldest first, and the cursor of one has to be refused by the
+      other. The direction is not in the cursor of `paginate()`.
 - **21. A check outside of a route.** Hino exports `ValidationException`, a `400`, and no function that checks a value. **Fix:** export
   one from `hinojs` that takes a schema and a value and throws the exception, with the status as an option.
+  - **Done in 0.59.0. Not used.** `checkValue()` puts the list in `extensions.errors` with the message "Request
+    validation failed", and has no option for another message. The store has `extensions.issues` with its own
+    message, which the pages show, also for checks that no schema makes. `check()` in `src/errors.ts` has three
+    lines, and to turn the exception of `checkValue()` into the store's would take more.
 - **22. What an operation costs.** `hinojs/graphql` exports `depthLimit`, and nothing of the cost or of the limit of root fields. **Fix:** export a
   function from `src/graphql/cost.ts` that takes the schema, the query, the variables and the option `cost`. The error about two copies of
   `graphql` was not tried again; it comes from this.
+  - **Done in 0.59.0. Used.** `scripts/check-operations.ts` calls `graphqlCost()` with the options of the app. It no
+    longer imports the source of the repository, and the type check covers it. It prints the same numbers as before.
 - **23. `scalars` of `graphql()`.** **Fix:** an option in `src/graphql/index.ts` that sets the functions, and makes `parseLiteral` from
   `parseValue` when it is missing. It would end item 8.
+  - **Done in 0.59.0. Used.** `src/scalars.ts` has no function that changes the schema, and `DateTime` no
+    `parseLiteral`. `Money` keeps its own, so that `12.0` in the text of a query is still refused.
 - **24. A loader from a function.** Not run. **Fix:** a function in `src/loader/index.ts` that makes the class from a `load`.
+  - **Done in 0.59.0. Used.** All seven loaders in `src/rows.ts` are `defineLoader()`. The one of
+    `Category.products` takes an object as its key, with the option `key`. Each has a `name`, since a function
+    that is written in the call has none.
 - **25. A logger for `memoryDatabase()`.** The guide says it: "`memoryDatabase()` makes its own connection, so tests log no queries". **Fix:** an option
   `logger` in `src/drizzle/index.ts`, and a test that counts queries in `docs/batching.md`.
+  - **Done in 0.59.0. Used.** `test/setup.ts` collects the queries, and `test/operations.test.ts` counts them. The
+    counts are the same as with the driver watched: 5 and 8.
 - **26. One refusal is an error for each row.** Three rows gave three times `FORBIDDEN`, with the paths `rows.0.secret` to `rows.2.secret`, and the
   guard ran once. GraphQL gives each failed field an error with its path. **Fix:** a sentence in `docs/graphql.md`, "Guards on a field".
 

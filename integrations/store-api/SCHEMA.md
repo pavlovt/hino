@@ -9,14 +9,14 @@ To start the store alone, in this folder: `pnpm dev`. It needs no server beside 
 `http://localhost:4000/api/graphql`, and the page to try queries in is `/api/graphiql`. A front end calls `store()` of
 `src/index.ts`, after `pnpm build`.
 
-To check every operation against the schema, from the root of the repository:
+To check every operation against the schema, in this folder:
 
 ```sh
-pnpm exec tsx integrations/store-api/scripts/check-operations.ts
+pnpm check:operations
 ```
 
-It also prints the cost, the depth and the number of root fields of each operation, by Hino's own rules. The
-cost is for the variables in `scripts/samples.ts`. A file in `rejected/` is wrong on purpose, and the check
+It also prints the cost, the depth and the number of root fields of each operation, as `graphqlCost()` of
+Hino measures them. The cost is for the variables in `scripts/samples.ts`. A file in `rejected/` is wrong on purpose, and the check
 fails when it is not refused with the error that its first line names.
 
 ## Decisions
@@ -112,8 +112,9 @@ own functions. An amount from a client is a whole number of 2147483647 at most, 
 ### Lists by cursor
 
 A list that can be long is a page: `{ items, next, total }`. `next` is text that the client does not look into:
-the values that the list is sorted by, the id of the last item, and the name of the order. It goes back as
-`after`. A cursor of another order is a `BAD_REQUEST`. A row that is added or removed does not move the next
+the values that the list is sorted by and the id of the last item. It goes back as `after`. Where a list has
+several orders, the cursor names the order too, and one of another order is a `BAD_REQUEST`. The reviews have one
+order, so their pages are those of `paginate()` of Hino. A row that is added or removed does not move the next
 page, as it does with page numbers. There is no way back, only the browser's own.
 
 It is not the connection of Relay (`edges`, `node`, `pageInfo`): no page needs a cursor for each item.

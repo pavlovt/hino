@@ -45,11 +45,16 @@ export async function startStore(
     source: { BETTER_AUTH_SECRET: 'for-tests-only-0123456789abcdefgh', APP_URL: url, ...variables },
   })
   const options = storeOptions({ env, files: memoryStorage(), mails })
+  /** The queries of the database, but not those of the migrations. A test empties it to count. */
+  const queries: string[] = []
   const app = await createTestApp({
     ...options,
     providers: [...options.providers, ...more],
     overrides: [
-      await memoryDatabase(Database, { migrations: 'migrations' }),
+      await memoryDatabase(Database, {
+        migrations: 'migrations',
+        logger: { logQuery: (query) => queries.push(query) },
+      }),
       { provide: PaymentProvider, useValue: provider },
     ],
   })
@@ -59,6 +64,7 @@ export async function startStore(
   return {
     app,
     db,
+    queries,
     provider,
     mails,
     account: app.get(AccountService),
