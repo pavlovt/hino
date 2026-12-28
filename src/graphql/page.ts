@@ -193,7 +193,11 @@ ${(listens ? ASKS_AND_LISTENS : ASKS)(JSON.stringify(endpoint).replace(/</g, '\\
 /** The path whose guards would run in front of the page, if there is one. */
 function guardedBy(app: App, page: string): string | undefined {
   const mounted = app.mounts().filter((mount) => mount.guards.length > 0)
-  return [...mounted.map((mount) => mount.path), ...app._guardedPlaces].find((place) => {
+  // The guards of the OpenAPI document and its page are at those paths alone.
+  const exact = mounted.find((mount) => app._exactMounts.has(mount) && mount.path === page)
+  if (exact) return exact.path
+  const whole = mounted.filter((mount) => !app._exactMounts.has(mount))
+  return [...whole.map((mount) => mount.path), ...app._guardedPlaces].find((place) => {
     // Asked of a router of Hono, since the path of a controller may have parameters.
     const router = new TrieRouter<true>()
     router.add('ALL', joinPath(place, '*'), true)

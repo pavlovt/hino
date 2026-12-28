@@ -36,6 +36,17 @@ export function knowRequest(c: Context, late: boolean): void {
   KNOWN.set(c, late ? UNSEEN : c.req.raw)
 }
 
+/**
+ * `handler`, the first that runs for a route or a mounted router, in an app that has no middleware in
+ * front: nobody has remembered the request there.
+ */
+export function knowing(handler: Handler): MiddlewareHandler {
+  return (c, next) => {
+    if (!KNOWN.has(c)) knowRequest(c, false)
+    return handler(c, next)
+  }
+}
+
 const isReplaced = (c: Context): boolean => {
   const known = KNOWN.get(c)
   return known !== undefined && known !== c.req.raw

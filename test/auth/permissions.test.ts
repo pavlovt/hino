@@ -496,6 +496,7 @@ test('the OpenAPI document has the 401, the 403 and the security of the route', 
         info: { title: 'Posts', version: '1.0.0' },
         securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
         security: [{ bearer: [] }],
+        public: true,
       }),
     ],
   })

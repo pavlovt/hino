@@ -15,6 +15,7 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '../../src/index.js'
+import { openapi } from '../../src/openapi/index.js'
 
 @Injectable()
 class Resolvers {
@@ -240,4 +241,26 @@ test('a page on the path of the endpoint stops the boot', async () => {
   }
   // The endpoint is somewhere else then.
   expect((await (await start({ ui: 'graphql' }, { prefix: 'api' })).request('/graphql')).status).toBe(200)
+})
+
+test('the guards of the OpenAPI page are at its own path, so GraphiQL may be below it', async () => {
+  const beside = (ui: string) =>
+    createApp({
+      logger: false,
+      guards: [NeedsToken],
+      plugins: [
+        openapi({ info: { title: 'Hello', version: '1.0.0' }, ui: 'docs' }),
+        graphql({
+          schema: buildSchema('type Query { hello: String }'),
+          resolvers: [Resolvers],
+          introspection: true,
+          ui,
+        }),
+      ],
+    })
+  const app = await beside('docs/graphiql')
+  expect((await app.request('/docs')).status).toBe(401)
+  expect((await app.request('/docs/graphiql')).status).toBe(200)
+  // The same path is taken, and guarded.
+  await expect(beside('docs')).rejects.toThrow('the page `ui` is at /docs, and guards run')
 })

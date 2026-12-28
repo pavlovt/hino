@@ -197,7 +197,8 @@ hino: `requireGuards` is on, and these routes have neither a guard nor @Public()
 ```
 
 A new route can then never be open by accident. The same holds for a plain Hono router that
-Hino mounts: see [A router behind guards](controllers.md#a-router-behind-guards).
+Hino mounts: see [A router behind guards](controllers.md#a-router-behind-guards). The
+[OpenAPI document](openapi.md#protecting-the-document) is one of these.
 
 ## Paths that have no route
 
