@@ -50,8 +50,9 @@ const app = await createApp({
 })
 ```
 
-The endpoint is `/mcp`. Give its address, such as `https://api.example.com/mcp`, to an MCP
-client.
+The endpoint is `/mcp`, under the app's `prefix`. Give its address, such as
+`https://api.example.com/mcp`, to an MCP client. When the app has `guards`, they run in front of it:
+see [Who may use the endpoint](#who-may-use-the-endpoint).
 
 ## A tool is a route
 
@@ -181,8 +182,8 @@ export class TicketController {
 }
 ```
 
-Without the header the call comes back as a `401` error result. `forward` names other
-headers to pass on, in place of the default:
+Where the endpoint is open to a caller without the header, the call comes back as a `401` error result.
+`forward` names other headers to pass on, in place of the default:
 
 ```ts
 import { mcp } from 'hinojs/mcp'
@@ -190,10 +191,44 @@ import { mcp } from 'hinojs/mcp'
 mcp({ name: 'support-desk', version: '1.0.0', forward: ['authorization', 'x-api-key'] })
 ```
 
-The list of tools itself is open: anyone who reaches the endpoint can read the names,
-descriptions and schemas of all tools, resources and prompts, also of those whose guards would
-refuse the call. The `guards` of the app are not asked there, and `requireGuards` does not see the
-endpoint, as it is no route of a controller. To close it, put middleware in front of it:
+## Who may use the endpoint
+
+The endpoint is mounted as a router in [`mount`](controllers.md#a-router-behind-guards) is. The app's
+`guards` run in front of it, then those of the option `guards`, and `public: true` runs none. They run at
+the path of the endpoint alone, not for what is below it. With `requireGuards` an endpoint that has neither
+stops the boot. `app.mounts()` lists it with its guards.
+
+```ts
+import { createApp } from 'hinojs'
+import { mcp } from 'hinojs/mcp'
+
+const app = await createApp({
+  controllers: [TicketController],
+  guards: [AuthGuard],
+  plugins: [mcp({ name: 'support-desk', version: '1.0.0', guards: [StaffGuard] })],
+  requireGuards: true,
+})
+```
+
+These guards run for every request to the endpoint: when a client connects, for the lists, and for each
+call. Whoever they let pass can read the names, descriptions and schemas of all tools, resources and
+prompts, also of those whose guards would refuse the call.
+
+- **A call is asked about twice.** The guards of the endpoint run first, and then the guards of the tool's
+  route, the app's among them, for the request that the call becomes. A route that is `@Public()` still
+  needs a caller here, unless the endpoint is public.
+- **The endpoint sees more than the route.** A guard in front of the endpoint reads the whole request of
+  the client. The route gets only the headers in `forward`. So when a guard of the app reads another
+  header, such as `x-api-key`, add it to `forward`: otherwise a caller may connect, and each call is a `401`
+  error result.
+- **A refusal is an answer of HTTP,** not a result for the model. A `401` with a `WWW-Authenticate`
+  header reaches the client as the guard made it, and an MCP client starts its sign-in from that header.
+- **A wrong origin and a body that is too large** are refused before any guard is asked. A body that does
+  not say its length is counted while it is read, so a guard that reads it gets no more than the limit.
+
+`public: true` is right in two cases. The first is a server whose list of tools anyone may read; each tool
+still has the guards of its route. The second is an endpoint that `middleware` closes, since `requireGuards`
+does not see middleware:
 
 ```ts
 import { mcp } from 'hinojs/mcp'
@@ -202,6 +237,7 @@ import { bearerAuth } from 'hono/bearer-auth'
 mcp({
   name: 'support-desk',
   version: '1.0.0',
+  public: true, // no guard: the middleware asks for the token
   middleware: [bearerAuth({ token: config.MCP_TOKEN })],
 })
 ```
@@ -266,18 +302,20 @@ export class PromptController {
 The arguments of a prompt are strings in MCP, so use `z.coerce` for a number. An argument that
 is an object or a list stops the boot.
 
-Resources and prompts are listed to anyone who reaches the endpoint, as tools are: close it
-with `middleware` if their names are not public. Reading one runs the route's guards.
+Resources and prompts are listed to whoever [may use the endpoint](#who-may-use-the-endpoint), as tools
+are. With `public: true` that is anyone. Reading one runs the route's guards.
 
 ## Options
 
 | Option | What it is |
 |---|---|
 | `name`, `version` | the server's name and version, as a client shows them |
-| `path` | where the endpoint is. Default `/mcp` |
+| `path` | where the endpoint is, under the app's prefix. Default `/mcp`. Leave the prefix out: with it in the path the boot stops |
 | `instructions` | told to the model once, when a client connects: what the tools are for |
 | `forward` | request headers passed on to the route. Default `['authorization']` |
-| `middleware` | Hono middleware in front of the endpoint. It runs after the origin and the size of the body are checked; the size is checked again when it has replaced the body |
+| `guards` | guards in front of the endpoint, after the app's |
+| `public` | `true`: no guard runs in front of the endpoint, the app's included. The guards of a tool's route still run |
+| `middleware` | Hono middleware in front of the endpoint, after its guards. The size of the body is checked again when a guard or the middleware has replaced the body |
 | `allowedOrigins` | the `Origin` values a page may call from, or a function `(origin, c) => boolean`. Default: none |
 | `allowedHosts` | the `Host` values the endpoint answers to, with the port. Default: any |
 | `toJsonSchema` | JSON Schema for a schema library that does not make it itself |
@@ -288,9 +326,10 @@ with `middleware` if their names are not public. Reading one runs the route's gu
 any site that is open in a browser could call the endpoint, on localhost too. Agents and SDKs
 outside a browser send no `Origin` and are not affected; a web page, a browser extension and a
 webview, such as a panel of an editor, do send one. A page also needs CORS: put `cors()` in the
-`middleware` of `createApp`, not of `mcp()`. The origin is checked before the middleware of `mcp()`
-runs, so with `cors()` there a page that `allowedOrigins` does not have sees only a CORS error, and
-not the `403` that says why. An empty list allows none, of origins and of hosts.
+`middleware` of `createApp`, not of `mcp()`. The origin and the guards are checked before the middleware
+of `mcp()` runs. So with `cors()` there the guards refuse the browser's preflight, which carries no token,
+and a page that `allowedOrigins` does not have sees only a CORS error, and not the `403` that says why. An
+empty list allows none, of origins and of hosts.
 
 ## The same tools without MCP
 

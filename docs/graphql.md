@@ -64,6 +64,7 @@ since it is no controller route.
 | `bodyLimit` | 102400 | the largest body in bytes. The app's `bodyLimit` does not cover a mounted router |
 | `maxDepth` | 8 | how deep the fields of a query may be nested |
 | `maxRootFields` | 10 | how many fields of `Query` or `Mutation` one operation may ask for: see [below](#many-operations-in-one-request) |
+| `maxFields` | 2000 | how many fields one operation may ask for on all its levels: see [below](#fragments-that-multiply) |
 | `maxTokens` | 2000 | how many tokens the text of a query may have |
 | `introspection` | `false` | whether a caller may read the schema |
 | `validationRules` | none | rules of your own, which refuse a query before it runs |
@@ -259,6 +260,10 @@ comes on top.
 - **A guard runs once for a request and a field**, however many rows or aliases ask for it. So it gets neither
   the arguments nor the object. What depends on one record is decided in the method, as in a handler: see
   [Permissions](permissions.md).
+- **In a mutation it runs again for each field of `Mutation`**, since the field before may have changed what it reads. In
+  `mutation { a: removeBook(id: 1) resign b: removeBook(id: 2) }` the guard of `removeBook` runs twice, and one that reads
+  the rights from the database refuses `b`. The rule of [`@Permission()`](permissions.md) is asked again too. Below one field
+  of `Mutation` each still runs once.
 - **One refusal is an error for each row.** When a guard refuses a field of a list with three rows, the guard runs once,
   and `errors` has three entries that differ in `path`: `["rows", 0, "secret"]` to `["rows", 2, "secret"]`. This is how
   GraphQL reports failed fields. A page that shows errors shows the first one, or one for each `code`. The client of
@@ -298,10 +303,11 @@ These stop the boot, since they would do nothing or less than they say:
 
 ## Several mutations in one operation
 
-The fields of `Mutation` run one after the other, in one request. Three things follow:
+The fields of `Mutation` run one after the other, in one request. Four things follow:
 
 - [Loaders](batching.md#in-graphql) forget their rows before each field, so the second reads what the first wrote.
-- The caller stays the same: see [Guards on a field](#guards-on-a-field).
+- The guards of a field are asked again before each: see [Guards on a field](#guards-on-a-field).
+- The caller stays the same: see there too.
 - A request keeps the cookies that it came with. A cookie that the first field sets with `setCookie()` is not there when
   the second reads it. Keep what has changed in a value of the request, and read that first:
 
@@ -509,8 +515,8 @@ A `new GraphQLScalarType({ name, serialize, parseValue })` in a schema made of c
 ## Limits on a query
 
 One request can ask for books, their authors, the authors' books, and so on, as deep as it likes.
-`maxDepth` refuses that before it runs. Fragments are followed, and fields that start with `__` are not
-counted.
+`maxDepth` refuses that before it runs. Fragments are followed, and `__typename` is not counted. Reading the schema has
+[a room of its own](#reading-the-schema).
 
 ### Many operations in one request
 
@@ -528,6 +534,25 @@ of `Query` or `Mutation`, counted with their aliases and through fragments. `max
 `false` turns it off. A limit of 5 requests a minute is then 50 tries, not 5: for a sign-in, set
 `maxRootFields` lower, [count the tries in the resolver](rate-limiting.md#counting-in-a-service), or leave the sign-in in a controller with
 `@RateLimit()`.
+
+### Fragments that multiply
+
+A fragment is written once and can be spread many times. When each spreads the next one under ten names, a short
+text asks for a very large answer:
+
+```graphql
+{ ...a }
+fragment a on Query { a0: book { ...b } a1: book { ...b } } # and so on, ten of them
+fragment b on Book { b0: author { ...c } b1: author { ...c } }
+```
+
+Eight levels of this are about 400 tokens and 100 million fields, and no other limit above refuses them. So one operation may
+ask for 2000 fields in all. Each alias counts, `__typename` too, and what is in a fragment counts at each place where
+it is spread. What `@skip` leaves out is counted as well. A query over the limit is a `422` with the code `TOO_MANY_FIELDS`, as it
+is for `maxRootFields`.
+
+With `maxTokens` as it is, a query without fragments cannot reach 2000 fields. If you raise `maxTokens` for a very long query, raise
+`maxFields` too. `false` turns it off. It counts what is written and not the items of a list: for those, set a [cost](#what-a-query-costs).
 
 ### What the limits do not cover
 
@@ -583,9 +608,10 @@ The answer is a `422` with `{ "code": "COST", "cost": 1101, "max": 1000 }` in `e
   size. Any other list of plain values costs its weight, however long it is: give it a `size` if it can be long.
 - **What counts how:** an alias is a field of its own. An item of a list costs 1 at least. Of an interface or a
   union the most expensive type counts, so `fields` names the fields of object types only. What `@skip` and
-  `@include` leave out is free, and so are fields that start with `__`. A field that is asked for twice, for
+  `@include` leave out is free, and so is `__typename`. A field that is asked for twice, for
   example by two fragments, counts twice, though GraphQL answers it once, so the cost may be too high. It is
   too low where a list is longer than the size that you gave, or has none.
+- **[Reading the schema](#reading-the-schema)** costs nothing. It has a limit of its own, whatever `max` is.
 
 Where the size is in an input object, such as `page: { first: 10 }`, give the largest size as a number. The
 [rate limit](rate-limiting.md) counts requests and does not know their cost.
@@ -631,12 +657,14 @@ for (const file of readdirSync('operations').filter((name) => name.endsWith('.gr
 
 - **The query** is a text or a parsed document, such as one of gql.tada. `operationName` says which operation to measure when
   there are several.
-- **The options** are `maxDepth`, `maxRootFields`, `maxTokens`, `cost` and `scalars` of `graphql()`, with the same defaults.
+- **The options** are `maxDepth`, `maxRootFields`, `maxFields`, `maxTokens`, `cost` and `scalars` of `graphql()`, with the same defaults.
   `cost` in the answer is `undefined` without the option `cost`, and when the size of a list is missing or too large.
 - **`refusals`** is empty for a query that may run. Else it has `limit`, `code` and `message` of each limit that refuses it. The
   endpoint stops at the first kind: it looks at the cost only when the query passed the other limits.
 - **It throws** when the query has a mistake, does not fit the schema, or gets variables of the wrong type.
 - `bodyLimit`, `introspection` and `validationRules` are not looked at.
+- **A query that reads the schema** is measured as at an endpoint with `introspection: true`, and `limit` is `introspection` when it asks
+  for more than [its room](#reading-the-schema). `depth` does not have what is under `__schema` and `__type`, and `rootFields` counts the two.
 - The schema has to come from the copy of `graphql` that Hino loads. Else it throws, and says so: see [Testing](#testing).
 
 ### Reading the schema
@@ -650,6 +678,20 @@ graphql({ schema, resolvers: [Resolvers], introspection: config.env !== 'product
 
 No environment variable is read for it: a default that opens the schema where a variable is missing would fail
 the wrong way. A front end gets its types [from a file](#types-for-the-front-end).
+
+**With `introspection: true` the limits hold for `__schema` and `__type` too**, with room for the query that GraphiQL and
+other tools send. That query is 15 fields deep and asks for 230:
+
+- **Depth:** what is under `__schema` and `__type` may be 15 fields deep, or `maxDepth` if that is more.
+- **Fields:** 250 in one operation. They do not count for `maxFields` and `cost`.
+- **Aliases:** `__schema` and `__type` may have them, and each counts for `maxRootFields`. The fields below may not.
+- **Lists:** two in one another, such as `fields` in `types`, and that at one place of an operation. These count: `types`,
+  `directives`, `fields`, `interfaces`, `possibleTypes`, `enumValues` and `inputFields`.
+- **Place:** the two are asked for at the top of a query, and not below a field that gives `Query` again.
+
+More depth is refused with `TOO_DEEP`, and all else here with `TOO_MANY_FIELDS`. Without these rules a short query makes an answer of
+many times the size of the schema. So no option turns them off but `maxDepth: false`, which is for the depth alone, and a smaller limit
+does not keep GraphiQL from reading the schema. `__typename` elsewhere counts for `maxFields` only.
 
 ### Rules of your own
 
@@ -1223,7 +1265,10 @@ a stream that was cut is opened again. In addition:
 - With several operations in one document, `name` says which one is meant.
 - `send` with a subscription, or `listen` with a query or a mutation, throws before anything is sent.
 - The options are always the third argument. For a document without variables write `gql.send(SignOut, {}, { fetch })`:
-  options in the place of the variables are an error of the compiler, and of the client when it runs.
+  options in the place of the variables are an error of the compiler, and of the client when it runs. The client goes by the
+  names: `headers`, `signal`, `fetch`, `partial` and `retry` are refused among the variables, unless the operation declares a
+  variable of that name. `name` is refused only when the document has several operations and the third argument does not say
+  which is meant, so a row with a name can be sent whole.
 
 A function that passes variables on takes their type from the document, with `VariablesOf` of gql.tada:
 
@@ -1286,6 +1331,9 @@ With `subscriptions`, the page runs those too, and its stop button ends one. It 
 The page is `GET /graphiql`, outside the app's `prefix`. It is a plain Hono route: no guard runs for it, since a
 browser that opens a page cannot send a token, and `app.plainRoutes()` lists it. It holds no data. What it asks
 goes to the endpoint, through its guards.
+
+No other page can show it in a frame, and no cache keeps it: it is answered with `X-Frame-Options: DENY`,
+`Content-Security-Policy: frame-ancestors 'none'` and `Cache-Control: no-store`.
 
 The page must be outside of what guards cover, or the boot stops: a path under a mounted router with guards, and with
 [`guardUnknownPaths`](guards.md) every path under the app's `prefix` or a guarded controller. An app with

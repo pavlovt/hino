@@ -16,8 +16,9 @@ import {
 } from 'graphql'
 import type { Context } from 'hono'
 import { renewRequest } from '../http/request-scope.js'
-import { guardField } from './fields.js'
-import { depthLimit, noIntrospection, rootFieldLimit } from './limits.js'
+import { PERMISSIONS_HELD } from '../operation.js'
+import { forgetGuards, guardField } from './fields.js'
+import { depthLimit, fieldLimit, noIntrospection, rootFieldLimit, schemaLimit } from './limits.js'
 import { noted, noteValue, runnable } from './purpose.js'
 import type { EventSources, FieldTable } from './table.js'
 
@@ -27,6 +28,7 @@ export interface RunOptions {
   sources: EventSources
   maxDepth: number | false
   maxRootFields: number | false
+  maxFields: number | false
   maxTokens: number | false
   introspection: boolean
   validationRules: readonly ValidationRule[]
@@ -63,10 +65,15 @@ export function parseQuery(query: string, maxTokens: number | false): DocumentNo
 
 /**
  * The fields of `Mutation` run one after the other so that each sees what the one before it wrote. So the loaders
- * forget their rows before each, and still collect inside of it.
+ * forget their rows before each, and still collect inside of it. The guards of a field are asked again for the same
+ * reason: what they read may be what the field before took away. So is the rule of `@Permission()`, not the caller.
  */
 function renewForMutation(c: Context, info: GraphQLResolveInfo): void {
-  if (info.path.prev === undefined && info.operation.operation === 'mutation') renewRequest(c)
+  if (info.path.prev !== undefined || info.operation.operation !== 'mutation') return
+  renewRequest(c)
+  // Not with `onRenew()`: a subscription renews the request before each event, and no guard runs for an event.
+  forgetGuards(c)
+  PERMISSIONS_HELD.set(c, undefined)
 }
 
 /** The longest text of a query that is kept, in characters: a parsed query is many times its text. */
@@ -74,7 +81,7 @@ const LONGEST_KEPT = 8 * 1024
 
 /** Parses, validates and runs queries. What does not depend on the query is decided here, once. */
 export function createRunner(options: RunOptions) {
-  const { schema, table, sources, maxDepth, maxRootFields, maxTokens, introspection } = options
+  const { schema, table, sources, maxDepth, maxRootFields, maxFields, maxTokens, introspection } = options
   const running = runnable(schema)
   // A schema with a `resolve` of its own runs as a copy, so this does not change what was given.
   for (const field of Object.values(running.getMutationType()?.getFields() ?? {})) {
@@ -89,7 +96,8 @@ export function createRunner(options: RunOptions) {
     ...specifiedRules,
     ...(maxDepth === false ? [] : [depthLimit(maxDepth)]),
     ...(maxRootFields === false ? [] : [rootFieldLimit(maxRootFields)]),
-    ...(introspection ? [] : [noIntrospection]),
+    ...(maxFields === false ? [] : [fieldLimit(maxFields)]),
+    introspection ? schemaLimit : noIntrospection,
     ...options.validationRules,
   ]
   // "Did you mean `secretField`?" tells what the schema has.

@@ -571,7 +571,7 @@ class BookResolvers {
 ```
 
 The class goes into `resolvers` of `graphql()`. A guard on a field runs once for a request, not for each row, and
-does not get the arguments. See [GraphQL](graphql.md#guards-on-a-field) and `examples/graphql`.
+does not get the arguments. In a mutation it runs again for each field of `Mutation`. See [GraphQL](graphql.md#guards-on-a-field) and `examples/graphql`.
 
 ## Other Nest packages
 
