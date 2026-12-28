@@ -207,6 +207,37 @@ describe('guardUnknownPaths', () => {
     await app.close()
   })
 
+  test('a prefix that ends in a wildcard is asked for the path in front of the wildcard too', async () => {
+    let calls = 0
+    const counting = (context: ExecutionContext) => {
+      calls++
+      return admin(context)
+    }
+    @Controller('files/*')
+    @UseGuards(counting)
+    class Files {
+      @Get('list')
+      list() {
+        return []
+      }
+    }
+    const app = await createApp({
+      controllers: [Files],
+      prefix: 'api',
+      guardUnknownPaths: true,
+      logger: false,
+    })
+    for (const path of ['/api/files', '/api/files/a', '/api/files/a/b']) {
+      calls = 0
+      expect([path, (await app.request(path)).status, calls]).toEqual([path, 403, 1])
+      calls = 0
+      const allowed = await app.request(path, { headers: { role: 'admin' } })
+      expect([path, allowed.status, calls]).toEqual([path, 404, 1])
+    }
+    expect((await app.request('/api/elsewhere')).status).toBe(404)
+    await app.close()
+  })
+
   test('a plain route added afterwards under a guarded place is behind its guards too', async () => {
     const app = await make(true)
     app.hono.get('/api/keys/export', (c) => c.text('rows'))

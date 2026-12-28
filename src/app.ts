@@ -1250,7 +1250,10 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       if (settings.guards.length > 0) {
         places.push(placeRoute(joinPath(settings.prefix), NoController, settings.guards, '(no route)'))
       }
-      app._guardedPlaces = places.map((place) => place.path)
+      // Hono takes `/files/*` for `/files` too, but not `/files/*/*`: a prefix that ends in a wildcard
+      // has its guards at that one, and not behind another.
+      const startOf = (place: RouteInfo) => joinPath(place.path.replace(/\/\*$/, ''))
+      app._guardedPlaces = places.map(startOf)
       for (const place of places.sort((a, b) => bySpecificity(a.path, b.path))) {
         const once = guarding(place).map(
           (handler): MiddlewareHandler =>
@@ -1264,7 +1267,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
               })
             },
         )
-        hono.use(place.path === '/' ? '*' : joinPath(place.path, '*'), ...once)
+        const start = startOf(place)
+        hono.use(start === '/' ? '*' : joinPath(start, '*'), ...once)
       }
     }
     app._owning(addRoutes)
