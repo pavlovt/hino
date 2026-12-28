@@ -21,6 +21,8 @@ test('an agent works on the tickets of its person, and on no others', async () =
   const [mine, other] = [await desk.ticket(ada.id), await desk.ticket(bob.id)]
   const agent = await mcpClient(desk.app, ada.agent)
 
+  // The endpoint is behind the app's guard, as the routes are: without a token there is not even a list.
+  await expect(mcpClient(desk.app, {})).rejects.toThrow('Unauthorized')
   const { tools } = await agent.listTools()
   expect(tools.map(({ name }) => name)).toEqual([
     'search_tickets',

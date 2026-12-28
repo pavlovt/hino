@@ -325,7 +325,8 @@ export const databaseStore: RateLimitStore = {
 | an `@Sse()` stream | once, when it is opened. How long it stays open is not limited |
 | a [WebSocket](websockets.md) | once, when it is opened. Its messages have a limit of their own, `sockets({ rate })` |
 | two versions of one route | counted together |
-| a tool call over [MCP](mcp.md) | once, as a request to the tool's route by the client that called the endpoint. Listing the tools is not limited |
+| the [MCP](mcp.md) endpoint | yes, by the default limit, as any mounted router: a client that connects, a list, a call. Over the limit the client gets the `429` itself. With `mcp({ public: true })` no guard has run there, so a `key` that reads the user finds none and counts by address. Leave the endpoint out with `skip`, and only the tool calls are counted, each for its user |
+| a tool call over MCP | once by the default limit, at the endpoint. When the tool's route has a `@RateLimit()` of its own, by that one too, for the client that called the endpoint. Over that limit the `429` is a result for the model |
 
 ```ts
 import { rateLimit } from 'hinojs/rate-limit'

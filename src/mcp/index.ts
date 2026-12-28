@@ -9,12 +9,15 @@ import {
   ListToolsRequestSchema,
   McpError,
 } from '@modelcontextprotocol/sdk/types.js'
-import type { Context, MiddlewareHandler } from 'hono'
-import type { App, Plugin } from '../app.js'
+import { type Context, Hono, type MiddlewareHandler } from 'hono'
+import { matchedRoutes } from 'hono/route'
+import { App, type Plugin } from '../app.js'
+import { inject } from '../di/inject.js'
 import { bodyLimited, checkBodyLimit } from '../http/body-limit.js'
 import { copyRequest } from '../http/copy-request.js'
 import type { MethodDecorator } from '../http/decorators.js'
-import type { RouteInfo } from '../http/router.js'
+import type { GuardLike } from '../http/guards.js'
+import { joinPath, type RouteInfo } from '../http/router.js'
 import { createMetaKey, type MemberContext, setMemberMeta } from '../metadata.js'
 import {
   describe,
@@ -157,7 +160,7 @@ export function tools(app: App, options: ToolsOptions = {}): ToolInfo[] {
 }
 
 export interface McpOptions extends ToolsOptions {
-  /** Where the endpoint is. Default `/mcp`. */
+  /** Where the endpoint is, under the app's prefix. Default `/mcp`. */
   path?: string
   /** The server's name and version, as a client shows them. */
   name: string
@@ -177,14 +180,21 @@ export interface McpOptions extends ToolsOptions {
   allowedOrigins?: readonly string[] | ((origin: string, c: Context) => boolean)
   /** The `Host` values the endpoint answers to, with the port. Default: any. An empty list is none. */
   allowedHosts?: readonly string[]
+  /** Guards in front of the endpoint, after the app's `guards`. As `guards` of a mounted router. */
+  guards?: GuardLike[]
   /**
-   * Hono middleware in front of the endpoint, for example `bearerAuth()`. The tools' own guards
-   * run either way; without it anyone can read the names and schemas of the tools.
+   * No guard runs in front of the endpoint, the app's included: anyone can read the names and schemas of
+   * the tools. The guards of a tool's route run either way. As `public` of a mounted router.
+   */
+  public?: boolean
+  /**
+   * Hono middleware in front of the endpoint, after its guards. An endpoint that only its middleware
+   * closes, for example `bearerAuth()`, is `public: true` as well.
    */
   middleware?: MiddlewareHandler[]
   /**
-   * The largest request body, in bytes, that the endpoint reads. The endpoint is not a route
-   * of the application, so `createApp({ bodyLimit })` does not cover it. Default 1 MB;
+   * The largest request body, in bytes, that the endpoint and its guards read. The endpoint is not a
+   * route of a controller, so `createApp({ bodyLimit })` does not cover it. Default 1 MB;
    * `false` for none.
    */
   bodyLimit?: number | false
@@ -193,117 +203,155 @@ export interface McpOptions extends ToolsOptions {
 /**
  * Serves the app's tools over MCP (Streamable HTTP):
  * `createApp({ plugins: [mcp({ name: 'shop', version: '1.0.0' })] })`.
- * The endpoint keeps no session: each request is answered by itself, with JSON. A tool call
- * becomes a request to the route with the caller's `Authorization` header, so middleware,
- * guards, validation and the response schema run as over HTTP. Needs `@modelcontextprotocol/sdk`.
+ * The endpoint is a mounted router: the app's `guards` run in front of it unless it is `public`. It
+ * keeps no session: each request is answered by itself, with JSON. A tool call becomes a request to
+ * the route with the caller's `Authorization` header, so middleware, guards, validation and the
+ * response schema run as over HTTP. Needs `@modelcontextprotocol/sdk`.
  */
 export function mcp(options: McpOptions): Plugin {
-  const { path = '/mcp', name, version, instructions, forward = ['authorization'] } = options
-  const { allowedOrigins = [], allowedHosts } = options
+  const { path = '/mcp', allowedOrigins = [], allowedHosts } = options
   const mayCall =
     typeof allowedOrigins === 'function'
       ? allowedOrigins
       : (origin: string) => allowedOrigins.includes(origin)
   const maxBody = options.bodyLimit ?? 1024 * 1024
   checkBodyLimit(maxBody, 'mcp({ bodyLimit })')
+  const limit = maxBody === false ? undefined : bodyLimited(maxBody, tooLarge)
+
+  const checked = new WeakSet<Context>()
+  /** The origin, the host and the size of the body. Once for a request, wherever it comes to this first. */
+  const check: MiddlewareHandler = async (c, next) => {
+    if (checked.has(c)) return next()
+    checked.add(c)
+    // Here and not in the SDK, for which an empty list is no check at all.
+    const [origin, host] = [c.req.header('origin'), c.req.header('host')]
+    const wrong =
+      allowedHosts && (host === undefined || !allowedHosts.includes(host))
+        ? `Invalid Host header: ${host}`
+        : origin !== undefined && !mayCall(origin, c)
+          ? `Invalid Origin header: ${origin}. A page may call this when \`allowedOrigins\` of mcp() has its origin.`
+          : undefined
+    if (wrong !== undefined) {
+      return c.json({ jsonrpc: '2.0', error: { code: -32000, message: wrong }, id: null }, 403)
+    }
+    return limit ? limit(c, next) : next()
+  }
+
+  // The path without the app's prefix, which a plugin is not told.
+  const end = joinPath(path)
   return {
     name: 'mcp',
-    setup(app) {
-      const list = tools(app, options)
-      const byName = new Map(list.map((tool) => [tool.name, tool]))
-      const offered = offerResourcesAndPrompts(app, options)
-      const listed = list.map((tool) => ({
-        name: tool.name,
-        ...(tool.title ? { title: tool.title } : {}),
-        description: tool.description,
-        inputSchema: tool.inputSchema as { type: 'object' },
-        ...(tool.outputSchema ? { outputSchema: tool.outputSchema as { type: 'object' } } : {}),
-        annotations: tool.annotations,
-      }))
-
-      // Here and not in the SDK, for which an empty list is no check at all.
-      app.hono.use(path, async (c, next) => {
-        const [origin, host] = [c.req.header('origin'), c.req.header('host')]
-        const wrong =
-          allowedHosts && (host === undefined || !allowedHosts.includes(host))
-            ? `Invalid Host header: ${host}`
-            : origin !== undefined && !mayCall(origin, c)
-              ? `Invalid Origin header: ${origin}. A page may call this when \`allowedOrigins\` of mcp() has its origin.`
-              : undefined
-        if (wrong === undefined) return next()
-        return c.json({ jsonrpc: '2.0', error: { code: -32000, message: wrong }, id: null }, 403)
-      })
-      // In the shape of the endpoint's other errors, which a client of MCP reads.
-      const tooLarge = (c: Context) =>
-        c.json(
-          { jsonrpc: '2.0', error: { code: -32600, message: 'The request body is too large.' }, id: null },
-          413,
-        )
-      if (maxBody !== false) app.hono.use(path, bodyLimited(maxBody, tooLarge))
-      // After the limit: middleware may read the body. It may unpack it too, so the limit comes again.
-      const { middleware = [] } = options
-      for (const handler of middleware) app.hono.use(path, handler)
-      if (maxBody !== false && middleware.length > 0) {
-        app.hono.use(path, bodyLimited(maxBody, tooLarge, 'again'))
+    mount: [
+      {
+        path,
+        router: () => createRouter(inject(App), options, check, maxBody),
+        guards: options.guards,
+        public: options.public,
+      },
+    ],
+    // In front of the guards, which may read the body or ask a database.
+    route({ handlerName, path: at }) {
+      if (handlerName !== '(mounted router)' || !(end === '/' || at.endsWith(end))) return undefined
+      return {
+        before: (c, next) =>
+          // Another router may have a path that ends like this one, and this one has nothing below it.
+          matchedRoutes(c).some(({ handler }) => handler === check) ? check(c, next) : next(),
       }
-      // The endpoint offers no stream of its own and keeps no session, so only POST is answered.
-      app.hono.on(['GET', 'DELETE'], path, (c) =>
-        c.json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null }, 405, {
-          allow: 'POST',
-        }),
-      )
-      app.hono.post(path, async (c) => {
-        // No session: a server and a transport for this request, as the SDK asks of a stateless endpoint.
-        const server = new Server(
-          { name, version },
-          { capabilities: { tools: {}, ...offered.capabilities }, ...(instructions ? { instructions } : {}) },
-        )
-        /** What a call of a route takes from the client's request. */
-        const callOf = (signal: AbortSignal): ToolCallOptions => {
-          const headers: Record<string, string> = {}
-          for (const header of forward) {
-            const value = c.req.header(header)
-            if (value !== undefined) headers[header] = value
-          }
-          return { headers, signal, env: c.env, from: c }
-        }
-        offered.register(server, callOf)
-        server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listed }))
-        server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-          const tool = byName.get(request.params.name)
-          if (!tool) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${request.params.name}`)
-          const result = await tool.execute(request.params.arguments ?? {}, callOf(extra.signal))
-          const text =
-            result.data === undefined
-              ? ''
-              : typeof result.data === 'string'
-                ? result.data
-                : JSON.stringify(result.data)
-          // An error is a result the model can read and act on: the problem document, with isError.
-          return {
-            content: [{ type: 'text' as const, text }],
-            ...(result.isError ? { isError: true } : {}),
-            ...(!result.isError && tool.outputSchema && isObject(result.data)
-              ? { structuredContent: result.data }
-              : {}),
-          }
-        })
-        const transport = new WebStandardStreamableHTTPServerTransport({
-          enableJsonResponse: true,
-          // The limit above is the one; the SDK has its own, of 4 MB.
-          maxRequestBodySize: Number.MAX_SAFE_INTEGER,
-        })
-        await server.connect(transport)
-        try {
-          const { raw, bodyCache } = c.req
-          // Middleware has read the body through `c.req`, which keeps it: the SDK reads the request.
-          const kept = raw.bodyUsed && Object.keys(bodyCache).length > 0
-          const request = kept ? copyRequest(raw, { body: await c.req.arrayBuffer() }) : raw
-          return await transport.handleRequest(request)
-        } finally {
-          await server.close()
-        }
-      })
     },
   }
+}
+
+/** In the shape of the endpoint's other errors, which a client of MCP reads. */
+const tooLarge = (c: Context) =>
+  c.json(
+    { jsonrpc: '2.0', error: { code: -32600, message: 'The request body is too large.' }, id: null },
+    413,
+  )
+
+/** The endpoint itself, behind its guards. */
+function createRouter(
+  app: App,
+  options: McpOptions,
+  check: MiddlewareHandler,
+  maxBody: number | false,
+): Hono {
+  const { name, version, instructions, forward = ['authorization'], middleware = [] } = options
+  const list = tools(app, options)
+  const byName = new Map(list.map((tool) => [tool.name, tool]))
+  const offered = offerResourcesAndPrompts(app, options)
+  const listed = list.map((tool) => ({
+    name: tool.name,
+    ...(tool.title ? { title: tool.title } : {}),
+    description: tool.description,
+    inputSchema: tool.inputSchema as { type: 'object' },
+    ...(tool.outputSchema ? { outputSchema: tool.outputSchema as { type: 'object' } } : {}),
+    annotations: tool.annotations,
+  }))
+
+  const router = new Hono()
+  // By this the step in front of the guards knows the endpoint. It has run there, and does nothing here:
+  // only where Hono has wrapped the handler, for an app of another copy of it, the check is made now.
+  router.use('/', check)
+  for (const handler of middleware) router.use('/', handler)
+  // A guard and middleware may unpack the body, so the limit comes again.
+  if (maxBody !== false) router.use('/', bodyLimited(maxBody, tooLarge, 'again'))
+  // The endpoint offers no stream of its own and keeps no session, so only POST is answered.
+  router.on(['GET', 'DELETE'], '/', (c) =>
+    c.json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null }, 405, {
+      allow: 'POST',
+    }),
+  )
+  router.post('/', async (c) => {
+    // No session: a server and a transport for this request, as the SDK asks of a stateless endpoint.
+    const server = new Server(
+      { name, version },
+      { capabilities: { tools: {}, ...offered.capabilities }, ...(instructions ? { instructions } : {}) },
+    )
+    /** What a call of a route takes from the client's request. */
+    const callOf = (signal: AbortSignal): ToolCallOptions => {
+      const headers: Record<string, string> = {}
+      for (const header of forward) {
+        const value = c.req.header(header)
+        if (value !== undefined) headers[header] = value
+      }
+      return { headers, signal, env: c.env, from: c }
+    }
+    offered.register(server, callOf)
+    server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listed }))
+    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+      const tool = byName.get(request.params.name)
+      if (!tool) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${request.params.name}`)
+      const result = await tool.execute(request.params.arguments ?? {}, callOf(extra.signal))
+      const text =
+        result.data === undefined
+          ? ''
+          : typeof result.data === 'string'
+            ? result.data
+            : JSON.stringify(result.data)
+      // An error is a result the model can read and act on: the problem document, with isError.
+      return {
+        content: [{ type: 'text' as const, text }],
+        ...(result.isError ? { isError: true } : {}),
+        ...(!result.isError && tool.outputSchema && isObject(result.data)
+          ? { structuredContent: result.data }
+          : {}),
+      }
+    })
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      enableJsonResponse: true,
+      // The limit above is the one; the SDK has its own, of 4 MB.
+      maxRequestBodySize: Number.MAX_SAFE_INTEGER,
+    })
+    await server.connect(transport)
+    try {
+      const { raw, bodyCache } = c.req
+      // Middleware has read the body through `c.req`, which keeps it: the SDK reads the request.
+      const kept = raw.bodyUsed && Object.keys(bodyCache).length > 0
+      const request = kept ? copyRequest(raw, { body: await c.req.arrayBuffer() }) : raw
+      return await transport.handleRequest(request)
+    } finally {
+      await server.close()
+    }
+  })
+  return router
 }

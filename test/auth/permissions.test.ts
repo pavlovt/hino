@@ -527,7 +527,7 @@ test('a socket is refused before it opens, and a tool as the route is', async ()
         permissions: byRole,
       }),
       sockets(),
-      mcp({ name: 'posts', version: '1.0.0' }),
+      mcp({ name: 'posts', version: '1.0.0', public: true }),
     ],
   })
   const headers = (user: string) => ({ headers: { authorization: user } })
