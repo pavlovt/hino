@@ -207,8 +207,7 @@ function buildPath(path: string, params: Record<string, unknown> = {}): string {
   // Hono: what comes behind it would be taken for its value.
   let left: string | undefined
   const built = path.replace(
-    // A parameter is where a segment begins: in `/items:batchGet` the `:` is a letter of the path.
-    /(\/|^):([\w-]+)(\{(?:[^{}]|\{[^{}]*\})*\})?(\?)?|\*/g,
+    /(\/)?:([\w-]+)(\{(?:[^{}]|\{[^{}]*\})*\})?(\?)?|\*/g,
     (match, slash: string | undefined, name: string | undefined, _pattern, optional: string | undefined) => {
       const value = given(params, name ?? 'path')
       if (value === undefined || value === null) {
@@ -217,6 +216,8 @@ function buildPath(path: string, params: Record<string, unknown> = {}): string {
           // Where the path is cut below. A value has it as `%3F`.
           return '?'
         }
+        // Inside of a segment the `:` may be a letter of the path, as in `/items:batchGet`.
+        if (name !== undefined && slash === undefined) return match
         throw new Error(`hino client: missing path parameter ${name ?? 'path'} for ${path}`)
       }
       if (left !== undefined) {
