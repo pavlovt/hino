@@ -143,3 +143,12 @@ test('stop() waits for an outcome that comes while it waits for something else',
   await stopping
   expect(done.at(-1)).toMatch(/^\s*delete/i)
 })
+
+test('flush() after stop() says that nothing was looked at', async () => {
+  const sent: string[] = []
+  const relay = relayOf({ job: async ({ messageId }) => void sent.push(messageId) })
+  await relay.stop()
+  await write('job', 'a')
+  await expect(relay.flush()).rejects.toThrow('the app is closed')
+  expect(sent).toEqual([])
+})
