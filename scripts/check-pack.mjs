@@ -48,7 +48,8 @@ const unwanted = [...files].filter(
 
 if (missing.length || unwanted.length) {
   if (missing.length) console.error(`check-pack: not in the package:\n  ${missing.join('\n  ')}`)
-  if (unwanted.length) console.error(`check-pack: in the package, and not for it:\n  ${unwanted.join('\n  ')}`)
+  if (unwanted.length)
+    console.error(`check-pack: in the package, and not for it:\n  ${unwanted.join('\n  ')}`)
   console.error('Change `files` in package.json, or this list.')
   process.exit(1)
 }

@@ -24,7 +24,8 @@ const port = Number(process.env.CHECK_RUNTIMES_PORT ?? 56830)
 
 const NODE = 'node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202'
 const BUN = 'oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d'
-const DENO = 'denoland/deno:debian-2.9.10@sha256:1a0ab94dea00a082299e85063c19ffb821ab797f3c5f7539212a866bb1ebe34c'
+const DENO =
+  'denoland/deno:debian-2.9.10@sha256:1a0ab94dea00a082299e85063c19ffb821ab797f3c5f7539212a866bb1ebe34c'
 const LAMBDA =
   'public.ecr.aws/lambda/nodejs:24@sha256:7614fb6a59bdd56e29b23f0fc05cf6a260e5553f7359ca38961e267d8aa01525'
 // The same image as in .github/workflows/ci.yml.
@@ -73,7 +74,8 @@ const user = process.getuid ? ['--user', `${process.getuid()}:${process.getgid()
 function docker(...args) {
   const result = spawnSync('docker', args, { encoding: 'utf8', maxBuffer: 1 << 26 })
   if (result.error) throw new Error(`docker could not run: ${result.error.message}`)
-  if (result.status !== 0) throw new Error(`docker ${args.join(' ')} failed.\n${result.stdout}${result.stderr}`)
+  if (result.status !== 0)
+    throw new Error(`docker ${args.join(' ')} failed.\n${result.stdout}${result.stderr}`)
   return result.stdout.trim()
 }
 
@@ -209,7 +211,8 @@ async function checkServer(runtime, file) {
     await sleep(200)
     const { code, hooks, logs } = terminate(server)
     const { status } = await slow
-    if (status === 200 && code === '0' && hooks) ok(`${what}, SIGTERM during a request: answered, exit code 0`)
+    if (status === 200 && code === '0' && hooks)
+      ok(`${what}, SIGTERM during a request: answered, exit code 0`)
     else fail(`${what}: status ${status}, exit code ${code}, hooks ${hooks}.\n${logs}`)
   })
   await served(runtime, file, async (base, server) => {

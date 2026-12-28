@@ -45,7 +45,10 @@ export function blurb(markdown) {
     .split(/\n\n+/)
     .map((block) => block.trim())
     .find((block) => block && !/^(#|[-*>|]|\d+\.|<)/.test(block))
-  const text = plain((paragraph ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_]/g, '')).replace(/\s+/g, ' ')
+  const text = plain((paragraph ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_]/g, '')).replace(
+    /\s+/g,
+    ' ',
+  )
   return text.length <= 200 ? text : `${text.slice(0, 197).replace(/\s+\S*$/, '')}…`
 }
 
@@ -53,11 +56,14 @@ export function blurb(markdown) {
 function importedNames(files) {
   const names = new Set()
   const code = files.map(({ text }) => text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')).join('\n')
-  for (const [, typeOnly, list] of code.matchAll(/^import\s+(type\s+)?\{([^}]*)\}\s*from\s*'hinojs[^']*'/gm)) {
+  for (const [, typeOnly, list] of code.matchAll(
+    /^import\s+(type\s+)?\{([^}]*)\}\s*from\s*'hinojs[^']*'/gm,
+  )) {
     if (typeOnly) continue
     for (const item of list.split(',')) {
       const name = item.trim().split(/\s+as\s+/)[0]
-      if (name && !name.startsWith('type ')) names.add(new RegExp(`@${name}\\b`).test(code) ? `@${name}()` : name)
+      if (name && !name.startsWith('type '))
+        names.add(new RegExp(`@${name}\\b`).test(code) ? `@${name}()` : name)
     }
   }
   return names
@@ -79,7 +85,9 @@ function withNames(all) {
     for (const name of new Set([...own, ...tested])) count.set(name, (count.get(name) ?? 0) + 1)
   }
   const rare = (names) =>
-    [...names].filter((name) => count.get(name) <= 8).sort((a, b) => count.get(a) - count.get(b) || a.localeCompare(b))
+    [...names]
+      .filter((name) => count.get(name) <= 8)
+      .sort((a, b) => count.get(a) - count.get(b) || a.localeCompare(b))
   return each.map(({ example, own, tested }) => ({
     ...example,
     names: [...new Set([...rare(own), ...rare(tested)])].slice(0, 8),
@@ -97,9 +105,14 @@ export function examples() {
         .filter((file) => file.endsWith('.ts'))
         .sort((a, b) => order(a) - order(b) || a.localeCompare(b))
         .map((file) => ({ file, text: read(`examples/${name}/${file}`) }))
-      const header = /^\/\*\*\n([\s\S]*?)\n \*\//.exec(files.find(({ file }) => file === 'app.ts')?.text ?? '')?.[1]
+      const header = /^\/\*\*\n([\s\S]*?)\n \*\//.exec(
+        files.find(({ file }) => file === 'app.ts')?.text ?? '',
+      )?.[1]
       if (!header) throw new Error(`examples/${name}/app.ts has no header comment`)
-      const shows = header.replace(/^ \* ?/gm, '').split(/\n\n/)[0].replace(/\s+/g, ' ')
+      const shows = header
+        .replace(/^ \* ?/gm, '')
+        .split(/\n\n/)[0]
+        .replace(/\s+/g, ' ')
       return { name, shows: plain(shows), files }
     })
   return withNames(found)
@@ -122,7 +135,13 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
  * llms.txt. `guide(name)` and `example(name)` give the link for a guide and for an example,
  * and `markdownOf(name)` the text of a guide.
  */
-export function llmsTxt({ guide, example, examplesIndex, markdownOf = (name) => read(`docs/${name}.md`), extra = [] }) {
+export function llmsTxt({
+  guide,
+  example,
+  examplesIndex,
+  markdownOf = (name) => read(`docs/${name}.md`),
+  extra = [],
+}) {
   const lists = sections().map(({ title, pages }) => {
     const all = title === 'Reference' ? [...pages, ...extra] : pages
     return `## ${title}\n\n${all.map((page) => `- [${plain(page.title)}](${guide(page.name)}): ${page.blurb ?? blurb(markdownOf(page.name))}`).join('\n')}\n`
@@ -155,7 +174,10 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     }
   } else {
     writeFileSync(join(repo, 'docs/llms.txt'), index)
-    writeFileSync(join(repo, 'docs/llms-full.txt'), llmsFull({ guideText: (name) => read(`docs/${name}.md`) }))
+    writeFileSync(
+      join(repo, 'docs/llms-full.txt'),
+      llmsFull({ guideText: (name) => read(`docs/${name}.md`) }),
+    )
     console.log('wrote docs/llms.txt and docs/llms-full.txt')
   }
 }

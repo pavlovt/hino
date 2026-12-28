@@ -68,11 +68,17 @@ await run('pack hino', 'pnpm', ['pack', '--pack-destination', work], root)
 const tarball = readdirSync(work).find((name) => name.endsWith('.tgz'))
 if (!tarball) await fail('pnpm pack wrote no tarball.')
 
-await run('create the project', process.execPath, [join(root, 'packages/create-hinojs/index.js'), project], work)
+await run(
+  'create the project',
+  process.execPath,
+  [join(root, 'packages/create-hinojs/index.js'), project],
+  work,
+)
 const manifestPath = join(project, 'package.json')
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-if (manifest.dependencies.hinojs !== `^${version}`) await fail(`the project asks for hino ${manifest.dependencies.hinojs}.`)
+if (manifest.dependencies.hinojs !== `^${version}`)
+  await fail(`the project asks for hino ${manifest.dependencies.hinojs}.`)
 // Not published yet, and the check is of this commit: install the tarball in its place.
 manifest.dependencies.hinojs = `file:${join(work, tarball).replaceAll('\\', '/')}`
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
@@ -102,7 +108,8 @@ try {
       .then((response) => response.json())
       .catch(() => undefined)
   }
-  if (greeting?.message !== 'Hello, Ada') await fail(`GET /hello/Ada answered ${JSON.stringify(greeting)}.`, log)
+  if (greeting?.message !== 'Hello, Ada')
+    await fail(`GET /hello/Ada answered ${JSON.stringify(greeting)}.`, log)
   const health = await fetch(`http://127.0.0.1:${port}/health`)
   if (health.status !== 200) await fail(`GET /health answered ${health.status}.`, log)
   console.log('ok   start, GET /hello/Ada and GET /health')

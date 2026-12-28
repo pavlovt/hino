@@ -13,14 +13,27 @@ const kit = join(root, 'node_modules/drizzle-kit/bin.js')
 // The schemas of examples/outbox, examples/orders, examples/shop and examples/sqlite import `hinojs/outbox`, and Drizzle Kit looks for the package as it
 // is installed: here that is `dist`, which must be the source of now.
 const tsc = join(root, 'node_modules/typescript/bin/tsc')
-const built = spawnSync(process.execPath, [tsc, '-p', join(root, 'tsconfig.build.json')], { cwd: root, encoding: 'utf8' })
+const built = spawnSync(process.execPath, [tsc, '-p', join(root, 'tsconfig.build.json')], {
+  cwd: root,
+  encoding: 'utf8',
+})
 if (built.status !== 0) {
   console.error(built.error ? built.error.message : `${built.stdout}${built.stderr}`)
   console.error('check-migrations: the package does not build.')
   process.exit(1)
 }
 
-const examples = ['drizzle', 'repository', 'outbox', 'better-auth', 'shop', 'helpdesk', 'orders', 'deployment', 'sqlite'].map((name) => `examples/${name}`)
+const examples = [
+  'drizzle',
+  'repository',
+  'outbox',
+  'better-auth',
+  'shop',
+  'helpdesk',
+  'orders',
+  'deployment',
+  'sqlite',
+].map((name) => `examples/${name}`)
 for (const name of examples) {
   const example = join(root, name)
   const run = (...args) => {
@@ -44,5 +57,7 @@ for (const name of examples) {
     )
     process.exit(1)
   }
-  console.log(`check-migrations: ${name}: ${before.length} migration(s), consistent and up to date with schema.ts.`)
+  console.log(
+    `check-migrations: ${name}: ${before.length} migration(s), consistent and up to date with schema.ts.`,
+  )
 }

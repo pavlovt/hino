@@ -29,7 +29,8 @@ const containers = ['postgres', 'redis', 'migrate', 'web', 'worker', 'stuck'].ma
 function docker(...args) {
   const result = spawnSync('docker', args, { encoding: 'utf8', maxBuffer: 1 << 26 })
   if (result.error) throw new Error(`docker could not run: ${result.error.message}`)
-  if (result.status !== 0) throw new Error(`docker ${args.join(' ')} failed.\n${result.stdout}${result.stderr}`)
+  if (result.status !== 0)
+    throw new Error(`docker ${args.join(' ')} failed.\n${result.stdout}${result.stderr}`)
   return result.stdout.trim()
 }
 
@@ -79,13 +80,20 @@ function start(part, command, env = {}) {
 }
 
 const addressOf = (part) => `http://${docker('port', `${name}-${part}`, '3000/tcp').split('\n')[0].trim()}`
-const statusOf = (url) => fetch(url, { signal: AbortSignal.timeout(5_000) }).then((response) => response.status, () => 0)
-const ready = (part) => until(`${part} is ready`, 60, async () => (await statusOf(`${addressOf(part)}/health/ready`)) === 200)
+const statusOf = (url) =>
+  fetch(url, { signal: AbortSignal.timeout(5_000) }).then(
+    (response) => response.status,
+    () => 0,
+  )
+const ready = (part) =>
+  until(`${part} is ready`, 60, async () => (await statusOf(`${addressOf(part)}/health/ready`)) === 200)
 
 /** Waits for the end of a container and gives its exit code. */
 async function exitOf(part, seconds) {
   const state = await until(`${part} has ended`, seconds, () => {
-    const { Running, ExitCode } = JSON.parse(docker('inspect', '--format', '{{json .State}}', `${name}-${part}`))
+    const { Running, ExitCode } = JSON.parse(
+      docker('inspect', '--format', '{{json .State}}', `${name}-${part}`),
+    )
     return Running ? undefined : { code: ExitCode }
   })
   return state.code
@@ -125,7 +133,10 @@ function slowUpload(url, body) {
 function prepare() {
   run(`pnpm pack --pack-destination ${JSON.stringify(work)}`, root)
   const tarball = readdirSync(work).find((entry) => entry.endsWith('.tgz'))
-  cpSync(example, context, { recursive: true, filter: (path) => !['node_modules', 'dist'].includes(basename(path)) })
+  cpSync(example, context, {
+    recursive: true,
+    filter: (path) => !['node_modules', 'dist'].includes(basename(path)),
+  })
   cpSync(join(work, tarball), join(context, 'hinojs.tgz'))
   const manifest = JSON.parse(readFileSync(join(context, 'package.json'), 'utf8'))
   manifest.dependencies.hinojs = 'file:hinojs.tgz'
@@ -143,7 +154,16 @@ async function services() {
   docker('network', 'create', name)
   // In memory, and without waiting for a disk: it is gone in a minute.
   docker(
-    ...['run', '--detach', '--name', `${name}-postgres`, '--network', name, '--env', 'POSTGRES_PASSWORD=check'],
+    ...[
+      'run',
+      '--detach',
+      '--name',
+      `${name}-postgres`,
+      '--network',
+      name,
+      '--env',
+      'POSTGRES_PASSWORD=check',
+    ],
     ...['--tmpfs', '/var/lib/postgresql/data', POSTGRES, '-c', 'fsync=off'],
   )
   docker('run', '--detach', '--name', `${name}-redis`, '--network', name, REDIS)
@@ -171,8 +191,12 @@ function checkContents() {
   expect(uid === '1000', `process 1 runs as user ${uid}.`)
   ok('process 1 is node, and not root')
 
-  const files = inside('web', 'find', '/app', '-maxdepth', '3', '-not', '-path', '*/node_modules/*/*').split('\n')
-  const unwanted = files.filter((path) => /\/(typescript|drizzle-kit|k8s|Dockerfile|app\.ts|hinojs\.tgz)$|\.test\./.test(path))
+  const files = inside('web', 'find', '/app', '-maxdepth', '3', '-not', '-path', '*/node_modules/*/*').split(
+    '\n',
+  )
+  const unwanted = files.filter((path) =>
+    /\/(typescript|drizzle-kit|k8s|Dockerfile|app\.ts|hinojs\.tgz)$|\.test\./.test(path),
+  )
   expect(unwanted.length === 0, `in the image, and not for it: ${unwanted.join(', ')}`)
   ok('no compiler, no sources and no tests in the image')
 }
@@ -185,7 +209,8 @@ async function checkJob() {
   })
   expect(added.status === 202, `POST /texts answered ${added.status}.`)
   const { id } = await added.json()
-  const words = () => fetch(`${addressOf('web')}/texts/${id}`).then(async (response) => (await response.json()).words)
+  const words = () =>
+    fetch(`${addressOf('web')}/texts/${id}`).then(async (response) => (await response.json()).words)
   await until('the worker has counted the words', 20, async () => (await words()) === 3)
   ok('a request adds a job, and the worker does it')
   return id
@@ -195,14 +220,25 @@ async function checkJob() {
 async function checkServerShutdown(id) {
   const web = addressOf('web')
   lockTable('access exclusive', 8)
-  await until('the table is locked', 5, () => sql("select 1 from pg_locks where mode = 'AccessExclusiveLock' and granted and relation = 'texts'::regclass"))
-  const query = fetch(`${web}/texts/${id}`).then((response) => response.status, (error) => error.message)
+  await until('the table is locked', 5, () =>
+    sql(
+      "select 1 from pg_locks where mode = 'AccessExclusiveLock' and granted and relation = 'texts'::regclass",
+    ),
+  )
+  const query = fetch(`${web}/texts/${id}`).then(
+    (response) => response.status,
+    (error) => error.message,
+  )
   const upload = slowUpload(`${web}/texts`, JSON.stringify({ text: 'sent slowly' }))
   await sleep(500)
 
   const started = Date.now()
   docker('kill', '--signal', 'SIGTERM', `${name}-web`)
-  await until('the server says that it is not ready', 3, async () => (await statusOf(`${web}/health/ready`)) === 503)
+  await until(
+    'the server says that it is not ready',
+    3,
+    async () => (await statusOf(`${web}/health/ready`)) === 503,
+  )
   expect((await statusOf(`${web}/health/live`)) === 200, 'a request during shutdownDelay was refused.')
   ok('after SIGTERM it is not ready, and still answers')
 
@@ -217,7 +253,9 @@ async function checkServerShutdown(id) {
   const log = docker('logs', `${name}-web`)
   expect(code === 0, `the server ended with code ${code}.\n${log}`)
   expect(took < 25_000, `the shutdown took ${took} ms, more than the 25 seconds that main.ts allows.`)
-  ok(`new connections refused after ${refusedAfter} ms, the two slow requests answered, exit code 0 after ${took} ms`)
+  ok(
+    `new connections refused after ${refusedAfter} ms, the two slow requests answered, exit code 0 after ${took} ms`,
+  )
 }
 
 async function checkWorkerShutdown() {
@@ -230,9 +268,13 @@ async function checkWorkerShutdown() {
   })
   const { id } = await response.json()
   lockTable('share', 6) // others may read, and not write
-  await until('the table is locked', 5, () => sql("select 1 from pg_locks where mode = 'ShareLock' and granted and relation = 'texts'::regclass"))
+  await until('the table is locked', 5, () =>
+    sql("select 1 from pg_locks where mode = 'ShareLock' and granted and relation = 'texts'::regclass"),
+  )
   docker('unpause', `${name}-worker`)
-  await until('the job has begun', 10, () => sql("select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like 'update%'"))
+  await until('the job has begun', 10, () =>
+    sql("select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like 'update%'"),
+  )
 
   const started = Date.now()
   docker('kill', '--signal', 'SIGTERM', `${name}-worker`)
@@ -251,7 +293,10 @@ async function checkSignalAtBoot() {
   const started = Date.now()
   docker('kill', '--signal', 'SIGTERM', `${name}-stuck`)
   const code = await exitOf('stuck', 5)
-  expect(code === 143, `SIGTERM during the boot: exit code ${code}, not 143.\n${docker('logs', `${name}-stuck`)}`)
+  expect(
+    code === 143,
+    `SIGTERM during the boot: exit code ${code}, not 143.\n${docker('logs', `${name}-stuck`)}`,
+  )
   ok(`SIGTERM during the boot ends it after ${Date.now() - started} ms`)
 }
 
@@ -276,11 +321,17 @@ try {
   await checkServerShutdown(id)
   await checkSignalAtBoot()
 
-  const kilobytes = (path) => Number(docker('run', '--rm', '--entrypoint', 'du', image, '-sk', path).split(/\s/)[0])
+  const kilobytes = (path) =>
+    Number(docker('run', '--rm', '--entrypoint', 'du', image, '-sk', path).split(/\s/)[0])
   const megabytes = (value) => `${(value / 1024).toFixed(0)} MB`
   // From the files and not from `docker images`, whose number is of the compressed layers in some versions.
-  const [app, all] = [kilobytes('/app'), kilobytes('/usr') + kilobytes('/lib') + kilobytes('/opt') + kilobytes('/app')]
-  console.log(`check-image: the image has ${megabytes(all)} of files, ${megabytes(app)} of them the app and its packages.`)
+  const [app, all] = [
+    kilobytes('/app'),
+    kilobytes('/usr') + kilobytes('/lib') + kilobytes('/opt') + kilobytes('/app'),
+  ]
+  console.log(
+    `check-image: the image has ${megabytes(all)} of files, ${megabytes(app)} of them the app and its packages.`,
+  )
 } catch (error) {
   failed = true
   console.error(`check-image: ${error.message}`)
