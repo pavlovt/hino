@@ -95,7 +95,7 @@ export class Relay {
   #stopped = false
   /** The database is closed next. */
   #ended = false
-  #idle: Array<{ resolve: () => void; reject: (error: unknown) => void }> = []
+  #idle: Waiter[] = []
 
   constructor(
     db: Db<any>,
@@ -137,7 +137,7 @@ export class Relay {
     }
   }
 
-  /** Sends what is due, and resolves when each message has been tried. */
+  /** Sends what is due, and resolves when each message has been tried. Rejects when the table cannot be read. */
   flush(): Promise<void> {
     this.#scope.runInAsyncScope(() => {
       this.#settle()
@@ -154,24 +154,29 @@ export class Relay {
   async drain(): Promise<void> {
     this.#closing = true
     clearTimeout(this.#timer)
-    if (this.#started) await atMost(DRAIN, this.flush())
+    // A table that cannot be read is in the log, and the app closes all the same.
+    if (this.#started)
+      await atMost(
+        DRAIN,
+        this.flush().catch(() => {}),
+      )
     this.#stopped = true
   }
 
   /** A listener that still runs is waited for, as the `events()` plugin does it. */
   async stop(): Promise<void> {
+    // `drain()` has not run when the start of the app failed.
+    this.#closing = true
+    clearTimeout(this.#timer)
     this.#stopped = true
     await Promise.all(this.#lanes.flatMap((lane) => (lane.kind === 'emit' ? [...lane.running] : [])))
     // Queries that run, so that the database is not closed under them.
-    await atMost(
-      DRAIN,
-      Promise.all([
-        this.#settling,
-        this.#polling,
-        this.#counting,
-        ...this.#lanes.map((lane) => lane.pumping),
-      ]),
-    )
+    const queries = async () => {
+      await Promise.all([this.#polling, this.#counting, ...this.#lanes.map((lane) => lane.pumping)])
+      // One after the other: a queue may answer while the last outcomes are written.
+      while (this.#settling) await this.#settling
+    }
+    await atMost(DRAIN, queries())
     // A queue may still answer, and the table cannot be told any more: the claim runs out by itself.
     this.#ended = true
     const over = isClosed()
@@ -224,6 +229,13 @@ export class Relay {
     } catch (error) {
       lane.more = false
       this.#trouble('database', 'Outbox: the table cannot be read', error)
+      // They hear of it when the other kinds are done: a caller on demand may be ended right after.
+      for (const waiter of this.#idle) {
+        waiter.failed ??= new Error(
+          'hino: flush(): the table could not be read, so not every message was tried. Call it again.',
+          { cause: bare(error) },
+        )
+      }
     }
     lane.pumping = undefined
     this.#checkIdle()
@@ -436,7 +448,11 @@ export class Relay {
   }
 
   #checkIdle(): void {
-    if (this.#idle.length > 0 && this.#isIdle()) for (const { resolve } of this.#idle.splice(0)) resolve()
+    if (this.#idle.length === 0 || !this.#isIdle()) return
+    for (const { resolve, reject, failed } of this.#idle.splice(0)) {
+      if (failed) reject(failed)
+      else resolve()
+    }
   }
 
   #whenIdle(): Promise<void> {
@@ -444,6 +460,14 @@ export class Relay {
     if (this.#ended) return Promise.reject(isClosed())
     return new Promise((resolve, reject) => this.#idle.push({ resolve, reject }))
   }
+}
+
+/** A caller of `flush()`. */
+interface Waiter {
+  resolve: () => void
+  reject: (error: unknown) => void
+  /** Why not every message was tried. */
+  failed?: Error
 }
 
 const isClosed = () =>
