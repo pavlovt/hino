@@ -4152,6 +4152,10 @@ on a commit that changed only this file (`toHaveURL(/search=nothing/)`, run 5226
 and `relay.flush()` after `stop()` resolves when nothing is in flight.
 From step 2d: the client cannot call a route with a literal `:` in a segment (`/items:batchGet` throws
 `missing path parameter batchGet`).
+The advisories of `integrations/` are ignored, each with its reason, in `integrations/pnpm-workspace.yaml`
+(no newer version of what brings them in exists), and the browser test failed because it typed before the page
+was hydrated. The SvelteKit example itself still overwrites what a user types into its filter before that
+(`sveltekit/src/routes/projects/[id]/+page.svelte`).
 
 *Not a bug, found while building step 2e* (a part of M26): the cache rests a store only after it timed out, not
 after it failed at once. `docs/cache.md` says so, since an error that comes at once holds no request, and a
