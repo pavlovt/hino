@@ -907,30 +907,11 @@ export function createGraphqlClient<S>(
     }
   }
 
-  // The options are the third argument. As the second they would be sent as variables, and `fetch` would not be used.
-  const variablesOf = (variables: unknown, method: string): unknown => {
-    if (
-      isObject(variables) &&
-      (typeof variables.fetch === 'function' || variables.signal instanceof AbortSignal)
-    ) {
-      throw new Error(
-        `hino client: the second argument of ${method}() is the variables, and it has the options. ` +
-          `Write ${method}(document, {}, options).`,
-      )
-    }
-    return variables
-  }
   const documents = {
     send: async (document: TypedDocument, variables?: unknown, call: GraphqlCallOptions = {}) =>
-      ask(
-        { document: operationOf(document, variablesOf(variables, 'send'), call.name, 'send'), empty: [] },
-        call,
-      ),
+      ask({ document: operationOf(document, variables, call.name, 'send'), empty: [] }, call),
     listen: (document: TypedDocument, variables?: unknown, call: GraphqlStreamOptions = {}) =>
-      stream(
-        { document: operationOf(document, variablesOf(variables, 'listen'), call.name, 'listen'), empty: [] },
-        call,
-      ),
+      stream({ document: operationOf(document, variables, call.name, 'listen'), empty: [] }, call),
   }
   if (!given) return documents as unknown as GraphqlDocumentClient
   const schema: GraphqlSchema = given
