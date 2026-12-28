@@ -14,7 +14,7 @@ import {
 } from '../../src/index.js'
 import { connect, createTestApp } from '../../src/testing/index.js'
 import { type Connection, type Handlers, Socket, Sockets, type SocketsOptions } from '../../src/ws/index.js'
-import { as, ChatController, lines, refusal, settle, signedIn, socketApp, User } from './fixture.js'
+import { as, ChatController, handmade, lines, refusal, settle, signedIn, socketApp, User } from './fixture.js'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -340,6 +340,75 @@ describe('the caller', () => {
       })
       await settle()
       expect(ended).toBe(false)
+    }
+  })
+
+  test('disconnect() while the method runs: the client gets the close, and nothing that waited', async () => {
+    const schemas = { send: { secret: z.string() } }
+    let go!: () => void
+    const waiting = new Promise<void>((resolve) => {
+      go = resolve
+    })
+    const sent = vi.fn()
+    @Controller('slow')
+    class Slow {
+      @Socket('', schemas)
+      @UseGuards(signedIn)
+      async open(_input: Input<typeof schemas>, socket: Connection<typeof schemas>) {
+        socket.join('all')
+        await socket.send('secret', 'from the method')
+        sent()
+        await waiting
+        // The method does not know that its caller is gone.
+        await socket.send('secret', 'after the wait')
+      }
+    }
+    const app = await socketApp([Slow], { sockets: { caller } })
+    const connecting = connect(app, '/slow', as('ada'))
+    const other = connect(app, '/slow', as('grace'))
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2))
+    const room = app.get(Sockets).of(Slow, 'open').room('all')
+    await room.send('secret', 'from the room')
+    await app.get(Sockets).disconnect('ada')
+    await room.send('secret', 'after the sign-out')
+    go()
+    const socket = await connecting
+    expect(await socket.closed).toEqual({ code: 4401, reason: 'Signed out' })
+    expect(socket.messages).toEqual([])
+    // Whoever is still signed in gets all of it.
+    expect((await other).messages.map(({ data }) => data)).toEqual([
+      'from the method',
+      'from the room',
+      'after the sign-out',
+      'after the wait',
+    ])
+  })
+
+  test('disconnect() between the answer and the handshake does the same, also after another close', async () => {
+    const schemas = { send: { secret: z.string() } }
+    let connection!: Connection<typeof schemas>
+    @Controller('a')
+    class Answered {
+      @Socket('', schemas)
+      @UseGuards(signedIn)
+      open(_input: Input<typeof schemas>, socket: Connection<typeof schemas>) {
+        connection = socket
+      }
+    }
+    for (const [first, code, reason] of [
+      [undefined, 4401, 'Signed out'],
+      [() => connection.close(4400, 'Full'), 4400, 'Full'],
+    ] as const) {
+      const app = await socketApp([Answered], { sockets: { caller } })
+      const { answered, wire } = handmade(app, '/a', { 'x-user': 'ada' })
+      const opening = await answered()
+      await connection.send('secret', 'x')
+      first?.()
+      await app.get(Sockets).disconnect('ada')
+      await connection.send('secret', 'y')
+      opening.opened(wire)
+      expect(wire.send).not.toHaveBeenCalled()
+      expect(wire.close).toHaveBeenCalledExactlyOnceWith(code, reason)
     }
   })
 
