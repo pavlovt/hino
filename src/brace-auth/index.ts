@@ -1,4 +1,5 @@
 import { type Context, Hono, type MiddlewareHandler, type Next } from 'hono'
+import { TrieRouter } from 'hono/router/trie-router'
 import type { Mount, Plugin } from '../app.js'
 import {
   AUTHENTICATOR,
@@ -205,8 +206,15 @@ const OWN = 'hino.brace-auth.user'
 /** Set when that user was found by an API key, which no browser sends by itself, and not by a session. */
 const BY_KEY = 'hino.brace-auth.by-key'
 
-/** Where the plugin's routes are: known once the app has mounted them. */
-const PLACE = createToken<{ path?: string }>('hinojs/brace-auth place')
+/**
+ * The routes of the plugin's own router that end in `/callback`: `found` when the router is made, and
+ * `known`, with their full paths, once it is mounted.
+ */
+interface Callbacks {
+  found: ReadonlyArray<{ method: string; path: string }>
+  known: TrieRouter<true>
+}
+const CALLBACKS = createToken<Callbacks>('hinojs/brace-auth callbacks')
 
 /** Whether brace-auth found the caller by a session. Also when it was not asked: then nobody knows. */
 const bySession = (c: Context): boolean => c.get(OWN) !== null && c.get(BY_KEY) !== true
@@ -217,15 +225,13 @@ class OwnPagesOnly implements Middleware {
   readonly #instance = inject(BraceAuth)
   readonly #auth = inject(Auth)
   readonly #authenticator = inject(AUTHENTICATOR)
-  readonly #place = inject(PLACE)
+  readonly #callbacks = inject(CALLBACKS)
 
   async use(c: Context, next: Next) {
     // A provider's answer comes from the provider's site, as Apple's does, and `createOAuth()` checks
-    // it by the state that it gave out. It leaves out the same paths of its own check.
-    const { path } = this.#place
-    if (path !== undefined && c.req.path.startsWith(`${path}/`) && c.req.path.endsWith('/callback')) {
-      return next()
-    }
+    // it by the state that it gave out. It leaves out the same paths of its own check. Asked of a
+    // router of our own: the app's may be of another copy of Hono, or a part of another app.
+    if (this.#callbacks.known.match(c.req.method, c.req.path)[0].length > 0) return next()
     // The check is about credentials that a browser sends by itself, whoever reads them. Only a
     // request whose authenticator says that its own came in another way, and are right, goes on.
     if (this.#instance.session.refuses?.(c)) {
@@ -334,10 +340,13 @@ export function braceAuthPlugin<A extends BraceAuthInstance, T = UserOf<A>>(
     return instance
   }
 
+  // None, and a list of its own: by it the plugin finds its router in `app.mounts()`.
+  const guards: NonNullable<Mount['guards']> = []
   const mount: Mount = {
     path,
     // brace-auth's routes decide access themselves: the login has to be open
     public: true,
+    guards,
     router: () => {
       const instance = inject(BraceAuth) as A
       const router = new Hono()
@@ -347,6 +356,7 @@ export function braceAuthPlugin<A extends BraceAuthInstance, T = UserOf<A>>(
       }
       router.route('/', instance.routes)
       for (const more of options.routers?.(instance) ?? []) router.route('/', more)
+      inject(CALLBACKS).found = router.routes.filter((route) => route.path.endsWith('/callback'))
       return router
     },
   }
@@ -355,15 +365,15 @@ export function braceAuthPlugin<A extends BraceAuthInstance, T = UserOf<A>>(
     name: 'brace-auth',
     providers: [
       { provide: BraceAuth, useFactory: instanceAtBoot },
-      { provide: PLACE, useFactory: () => ({}) },
+      { provide: CALLBACKS, useFactory: () => ({ found: [], known: new TrieRouter() }) },
       ...(base.providers ?? []),
     ],
     ...(crossSite ? { middleware: [OwnPagesOnly] } : {}),
     mount: [mount],
     setup(app) {
-      const places = app.mounts().filter((one) => one.public && one.path.endsWith(joinPath(path)))
-      // Of two that end alike nobody can say here which is the plugin's: then the check stays for both.
-      if (places.length === 1) app.get(PLACE).path = places[0]!.path
+      const { found, known } = app.get(CALLBACKS)
+      const own = app.mounts().find((one) => one.guards === guards)
+      if (own) for (const { method, path } of found) known.add(method, joinPath(own.path, path), true)
       return base.setup?.(app)
     },
   }

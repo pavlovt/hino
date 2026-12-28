@@ -1,3 +1,7 @@
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
@@ -510,6 +514,105 @@ describe('braceAuthPlugin', () => {
     expect(await change('/api/auth/oauth/apple/callback')).toBe(200)
     expect(await change('/api/auth/oauth/apple/link')).toBe(403)
     expect(await change('/api/notes/callback')).toBe(403)
+  })
+
+  test("the callback that is let through is a route of the plugin's routers, wherever they are", async () => {
+    const routers = () => [new Hono().post('/oauth/:provider/callback', (c) => c.json({ ok: true }))]
+    @Controller('auth/hooks')
+    class Hooks {
+      @Post('callback')
+      callback() {
+        return { ok: true }
+      }
+    }
+    @Controller('things')
+    class Things {
+      @Post(':id/callback')
+      callback() {
+        return { ok: true }
+      }
+    }
+    // Another public router whose path ends the same.
+    const other = {
+      path: 'admin/auth',
+      public: true as const,
+      router: new Hono().post('/oauth/:provider/callback', (c) => c.json({ ok: true })),
+    }
+    for (const [path, at] of [
+      ['auth', '/api/auth'],
+      ['/', '/api'],
+    ] as const) {
+      for (const mount of [[], [other]]) {
+        const app = await createTestApp({
+          ...options({ cookies: true }, { path, routers }),
+          controllers: [Hooks, Things],
+          guards: [],
+          requireGuards: false,
+          mount,
+        })
+        const change = async (to: string) =>
+          (await app.request(to, post({}, { 'sec-fetch-site': 'cross-site' }))).status
+        expect(await change(`${at}/oauth/apple/callback`), path).toBe(200)
+        expect(await change('/api/auth/hooks/callback'), path).toBe(403)
+        expect(await change('/api/things/1/callback'), path).toBe(403)
+        expect(await change('/api/admin/auth/oauth/apple/callback'), path).toBe(403)
+        expect(await change(`${at}/no/route/callback`), path).toBe(403)
+      }
+    }
+  })
+
+  test('the callback is known on a Hono of another copy, and in an app that is a part of another', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'hino-hono-'))
+    try {
+      cpSync(fileURLToPath(new URL('../../node_modules/hono/dist', import.meta.url)), folder, {
+        recursive: true,
+      })
+      writeFileSync(join(folder, 'package.json'), '{ "type": "module" }')
+      const other = (await import(pathToFileURL(join(folder, 'index.js')).href)) as { Hono: typeof Hono }
+      expect(other.Hono).not.toBe(Hono)
+      const routers = () => [new Hono().post('/oauth/:provider/callback', (c) => c.json({ ok: true }))]
+      const twin = {
+        path: 'admin/auth',
+        public: true as const,
+        router: new Hono().post('/oauth/:provider/callback', (c) => c.json({ ok: true })),
+      }
+      const make = (hono: Hono, cookies: boolean) =>
+        createTestApp({ ...options({ cookies }, { routers }), hono, mount: [twin] })
+      const whole = await make(new Hono(), true)
+      const copied = await make(new other.Hono(), true)
+      const places = {
+        'another copy': copied.hono,
+        'a part of another': new Hono().route('/', whole.hono),
+        'a part of another copy': new other.Hono().route('/', whole.hono),
+      }
+      for (const [name, hono] of Object.entries(places)) {
+        const status = async (path: string, headers: Record<string, string> = {}) =>
+          (await hono.request(path, post({}, { 'sec-fetch-site': 'cross-site', ...headers }))).status
+        expect(await status('/api/auth/oauth/apple/callback'), name).toBe(200)
+        expect(await status('/api/admin/auth/oauth/apple/callback'), name).toBe(403)
+        expect(await status('/api/auth/no/route/callback'), name).toBe(403)
+        expect(await status('/api/notes', { cookie: 'session=t-ada' }), name).toBe(403)
+        expect(await status('/api/notes', as('t-ada')), name).toBe(201)
+      }
+      // Bearer sessions have nothing to check.
+      const bearer = await make(new other.Hono(), false)
+      expect((await bearer.request('/api/notes', { headers: as('t-ada') })).status).toBe(200)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  })
+
+  test('the path of the plugin is its own, also where a shorter one ends the same', async () => {
+    const callback = () => new Hono().post('/oauth/:provider/callback', (c) => c.json({ ok: true }))
+    const app = await createTestApp({
+      ...options({ cookies: true }, { routers: () => [callback()] }),
+      prefix: 'x/auth',
+      mount: [{ path: '/', public: true, router: callback() }],
+    })
+    const status = async (path: string) =>
+      (await app.request(path, post({}, { 'sec-fetch-site': 'cross-site' }))).status
+    expect(await status('/x/auth/auth/oauth/apple/callback')).toBe(200)
+    expect(await status('/x/auth/oauth/apple/callback')).toBe(403)
   })
 
   test('a body limit that is no number stops the boot, and a body without a length is counted', async () => {

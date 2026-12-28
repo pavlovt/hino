@@ -44,7 +44,7 @@ An address is `'ann@example.com'`, or `{ name: 'Ann', address: 'ann@example.com'
 an address in one string are refused, so a name that a user chose cannot add a recipient. Line
 breaks and control characters are refused in addresses, names, subjects and filenames. In a
 filename, the characters that turn the direction of a text, which can make `.exe` look like
-`.pdf`, become `_`. Only
+`.pdf`, become `_`, and so do `/` and `\`. A file without a name is called `attachment`. Only
 these fields are taken: `headers`, `raw` or `path` in an object you spread into a message go
 nowhere. There is no `cc` or `bcc`.
 
@@ -89,7 +89,7 @@ file has in [Storage](storage.md), with the `storage()` plugin, and keep the fil
 has gone. `sendNow()` takes content too.
 
 Attachments are read into memory to be sent. Those from storage may be 25 MB together, by their
-stored size; more fails the job for good.
+stored size and by what is read; more fails the job for good.
 
 An attachment from storage has the type it was stored with, without its parameters except the
 `charset`. A stored `multipart/*` or `message/*` is sent as `application/octet-stream`: a mail

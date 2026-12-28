@@ -122,6 +122,18 @@ test('a tab before the token does not make the cookie win over the header', asyn
   expect(await (await app.request('/me', { headers })).json()).toMatchObject({ sub: 'bob' })
 })
 
+test('a bearer header that is malformed is nobody, and the cookie beside it is not read', async () => {
+  const app = await build({ cookie: 'session' })
+  const ada = await token()
+  for (const authorization of [`Bearer ${ada} extra`, 'Bearer a.b.c extra', 'Bearer', 'Bearer s3ss10n x']) {
+    const answer = await app.request('/me', { headers: { authorization, cookie: `session=${ada}` } })
+    expect(answer.status, authorization).toBe(401)
+  }
+  // Another scheme is not a bearer token: a proxy may ask for a password of its own.
+  const headers = { authorization: 'Basic eA==', cookie: `session=${ada}` }
+  expect((await app.request('/me', { headers })).status).toBe(200)
+})
+
 test('a secret without a value, and an algorithm that there is not, stop the boot', async () => {
   for (const empty of ['', undefined, null]) {
     await expect(build({ secret: () => empty as never })).rejects.toThrow(/`secret`.* without a value/)

@@ -111,8 +111,12 @@ test('a token in front: a wrong one, or half of one, does not leave the request 
     'Bearer x.y.',
     'Bearer ..',
     'Bearer\tx.y.z',
+    'Bearer x.y.z extra',
+    'Bearer x.y.z and.more',
   ]) {
     expect(await status({ authorization }), authorization).toBe(401)
+    // The cookie beside it is a right one, and is not read.
+    expect(await status({ authorization, cookie: `session=${await token()}` }), authorization).toBe(401)
   }
   // A bearer token of another kind, as a session has, is the next one's: also beside the cookie.
   for (const authorization of ['Bearer s3ss10n', 'Bearer', 'Bearer a.b', 'Bearer a.b.c.d.e']) {

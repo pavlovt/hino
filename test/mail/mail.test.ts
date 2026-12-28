@@ -319,6 +319,15 @@ describe('what a mail is made of', () => {
     expect(smtpd.received[0]!.data).toContain('invoice_fdp.exe')
   })
 
+  it('leaves no folder in a filename, and gives a name to a file without one', () => {
+    const named = (filename: string) =>
+      prepare({ ...hello, attachments: [{ filename, content: 'x' }] }, from).attachments![0]!.filename
+    expect(named('../../evil.exe')).toBe('.._.._evil.exe')
+    expect(named('C:\\temp\\a.pdf')).toBe('C:_temp_a.pdf')
+    for (const none of ['', ' ', '.', '..']) expect(named(none), none).toBe('attachment')
+    expect(named('.env')).toBe('.env')
+  })
+
   it('takes only what a mail is made of', () => {
     const mail = prepare({ ...hello, headers: { Bcc: 'eve@evil.example' }, raw: 'x' } as never, from)
     expect(Object.keys(mail).sort()).toEqual(['from', 'messageId', 'subject', 'text', 'to'])
@@ -626,5 +635,76 @@ describe('the size of attachments from storage', () => {
     expect(read).toBe(0)
     expect(adapter.failed[0]!.attempt).toBe(1)
     expect((adapter.failed[0]!.error as Error).message).toContain('more than 25 MB')
+  })
+})
+
+describe('attachments from storage while they are read', () => {
+  const MB = 1024 * 1024
+  /** Storage whose files say they have one byte, whatever they give. */
+  const sending = async (streams: Record<string, () => ReadableStream<Uint8Array>>) => {
+    const files = memoryStorage()
+    files.get = async (key) => ({ size: 1, contentType: 'a/b', stream: streams[key]!() })
+    const transport = memoryMail()
+    const made = await createApp({
+      logger: false,
+      plugins: [queues(), mail({ transport, from }), storage({ adapter: files })],
+    })
+    closing.push(() => made.close())
+    const attachments = Object.keys(streams).map((key) => ({ filename: key, key }))
+    return { transport, sent: made.get(Mailer).sendNow({ ...hello, attachments }) }
+  }
+
+  it('closes the others when one breaks', async () => {
+    const cancelled: string[] = []
+    const waiting = (key: string) => () =>
+      new ReadableStream<Uint8Array>({ cancel: () => void cancelled.push(key) })
+    const { sent, transport } = await sending({
+      a: waiting('a'),
+      broken: () =>
+        new ReadableStream({
+          async pull() {
+            await new Promise((done) => setTimeout(done, 10))
+            throw new RangeError('connection lost')
+          },
+        }),
+      b: waiting('b'),
+    })
+    await expect(sent).rejects.toMatchObject({ code: 'RangeError' })
+    expect(cancelled.sort()).toEqual(['a', 'b'])
+    expect(transport.sent).toEqual([])
+  })
+
+  it('counts what is read, for a file that is larger than its stored size', async () => {
+    let given = 0
+    let cancelled = 0
+    const endless = () =>
+      new ReadableStream<Uint8Array>({
+        pull(out) {
+          // An end, so that the test fails without the limit and does not hang.
+          if (given++ >= 60) return out.close()
+          out.enqueue(new Uint8Array(MB))
+        },
+        cancel: () => void cancelled++,
+      })
+    const { sent } = await sending({ a: endless, b: endless })
+    await expect(sent).rejects.toMatchObject({ code: 'EATTACHMENT', permanent: true })
+    expect(given).toBeLessThan(35)
+    expect(cancelled).toBe(2)
+  })
+
+  it('sends what is within the limit, whole and in order', async () => {
+    const parts = (...bytes: number[]) =>
+      new ReadableStream<Uint8Array>({
+        start(out) {
+          for (const byte of bytes) out.enqueue(new Uint8Array([byte]))
+          out.close()
+        },
+      })
+    const { sent, transport } = await sending({ a: () => parts(1, 2, 3), b: () => parts() })
+    await sent
+    expect(transport.sent[0]!.attachments!.map((file) => [...(file.content as Uint8Array)])).toEqual([
+      [1, 2, 3],
+      [],
+    ])
   })
 })

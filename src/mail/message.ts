@@ -106,12 +106,19 @@ function storageKey(value: unknown): string {
   return key
 }
 
+/** A name without folders, as a signed download has it: some mail programs would follow them. */
+function fileName(value: string): string {
+  const name = value.replace(/[\\/]/g, '_').replace(DIRECTION, '_')
+  // Nothing, spaces, and the names of a folder and the one above it.
+  return /^\s*\.{0,2}\s*$/.test(name) ? 'attachment' : name
+}
+
 function attachment(value: MailAttachment): MailAttachment {
   if (typeof value !== 'object' || value === null) throw invalid('an attachment', 'is not an object')
   const { filename, contentType, content, key } = value
   const file: { filename: string; contentType?: string } = {
     // Often the name of an upload, so it is changed and not refused: the mail is still sent.
-    filename: line(filename, 'the filename of an attachment', 255).replace(DIRECTION, '_'),
+    filename: fileName(line(filename, 'the filename of an attachment', 255)),
   }
   if (contentType !== undefined) {
     if (!CONTENT_TYPE.test(text(contentType, 'contentType'))) throw invalid('contentType', 'is not a type')

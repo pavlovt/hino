@@ -1,7 +1,7 @@
 // Views with BraceML: the app's view renderer, made from a folder of `.braceml` files.
 // It reads files, so it needs a runtime with a file system: Node, Bun or Deno.
-import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync, realpathSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { compileHtmlFile, createRenderer } from '@braceml/html/node'
 import type { Context } from 'hono'
 import type { Plugin } from '../app.js'
@@ -44,6 +44,11 @@ export interface BracemlOptions {
  */
 export function braceml(options: BracemlOptions): Plugin {
   const { views, components, globals, errorViews, cache, strict } = options
+  // An empty one, as from a missing variable, would be the working directory.
+  if (!views)
+    throw new Error(
+      'hino: braceml() needs `views`, the folder of the views. For the working directory write `.`.',
+    )
   const perRequest = typeof globals === 'function' ? globals : undefined
   const settings = {
     ...(cache === undefined ? {} : { cache }),
@@ -57,10 +62,15 @@ export function braceml(options: BracemlOptions): Plugin {
   })
   const root = resolve(views)
 
-  /** Compiles the view without rendering it. Throws when it is missing or has a mistake. */
+  /** Compiles the view without rendering it. Throws when it is missing, outside or has a mistake. */
   const check = (name: string) => {
     const file = join(root, name.endsWith('.braceml') ? name : `${name}.braceml`)
     if (!existsSync(file)) throw new Error(`there is no ${file}`)
+    // As the renderer decides it for each request: by the real places, behind links.
+    const way = relative(realpathSync.native(root), realpathSync.native(file))
+    if (way === '..' || way.startsWith(`..${sep}`) || isAbsolute(way)) {
+      throw new Error(`${file} is outside the views folder ${root}`)
+    }
     compileHtmlFile(file, { components: components ?? root, ...(strict === undefined ? {} : { strict }) })
   }
 

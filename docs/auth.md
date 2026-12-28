@@ -74,7 +74,7 @@ const app = await createApp({
 |---|---|
 | `secret` | the key the tokens are verified with. A function runs once at boot and can `inject()`, so the key comes from the checked configuration. An empty one stops the boot |
 | `alg` | the algorithm, required as in Hono. A token signed with another one is refused |
-| `cookie` | also read the token from this cookie, when the `Authorization` header has no bearer token. A browser sends a cookie with requests that another site starts, so add `csrf()` of `hono/csrf` to the app's `middleware` with it |
+| `cookie` | also read the token from this cookie, when there is no `Authorization: Bearer` header. With such a header the cookie is not read, also when the header is malformed or empty. A browser sends a cookie with requests that another site starts, so add `csrf()` of `hono/csrf` to the app's `middleware` with it |
 | `verify` | the other checks of Hono's `verify()`: `iss`, `aud`, `typ` and the rest. An `iss` or `aud` without a value, as from a missing variable, stops the boot: Hono would leave the check out. `iat` and `nbf` may be 30 seconds ahead of this machine's clock; `exp` is exact |
 | `roles` | which roles a caller has, for `RolesGuard` |
 | `permissions` | what a caller may do, for [`@Permission()`](permissions.md) |
