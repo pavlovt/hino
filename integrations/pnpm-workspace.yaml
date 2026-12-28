@@ -23,3 +23,4 @@ minimumReleaseAgeExclude:
   - hinojs@0.55.0
   - hinojs@0.56.0
   - hinojs@0.57.0
+  - hinojs@0.58.1
