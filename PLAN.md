@@ -48,6 +48,10 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
 - M49, on 2026-12-27: a store with SvelteKit and BraceML that takes its data through GraphQL, with the
   types of its queries from Hino. It takes parts 7 and 8 of M45.
 - M50, on 2026-12-28: the audit of 0.58.1, with what of it is not taken over and why.
+- M51, on 2026-12-29: the tracker with Angular, and torioki as the HTTP client of the trackers with React,
+  Vue and Angular. Planned, not built.
+- M52, on 2026-12-29: the store's front end again with re-runes, in React first and then, if that holds, in
+  Vue and Angular. Planned, not built; its first step is a trial that decides the rest.
 
 The version follows the milestones:
 
@@ -4300,6 +4304,89 @@ change two of its lines, and it goes into the index of the guides, `llms.txt`, `
 *Done when* every finding of the audit is fixed with a test, or is named here or in its step with the
 reason, the three releases are out, and the live site has the new guide.
 
+**M51. The tracker with Angular, and torioki in three trackers.** Added on 2026-12-29 by the owner. Planned
+only: nothing of it is built yet. The tracker of `integrations/` is built with Next.js (React), SvelteKit and
+Nuxt (Vue). Angular has no example at all. This milestone adds the tracker with Angular, and makes
+[torioki](https://pavlovt.github.io/projects/torioki/), the owner's HTTP client with a cache, the client of
+the trackers with React, Vue and Angular. The API, `integrations/api`, stays as it is, and so does the
+tracker with SvelteKit.
+
+What is known, read on 2026-12-29 in the documentation of torioki and not tried:
+
+- Hino's typed client takes `api.fetch` of torioki as its `fetch`, and from 0.62.0 its `request()` gives a
+  call that torioki's `query` takes as its source. `integrations/` is on `hinojs` 0.53.2 and has to move to
+  0.62.0 or newer first.
+- React has `useQuery()` and Next.js has `torioki/next` for the App Router. The tracker with Next.js is
+  server components and server actions, so most of its calls are made on the server, where torioki keeps no
+  answer of a signed-in user unless the call says whose it is (`scope`).
+- Vue and Angular have no `query()` yet, and Nuxt has no entry: `dehydrate()` and `hydrate()` are carried by
+  hand. So in those two torioki is the client and its cache, and the page reads it through the framework's
+  own state.
+- Open, and for the owner: "React" and "Vue" are taken here as the trackers that exist, with Next.js and
+  Nuxt. If plain React and plain Vue without a server framework are meant, steps 3 and 4 become two new
+  front ends, and the API needs a server of its own to run in.
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | A trial, thrown away after it: Hino inside Angular's server, so that one process answers the pages and `/api`; and torioki in each of the three, with a page that is rendered on the server and one call that is made in the browser. What it finds is written here before step 2 | Opus, high | the owner reads the result |
+| 2 | `integrations/` on the newest `hinojs`, and the client of `tracker-api` made so that a front end can give it a `fetch` | Sonnet, medium | Opus, medium |
+| 3 | `integrations/angular`: the pages of the tracker, with torioki. It passes `e2e/tracker.spec.ts` as the fourth project | Opus, medium | Fable, high: sign-in and whose answer is kept |
+| 4 | torioki in `integrations/nextjs` and `integrations/nuxt`. Both still pass the browser test, and a test counts the requests that the cache saves | Opus, medium | Fable, high: one user's answer must not reach another |
+| 5 | The guides: a new `docs/angular.md`, torioki in `docs/web-frameworks.md`, `docs/nextjs.md` and `docs/nuxt.md`, `integrations/README.md`, the index, `llms.txt`, `for-agents.md` and the site | Sonnet, medium | Opus, medium |
+
+What torioki lacks for this is not built here: it is written down as a wish for torioki, with the code that
+showed it, as the store of M49 did for Hino. No version of `hinojs` comes from this milestone unless step 2
+finds something to change in the client.
+
+*Done when* four trackers pass one browser test, three of them through torioki, and the live site has the
+guide for Angular.
+
+**M52. The store with re-runes, in React, Vue and Angular.** Added on 2026-12-29 by the owner, who is not
+sure of it. Planned only. The store with SvelteKit and BraceML (M49) stays as it is. The idea is the same
+store with [re-runes](https://pavlovt.github.io/projects/re-runes/), the owner's runes for React, Vue and
+Angular, on the same `store-api`. It would show re-runes more than Hino, since the Hino part is the same
+each time.
+
+The question was how well re-runes works with a GraphQL back end. Read on 2026-12-29 in the documentation
+and the examples of re-runes and torioki and in the store; nothing was run:
+
+- It works, and re-runes neither helps nor hinders GraphQL. `resource(source, fetcher)` takes any function
+  that gives a promise. A query is `resource(() => variables, (variables, { signal }) =>
+  gql.send(Document, variables, { signal }))`, with `createGraphqlClient` of `hinojs/client` and the
+  documents of gql.tada that the store has in `operations-tada/`. The types come through unchanged.
+- No example and no page of re-runes uses GraphQL, and both libraries say of themselves that they are new.
+  Its shop example (`examples/shop-resource`, about 400 lines, in the three frameworks) has a fake REST
+  server in the page.
+- There is no cache by object, as urql and Apollo have. Each `resource` keeps its own answers, by its
+  variables. A mutation that changes a cart does not reach a query that shows the cart: the code names the
+  resources and calls `set()` or `invalidate()` on each. The store's schema is kind to this, since its
+  mutations answer with the whole `Cart`, `Order` or `Product`, which `set()` takes when the query and the
+  mutation select the same fields.
+- A list by cursor works as one key for each page. A list that grows while it is scrolled is not there.
+- The subscription `stockChanged` fits: `gql.listen` feeds `set()` of the resource.
+- Server rendering is there in all three (`load()`, `dehydrate()`, `hydrate`), but the store with SvelteKit
+  does every call on the server, in `load` functions and form actions. A store with `resource` fetches in
+  the browser, so it is another design and not a translation.
+- torioki does not belong under GraphQL. Every operation is a `POST` to one path: a query is cached only
+  when its call says `cache: true`, and without that it counts as a write and drops the cache. Dropping by
+  path means nothing with one path. So the store uses Hino's GraphQL client alone, and torioki stays with
+  the tracker (M51).
+
+The risk is the size, not the technique: three front ends of about 6,500 lines each, in Hino's repository,
+that repeat one Hino feature. So the first step is small and decides the rest.
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | A trial that is kept if it holds: the shop without the admin (catalogue, search with its suggestions, a product with its live stock, cart, checkout, sign-in, orders) in React with re-runes, on `store-api` unchanged. It passes the shop part of `e2e/store.spec.ts`. It reports the lines against the SvelteKit store, the requests, which resources each mutation has to name, and wishes for re-runes and for Hino | Opus, high | Fable, high |
+| 2 | The owner decides from step 1: go on or stop; where it lives (`integrations/`, as one back end with several front ends, or the repository of re-runes); with the admin or without | the owner | |
+| 3 | The same in Vue and in Angular. The documents of the queries are shared by all front ends; the rune files are not, since each imports its own package of re-runes | Sonnet, medium, after the React one as the model | Opus, medium |
+| 4 | The guides and the site: `integrations/README.md` with the store as one back end and its front ends, `docs/graphql.md`, and a page in re-runes about GraphQL | Sonnet, medium | Opus, medium |
+
+If it lives in `integrations/`: `store-api`, `store` (SvelteKit, unchanged), `store-react`, `store-vue` and
+`store-angular`, and the documents of the queries in a package that all four read.
+
+*Done when* the owner has decided in step 2, and what was decided is built and passes the browser test.
+
 ### Open items from finished milestones
 
 - M41: an upload read into memory is about 2.4 times slower than on Fastify in the benchmark,
@@ -4389,6 +4476,10 @@ tested on the version applications use.
     adds, so 1.0 does not wait for it.
 27. **M50** (the audit of 0.58.1), before M47 and M48: its step 1 is a security matter, and it changes
     exports that M47 would freeze.
+28. **M51** (the tracker with Angular, torioki in three trackers), when the owner says. It needs 0.62.0,
+    which is out, and nothing that is open. It adds examples, so 1.0 does not wait for it.
+29. **M52** (the store with re-runes). Its step 1 can come at any time; the rest waits for the owner's
+    decision in step 2. After M51, since both change `integrations/` and its browser tests.
 
 Decided on 2026-12-26: M18 and M40 are built before v1 after all, since a change that they need in the
 core is cheaper now. Step 5 of M39 (adapters for Azure and SQS) stays out until an application asks. No
@@ -4417,7 +4508,7 @@ review of what is a security or a data-loss matter.
 | M35 tasks | Sonnet | medium | Opus, medium | mostly `createApp` without `listen`, and a guide |
 | M36 permissions, authenticators | Opus | medium | Fable, high | access control |
 | M36 the rest | Sonnet | medium | Opus, medium | separate, well-scoped changes |
-| M37 to M50, without M18 | see their tables | | | a model for each step |
+| M37 to M52, without M18 | see their tables | | | a model for each step |
 | M18 other runtimes | Sonnet | medium | Opus, medium | CI and smoke tests |
 
 If a step fails its review twice, it goes up one effort level, and then to the next model.
