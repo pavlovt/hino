@@ -2,6 +2,25 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.59.0
+
+Added:
+
+- `hinojs`: `checkValue(schema, value, { status, path, in })` checks a value with a schema outside of a route, and throws
+  the `ValidationException` of a route. `checkValueAsync` is for a schema that is asynchronous. `ValidationException` takes
+  `{ status }`. See [Checking a value yourself](docs/validation.md#checking-a-value-yourself).
+- `hinojs/graphql`: `graphqlCost(schema, query, options)` says the cost, the depth and the root fields of an operation, and
+  which limits would refuse it. See [Checking your own queries](docs/graphql.md#checking-your-own-queries).
+- `hinojs/graphql`: the option `scalars` of `graphql()` sets the functions of your own scalars.
+- `hinojs/loader`: `defineLoader(load, options)` makes a loader from a function, with `key` for keys that are objects.
+- `hinojs/drizzle`: `orderBy` of `paginate()` and `batches()` takes an SQL expression with its type. `paginate()` takes
+  `limit: 0`, and `total: 'lazy'` counts when the total is asked for.
+- `hinojs/drizzle`: the option `logger` of `memoryDatabase()`.
+
+May need a change, when you come from 0.58:
+
+- A repository that has a method of its own with the name `paginate` no longer compiles. Give your method another name.
+
 ## 0.58.1
 
 Fixed:

@@ -1,4 +1,4 @@
-// Lists by cursor, as SCHEMA.md describes them.
+// Lists by cursor, as SCHEMA.md describes them, where `paginate()` of Hino does not fit: see FOUND.md.
 import { type SQL, type SQLWrapper, sql } from 'drizzle-orm'
 import { BadRequestException } from 'hinojs'
 import { isId } from './errors.js'

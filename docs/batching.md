@@ -73,6 +73,37 @@ returns a `bigint` column as text gives the key `'7'` where `7` was asked for, a
 missing. For a key of two parts use a string, such as `` `${tenant}:${id}` ``: two objects are never the
 same key.
 
+### From a function
+
+`defineLoader()` makes the same class from the function alone. The types of the key and the row come from it:
+
+```ts
+import { Injectable, inject } from 'hinojs'
+import { defineLoader } from 'hinojs/loader'
+
+@Injectable()
+class Library {
+  async authorsById(ids: readonly number[]): Promise<Array<{ id: number; name: string }>> {
+    return [] // select … where id in (…)
+  }
+}
+
+const AuthorLoader = defineLoader(async (ids: readonly number[]) => {
+  const authors = await inject(Library).authorsById(ids)
+  return new Map(authors.map((author) => [author.id, author]))
+})
+```
+
+Use it as a class: `inject(AuthorLoader)`, or `app.resolve(AuthorLoader, c)`. Each request has one of its own.
+
+**Call `inject()` first**, before the function has waited for something. After an `await` it throws.
+
+| Option | Meaning |
+|---|---|
+| `key` | makes a text or a number of a key that is an object: see [A field with arguments](#a-field-with-arguments) |
+| `maxBatch` | the largest number of keys for one call. Default 1000 |
+| `name` | the name in errors and in the log. Default: the name of the function, if it has one |
+
 ## Use it
 
 A class that is one for each request injects it:
@@ -233,7 +264,68 @@ class CategoryResolvers {
 
 GraphQL gives the arguments in the order of the schema, so equal arguments are equal as text.
 
+With [`defineLoader()`](#from-a-function) the key can be an object. The option `key` says which keys are the same:
+
+```ts
+import { inject } from 'hinojs'
+import { defineLoader } from 'hinojs/loader'
+
+interface BooksKey {
+  id: number
+  first: number
+}
+
+const BooksOfCategory = defineLoader(
+  async (keys: readonly BooksKey[]) => {
+    const library = inject(Library)
+    const found = new Map<BooksKey, Book[]>()
+    for (const first of new Set(keys.map((key) => key.first))) {
+      const same = keys.filter((key) => key.first === first)
+      const books = await library.booksOfCategories(same.map(({ id }) => id), { first })
+      for (const key of same) found.set(key, books.get(key.id) ?? [])
+    }
+    return found
+  },
+  { key: ({ id, first }) => `${id}:${first}` },
+)
+```
+
+A resolver calls `get({ id: category.id, first: args.first })`. Without `key` an object as a key is an error.
+
 The endpoint itself is in [GraphQL](graphql.md).
+
+## Count the queries in a test
+
+A loader that does not collect gives the right answer, only slowly, so no other test finds it. Give
+[`memoryDatabase()`](repositories.md#testing) a `logger` and count the queries. A longer list must not need more of them:
+
+```ts
+import { memoryDatabase } from 'hinojs/drizzle'
+import { createTestApp } from 'hinojs/testing'
+import { expect, test } from 'vitest'
+
+test('the authors of a list are one query', async () => {
+  const queries: string[] = []
+  const app = await createTestApp({
+    controllers: [BookController],
+    overrides: [
+      await memoryDatabase(Database, { migrations, logger: { logQuery: (query) => queries.push(query) } }),
+    ],
+  })
+  // ... insert 20 books by 10 authors
+  const queriesOf = async (path: string) => {
+    queries.length = 0
+    expect((await app.request(path)).status).toBe(200)
+    return queries.length
+  }
+
+  expect(await queriesOf('/books?limit=20')).toBe(2)
+  expect(await queriesOf('/books?limit=1')).toBe(2)
+  await app.close()
+})
+```
+
+The migrations are not counted. Both `memoryDatabase()`, for PostgreSQL and for SQLite, have the option.
 
 ## Example
 

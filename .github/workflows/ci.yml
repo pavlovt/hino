@@ -305,10 +305,6 @@ jobs:
       - run: pnpm --filter store check:graphql
       - run: pnpm --filter store typecheck
       - run: pnpm --filter store build
-      # The check of the operations imports the limits and the cost from `src/graphql/` of this
-      # repository, so it needs the packages of the root too.
-      - run: pnpm install --frozen-lockfile
-        working-directory: .
       - run: pnpm --filter store-api check:operations
       # The built store in a browser, with a new database that the seed fills.
       - run: pnpm --filter tracker-e2e exec playwright install --with-deps chromium

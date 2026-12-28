@@ -23,6 +23,7 @@ const NOT_SHOWN: Record<string, string> = {
   'hinojs Reply': 'the class behind reply()',
   'hinojs SseMessage': 'the class behind sse()',
   'hinojs VIEW_RENDERER': 'for an adapter of another view library, as braceml() is',
+  'hinojs checkValueAsync': 'checkValue() for a schema that has to wait: docs/validation.md shows it',
   'hinojs getClassMeta': META,
   'hinojs setClassMeta': META,
   'hinojs updateClassMeta': META,

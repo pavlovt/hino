@@ -1,6 +1,6 @@
 // Compile-time checks. This file is type-checked by `pnpm typecheck` and never run.
-import { Injectable, Scope } from '../../src/index.js'
-import { Loader } from '../../src/loader/index.js'
+import { Injectable, inject, Scope } from '../../src/index.js'
+import { defineLoader, Loader } from '../../src/loader/index.js'
 
 interface Author {
   id: number
@@ -53,3 +53,35 @@ export async function use(loader: AuthorLoader) {
 }
 
 export { ArrayLoader, OtherKeys, SyncLoader }
+
+/** The types of a loader from a function come from the function. */
+const AuthorOf = defineLoader(
+  async (ids: readonly number[]) => new Map(authors.map((author) => [ids[0]!, author])),
+)
+const Failing = defineLoader(
+  (ids: readonly string[]) => new Map<string, Author | Error>(ids.map((id) => [id, new Error('no')])),
+)
+const WithArguments = defineLoader(
+  async (keys: readonly { id: number; first: number }[]) => new Map(keys.map((key) => [key, authors])),
+  { key: ({ id, first }) => `${id}:${first}`, maxBatch: 100 },
+)
+// @ts-expect-error: a map, not an array in the order of the keys
+defineLoader(async (ids: readonly number[]) => ids.map((id) => authors[id]!))
+
+@Injectable({ scope: Scope.REQUEST })
+export class Uses {
+  private authors = inject(AuthorOf)
+  private failing = inject(Failing)
+  private pages = inject(WithArguments)
+
+  async all() {
+    const one: Author | undefined = await this.authors.get(1)
+    // @ts-expect-error: the key is a number
+    this.authors.get('1')
+    const two: Author | undefined = await this.failing.get('a')
+    const list: Author[] | undefined = await this.pages.get({ id: 1, first: 2 })
+    // @ts-expect-error: the arguments are a part of the key
+    this.pages.get({ id: 1 })
+    return [one, two, list]
+  }
+}

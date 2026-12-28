@@ -1,18 +1,10 @@
-// `buildSchema` makes scalars that take every value. These functions make them strict.
-import { type GraphQLScalarType, type GraphQLSchema, Kind, type ValueNode } from 'graphql'
+// `buildSchema` makes scalars that take every value. These functions make them strict: `scalars` of `graphql()`.
+import { Kind, type ValueNode } from 'graphql'
 import { BadRequestException } from 'hinojs'
+import type { GraphqlScalar } from 'hinojs/graphql'
 
 /** The largest that a column for money can hold. */
 const MOST = 2 ** 31 - 1
-
-interface Scalar {
-  /** For a value that a resolver returned. What it throws is a fault of the store, and only in the log. */
-  serialize(value: unknown): unknown
-  /** For a variable. What it throws is told to the client, since it is one of Hino's exceptions. */
-  parseValue(value: unknown): unknown
-  /** For a value that is written in the query. */
-  parseLiteral(node: ValueNode): unknown
-}
 
 const refused = (what: string) => new BadRequestException(what)
 
@@ -35,7 +27,7 @@ const moment = (value: unknown): Date => {
   return date
 }
 
-export const scalars: Record<string, Scalar> = {
+export const scalars = {
   Money: {
     // The sum of a cart may be larger than what one column holds.
     serialize(value) {
@@ -43,7 +35,8 @@ export const scalars: Record<string, Scalar> = {
       return value
     },
     parseValue: money,
-    parseLiteral: (node) => money(node.kind === Kind.INT ? Number(node.value) : undefined),
+    // Without it `12.0` in the text of a query would be 12: `parseValue` gets the number, not how it was written.
+    parseLiteral: (node: ValueNode) => money(node.kind === Kind.INT ? Number(node.value) : undefined),
   },
   DateTime: {
     serialize(value) {
@@ -51,16 +44,5 @@ export const scalars: Record<string, Scalar> = {
       return value.toISOString()
     },
     parseValue: moment,
-    parseLiteral: (node) => moment(node.kind === Kind.STRING ? node.value : undefined),
   },
-}
-
-/** Gives the scalars of a schema of `buildSchema` their functions. All three: see FOUND.md, "Scalars". */
-export function withScalars(schema: GraphQLSchema): GraphQLSchema {
-  for (const [name, functions] of Object.entries(scalars)) {
-    const type = schema.getType(name) as GraphQLScalarType | undefined
-    if (!type) throw new Error(`The schema has no scalar ${name}`)
-    Object.assign(type, functions)
-  }
-  return schema
-}
+} satisfies Record<string, GraphqlScalar>

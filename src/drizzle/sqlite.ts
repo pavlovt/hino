@@ -12,7 +12,16 @@ import {
   ServiceUnavailableException,
 } from '../http/exceptions.js'
 import type { Class } from '../metadata.js'
-import { type Dialect, define, InvalidCursorError, isInt64, StaleRowError } from './core.js'
+import {
+  type Dialect,
+  define,
+  InvalidCursorError,
+  isInt64,
+  isInt64Text,
+  type OrderType,
+  StaleRowError,
+  textFits,
+} from './core.js'
 import { Gate, gates, hasWaited } from './gate.js'
 import { failedConstraint, isBusy, isExpired } from './sqlite-codes.js'
 import type { ColumnOf, DatabaseServiceOf, Key, NumberColumnOf, RepositoryOf } from './types.js'
@@ -26,10 +35,12 @@ export type {
   ColumnOf,
   IdOf,
   Key,
+  LazyPage,
   NewRow,
   NumberColumnOf,
   NumberedPage,
   NumberedPageOptions,
+  OrderExpression,
   Page,
   PageOptions,
   Row,
@@ -164,6 +175,13 @@ function gateOf(client: LibsqlClient): Gate {
 /** Drizzle's databases whose transactions go through the queue already. */
 const queued = new WeakSet<object>()
 
+const orderType = (type: string, fits: OrderType['fits'], read: OrderType['read']): OrderType => ({
+  as: (expression) => sql`cast(${expression} as ${sql.raw(type)})`,
+  read,
+  bound: (value) => sql`cast(${value} as ${sql.raw(type)})`,
+  fits,
+})
+
 const sqlite: Dialect = {
   name: 'SQLite',
   tableConfig(table) {
@@ -244,6 +262,14 @@ const sqlite: Dialect = {
   hasText: () => false,
   fits: (value) =>
     typeof value === 'bigint' ? isInt64(value) : typeof value !== 'number' || Number.isFinite(value),
+  nullIsLowest: true,
+  orderTypes: {
+    text: orderType('text', textFits.text, (converted) => converted),
+    // As text, for a driver refuses a number that JavaScript cannot hold.
+    integer: orderType('integer', isInt64Text, (converted) => sql`cast(${converted} as text)`),
+    // As the number itself: SQLite's text of it has fewer digits.
+    real: orderType('real', Number.isFinite, (converted) => converted),
+  },
 }
 
 /**

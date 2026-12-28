@@ -46,6 +46,9 @@ export { keepRawBody, rawBody } from './raw-body.js'
 export type { OnRequestEnd } from './request-scope.js'
 export { type RouteInfo, type RouteSteps, routeOf, type Versioning } from './router.js'
 export {
+  type CheckValueOptions,
+  checkValue,
+  checkValueAsync,
   type HandlerInput,
   type HandlerResult,
   type Input,

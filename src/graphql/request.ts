@@ -12,9 +12,10 @@ import type { GraphqlCode } from './codes.js'
 import { costCheck } from './cost.js'
 import { errorsOf, hiddenIn, refusalOf } from './errors.js'
 import type { GraphqlOptions } from './index.js'
-import { subscriptionHasField } from './limits.js'
+import { DEFAULT_LIMITS, subscriptionHasField } from './limits.js'
 import { isPromise, noted } from './purpose.js'
 import { createRunner, type GraphqlRequest, operationOf } from './run.js'
+import { withScalars } from './scalars.js'
 import { COMMENT, COMPLETE, Endpoint, nextEvent, streamText, subscriptionSettings } from './subscriptions.js'
 import { assertSchema, collectFields } from './table.js'
 
@@ -109,8 +110,9 @@ const refuse = (
 /** The router of the endpoint. Runs at boot, when the singletons exist, and checks everything it can. */
 export function createRouter(options: GraphqlOptions): Hono {
   const app = inject(App)
-  const { schema } = options
-  assertSchema(schema)
+  const given: unknown = options.schema
+  assertSchema(given)
+  const schema = withScalars(given, options.scalars)
   const settings = subscriptionSettings(options.subscriptions)
   if (settings && !schema.getSubscriptionType()) {
     throw new Error('hinojs/graphql: `subscriptions` is on, and the schema has no Subscription type.')
@@ -119,9 +121,9 @@ export function createRouter(options: GraphqlOptions): Hono {
   const runner = createRunner({
     schema,
     ...collectFields(schema, options, app),
-    maxDepth: options.maxDepth ?? 8,
-    maxRootFields: options.maxRootFields ?? 10,
-    maxTokens: options.maxTokens ?? 2_000,
+    maxDepth: options.maxDepth ?? DEFAULT_LIMITS.maxDepth,
+    maxRootFields: options.maxRootFields ?? DEFAULT_LIMITS.maxRootFields,
+    maxTokens: options.maxTokens ?? DEFAULT_LIMITS.maxTokens,
     introspection: options.introspection === true,
     validationRules: [...(endpoint ? [subscriptionHasField] : []), ...(options.validationRules ?? [])],
     cache: options.cache ?? 200,

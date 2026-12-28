@@ -1,3 +1,5 @@
+import type { GraphqlCostOptions } from 'hinojs/graphql'
+
 /**
  * How long each list can be, for `cost.fields` of `graphql()`. An argument `first` has a largest value in
  * `most`. A number is a limit that the store keeps by itself. Why each has its value: SCHEMA.md
@@ -29,3 +31,10 @@ export const listSizes = {
  * them needs more, and prints what each needs.
  */
 export const limits = { maxDepth: 6, maxRootFields: 4, cost: 1800 }
+
+/** The limits as `graphql()` and `graphqlCost()` take them: the app and the check of the operations. */
+export const graphqlLimits = {
+  maxDepth: limits.maxDepth,
+  maxRootFields: limits.maxRootFields,
+  cost: { max: limits.cost, fields: listSizes },
+} satisfies GraphqlCostOptions

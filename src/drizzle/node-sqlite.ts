@@ -189,6 +189,11 @@ export function nodeSqlite<R extends AnyRelations>(options: NodeSqliteOptions<R>
 export interface MemoryDatabaseOptions {
   /** The folder of the committed migrations, as given to Drizzle Kit's `out`. Applied at boot. */
   migrations?: string
+  /**
+   * Drizzle's own option: an object with `logQuery(query, params)`, or `true` for the console. It sees each
+   * query, so a test can count them. The migrations are not in it.
+   */
+  logger?: boolean | Logger
 }
 
 /**
@@ -209,7 +214,7 @@ export async function memoryDatabase<R extends AnyRelations>(
   const info = defined.get(Database)
   if (!info)
     throw new Error('hino: memoryDatabase() takes the `Database` class that defineDatabase() returned.')
-  const { migrations } = options
+  const { migrations, logger } = options
 
   class MemoryDatabase
     extends (Database as Class<DatabaseService<AnyRelations>>)
@@ -223,6 +228,8 @@ export async function memoryDatabase<R extends AnyRelations>(
       migrate(synchronous({ client }), { migrationsFolder: migrations })
     }
   }
-  connections.set(MemoryDatabase, () => nodeSqlite({ relations: info.relations }))
+  connections.set(MemoryDatabase, () =>
+    nodeSqlite({ relations: info.relations, ...(logger !== undefined && { logger }) }),
+  )
   return { provide: Database, useClass: MemoryDatabase as never }
 }

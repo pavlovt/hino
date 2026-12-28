@@ -444,9 +444,12 @@ describe('writes by filter', () => {
     expect(await notes.count()).toBe(3)
 
     for (const limit of [0, -1, 1.5, Number.NaN]) {
-      expect((await thrown(() => notes.paginate({ limit }))).message).toBe(
-        'hino: paginate(): `limit` is a whole number from 1.',
-      )
+      // A page of 0 rows is one for `total` alone.
+      if (limit !== 0) {
+        expect((await thrown(() => notes.paginate({ limit }))).message).toBe(
+          'hino: paginate(): `limit` is a whole number from 0.',
+        )
+      }
       expect(
         (
           await thrown(async () => {

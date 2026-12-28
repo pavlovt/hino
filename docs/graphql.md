@@ -68,6 +68,7 @@ since it is no controller route.
 | `introspection` | `false` | whether a caller may read the schema |
 | `validationRules` | none | rules of your own, which refuse a query before it runs |
 | `cost` | none | what an operation may cost: see [below](#what-a-query-costs) |
+| `scalars` | none | the functions of scalars of your own: see [below](#a-scalar-of-your-own) |
 | `subscriptions` | `false` | whether subscriptions run, and their limits: see [Subscriptions](#subscriptions) |
 | `ui`, `uiAssets`, `uiInProduction` | no page | a [page to try queries in](#a-page-to-try-queries-in) |
 | `cache` | 200 | how many parsed and validated queries are kept by their text. One longer than 8 KiB is not kept |
@@ -105,7 +106,8 @@ class Resolvers {
 - **Who may do what:** in a class like this one, guards decide for the endpoint as a whole, and a field that
   not everybody may ask for checks in its method, as `removeBook` does. A decorator such as `@Roles()` in it
   stops the boot. For guards on one field, use a [`@Resolver()` class](#resolver-classes).
-- **Arguments** are checked by GraphQL against the schema. Hino's schemas are not involved.
+- **Arguments** are checked by GraphQL against the schema. For more than that, see [Checking an
+  argument](#checking-an-argument).
 - **Fields of other types**, such as `Book.author`, are read from the object that the resolver returned, unless
   a [`@ResolveField()`](#resolver-classes) method answers them.
   Where one is a function, GraphQL calls it as `(args, c, info)`, and only for a query that asks for it.
@@ -257,6 +259,11 @@ comes on top.
 - **A guard runs once for a request and a field**, however many rows or aliases ask for it. So it gets neither
   the arguments nor the object. What depends on one record is decided in the method, as in a handler: see
   [Permissions](permissions.md).
+- **One refusal is an error for each row.** When a guard refuses a field of a list with three rows, the guard runs once,
+  and `errors` has three entries that differ in `path`: `["rows", 0, "secret"]` to `["rows", 2, "secret"]`. This is how
+  GraphQL reports failed fields. A page that shows errors shows the first one, or one for each `code`. The client of
+  Hino throws one `GraphqlError` with the `code` of the first, and with [`partial`](#when-it-fails) it returns the rows
+  and all the errors.
 - **What a guard sees** is the `ExecutionContext` of a route, so one that reads `context.c` and
   `getMetadata()` works for both. `context.field` is `{ type: 'Mutation', name: 'removeBook' }`, and `undefined`
   on a route.
@@ -383,42 +390,121 @@ besides. A query over a limit is a `warn`. One with a mistake in it is not logge
 
 "Anything else" includes what GraphQL itself says of a value that a resolver returned, such as
 `Int cannot represent non-integer value`: the value is in that message. To tell the two kinds of `GraphQLError`
-apart, a schema with resolvers of its own runs as a copy, so `info.schema` is not the object that you gave,
+apart, a schema with resolvers of its own runs as a copy, as does one with the option `scalars`. So `info.schema` is not the object that you gave,
 and neither are its object, interface and union types: compare them by `name`, not with `===`.
-
-**A scalar of your own** that throws for a value of the client is a `422`. The client is told which value and
-which type; the message of the scalar's error is only in the log, as a `warn`, unless it is a `GraphQLError` or
-one of Hino's exceptions below `500`.
-
-`buildSchema` knows only the name of a scalar, and takes any value for it. Give it its functions, all three:
-
-```ts
-import { buildSchema, GraphQLError, type GraphQLScalarType, type ValueNode, valueFromASTUntyped } from 'graphql'
-
-const schema = buildSchema(`
-  scalar Cents
-  type Query { cheaperThan(price: Cents!): [String!]! }
-`)
-
-function cents(value: unknown): number {
-  if (typeof value === 'number' && Number.isInteger(value)) return value
-  throw new GraphQLError('Cents is a whole number')
-}
-
-Object.assign(schema.getType('Cents') as GraphQLScalarType, {
-  serialize: cents, // what a resolver returned
-  parseValue: cents, // a value in the variables
-  parseLiteral: (node: ValueNode, variables?: Record<string, unknown>) =>
-    cents(valueFromASTUntyped(node, variables)), // a value in the text of the query
-})
-```
-
-With `parseValue` alone, `cheaperThan(price: "x")` in the text of a query is not checked, and the resolver gets `"x"`. A
-`new GraphQLScalarType({ name, parseValue })` makes `parseLiteral` from it; a scalar of `buildSchema` has been made already.
 
 **Make a field that can fail nullable.** When a field marked `!` fails, GraphQL has nothing to put in its
 place and gives up its parent, up to `data` itself. The status stays `200`, but the client loses the fields
 that did not fail. That is why the schema above has `book(id: ID!): Book` and not `Book!`.
+
+### Checking an argument
+
+GraphQL checks that an argument has the type of the schema, and not that a name has two letters. `checkValue()` checks it
+[as a route does](validation.md#checking-a-value-yourself), with a schema of zod or another library:
+
+```ts
+import { checkValue } from 'hinojs'
+import { Mutation, Resolver } from 'hinojs/graphql'
+import { z } from 'zod'
+
+const NewOrder = z.object({ address: z.object({ postcode: z.string().min(4) }) })
+
+@Resolver()
+class OrderResolvers {
+  private orders = inject(Orders)
+
+  @Mutation()
+  order(args: { input: unknown }) {
+    return this.orders.create(checkValue(NewOrder, args.input, { status: 422, path: 'input' }))
+  }
+}
+```
+
+The client gets every issue in `extensions.errors`, the name that they have in the answer of a route. `path` starts with the name
+of the argument:
+
+```json
+{
+  "message": "Request validation failed",
+  "path": ["order"],
+  "extensions": {
+    "errors": [
+      {
+        "in": "body",
+        "path": "input.address.postcode",
+        "message": "Too small: expected string to have >=4 characters"
+      }
+    ],
+    "code": "UNPROCESSABLE",
+    "status": 422
+  }
+}
+```
+
+### A scalar of your own
+
+`buildSchema` knows only the name of a scalar, and takes any value for it. The option `scalars` gives it its functions:
+
+```ts
+import { buildSchema, GraphQLError } from 'graphql'
+import { graphql } from 'hinojs/graphql'
+
+const schema = buildSchema(`
+  scalar DateTime
+  type Query { ordersSince(time: DateTime!): [String!]! }
+`)
+
+graphql({
+  schema,
+  resolvers: [Resolvers],
+  scalars: {
+    DateTime: {
+      // What a resolver returned, for the answer.
+      serialize: (value) => (value as Date).toISOString(),
+      // What the client sent, for the resolver.
+      parseValue(value) {
+        const time = new Date(typeof value === 'string' ? value : Number.NaN)
+        if (Number.isNaN(time.getTime())) throw new GraphQLError('DateTime is a text such as 2026-12-28T09:30:00Z')
+        return time
+      },
+    },
+  },
+})
+```
+
+- **`parseValue` is for every value of the client**: in the variables, in the text of the query, and inside a list or an input
+  object. For a value in the text you can give `parseLiteral(node, variables)`, for example to tell `1` from `1.0`.
+- **The default values** in the text of the schema go through it too. One that does not fit stops the boot.
+- **What is left out** stays as the schema has it. With `serialize` alone, every value of the client is taken.
+- **A name that the schema does not have** stops the boot. So does `parseLiteral` without `parseValue`, which would leave the
+  variables unchecked.
+- **A scalar that nobody gave functions** passes every value on, in both directions, and nothing warns.
+- **A `GraphQLScalarType`** of a library fits: `scalars: { DateTime: GraphQLDateTime }`.
+
+A scalar that throws for a value of the client is a `422`. The client is told which value and which type. The message of the
+scalar's error is only in the log, as a `warn`, unless it is a `GraphQLError` or one of Hino's exceptions below `500`. What
+`serialize` throws is an `Internal error` of that field.
+
+`scalars` of [`createGraphqlTypes()`](#the-file-of-the-schema) has the same names and says something else: the TypeScript type
+that the front end sees in JSON. For the scalar above that is `{ DateTime: 'string' }`: `serialize` returns a string and
+`parseValue` takes one.
+
+The endpoint works with a copy of the schema, and yours stays as it was. When other code runs the same schema, such as a
+test that calls `execute`, set the functions on the schema itself, all three, and leave the option out:
+
+```ts
+import { type GraphQLScalarType, type ValueNode, valueFromASTUntyped } from 'graphql'
+
+Object.assign(schema.getType('Cents') as GraphQLScalarType, {
+  serialize: cents,
+  parseValue: cents,
+  // Without it a value in the text of the query is not checked.
+  parseLiteral: (node: ValueNode, variables?: Record<string, unknown>) =>
+    cents(valueFromASTUntyped(node, variables)),
+})
+```
+
+A `new GraphQLScalarType({ name, serialize, parseValue })` in a schema made of code has its functions, and needs none of this.
 
 ## Limits on a query
 
@@ -482,7 +568,7 @@ under it counts as often as the list has items:
 ```
 
 The answer is a `422` with `{ "code": "COST", "cost": 1101, "max": 1000 }` in `extensions`, and the log has a
-`warn`. A test with a low `max` shows what the queries of your own front end cost.
+`warn`. [`graphqlCost()`](#checking-your-own-queries) says what the queries of your own front end cost.
 
 - **`size`** is a number, or the name of an `Int` argument. The value comes from the query, its variables, or the
   default in the schema. When there is none, or it is negative, the query is refused, since nothing says how
@@ -503,6 +589,55 @@ The answer is a `422` with `{ "code": "COST", "cost": 1101, "max": 1000 }` in `e
 
 Where the size is in an input object, such as `page: { first: 10 }`, give the largest size as a number. The
 [rate limit](rate-limiting.md) counts requests and does not know their cost.
+
+### Checking your own queries
+
+`graphqlCost()` says what a query asks for and which limits would refuse it, without running it. It uses the code of the
+endpoint, so the numbers and the messages are the same. Keep the limits in a file of their own, and give the same object to
+both:
+
+```ts
+// src/limits.ts
+import type { GraphqlCostOptions } from 'hinojs/graphql'
+
+export const limits = {
+  maxDepth: 6,
+  cost: { max: 1000, fields: { 'Query.books': { size: 'first', most: 100 }, 'Author.books': { size: 20 } } },
+} satisfies GraphqlCostOptions
+```
+
+The app has `graphql({ schema, resolvers, ...limits })`. This script checks every file of the front end in CI:
+
+```ts
+// scripts/check-operations.ts
+import { readdirSync, readFileSync } from 'node:fs'
+import { graphqlCost } from 'hinojs/graphql'
+import { limits } from '../src/limits.js'
+import { schema } from '../src/schema.js'
+import { samples } from './samples.js' // the largest variables that a page sends, by the name of the file
+
+for (const file of readdirSync('operations').filter((name) => name.endsWith('.graphql'))) {
+  try {
+    const query = readFileSync(`operations/${file}`, 'utf8')
+    const { cost, depth, rootFields, refusals } = graphqlCost(schema, query, { ...limits, variables: samples[file] })
+    console.log(file, { cost, depth, rootFields })
+    for (const { limit, message } of refusals) throw new Error(`${limit}: ${message}`)
+  } catch (error) {
+    console.error(`${file}: ${(error as Error).message}`)
+    process.exitCode = 1
+  }
+}
+```
+
+- **The query** is a text or a parsed document, such as one of gql.tada. `operationName` says which operation to measure when
+  there are several.
+- **The options** are `maxDepth`, `maxRootFields`, `maxTokens`, `cost` and `scalars` of `graphql()`, with the same defaults.
+  `cost` in the answer is `undefined` without the option `cost`, and when the size of a list is missing or too large.
+- **`refusals`** is empty for a query that may run. Else it has `limit`, `code` and `message` of each limit that refuses it. The
+  endpoint stops at the first kind: it looks at the cost only when the query passed the other limits.
+- **It throws** when the query has a mistake, does not fit the schema, or gets variables of the wrong type.
+- `bodyLimit`, `introspection` and `validationRules` are not looked at.
+- The schema has to come from the copy of `graphql` that Hino loads. Else it throws, and says so: see [Testing](#testing).
 
 ### Reading the schema
 
@@ -803,7 +938,8 @@ const app = await createApp({ controllers: [...controllers, ...(development ? [S
 ```
 
 **A scalar of your own** is `unknown` until `scalars` says what it is in JSON, as the text of a type. Nobody turns the
-value into another: a `DateTime` stays the string that was sent.
+value into another: a `DateTime` stays the string that was sent. This is not the option [`scalars` of
+`graphql()`](#a-scalar-of-your-own), which has the functions that the server runs.
 
 **The file shows the schema.** The types are gone in the bundle, but the constant `schema` stays: the names of the types, of the
 fields that have arguments and of those that lead to an object, for the whole schema. So a [closed

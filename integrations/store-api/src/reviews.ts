@@ -4,7 +4,7 @@ import { CatalogueService } from './catalogue.js'
 import { Repository } from './database.js'
 import { check, forbidden } from './errors.js'
 import { OrderItems } from './order-rows.js'
-import { type Order, type Page, type PageArgs, page } from './page.js'
+import { checkFirst, type Page, type PageArgs } from './page.js'
 import type { reviews } from './schema.js'
 
 export type Review = typeof reviews.$inferSelect
@@ -21,13 +21,6 @@ const ReviewInput = z.object({
   text: z.string().trim().max(5000, '5000 characters at most').default(''),
 })
 
-const newest: Order<Review> = {
-  name: 'REVIEWS',
-  direction: 'desc',
-  type: 'timestamptz',
-  value: ({ createdAt }) => createdAt,
-}
-
 @Injectable()
 class Users extends Repository('user') {}
 
@@ -37,19 +30,18 @@ export class ReviewService extends Repository('reviews') {
   private bought = inject(OrderItems)
   private catalogue = inject(CatalogueService)
 
-  ofProduct(productId: string, args: PageArgs & { minRating?: number }): Promise<Page<Review>> {
-    const where = { productId, rating: { gte: args.minRating ?? 1 } }
-    return page(
-      args,
-      newest,
-      (after, limit) =>
-        this.findMany({
-          where: { ...where, RAW: (table) => after(table.createdAt, table.id) },
-          orderBy: { createdAt: 'desc', id: 'desc' },
-          limit,
-        }),
-      () => this.count(where),
-    )
+  /** The newest first. */
+  async ofProduct(productId: string, args: PageArgs & { minRating?: number }): Promise<Page<Review>> {
+    checkFirst(args.first)
+    const { items, nextCursor, total } = await this.paginate({
+      where: { productId, rating: { gte: args.minRating ?? 1 } },
+      orderBy: 'createdAt',
+      direction: 'desc',
+      limit: args.first,
+      cursor: args.after ?? undefined,
+      total: 'lazy',
+    })
+    return { items, next: nextCursor, total }
   }
 
   /** The authors of many reviews in one query: ask with their `authorId`. */

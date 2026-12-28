@@ -1,87 +1,63 @@
 // What is read for each row of a list. Each loader reads for all of them with one query.
 import { Injectable, inject, Scope } from 'hinojs'
-import { Loader } from 'hinojs/loader'
-import {
-  CatalogueService,
-  type Category,
-  type Photo,
-  type Product,
-  type ProductArgs,
-  ProductCards,
-  type Variant,
-} from './catalogue.js'
-import type { Page } from './page.js'
-import { type Reviewer, ReviewService } from './reviews.js'
+import { defineLoader } from 'hinojs/loader'
+import { CatalogueService, type Product, type ProductArgs, ProductCards } from './catalogue.js'
+import { groupBy, type Page } from './page.js'
+import { ReviewService } from './reviews.js'
 
 const byId = <T extends { id: string }>(rows: readonly T[]) => new Map(rows.map((row) => [row.id, row]))
 
 /** Also a product that is not published: whoever asks decides who may see it. */
-@Injectable({ scope: Scope.REQUEST })
-class ProductLoader extends Loader<string, Product> {
-  private cards = inject(ProductCards)
-  protected load = async (ids: readonly string[]) => byId(await this.cards.byIds(ids))
-}
+const ProductLoader = defineLoader(
+  async (ids: readonly string[]) => byId(await inject(ProductCards).byIds(ids)),
+  { name: 'ProductLoader' },
+)
 
-@Injectable({ scope: Scope.REQUEST })
-class CategoryLoader extends Loader<string, Category> {
-  private catalogue = inject(CatalogueService)
-  protected load = async (ids: readonly string[]) => byId(await this.catalogue.categoriesByIds(ids))
-}
+const CategoryLoader = defineLoader(
+  async (ids: readonly string[]) => byId(await inject(CatalogueService).categoriesByIds(ids)),
+  { name: 'CategoryLoader' },
+)
 
-@Injectable({ scope: Scope.REQUEST })
-class ChildrenLoader extends Loader<string, Category[]> {
-  private catalogue = inject(CatalogueService)
-  protected load = (ids: readonly string[]) => this.catalogue.childrenOf(ids)
-}
+const ChildrenLoader = defineLoader(
+  (ids: readonly string[]) => inject(CatalogueService).childrenOf(ids),
+  { name: 'ChildrenLoader' },
+)
 
-@Injectable({ scope: Scope.REQUEST })
-class PhotosLoader extends Loader<string, Photo[]> {
-  private catalogue = inject(CatalogueService)
-  protected load = (ids: readonly string[]) => this.catalogue.photosOf(ids)
-}
+const PhotosLoader = defineLoader(
+  (ids: readonly string[]) => inject(CatalogueService).photosOf(ids),
+  { name: 'PhotosLoader' },
+)
 
-@Injectable({ scope: Scope.REQUEST })
-class VariantsLoader extends Loader<string, Variant[]> {
-  private catalogue = inject(CatalogueService)
-  protected load = (ids: readonly string[]) => this.catalogue.variantsOf(ids)
-}
+const VariantsLoader = defineLoader(
+  (ids: readonly string[]) => inject(CatalogueService).variantsOf(ids),
+  { name: 'VariantsLoader' },
+)
 
-@Injectable({ scope: Scope.REQUEST })
-class ReviewerLoader extends Loader<string, Reviewer> {
-  private reviews = inject(ReviewService)
-  protected load = async (ids: readonly string[]) => byId(await this.reviews.reviewersByIds(ids))
-}
+const ReviewerLoader = defineLoader(
+  async (ids: readonly string[]) => byId(await inject(ReviewService).reviewersByIds(ids)),
+  { name: 'ReviewerLoader' },
+)
 
 /**
- * `Category.products` has arguments, so the key holds them as text beside the id. The categories with the same
+ * `Category.products` has arguments, so a key is the id and the arguments. The categories with the same
  * arguments are read together. GraphQL gives the arguments in the order of the schema, so equal ones are equal
  * as text.
  */
-@Injectable({ scope: Scope.REQUEST })
-class CategoryPageLoader extends Loader<string, Page<Product>> {
-  private catalogue = inject(CatalogueService)
-
-  protected async load(keys: readonly string[]) {
-    const groups = new Map<string, string[]>()
-    for (const key of keys) {
-      const [id, args] = JSON.parse(key) as [string, ProductArgs]
-      const text = JSON.stringify(args)
-      groups.set(text, [...(groups.get(text) ?? []), id])
-    }
-    const pages = new Map<string, Page<Product>>()
+const CategoryPageLoader = defineLoader(
+  async (keys: readonly { id: string; args: ProductArgs }[]) => {
+    const catalogue = inject(CatalogueService)
+    const pages = new Map<(typeof keys)[number], Page<Product>>()
     await Promise.all(
-      [...groups].map(async ([text, ids]) => {
-        const args = JSON.parse(text) as ProductArgs
-        for (const [id, page] of await this.catalogue.productsOf(ids, args)) {
-          pages.set(CategoryPageLoader.key(id, args), page)
-        }
+      [...groupBy(keys, ({ args }) => JSON.stringify(args)).values()].map(async (same) => {
+        const ids = same.map(({ id }) => id)
+        const found = await catalogue.productsOf(ids, same[0]!.args)
+        for (const key of same) pages.set(key, found.get(key.id)!)
       }),
     )
     return pages
-  }
-
-  static key = (id: string, args: ProductArgs) => JSON.stringify([id, args])
-}
+  },
+  { key: ({ id, args }) => JSON.stringify([id, args]), name: 'CategoryPageLoader' },
+)
 
 /** All of the loaders of one request: `app.resolve(Rows, c)`. */
 @Injectable({ scope: Scope.REQUEST })
@@ -95,7 +71,7 @@ export class Rows {
   readonly reviewers = inject(ReviewerLoader)
 
   async pageOf(categoryId: string, args: ProductArgs): Promise<Page<Product>> {
-    return (await this.pages.get(CategoryPageLoader.key(categoryId, args)))!
+    return (await this.pages.get({ id: categoryId, args }))!
   }
 
   /**

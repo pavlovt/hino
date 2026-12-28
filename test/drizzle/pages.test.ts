@@ -1,13 +1,13 @@
 // The pages of paginate() against the plain sorted list, over random rows, and what the plan of a page far
 // down the list reads. On PGlite, and on a server too with POSTGRES_URL.
 import { PGlite } from '@electric-sql/pglite'
-import { defineRelations } from 'drizzle-orm'
+import { defineRelations, sql } from 'drizzle-orm'
 import { drizzle as onServer } from 'drizzle-orm/node-postgres'
 import * as pg from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/pglite'
 import { Client } from 'pg'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { defineDatabase } from '../../src/drizzle/index.js'
+import { defineDatabase, InvalidCursorError } from '../../src/drizzle/index.js'
 import { type App, createApp, Injectable } from '../../src/index.js'
 
 const pages = pg.pgTable('page_rows', {
@@ -145,6 +145,104 @@ describe.each([{ name: 'PGlite' }, ...(url ? [{ name: 'a server' }] : [])])('pag
       expect(got).toEqual(own)
     }
   }, 60_000)
+
+  test('by an expression of each type: the sorted list too, with NULL in its place', async () => {
+    const next = random(7)
+    const some = <T>(values: T[]) => values[next(values.length)]!
+    const rows = Array.from({ length: 60 }, (_, at) => ({
+      id: (at * 37) % 101,
+      owner: next(3),
+      note: some([null, 'a', 'B', 'ä', '', "'"]),
+      rank: next(5) - 2,
+      at: some(['2026-01-01 10:00:00.123001+00', '2026-01-01 10:00:00.123002+00', 'infinity']),
+      code: some(['a', 'A', 'b', 'B']),
+      label: some(['a', 'A', 'b', 'B']),
+      price: some(['NaN', '1.50', '1.5', '-3', '29.123456789012345678901', 'Infinity']),
+      big: some(['9223372036854775807', '-9223372036854775808', '9007199254740993']),
+      uid: `00000000-0000-4000-8000-00000000000${next(4)}`,
+      day: some(['2026-01-31', '2026-02-28', '0044-03-15 BC', '-infinity']),
+    }))
+    await run('truncate page_rows')
+    await run('insert into page_rows select * from json_populate_recordset(null::page_rows, $1::json)', [
+      JSON.stringify(rows),
+    ])
+    const absent = (column: string) => `case when note is not null then ${column} end`
+    for (const [type, text] of [
+      ['text', 'lower(note)'],
+      ['text', 'code'],
+      ['text', 'label collate "C"'],
+      ['integer', absent('rank * 1000')],
+      ['bigint', absent('big')],
+      ['numeric', absent('price')],
+      ['double precision', absent('price::float8 / 3')],
+      ['real', absent('price::float4 / 3')],
+      ['boolean', absent('owner = 1')],
+      ['date', absent('day')],
+      ['timestamp', absent("(at at time zone 'UTC')")],
+      ['timestamptz', absent('at')],
+      ['uuid', absent('uid')],
+    ] as const) {
+      for (const direction of ['asc', 'desc'] as const) {
+        for (const where of [undefined, { owner: 1 }]) {
+          const plain = await run(
+            `select id from page_rows where ${where ? 'owner = 1' : 'true'} order by ${text} ${direction}, id ${direction}`,
+          )
+          const got: number[] = []
+          // The names of the columns are those of one table, so the expression can be plain text.
+          const orderBy = { expression: () => sql.raw(text), type }
+          for await (const items of app.get(Pages).batches({ orderBy, direction, size: 1 + next(5), where }))
+            got.push(...items.map(({ id }) => id))
+          expect(got, `${text} ${direction}`).toEqual(plain.map(({ id }) => id))
+        }
+      }
+    }
+  }, 60_000)
+
+  test('a cursor by hand for an expression is a page or an InvalidCursorError', async () => {
+    const types = ['text', 'integer', 'bigint', 'numeric', 'double precision', 'real', 'boolean'] as const
+    for (const type of [...types, 'date', 'timestamp', 'timestamptz', 'uuid'] as const) {
+      const orderBy = { expression: () => sql`null`, type }
+      await run('truncate page_rows')
+      await run(`insert into page_rows select n, 0, null, 0, now(), '', '', 0, 0, gen_random_uuid(), now()
+        from generate_series(1, 2) n`)
+      const { nextCursor } = await app.get(Pages).paginate({ orderBy, limit: 1 })
+      const [order, value, id] = JSON.parse(Buffer.from(nextCursor!, 'base64url').toString())
+      expect([value, id]).toEqual([null, 1])
+      let pages = 0
+      for (const made of [
+        ...[
+          1,
+          true,
+          {},
+          [],
+          'x',
+          '',
+          'a\0b',
+          '1',
+          '-1.5',
+          '1e400',
+          '1e-400',
+          '1e39',
+          '1e-50',
+          '3e9',
+          '3000000000',
+        ],
+        ...['9'.repeat(30), 'NaN', 'Infinity', 'infinity', '2024-02-30', '2024-02-29', '2024-01-01 25:00:00'],
+        ...['2024-01-01 10:00:00+00', 'true', 't', '00000000-0000-4000-8000-000000000000', '0000-01-01'],
+        ...[{ $date: 'zz' }, { $bigint: '1' }, { $number: 'NaN' }, '-infinity', '2024-1-1', '--', '5 BC'],
+      ]) {
+        const cursor = Buffer.from(JSON.stringify([order, made, 1])).toString('base64url')
+        await app
+          .get(Pages)
+          .paginate({ orderBy, limit: 1, cursor })
+          .then(
+            () => pages++,
+            (error: unknown) => expect(error, `${type} ${String(made)}`).toBeInstanceOf(InvalidCursorError),
+          )
+      }
+      expect(pages, type).toBeGreaterThan(0)
+    }
+  })
 
   test('a text key breaks ties by its collation', async () => {
     const keys = ['a', 'A', 'b', 'B', 'ab', 'a b', 'ä', 'Z', '-a', "it's", '10', '9']

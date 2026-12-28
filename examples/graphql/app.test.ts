@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import type { AppOptions } from 'hinojs'
 import { createGraphqlClient, GraphqlError } from 'hinojs/client'
-import { graphqlFields } from 'hinojs/graphql'
+import { graphqlCost, graphqlFields } from 'hinojs/graphql'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test, vi } from 'vitest'
-import { AuthGuard, options, optionsFor, RolesGuard } from './app.js'
+import { AuthGuard, limits, options, optionsFor, RolesGuard, schema as serverSchema } from './app.js'
 import { bookPage, signIn } from './web/books.js'
 import { schema } from './web/graphql-schema.js'
 import { files } from './write-types.js'
@@ -161,6 +161,26 @@ test('a query that costs too much is refused with its cost, and a list has a lar
 
   const large = await ask(query, 'token-of-ada', { first: 1000 })
   expect(large.body.errors[0]).toMatchObject({ extensions: { code: 'ARGUMENT_TOO_LARGE', most: 50 } })
+})
+
+test('what a query costs, without a request', () => {
+  const query = 'query ($first: Int) { books(first: $first) { author { books { title } } } }'
+  expect(graphqlCost(serverSchema, query, { ...limits, variables: { first: 5 } })).toEqual({
+    cost: 111,
+    depth: 4,
+    rootFields: 1,
+    refusals: [],
+  })
+  const { refusals } = graphqlCost(serverSchema, query, { ...limits, variables: { first: 50 } })
+  expect(refusals).toMatchObject([{ limit: 'cost', message: 'The query costs 1101, and 500 is the most' }])
+})
+
+test('an argument with a value that the schema of GraphQL allows and the service does not', async () => {
+  const { body } = await ask('mutation { addReview(bookId: "1", stars: 9) { stars } }')
+  expect(body).toMatchObject({
+    data: { addReview: null },
+    errors: [{ extensions: { code: 'UNPROCESSABLE', errors: [{ path: 'stars' }] } }],
+  })
 })
 
 test('the GraphiQL page is there in development only', async () => {

@@ -1,6 +1,6 @@
 // Every operation of the pages, on the seeded store, with the variables of `scripts/samples.ts`.
 import { readdirSync } from 'node:fs'
-import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, expect, test } from 'vitest'
 import { operation } from './client.js'
 import { names, type SeededStore, seededStore } from './senders.js'
 
@@ -28,17 +28,9 @@ test.each(names)('%s', async (name) => {
 
 /** The queries of the database while `work` runs. */
 async function queriesOf(work: () => Promise<unknown>) {
-  // `memoryDatabase()` takes no logger, so the driver is watched: see FOUND.md, "Counting queries".
-  const spy = vi.spyOn(
-    (store.db as unknown as { $client: { query(text: string): unknown } }).$client,
-    'query',
-  )
-  try {
-    await work()
-    return spy.mock.calls.map(([text]) => text)
-  } finally {
-    spy.mockRestore()
-  }
+  store.queries.length = 0
+  await work()
+  return [...store.queries]
 }
 
 // They need 5 and 8. One more is allowed, since what is collected depends a little on the time.

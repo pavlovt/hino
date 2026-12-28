@@ -84,6 +84,41 @@ one `400`:
 
 A body that is not valid JSON is also a `400`.
 
+## Checking a value yourself
+
+A value that no route checks, such as an argument of a [GraphQL field](graphql.md#checking-an-argument), a line of a
+file or the answer of another service, goes through `checkValue()`:
+
+```ts
+import { checkValue, Injectable } from 'hinojs'
+import { z } from 'zod'
+
+const Address = z.object({ street: z.string().min(1), postcode: z.string().min(4) })
+
+@Injectable()
+class Addresses {
+  save(input: unknown) {
+    const address = checkValue(Address, input, { status: 422, path: 'input.address' })
+    return address.postcode // address has the type that the schema gives
+  }
+}
+```
+
+It returns what the schema makes of the value, with defaults and conversions. When the value does not fit, it throws the
+`ValidationException` of a route, with every issue, and the client gets the answer [above](#invalid-requests).
+
+| Option | Default | What it does |
+|---|---|---|
+| `status` | `400` | the status of the answer |
+| `path` | none | stands in front of the path of each issue: `postcode` becomes `input.address.postcode` |
+| `in` | `'body'` | `in` of each issue |
+
+- **A schema that has to wait**, for example one with an `async` refinement, needs `await checkValueAsync(...)`, which takes
+  the same arguments. `checkValue()` cannot wait. It throws an ordinary `Error` for such a schema, which is a `500`.
+- **The messages are those of the schema.** The translations of [`hinojs/i18n`](i18n.md) are for the schemas of routes.
+- **Not every wrong value is the client's mistake.** For the answer of another service, catch the exception, or the client
+  gets a `400` for what it did not send.
+
 ## The body's content type
 
 A route with a `body` schema reads JSON (`application/json` and the types built on it, such

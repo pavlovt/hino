@@ -13,7 +13,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src", "test", "scripts", "*.ts"],
-  // It reads the source of the repository, which is not installed where only this workspace is.
-  "exclude": ["scripts/check-operations.ts"]
+  "include": ["src", "test", "scripts", "*.ts"]
 }

@@ -7,3 +7,4 @@ vi.hoisted(() => {
 
 import './repository.test.js'
 import './additions.test.js'
+import './order.test.js'

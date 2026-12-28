@@ -11,12 +11,12 @@ import { makeAuth } from './auth.js'
 import { Env, PREFIX, type Settings } from './config.js'
 import { Database } from './database.js'
 import { mapDatabaseErrors } from './errors.js'
-import { limits, listSizes } from './list-sizes.js'
+import { graphqlLimits } from './list-sizes.js'
 import { SENDER } from './mails.js'
 import { FakePayments, PaymentProvider } from './payments.js'
 import { PhotoController } from './photos.js'
 import { resolvers } from './resolvers/index.js'
-import { withScalars } from './scalars.js'
+import { scalars } from './scalars.js'
 import { typeDefs } from './type-defs.js'
 
 /** What depends on where the store runs. */
@@ -48,14 +48,13 @@ export const storeOptions = ({ env, files, mails }: Surroundings) =>
       queues(),
       mail({ transport: mails, from: SENDER }),
       graphql({
-        schema: withScalars(buildSchema(typeDefs)),
+        schema: buildSchema(typeDefs),
+        scalars,
         resolvers,
         // The catalogue is for everybody. With `requireGuards`, each field of `Query`, `Mutation` and
         // `Subscription` has a guard or says `@Public()`, or the app does not start.
         public: true,
-        maxDepth: limits.maxDepth,
-        maxRootFields: limits.maxRootFields,
-        cost: { max: limits.cost, fields: listSizes },
+        ...graphqlLimits,
         // Counted by address: the one field is open, so nobody has asked yet who the caller is.
         subscriptions: true,
         introspection: env.DEVELOPMENT,

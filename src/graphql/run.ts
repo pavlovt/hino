@@ -48,6 +48,19 @@ export type Checked =
 /** What `parse` says of a text with more than `maxTokens` tokens. It has no code or class of its own. */
 const TOO_MANY_TOKENS = /^Syntax Error: Document contains more tha\w \d+ tokens\./
 
+/** The parsed query, or why it cannot be read: a mistake in its syntax, or more than `maxTokens` tokens. */
+export function parseQuery(query: string, maxTokens: number | false): DocumentNode | GraphQLError {
+  try {
+    return parse(query, maxTokens === false ? undefined : { maxTokens })
+  } catch (error) {
+    if (!(error instanceof GraphQLError)) throw error
+    if (!TOO_MANY_TOKENS.test(error.message)) return error
+    return new GraphQLError(`The query has more than ${maxTokens} tokens`, {
+      extensions: { code: 'TOO_LARGE' },
+    })
+  }
+}
+
 /**
  * The fields of `Mutation` run one after the other so that each sees what the one before it wrote. So the loaders
  * forget their rows before each, and still collect inside of it.
@@ -81,7 +94,6 @@ export function createRunner(options: RunOptions) {
   ]
   // "Did you mean `secretField`?" tells what the schema has.
   const hideSuggestions = !introspection
-  const limits = maxTokens === false ? undefined : { maxTokens }
   /** The queries that passed, by their text. The one that was not asked for longest is the first. */
   const kept = options.cache === false ? undefined : new Map<string, DocumentNode>()
   const most = options.cache || 0
@@ -105,18 +117,8 @@ export function createRunner(options: RunOptions) {
         kept!.set(query, known)
         return { document: known }
       }
-      let document: DocumentNode
-      try {
-        document = parse(query, limits)
-      } catch (error) {
-        if (!(error instanceof GraphQLError)) throw error
-        const refused = TOO_MANY_TOKENS.test(error.message)
-          ? new GraphQLError(`The query has more than ${maxTokens} tokens`, {
-              extensions: { code: 'TOO_LARGE' },
-            })
-          : error
-        return { document: undefined, errors: [refused] }
-      }
+      const document = parseQuery(query, maxTokens)
+      if (document instanceof GraphQLError) return { document: undefined, errors: [document] }
       const errors = validate(schema, document, rules, { maxErrors: 100, hideSuggestions })
       if (errors.length > 0) return { document, errors }
       if (kept && query.length <= LONGEST_KEPT) {
