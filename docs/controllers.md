@@ -224,6 +224,11 @@ route has no controller method: `handlerName` is `'(mounted router)'`.
 is there, even a `@Public()` one: its request passes the guards of the router first, then its own.
 Give the router a path that no controller shares when you do not want that.
 
+Several routers may share a path, such as one that adds routes to another's. The one listed first
+answers where both have a route. A router of which every route is in one before it, with no
+`all()` or `mount()` that may answer something else, would never answer, so it stops the boot: two
+`mcp()` or two `graphql()` plugins at one path, for example.
+
 The path takes everything under it, so it is written without a `*`: `'auth'`, not `'auth/*'`. Three
 things in it stop the boot, because the guards would not run for every path that the router takes:
 
@@ -342,7 +347,8 @@ const app = await createApp({
 
 What you need to know:
 
-- A version is a string that is compared exactly: `'2'` is not `'2.0'`.
+- A version is a string that is compared exactly: `'2'` is not `'2.0'`. In the `Accept` header the
+  `key` is read in any case, and a value may be in quotes: `V="2"` asks for version `2`.
 - A route without a version is not versioned. With `path` it has no version in its path.
   With the other two kinds it answers every request for its path that no versioned route
   takes, so it also serves as the fallback for a request that names no version.

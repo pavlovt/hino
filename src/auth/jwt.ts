@@ -391,13 +391,22 @@ export function jwtAuthenticator<T = JWTPayload>(options: JwtOptions): Selective
         const { kid, alg: named } = (header ?? {}) as { kid?: unknown; alg?: unknown }
         const algorithm = jwks.algorithms.find((name) => name === named)
         if (typeof kid !== 'string' || kid === '' || !algorithm) return null
-        return begun(
-          await verifyWithJwks(token, {
-            keys: await keysFor(kid, algorithm),
-            allowedAlgorithms: [algorithm],
-            verification: checks,
-          }),
-        )
+        const keys = await keysFor(kid, algorithm)
+        // Two keys may have one `kid`, and Hono takes the first of them alone.
+        for (let at = 0; ; at++) {
+          try {
+            return begun(
+              await verifyWithJwks(token, {
+                keys: keys.slice(at, at + 1),
+                allowedAlgorithms: [algorithm],
+                verification: checks,
+              }),
+            )
+          } catch (error) {
+            const another = (error as Error)?.name === 'JwtTokenSignatureMismatched' && at + 1 < keys.length
+            if (!another) throw error
+          }
+        }
       } catch (error) {
         // What Hono says about the token (malformed, expired, another algorithm, a wrong
         // signature) means there is no caller. Anything else is a fault, and is not hidden:

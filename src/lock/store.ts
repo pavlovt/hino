@@ -33,6 +33,15 @@ export interface LockStore {
 export function memoryStore(): LockStore {
   const locks = new Map<string, { token: string; end: number }>()
   let fence = 0
+  // A lock that nobody gives back or asks for again would stay. So those that are over are dropped when
+  // there are twice as many as were left the last time.
+  let sweepAt = 1000
+  const sweep = () => {
+    if (locks.size < sweepAt) return
+    const now = Date.now()
+    for (const [name, { end }] of locks) if (end <= now) locks.delete(name)
+    sweepAt = Math.max(1000, locks.size * 2)
+  }
   const holder = (name: string) => {
     const lock = locks.get(name)
     if (!lock || lock.end > Date.now()) return lock
@@ -43,6 +52,7 @@ export function memoryStore(): LockStore {
     acquire(name, token, lifetime) {
       const lock = holder(name)
       if (lock && lock.token !== token) return undefined
+      sweep()
       locks.set(name, { token, end: Date.now() + lifetime })
       fence = Math.max(fence + 1, Date.now() * 1000)
       return fence

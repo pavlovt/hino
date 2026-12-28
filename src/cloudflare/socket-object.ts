@@ -190,7 +190,13 @@ export function socketObject(worker: WorkerExports, options: SocketObjectOptions
       const pair = new WebSocketPair()
       route.opening.opened(wireOf(pair[1], app, over, (work) => maker!.inObject(this.ctx, work)))
       const sent = new Headers(answer.headers)
-      if (headers.get('sec-websocket-protocol')?.split(',')[0]?.trim() === BEARER) {
+      // Wherever it stands among those offered, as on Node.
+      if (
+        headers
+          .get('sec-websocket-protocol')
+          ?.split(',')
+          .some((one) => one.trim() === BEARER)
+      ) {
         sent.set('sec-websocket-protocol', BEARER)
       }
       const upgraded = new Response(null, {

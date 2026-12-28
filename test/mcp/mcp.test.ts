@@ -314,6 +314,15 @@ describe('mcp()', () => {
       expect(await statuses({ allowedOrigins: () => true }, [page])).toEqual([200])
     })
 
+    test('a host is the same in any case', async () => {
+      expect(
+        await statuses({ allowedHosts: ['A.example:3000'] }, [
+          { host: 'a.example:3000' },
+          { host: 'A.EXAMPLE:3000' },
+        ]),
+      ).toEqual([200, 200])
+    })
+
     test('no host with an empty list', async () => {
       expect(await statuses({ allowedHosts: [] }, [{ host: 'a.example' }, {}])).toEqual([403, 403])
       expect(await statuses({ allowedHosts: ['a.example'] }, [{ host: 'a.example' }, { host: 'b' }])).toEqual(
@@ -674,6 +683,25 @@ describe('tools()', () => {
       expect(tool!.inputSchema.properties).toEqual({ at: { type: 'string', format: 'date-time' } })
     })
 
+    test('the definitions that are under `definitions` stay with the tool', async () => {
+      const schema = { body: handWritten<object>() }
+      @Controller('labels')
+      class LabelController {
+        @Post('', schema)
+        @Tool({ description: 'Adds a label.' })
+        add(_input: Input<typeof schema>) {}
+      }
+      const app = await createApp({ controllers: [LabelController], logger: false })
+      const [tool] = tools(app, {
+        toJsonSchema: () => ({
+          type: 'object',
+          properties: { color: { $ref: '#/definitions/Color' } },
+          definitions: { Color: { type: 'string' } },
+        }),
+      })
+      expect(tool!.inputSchema.definitions).toEqual({ Color: { type: 'string' } })
+    })
+
     test('two schemas of one tool may share a definition, and may not define it differently', async () => {
       const both = { query: handWritten<object>(), body: handWritten<object>() }
       @Controller('labels')
@@ -697,6 +725,16 @@ describe('tools()', () => {
       expect(() => tools(app, { toJsonSchema: withColor({ type: 'number' }) })).toThrow(
         'hino: @Tool() on LabelController.add: two schemas define "Color" differently.',
       )
+
+      // Under `definitions` they stop no boot, as before those were read: the tool is without them.
+      const [split] = tools(app, {
+        toJsonSchema: (schema: unknown) => ({
+          type: 'object',
+          properties: { [`${part(schema)}Color`]: { $ref: '#/definitions/Color' } },
+          definitions: { Color: { type: part(schema) === 'query' ? 'string' : 'number' } },
+        }),
+      })
+      expect(Object.keys(split!.inputSchema)).toEqual(['type', 'properties'])
     })
   })
 

@@ -197,12 +197,13 @@ function guardedBy(app: App, page: string): string | undefined {
   const exact = mounted.find((mount) => app._exactMounts.has(mount) && mount.path === page)
   if (exact) return exact.path
   const whole = mounted.filter((mount) => !app._exactMounts.has(mount))
-  return [...whole.map((mount) => mount.path), ...app._guardedPlaces].find((place) => {
+  const mountedAt = whole.map((mount) => [mount.path, joinPath(mount.path, '*')] as const)
+  return [...mountedAt, ...app._guardedPlaces].find(([, pattern]) => {
     // Asked of a router of Hono, since the path of a controller may have parameters.
     const router = new TrieRouter<true>()
-    router.add('ALL', joinPath(place, '*'), true)
+    router.add('ALL', pattern, true)
     return router.match('GET', page)[0].length > 0
-  })
+  })?.[0]
 }
 
 /** Where the endpoint with this `path` is, under the app's prefix. Known once the routers are mounted. */

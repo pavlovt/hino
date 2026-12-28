@@ -514,7 +514,10 @@ class Deliveries {
 function idIn(body: Uint8Array, field: string): string | undefined {
   let value: unknown
   try {
-    value = (JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown> | null)?.[field]
+    const parsed = JSON.parse(new TextDecoder().decode(body)) as unknown
+    // A field of its own: a text and a list have a `length`, which is not an id.
+    const has = typeof parsed === 'object' && !Array.isArray(parsed) && Object.hasOwn(parsed ?? {}, field)
+    value = has ? (parsed as Record<string, unknown>)[field] : undefined
   } catch {
     // Not JSON, such as the form of a Slack command.
     return undefined

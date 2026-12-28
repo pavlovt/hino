@@ -216,6 +216,8 @@ function buildPath(path: string, params: Record<string, unknown> = {}): string {
           // Where the path is cut below. A value has it as `%3F`.
           return '?'
         }
+        // Inside of a segment the `:` may be a letter of the path, as in `/items:batchGet`.
+        if (name !== undefined && slash === undefined) return match
         throw new Error(`hino client: missing path parameter ${name ?? 'path'} for ${path}`)
       }
       if (left !== undefined) {

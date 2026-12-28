@@ -141,7 +141,13 @@ export function operationOf(app: App, route: RouteInfo, where: string, options: 
   // The input: path parameters, query and body as one object. Each name belongs to one of them.
   const properties: Record<string, JsonSchema> = {}
   const required = new Set<string>()
-  const defs: Record<string, JsonSchema> = Object.create(null)
+  // What a `$ref` names, under the two names that converters have for it.
+  const defs = { $defs: Object.create(null), definitions: Object.create(null) } as Record<
+    '$defs' | 'definitions',
+    Record<string, JsonSchema>
+  >
+  // Two that differ under `definitions` stop no boot: the tool is without that word then.
+  let isSplit = false
   const source = new Map<string, 'params' | 'query' | 'body'>()
   const add = (part: 'params' | 'query' | 'body', json: JsonSchema) => {
     if (json.type !== 'object' && !json.properties) {
@@ -150,11 +156,14 @@ export function operationOf(app: App, route: RouteInfo, where: string, options: 
           'so that each field can be an argument of the tool.',
       )
     }
-    for (const [key, value] of Object.entries((json.$defs ?? {}) as Record<string, JsonSchema>)) {
-      if (defs[key] && JSON.stringify(defs[key]) !== JSON.stringify(value)) {
-        throw new Error(`hino: ${where}: two schemas define "${key}" differently.`)
+    for (const word of ['$defs', 'definitions'] as const) {
+      for (const [key, value] of Object.entries((json[word] ?? {}) as Record<string, JsonSchema>)) {
+        if (defs[word][key] && JSON.stringify(defs[word][key]) !== JSON.stringify(value)) {
+          if (word === '$defs') throw new Error(`hino: ${where}: two schemas define "${key}" differently.`)
+          isSplit = true
+        }
+        defs[word][key] = value
       }
-      defs[key] = value
     }
     for (const [key, value] of Object.entries((json.properties ?? {}) as Record<string, JsonSchema>)) {
       const other = source.get(key)
@@ -193,7 +202,11 @@ export function operationOf(app: App, route: RouteInfo, where: string, options: 
     type: 'object',
     properties,
     ...(required.size > 0 ? { required: [...required] } : {}),
-    ...(Object.keys(defs).length > 0 ? { $defs: defs } : {}),
+    ...Object.fromEntries(
+      Object.entries(defs).filter(
+        ([word, named]) => !(isSplit && word === 'definitions') && Object.keys(named).length > 0,
+      ),
+    ),
   }
   const output = response ? jsonSchemaOf(response, 'output', options, `${where} (response)`) : undefined
   const hasBody = body !== undefined

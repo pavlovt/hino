@@ -352,10 +352,7 @@ function fitsColumn(
   if (typeof value !== 'string') return false
   if (detail === 'uuid') return UUID.test(value)
   if (int64) return /^-?\d{1,19}$/.test(value) && isInt64(BigInt(value))
-  if (detail === 'date') {
-    const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-    return day !== null && isDay(Number(day[1]), Number(day[2]), Number(day[3]))
-  }
+  if (detail === 'date') return isDate(value)
   if (detail === 'numeric') {
     if (!/^(?:-?\d+(?:\.\d+)?|NaN|-?Infinity)$/.test(value)) return false
     // The most digits that PostgreSQL can hold, in front of the point and behind it.
@@ -415,6 +412,18 @@ function isTimestamp(text: string, zoned: boolean): boolean {
   // Without a zone it is in that of the connection, which is not known here. The database always writes one.
   const unknown = zoned && zone === undefined ? 16 * 3600 : 0
   return moment - unknown >= FIRST_SECOND && moment + unknown < END_SECOND
+}
+
+/** A `date` as PostgreSQL writes it: also `infinity`, a year before Christ, and one of more than four digits. */
+function isDate(text: string): boolean {
+  if (/^-?infinity$/.test(text)) return true
+  const parts = /^(\d{4,7})-(\d\d)-(\d\d)( BC)?$/.exec(text)
+  if (!parts) return false
+  const [year, month, day] = parts.slice(1, 4).map(Number) as [number, number, number]
+  const beforeChrist = parts[4] !== undefined
+  if (!isDay(year, month, day, beforeChrist)) return false
+  // Its last year is far beyond that of a timestamp.
+  return beforeChrist ? secondsAt(1 - year, month, day) >= FIRST_SECOND : year <= 5_874_897
 }
 
 const FLOAT = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/

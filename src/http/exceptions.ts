@@ -283,7 +283,8 @@ export function resolveError(
     const log = error.status >= 500 && !isLogged(error) ? writing(logger, c, 'error') : undefined
     if (log) {
       const cleaned = forLog(error)
-      log.error((cleaned as unknown as Error).message, {
+      // One that cannot be read is a text here, without a message.
+      log.error((cleaned as unknown as Error).message || titleFor(error.status), {
         error: cleaned,
         method: c.req.method,
         path: c.req.path,

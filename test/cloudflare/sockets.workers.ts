@@ -182,6 +182,15 @@ describe('the handshake', () => {
     })
   })
 
+  it('selects the bearer protocol wherever it is among those offered, as Node does', async () => {
+    const { status, headers } = await handshake('/chat/lobby', {
+      authorization: 'Bearer ada',
+      'sec-websocket-protocol': 'chat.v1, hino.bearer',
+    })
+    expect(status).toBe(101)
+    expect(headers['sec-websocket-protocol']).toBe('hino.bearer')
+  })
+
   it('runs middleware, guard, validation and method in the object, and gives their status', async () => {
     const nobody = await handshake('/chat/lobby', { authorization: 'Bearer nobody' })
     expect(nobody).toMatchObject({

@@ -273,7 +273,9 @@ caller's headers apply as for a tool. The content is the route's JSON or text; i
 found", a `400` is "invalid params", and the problem document is in the error's `data`.
 
 In a template, `{name}` stands for a path parameter or a query field of the route, and every
-required one must be there. Two of them need text between. A value is one part of a path: an
+required one must be there. Two of them need text between. A value ends where the text behind it
+begins: `v1.2` in `desk://files/{name}.json` is read too, where no other template matches the URI
+as it is. A value is one part of a path: an
 empty one, `.`, `..`, and one with `/`, `\` or a NUL byte, encoded or not, are refused
 before the route is called. A URI has at most 2048 characters.
 
@@ -318,7 +320,7 @@ are. With `public: true` that is anyone. Reading one runs the route's guards.
 | `public` | `true`: no guard runs in front of the endpoint, the app's included. The guards of a tool's route still run |
 | `middleware` | Hono middleware in front of the endpoint, after its guards. The size of the body is checked again when a guard or the middleware has replaced the body |
 | `allowedOrigins` | the `Origin` values a page may call from, or a function `(origin, c) => boolean`. Default: none |
-| `allowedHosts` | the `Host` values the endpoint answers to, with the port. Default: any |
+| `allowedHosts` | the `Host` values the endpoint answers to, with the port, in any case. Default: any |
 | `toJsonSchema` | JSON Schema for a schema library that does not make it itself |
 | `apiVersion` | the version of the API that the tools call, for routes with several |
 | `bodyLimit` | the largest request body the endpoint reads, in bytes. Default 1 MiB; `false` for none. The app's own `bodyLimit` does not cover the endpoint, and it does cover the tool call: arguments over the limit of the route, 1 MiB by default, are a `413` for the model |

@@ -248,6 +248,20 @@ describe('keys from a JWKS', () => {
       ...more,
     })
 
+  test('each key with the kid of the token is tried, as when a provider gives two the same', async () => {
+    const [old, next, other] = [await keyPair('k1'), await keyPair('k1'), await keyPair('k1')]
+    const keys = [old.public, next.public]
+    for (const jwks of [{ keys }, { url, fetch: provider(keys).fetch }]) {
+      const app = await boot(jwks)
+      for (const key of [old, next]) {
+        expect((await app.request('/me', bearer(await signed(key.private)))).status).toBe(200)
+      }
+      expect((await app.request('/me', bearer(await signed(other.private)))).status).toBe(401)
+      // A claim that is wrong is wrong with every key.
+      expect((await app.request('/me', bearer(await signed(next.private, { exp: 1 })))).status).toBe(401)
+    }
+  })
+
   test('the key is the one with the kid of the token, and the keys are fetched once', async () => {
     const first = await keyPair('k1')
     const second = await keyPair('k2')

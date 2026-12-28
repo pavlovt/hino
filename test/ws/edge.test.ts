@@ -109,3 +109,50 @@ test('the name of an event that the route does not have is not written to the lo
   await socket.next('error')
   expect(JSON.stringify(all).length).toBeLessThan(5_000)
 })
+
+describe('who was disconnected while upgrades are on their way', () => {
+  const gates = new Map<string, () => void>()
+  @Controller('held')
+  class Held {
+    @Socket()
+    @UseGuards(async (context: ExecutionContext) => {
+      signedIn(context)
+      await new Promise<void>((resolve) => gates.set(User.get(context.c), resolve))
+      return true
+    })
+    open() {}
+  }
+
+  test('is forgotten once no upgrade that is left began before', async () => {
+    const app = await socketApp([Held], { sockets: { caller: (c) => User.get(c) } })
+    const sockets = app.get(Sockets)
+    let kept: Map<unknown, unknown> | undefined
+    const set = Map.prototype.set
+    const watched = vi.spyOn(Map.prototype, 'set').mockImplementation(function (
+      this: Map<unknown, unknown>,
+      ...pair
+    ) {
+      if (pair[0] === 'key:gone' && typeof pair[1] === 'number') kept = this
+      return set.apply(this, pair)
+    })
+    const open = async (user: string) => {
+      const connecting = connect(app, '/held', as(user))
+      await vi.waitFor(() => expect(gates.has(user)).toBe(true))
+      return connecting
+    }
+    // There is always one on its way, as under steady traffic.
+    const first = open('a')
+    await vi.waitFor(() => expect(gates.has('a')).toBe(true))
+    await sockets.disconnect('gone')
+    watched.mockRestore()
+    const second = open('b')
+    await vi.waitFor(() => expect(gates.has('b')).toBe(true))
+    await sockets.disconnect('b')
+    gates.get('a')!()
+    await first
+    expect([...kept!.keys()]).toEqual(['key:b'])
+    gates.get('b')!()
+    expect((await (await second).closed).code).toBe(4401)
+    expect(kept!.size).toBe(0)
+  })
+})

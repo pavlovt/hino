@@ -139,6 +139,8 @@ export class Relay {
 
   /** Sends what is due, and resolves when each message has been tried. Rejects when the table cannot be read. */
   flush(): Promise<void> {
+    // With nothing on its way it would be idle, and resolve as if the table had been looked at.
+    if (this.#ended) return Promise.reject(isClosed())
     this.#scope.runInAsyncScope(() => {
       this.#settle()
       for (const lane of this.#lanes) this.#pump(lane)

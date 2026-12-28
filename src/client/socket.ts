@@ -153,8 +153,8 @@ export function openSocket(
     let opened: number | undefined
     current.onopen = () => {
       opened = Date.now()
-      // `close()` was called while it connected.
-      if (state === 'closed') return
+      // `close()` was called while it connected. One that opens all the same is closed again.
+      if (state === 'closed') return current.close()
       state = 'open'
       tell('open')
     }

@@ -54,7 +54,9 @@ On `SIGTERM` or `SIGINT`, `listen`:
    sending, stops the plugins, and runs the shutdown hooks.
 
 `server.close()` does the same from code. Options: `port`, `hostname`, `signals`
-(`false` to install none), `shutdownTimeout`, `shutdownDelay` and `closeTimeout`.
+(`false` to install none), `shutdownTimeout`, `shutdownDelay` and `closeTimeout`. Each time is from
+0 to 2147483647 milliseconds, the longest a timer takes. What is no such time is logged as a warning:
+a longer one, as `Infinity`, counts as the longest, and what is no number as the default.
 
 After a signal, a shutdown that does not end is cut: the process exits with code 1 once
 `shutdownDelay`, `shutdownTimeout` and `closeTimeout` (10 seconds by default, the time step 5

@@ -90,8 +90,10 @@ function check(language: string, messages: MessageSource, source: MessageSource)
     if (typeof message !== typeof original) fail(key, 'has plural forms in one language and not in the other')
     if (typeof message !== 'string') {
       if (typeof message.other !== 'string') fail(key, "needs the plural form 'other'")
-      for (const form of Object.keys(message)) {
+      for (const [form, text] of Object.entries(message)) {
         if (!categories.includes(form)) fail(key, `has a form '${form}', which '${language}' does not use`)
+        // Left out, `other` stands for it. Anything else would fail in t(), at the first count of its kind.
+        if (text != null && typeof text !== 'string') fail(key, `has a form '${form}', which is not a string`)
       }
     }
     const known = placeholders(original)
@@ -108,6 +110,8 @@ function translatorOf<S extends MessageSource, L extends string>(
 ): Translator<S, L> {
   const plurals = new Intl.PluralRules(language)
   const numbers = new Intl.NumberFormat(language)
+  // Made at the first date, and kept: it costs far more to make than to use.
+  let dates: Intl.DateTimeFormat | undefined
   const t = (key: string, params: Readonly<Record<string, unknown>> = {}) => {
     if (!Object.hasOwn(messages, key)) throw new Error(`hino: there is no message ${key}.`)
     const message = messages[key]!
@@ -132,8 +136,11 @@ function translatorOf<S extends MessageSource, L extends string>(
     t: t as Translator<S, L>['t'],
     number: (value, options) =>
       options ? new Intl.NumberFormat(language, options).format(value) : numbers.format(value),
-    date: (value, options) =>
-      new Intl.DateTimeFormat(language, { timeZone: 'UTC', ...options }).format(value),
+    date: (value, options) => {
+      if (options) return new Intl.DateTimeFormat(language, { timeZone: 'UTC', ...options }).format(value)
+      dates ??= new Intl.DateTimeFormat(language, { timeZone: 'UTC' })
+      return dates.format(value)
+    },
   } satisfies Translator<S, L>)
 }
 

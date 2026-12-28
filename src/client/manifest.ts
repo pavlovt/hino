@@ -43,7 +43,8 @@ export function createClientManifest(
       // A page is for a browser, not for the client.
       if (route.kind === 'view') continue
       // `@All` has no single method, and a second route of the same handler has no second name.
-      if (route.method === 'ALL' || routes[route.handlerName]) continue
+      // Its own: a handler may be named `toString`, which every object has.
+      if (route.method === 'ALL' || Object.hasOwn(routes, route.handlerName)) continue
       routes[route.handlerName] = {
         method: route.method,
         path: route.path,

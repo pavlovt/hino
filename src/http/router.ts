@@ -724,13 +724,17 @@ export function versionReader(versioning: Versioning): ((c: Context) => string |
     return (c) => c.req.header(header)?.trim() || undefined
   }
   if (versioning.type === 'media-type') {
-    const key = versioning.key ?? 'v='
+    const key = (versioning.key ?? 'v=').toLowerCase()
     return (c) => {
       const accept = c.req.header('accept')
       if (!accept) return undefined
       for (const part of accept.split(/[;,]/)) {
         const text = part.trim()
-        if (text.startsWith(key)) return text.slice(key.length).trim() || undefined
+        // RFC 9110: the name of a parameter is in any case, and a value in quotes is the value.
+        if (text.slice(0, key.length).toLowerCase() === key) {
+          const value = text.slice(key.length).trim()
+          return value.replace(/^"(.*)"$/, '$1') || undefined
+        }
       }
       return undefined
     }
@@ -757,9 +761,12 @@ export function onlyForVersion(
 /**
  * The requests that a route matches. The name of a parameter does not tell two routes apart:
  * `/users/:id` and `/users/:userId` match the same ones. Its pattern does.
+ *
+ * A name is one where a segment begins. Inside of one, as in `/items:batchGet`, the `:` may be a letter of
+ * the path, and `/items:batchDelete` is then another one.
  */
 export const matchKey = (route: { method: string; path: string }): string =>
-  `${route.method} ${route.path.replace(/:[\w-]+/g, ':')}`
+  `${route.method} ${route.path.replace(/\/:[\w-]+/g, '/:')}`
 
 /**
  * With the version in a header, several routes share one path, and one without a version answers what

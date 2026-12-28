@@ -321,19 +321,17 @@ export class ConsoleLogger extends Logger {
       time: new Date().toISOString(),
       message,
     })
-    for (const key of Object.keys(fields ?? {})) entry[OWN.has(key) ? `_${key}` : key] = fields![key]
     let line: string
     try {
+      for (const key of Object.keys(fields ?? {})) entry[OWN.has(key) ? `_${key}` : key] = fields![key]
       line = JSON.stringify(plain(entry, this.#isSecret, this.#urls))
     } catch (error) {
       // A getter or a `toJSON` that throws. The line is written without its fields: a logger that
       // throws would turn a log line into an error.
-      line = JSON.stringify({
-        level,
-        time: entry.time,
-        message,
-        logError: `The fields could not be written: ${error instanceof Error ? error.message : String(error)}`,
-      })
+      // These are texts, which are cut and lose the password of a URL as in any line.
+      const why = error instanceof Error ? error.message : String(error)
+      const kept = { level, time: entry.time, message, logError: `The fields could not be written: ${why}` }
+      line = JSON.stringify(plain(kept, this.#isSecret, this.#urls))
     }
     if (ORDER[level] >= ORDER.warn) console.error(line)
     else console.log(line)
@@ -383,11 +381,14 @@ interface FieldSource {
 class SourcedLogger extends Logger {
   readonly #target: Logger
   readonly #sources: readonly FieldSource[]
+  /** The fields that the target's `child()` was given: they win over those of the sources. */
+  readonly #bound: LogFields
 
-  constructor(target: Logger, sources: readonly FieldSource[]) {
+  constructor(target: Logger, sources: readonly FieldSource[], bound: LogFields = {}) {
     super()
     this.#target = target
     this.#sources = sources
+    this.#bound = bound
   }
 
   #with(fields: LogFields | undefined): LogFields {
@@ -399,6 +400,8 @@ class SourcedLogger extends Logger {
         // The line is written without them: whoever logs must not fail for it.
       }
     }
+    // The target adds these to the line itself.
+    for (const [name, value] of Object.entries(this.#bound)) if (value !== undefined) delete all[name]
     return Object.assign(all, fields)
   }
 
@@ -424,12 +427,12 @@ class SourcedLogger extends Logger {
 
   // The logger's own, which it may have overridden with those of its library.
   override child(fields: LogFields): Logger {
-    return new SourcedLogger(this.#target.child(fields), this.#sources)
+    return new SourcedLogger(this.#target.child(fields), this.#sources, { ...this.#bound, ...fields })
   }
 
   override forRequest(c: Context<any, any, any>): Logger {
     const own = this.#target.forRequest(c)
-    return own === this.#target ? this : new SourcedLogger(own, this.#sources)
+    return own === this.#target ? this : new SourcedLogger(own, this.#sources, this.#bound)
   }
 }
 

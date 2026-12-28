@@ -139,7 +139,10 @@ export function smtp({ url, plaintext = false }: SmtpOptions): MailTransport {
             ? (status ?? 0) >= 500
             : kind === 'EENVELOPE' &&
               command === 'RCPT TO' &&
-              (rejectedErrors?.map((one) => one.responseCode) ?? [status]).every((one) => (one ?? 0) >= 500)
+              // An empty list says nothing of any recipient, and `every()` would be true of it.
+              (rejectedErrors?.length ? rejectedErrors.map((one) => one.responseCode) : [status]).every(
+                (one) => (one ?? 0) >= 500,
+              )
         throw new MailError(kind, status, final, reason as string | undefined)
       }
     },

@@ -23,6 +23,8 @@ export const doubled = (backoff: number, attempt: number): number =>
 
 function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
+    // Its 'abort' has been, and no other one comes.
+    if (signal?.aborted) return reject(signal.reason)
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', abort)
       resolve()
