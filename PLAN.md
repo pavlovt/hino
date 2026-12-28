@@ -109,6 +109,7 @@ The version follows the milestones:
 | 0.58.0 | `createGraphqlClient` without the file of the schema, for a project that only sends documents |
 | 0.58.1 | A fix: options in the place of a document's variables are refused |
 | 0.59.0 | The wishes of the store of M49: pages by an expression, a loader from a function, `checkValue`, `graphqlCost` and `scalars` |
+| 0.60.0 | Step 1 of M50, the high findings of the audit of 0.58.1 |
 
 M21 has no version of its own.
 
@@ -4139,9 +4140,19 @@ limit, Opus does its reviews.
 Found while building, for step 3: `integrations/`, which the weekly audit now looks at, has 25 advisories (22
 high, 3 moderate, on 2026-12-28), and that run fails until they are gone. All come from packages of
 packages (`tar`, `minimatch` and `parse5`), so it takes `overrides` or an ignored advisory with its reason.
-Also for step 3: a body that a guard or an `afterGuards` step puts in the place of the request is not
+Also for step 3, from the last review of step 1: two mounts at one path boot, and only the first answers,
+while `app.mounts()` lists both (stop the boot); and `guardedBy()` of the GraphiQL page takes a path that is
+guarded at itself alone, in front of `files/:id?`, as guarded below too, which only refuses a boot that could
+pass. And one user is not counted for a second time within a request, so a limit by user of a
+guarded controller below the path of a public mounted router is not applied (older than M50). And a body that a guard or an `afterGuards` step puts in the place of the request is not
 counted against `bodyLimit` (as before 0.58.1 too; the guide says so from step 1b on). And the browser test "two people work on a project" of the SvelteKit example failed once in CI
 on a commit that changed only this file (`toHaveURL(/search=nothing/)`, run 52263986437).
+
+Step 1 done on 2026-12-28, 0.60.0. Reviews by Fable found what the builders had left in it: aliases under
+`__schema` that still passed every limit, `@Permission()` that was not asked again in a mutation, a limit by
+user that a public MCP endpoint lost, and `openapi()` answering before a controller of the same path. All
+are in the release, with an SQL injection through the `direction` of `paginate()` (since 0.59.0) that the
+audit had not found.
 
 *What the accepted high findings become.*
 

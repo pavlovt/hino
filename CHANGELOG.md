@@ -2,6 +2,58 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.60.0
+
+Security fixes from an audit of 0.58.1. Several of them refuse what was accepted before: read "Changed" before you
+upgrade.
+
+Changed, and may need a change in your application:
+
+- `openapi()` and `mcp()` are behind the app's `guards`, as `graphql()` is, and `requireGuards` stops the boot when
+  one has neither guards nor `public: true`. Both take `guards` and `public`. If a guard reads a token, a browser
+  cannot open Swagger UI: give `openapi()` `public: true`, and keep `middleware` such as `basicAuth` if the document
+  is not for everybody. For an MCP server that is closed by `middleware` or whose lists are open, say
+  `public: true`; if a guard reads a header other than `Authorization`, add it to `forward`.
+- `mcp()` is under the app's `prefix`: with `prefix: 'api'` the endpoint moves from `/mcp` to `/api/mcp`, so give
+  clients the new address. A `path` that already begins with the prefix stops the boot.
+- `mcp()`: its `middleware` runs after the guards, so put `cors()` in the app's `middleware`. The default limit of
+  `rateLimit()` counts requests to the endpoint, and over it the client gets a `429`.
+- `openapi()`: a controller with a `GET` or `@All` route at the path of the document or of the page stops the boot.
+  The two are counted by `rateLimit()`, and are in `app.mounts()` and no longer in `app.plainRoutes()`.
+- A request body without a `Content-Type` is a `415`.
+- `bodyLimit` also covers `@Options()` and every route with a `body` schema.
+- A mounted router whose path has a `*`, ends in an optional parameter, or has a pattern with a `/` stops the boot,
+  as its guards did not cover all of it. Write `auth`, not `auth/*`.
+- `graphql()`: `maxFields`, 2000 by default, is the most fields of an operation with its fragments expanded;
+  `false` turns it off. With `introspection`, reading the schema is limited to 250 fields, 15 deep (or `maxDepth` if
+  that is more), without aliases below `__schema` and `__type`, and only at the top of a query. The query of
+  GraphiQL passes. `__schema` and `__type` count for `maxDepth` and `maxRootFields`, also in `depthLimit()`.
+- `graphql()`: the guards of a field and the `permissions` rule are asked again for each field of `Mutation`.
+- `hinojs/client`: `send` and `listen` refuse `headers`, `partial` and `retry` among the variables unless the
+  operation declares them, and `name` when the document has several operations and none was chosen.
+
+Added:
+
+- `openapi({ guards, public })` and `mcp({ guards, public })`.
+- `graphql()` and `graphqlCost()`: `maxFields`, and `introspection` as a `limit` among the refusals of
+  `graphqlCost()`.
+
+Fixed:
+
+- `hinojs/drizzle`: with an expression as `orderBy`, `paginate()` put `direction` into the SQL as it was, so an
+  application that passed it on unchecked from a request allowed SQL injection (since 0.59.0).
+- A socket whose caller was signed out while it was opening is closed with `4401` and receives nothing that was
+  queued for it.
+- GraphiQL and Swagger UI cannot be shown in a frame.
+- With `path: '/'` and a `prefix`, GraphiQL and field guards of `graphql()` get the real path of the endpoint.
+- A body that a plugin's `before` step puts in the place of the request is counted, also in an app without
+  middleware.
+- An error on an `@Idempotent()` route, or one with `webhookSignature({ once })`, no longer gets the
+  `Cache-Control`, `Content-Length` and `Content-Encoding` of the answer that was thrown away.
+- `guardUnknownPaths` asks the guards of a controller at `files/*` or `files/:id?` for `/files` too.
+- A tool call of MCP is counted for its own client when the request that made it was counted for another.
+- A prerelease is published to npm under the tag `next`, and `create-hinojs` only when its `hinojs` is there.
+
 ## 0.59.0
 
 Added:
