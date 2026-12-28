@@ -118,6 +118,9 @@ function attachedType(stored: string): string {
   return charset ? `${type}; charset=${charset}` : type
 }
 
+const tooLarge = () =>
+  new MailError('EATTACHMENT', undefined, true, 'the files from storage are more than 25 MB together')
+
 /** A transport's own bug: its class and where it was thrown, without what it says. */
 function fromBug(error: unknown): MailError {
   const thrown = error instanceof Error ? error : undefined
@@ -289,7 +292,7 @@ export class Mailer {
     }))
   }
 
-  /** The sizes are added up before anything is read. */
+  /** The sizes are added up before anything is read, and what comes is counted: a size may be wrong. */
   async #load(files: MailAttachment[], storage: Storage | undefined) {
     const asked = await Promise.allSettled(
       files.map(async (file) => ({
@@ -310,20 +313,34 @@ export class Mailer {
     }
     if (found.reduce((sum, { stored }) => sum + (stored?.size ?? 0), 0) > MOST_ATTACHED) {
       await drop()
-      throw new MailError(
-        'EATTACHMENT',
-        undefined,
-        true,
-        'the files from storage are more than 25 MB together',
-      )
+      throw tooLarge()
     }
-    return Promise.all(
-      found.map(async ({ file: { key, content, ...file }, stored }) => {
-        if (!stored) return { ...file, content: content! }
-        const bytes = new Uint8Array(await new Response(stored.stream).arrayBuffer())
-        return { contentType: attachedType(stored.contentType), ...file, content: bytes }
-      }),
-    )
+    let read = 0
+    const stop = new AbortController()
+    const counted = (stream: ReadableStream<Uint8Array>) =>
+      stream.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, out) {
+            read += chunk.byteLength
+            if (read > MOST_ATTACHED) throw tooLarge()
+            out.enqueue(chunk)
+          },
+        }),
+        { signal: stop.signal },
+      )
+    try {
+      return await Promise.all(
+        found.map(async ({ file: { key, content, ...file }, stored }) => {
+          if (!stored) return { ...file, content: content! }
+          const bytes = new Uint8Array(await new Response(counted(stored.stream)).arrayBuffer())
+          return { contentType: attachedType(stored.contentType), ...file, content: bytes }
+        }),
+      )
+    } catch (error) {
+      // The others may hold a connection each.
+      stop.abort()
+      throw error
+    }
   }
 
   /** @internal The consumers have stopped by now. */
