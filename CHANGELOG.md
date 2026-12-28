@@ -2,6 +2,47 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.61.1
+
+The low findings of the same audit, and what its documentation findings ask for.
+
+Added:
+
+- A new guide, `docs/security.md`: what to switch on before production, and what stays your work.
+
+Changed:
+
+- The peer range of `@hono/node-server` starts at 2.1.4, the first version that accepts Hono 5. It was 1.13.0.
+  Sockets on Node still need 2.1.13.
+
+Fixed:
+
+- Two mounted routers at one path, of which the second could never answer, stop the boot.
+- A limit by user applies to a guarded controller below the path of a public mounted router.
+- Two routes whose paths differ only after a `:` inside a segment are no longer called duplicates.
+- Errors of mounted routers are not answered with error pages, the version in `Accept` is read in any case and
+  quoted, and GraphiQL may sit beside a guarded path.
+- `hinojs/client`: a `:` inside a segment stays text when no value is given for it, so a route such as
+  `/items:batchGet` can be called; a forgotten parameter of that kind is now sent as its name. A handler named
+  `toString` is in the manifest, and a socket that opens late is closed.
+- MCP: `allowedHosts` in any case, `definitions` of a schema are kept in a tool's input, and a value in a
+  resource address may hold the delimiter.
+- The logger's fallback line redacts and cuts addresses, a getter among the fields no longer throws, and the
+  fields of a child logger win over a plugin's.
+- `paginate()` accepts its own cursor over an infinite, BC or five-digit date, and `Outbox.flush()` rejects
+  after the outbox has stopped.
+- Every key of a `kid` in a JWKS is tried, an SMTP server that refuses every recipient without naming one is
+  tried again, a webhook's id has to be a field of its own, and the list of signed-out callers is cleaned up.
+- An invalid shutdown time is warned about and replaced, leading zeros in a cron field work, and the bearer
+  subprotocol of a WebSocket is answered on Cloudflare.
+- A plural form that is not a string stops the boot, a closed SQLite database refuses a waiting call, an aborted
+  signal ends the pause of a retry, and expired locks in memory are removed.
+- `create-hinojs`: a `PORT` that is not a port is refused, `isolatedModules` is set, `pnpm-workspace.yaml` is
+  written only for a pnpm project outside a monorepo, and the printed `cd` works for a folder that starts with
+  `-`.
+- The guides: ArkType keeps fields that a `response` schema does not declare unless its type deletes them, the
+  import paths, `mount`, `startOnDemand` and `ConfigError`.
+
 ## 0.61.0
 
 The medium findings of the same audit. Some of them refuse what was accepted before: read "Changed" before you

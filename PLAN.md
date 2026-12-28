@@ -16,8 +16,8 @@ of them was left alone is under 0.24.0 in "Open items from finished milestones".
 audit of 0.41.0 found (`AUDIT-0.41.0.md`), and M39 is running in the cloud. M40 is Cloudflare. M38 (performance), M41 (against other
 frameworks), M43 (the repository layer and the outbox on SQLite), M45 (`hinojs/graphql` past its core; its
 example project is the store of M49) and M46 (performance of error answers, uploads and events) were
-finished on 2026-12-27, and M49 (a store with SvelteKit, BraceML and GraphQL) on 2026-12-28. Open: M47 (ready
-for 1.0), M48 (other ORMs) and M50 (the audit of 0.58.1, `AUDIT-0.58.1.md`), which is being built.
+finished on 2026-12-27, and M49 (a store with SvelteKit, BraceML and GraphQL) and M50 (the audit of 0.58.1,
+`AUDIT-0.58.1.md`) on 2026-12-28. Open: M47 (ready for 1.0) and M48 (other ORMs).
 Both packages are on npm since 2026-12-26, from 0.47.0 on. The list is under "Open items from finished milestones".
 
 When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says otherwise:
@@ -111,6 +111,7 @@ The version follows the milestones:
 | 0.59.0 | The wishes of the store of M49: pages by an expression, a loader from a function, `checkValue`, `graphqlCost` and `scalars` |
 | 0.60.0 | Step 1 of M50, the high findings of the audit of 0.58.1 |
 | 0.61.0 | Step 2 of M50, its medium findings |
+| 0.61.1 | Step 3 of M50, its low findings and `docs/security.md` |
 
 M21 has no version of its own.
 
@@ -4170,6 +4171,17 @@ audit had not found.
 Step 2 done on 2026-12-28, 0.61.0. Reviews found what the builders had left in it: brace-auth answering
 `500` on another copy of Hono, a request that still ended without its hooks, a cursor over a JSON `null`, and
 OpenAPI documents naming a route that does not answer. All are in the release.
+
+Step 3 done on 2026-12-28, 0.61.1. Reviews found a new boot stop that refused working pairs of routers, a
+client that sent `:version` where it had filled a parameter, and a false claim about ArkType in the new
+security page. All are fixed in the release. *Left, since a fix would refuse what works today or is not small:*
+a webhook id with a `.`, key checks of `memoryStorage()`, `defineMessages` translations that repeat the source,
+`404` instead of `405` for other methods of an MCP endpoint, a publish timeout of the Redis transport, the
+constraint names of two SQLite databases with the same tables, and the OpenTelemetry operation name of an outer
+span after an error. Two narrow leftovers of the reviews: two routers that differ only in an exact `all()`
+behind `use()` middleware stop the boot, and `flush()` between `drain()` and `stop()` resolves without looking.
+Tests that fail now and then under load: `stores.workers.ts`, and "reads come through while transactions go on
+and on" in `test/drizzle/sqlite.test.ts`.
 
 *What the accepted high findings become.*
 
