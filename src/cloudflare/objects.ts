@@ -280,12 +280,23 @@ export class HinoStore extends DurableObject {
   #write<T extends Kept>(kept: T): void {
     this.ctx.storage.kv.put('kept', { ...kept, v: ROW })
     // One that rings too early is set again then: to move it each time would be a second write.
-    if (this.#alarm === null) void this.#wakeAt(kept.until)
+    if (this.#alarm !== null) return
+    const set = this.#wakeAt(kept.until).catch((error) => {
+      // What was asked for is done all the same. The next write asks for the alarm again.
+      console.error('hino: HinoStore: the alarm that removes the row of this object was not set', error)
+    })
+    this.ctx.waitUntil(set)
   }
 
-  #wakeAt(time: number): Promise<void> {
+  async #wakeAt(time: number): Promise<void> {
     // Cloudflare refuses a time that is too far off. One that rings too early is set again.
-    this.#alarm = Math.min(time, Date.now() + LONGEST_ENTRY)
-    return this.ctx.storage.setAlarm(this.#alarm)
+    const at = Math.min(time, Date.now() + LONGEST_ENTRY)
+    this.#alarm = at
+    try {
+      await this.ctx.storage.setAlarm(at)
+    } catch (error) {
+      if (this.#alarm === at) this.#alarm = null
+      throw error
+    }
   }
 }
