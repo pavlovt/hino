@@ -97,9 +97,12 @@ describe('create-hinojs', () => {
     expect(await readdir(join(cwd, 'alone'))).toContain('pnpm-workspace.yaml')
 
     await writeFile(join(cwd, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n')
-    expect((await create(['apps/api'], cwd)).stdout).toContain(
-      `inside the pnpm workspace of ${await realpath(cwd)}`,
-    )
+    // The path as the child process has it: on Windows it may be in the short form (`RUNNER~1`), and on
+    // macOS the temporary folder is behind a link. So the two are compared as what they lead to.
+    const [, printed] = /inside the pnpm workspace of (.+)\. If/.exec(
+      (await create(['apps/api'], cwd)).stdout,
+    )!
+    expect(await realpath(printed!)).toBe(await realpath(cwd))
     expect(await readdir(join(cwd, 'apps/api'))).not.toContain('pnpm-workspace.yaml')
   })
 
