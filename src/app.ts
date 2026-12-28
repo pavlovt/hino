@@ -386,6 +386,8 @@ export class App {
   _sockets: SocketsHost | undefined
   /** @internal The paths under which `guardUnknownPaths` asks guards, before a plugin's `setup` runs. */
   _guardedPlaces: readonly string[] = []
+  /** @internal The mounted routers whose guards cover their own path and nothing below it. */
+  readonly _exactMounts = new WeakSet<MountInfo>()
   /** @internal The app's `validateResponses` option. */
   _validateResponses = true
   /** @internal What an error comes to, with the app's `mapError`. Set before the routes are registered. */
@@ -1206,7 +1208,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
           }
           const first = hono.routes.length
           hono.route(mount.path, routers[index]!)
-          return {
+          const info: MountInfo = {
             path: mount.path,
             public: mount.public,
             guards: mount.guards,
@@ -1215,6 +1217,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
               .filter((route) => route.method !== 'ALL')
               .map((route) => ({ method: route.method, path: route.path })),
           }
+          if (mount.exact) app._exactMounts.add(info)
+          return info
         }),
       ),
     )
