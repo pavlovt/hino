@@ -694,6 +694,100 @@ describe('streams in the client and in OpenAPI', () => {
   })
 })
 
+describe('a stream whose handler is async', () => {
+  @Injectable()
+  class Pool {
+    onApplicationShutdown() {
+      log.push('pool closed')
+    }
+  }
+
+  let hold = gate()
+
+  @Controller('async')
+  class AsyncController {
+    readonly pool = inject(Pool)
+
+    async *rows() {
+      try {
+        yield 'first'
+      } finally {
+        await tick(20)
+        log.push('rows done')
+      }
+    }
+
+    @Sse()
+    @Get('rows')
+    async read() {
+      log.push('asked')
+      await hold.opened
+      return this.rows()
+    }
+
+    @Sse()
+    @Get('fails')
+    async fails(): Promise<AsyncIterable<unknown>> {
+      log.push('asked')
+      await hold.opened
+      throw new NotFoundException()
+    }
+
+    // Boots, and is refused by the runtime when it is set.
+    @Sse()
+    @Header('x-bad', 'a\nb')
+    @Get('header')
+    async header() {
+      return this.rows()
+    }
+  }
+
+  const start = (streamGrace?: number) => {
+    log = []
+    hold = gate()
+    return createApp({ controllers: [AsyncController], logger: false, streamGrace })
+  }
+
+  test('close() waits for the stream that the handler still prepares', async () => {
+    const app = await start()
+    const answer = Promise.resolve(app.request('/async/rows')).then((response) => response.text())
+    await vi.waitFor(() => expect(log).toEqual(['asked']))
+    const closing = app.close()
+    await tick(20)
+    expect(log).toEqual(['asked'])
+    hold.open()
+    await Promise.all([answer, closing])
+    expect(log).toEqual(['asked', 'rows done', 'pool closed'])
+  })
+
+  test('close() does not wait longer than for a handler that fails, nor than `streamGrace`', async () => {
+    const app = await start(5000)
+    const answer = Promise.resolve(app.request('/async/fails'))
+    await vi.waitFor(() => expect(log).toEqual(['asked']))
+    const before = performance.now()
+    const closing = app.close()
+    hold.open()
+    expect((await answer).status).toBe(404)
+    await closing
+    expect(performance.now() - before).toBeLessThan(2500)
+
+    const stuck = await start(50)
+    const late = Promise.resolve(stuck.request('/async/rows'))
+    await vi.waitFor(() => expect(log).toEqual(['asked']))
+    await stuck.close()
+    expect(log).toEqual(['asked', 'pool closed'])
+    hold.open()
+    await (await late).text()
+    await vi.waitFor(() => expect(log).toEqual(['asked', 'pool closed', 'rows done']))
+  })
+
+  test('a header that cannot be set is a 500, and the generator is released', async () => {
+    const app = await start()
+    expect((await app.request('/async/header')).status).toBe(500)
+    expect(log).toEqual(['rows done'])
+  })
+})
+
 describe('a `finally` that never settles, or fails', () => {
   const never = () => new Promise<never>(() => {})
 

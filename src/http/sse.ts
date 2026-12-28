@@ -1,4 +1,4 @@
-import type { Context } from 'hono'
+import type { Context, Handler } from 'hono'
 import { type SSEStreamingApi, streamSSE } from 'hono/streaming'
 import { background } from '../background.js'
 import { forLog } from '../error-for-log.js'
@@ -86,7 +86,7 @@ export class Streams {
    */
   readonly #closing = new AbortController()
   #ending: Promise<void> | undefined
-  /** The streams that wait for their first event. Each settles when it is open, or has failed. */
+  /** The streams that wait for their handler or their first event. Each settles when it is open, or has failed. */
   readonly #starting = new Set<Promise<void>>()
   /** When the grace period of the app ends, by `performance.now()`. Set once it is closing. */
   #deadline: number | undefined
@@ -99,7 +99,7 @@ export class Streams {
     this.#grace = grace
   }
 
-  /** A stream that waits for its first event: call what this returns once it is open or has failed. */
+  /** A stream that waits for its handler or its first event: call what this returns once it is open or has failed. */
   starting(): () => void {
     let settle!: () => void
     const waiting = new Promise<void>((resolve) => {
@@ -365,7 +365,7 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
   const write = (stream: SSEStreamingApi, message: Awaited<ReturnType<typeof encode>>): Promise<unknown> =>
     typeof message === 'string' ? stream.write(message) : stream.writeSSE(message)
 
-  const respond = async (c: Context, value: unknown): Promise<Response> => {
+  return async (c: Context, value: unknown): Promise<Response> => {
     if (value instanceof Response) return value
     if (!isAsyncIterable(value)) {
       throw new Error(
@@ -378,17 +378,14 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
     // still an ordinary HTTP error, and the first event is checked against the schema.
     const first = await iterator.next()
     let opening: Awaited<ReturnType<typeof encode>> | undefined
-    if (!first.done) {
-      try {
-        opening = await encode(first.value)
-      } catch (error) {
-        await streams.release(() => iterator.return?.(), c, logger)
-        throw error
-      }
+    try {
+      if (!first.done) opening = await encode(first.value)
+      // Before the stream counts as open: a header that cannot be set throws.
+      for (const [header, headerValue] of headers) c.header(header, headerValue)
+    } catch (error) {
+      await streams.release(() => iterator.return?.(), c, logger)
+      throw error
     }
-
-    // Before the stream counts as open: a header that cannot be set throws.
-    for (const [header, headerValue] of headers) c.header(header, headerValue)
     // Nobody would read the stream, and so nobody would end it. The first event was needed for the
     // status, which is that of a GET; the handler goes no further.
     if (c.req.method === 'HEAD') {
@@ -408,13 +405,19 @@ export function compileSse(route: RouteInfo, deps: SseDeps, name: string) {
       logger,
     })
   }
+}
 
-  return async (c: Context, value: unknown): Promise<Response> => {
+/**
+ * Has `close()` wait for an `@Sse()` route from its handler on: what it awaits before it returns the stream
+ * may need what the app gives back when it closes.
+ */
+export const startingStream =
+  (streams: Streams, handler: Handler): Handler =>
+  async (c, next) => {
     const opened = streams.starting()
     try {
-      return await respond(c, value)
+      return await handler(c, next)
     } finally {
       opened()
     }
   }
-}

@@ -58,7 +58,7 @@ import {
   type RouteSchemas,
   type ValidatedInput,
 } from './schema.js'
-import { compileSse, type Streams } from './sse.js'
+import { compileSse, type Streams, startingStream } from './sse.js'
 import { compileView, type ViewRenderer, withHeaders } from './view.js'
 
 /**
@@ -1263,6 +1263,8 @@ export function buildHandlers(
       return respond(c, result)
     }
   }
+
+  if (route.kind === 'sse') final = startingStream(deps.streams, final)
 
   const handlers: Handler[] = [...middleware, final]
   if (route.bodyLimit !== undefined) {
