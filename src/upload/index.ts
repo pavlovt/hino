@@ -166,6 +166,9 @@ export async function* uploadParts(
   parser.on('file', (name = '', file, filename, _encoding, contentType) => {
     // Raised when `fail` destroys the file, and by the parser when the form ends inside it.
     file.on('error', (cause) => fail(notAForm(cause)))
+    // Behind a refusal in the same piece of the body: `fail` has closed the files it knew, and
+    // nobody will read this one.
+    if (failure) return void file.destroy()
     open.add(file)
     file.on('close', () => open.delete(file))
     file.on('limit', () => refuse(`The file in "${name}" may be ${maxFileSize} bytes at most`))
@@ -193,6 +196,8 @@ export async function* uploadParts(
   const pump = async () => {
     while (!failure) {
       const { done, value } = await reader.read()
+      // It may have failed while this was waited for. `discard` drops what comes after this piece.
+      if (failure) return
       if (done) return void parser.end()
       // Calls back when the files in the chunk have been read: this is the back pressure.
       await new Promise<void>((done) => parser.write(value, () => done()))

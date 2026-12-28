@@ -217,6 +217,12 @@ export const app = await createApp({
 needs to read, write and delete objects and to abort multipart uploads. With `s3:ListBucket`
 too, AWS answers `404` for a file that is not there; without it `403`, and `get` then throws.
 
+A `url` with `http://` is for a server on your machine: `localhost`, a name that ends in
+`.localhost`, `127.0.0.1` or `[::1]`. With another host the app does not start, since files and
+signed URLs could be read on their way. For a store in a network of your own, such as
+`http://minio:9000/my-bucket` between the containers of a Docker Compose file, say
+`allowHttp: true`.
+
 On Cloudflare Workers, `r2Storage()` uses the bucket's binding without keys: see [Cloudflare Workers](cloudflare.md#files).
 
 - A stream of more than 8 MiB is sent as a multipart upload, one part at a time from one
@@ -237,7 +243,7 @@ On Cloudflare Workers, `r2Storage()` uses the bucket's binding without keys: see
 - When the answer to the end of a multipart upload is lost, the adapter asks for the file and
   compares its size and `ETag`. If that does not settle it, `put` fails with "it is not known
   whether the file was stored": look with `get` before you send it again. A bucket that
-  encrypts with a key of KMS gives other `ETag`s, so there a lost answer always ends so.
+  encrypts with a key of KMS can give other `ETag`s, and there a lost answer ends so.
 - An upload that fails is aborted, so that no parts are left. A process that is killed cannot do
   that: give the bucket a lifecycle rule that aborts incomplete multipart uploads.
 - `get` asks the store about the file (`HEAD`, or a `GET` where that is refused), and for its content at the first read of the
