@@ -341,6 +341,10 @@ openapi({
 })
 ```
 
+The app's `guards` run in front of the document and its page. A browser sends the session cookie
+there, so who is signed in can open them. `public: true` opens them to
+[everybody](openapi.md#protecting-the-document).
+
 Behind https the cookie is `__Secure-better-auth.session_token`. The instance has the name:
 `(await auth.$context).authCookies.sessionToken.name`.
 

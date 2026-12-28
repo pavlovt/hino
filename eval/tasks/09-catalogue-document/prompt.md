@@ -5,7 +5,7 @@ The API of a catalogue, with its description as an OpenAPI 3.1 document.
 - `POST /products` takes `{ name, price }`, a text that is not empty and a number above 0, and answers `201` with the product. The caller needs `Authorization: Bearer staff`, else `401`.
 - `GET /products/internal/count` answers `{ count }`, for everybody.
 
-`GET /openapi.json` answers the document, made from the same schemas that check the requests:
+`GET /openapi.json` answers the document, for everybody, made from the same schemas that check the requests:
 
 - Its title is `Catalogue`, its version `2.1.0`.
 - The product is described once, under the name `Product` in `components.schemas`, and the operations refer to it.

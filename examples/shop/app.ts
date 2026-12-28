@@ -66,6 +66,8 @@ export const options = ({ env, redis, queue, transport, files, providers }: Adap
       openapi({
         info: { title: 'Shop', version: '1.0.0' },
         ui: 'docs',
+        // For everybody: a browser that opens the page has no token for the guard below.
+        public: true,
         securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
         security: [{ bearer: [] }],
       }),

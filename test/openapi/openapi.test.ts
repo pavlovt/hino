@@ -1,12 +1,16 @@
 import { Validator } from '@seriousme/openapi-schema-validator'
 import { basicAuth } from 'hono/basic-auth'
+import { cors } from 'hono/cors'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import {
   All,
+  type App,
+  type AppOptions,
   Controller,
   createApp,
   Delete,
+  type ExecutionContext,
   Get,
   HttpCode,
   type Input,
@@ -15,6 +19,7 @@ import {
   Post,
   Public,
   Redirect,
+  UnauthorizedException,
   UseGuards,
   Version,
 } from '../../src/index.js'
@@ -26,8 +31,10 @@ import {
   ApiSecurity,
   ApiTags,
   createOpenApiDocument,
+  type OpenApiPluginOptions,
   openapi,
 } from '../../src/openapi/index.js'
+import { rateLimit } from '../../src/rate-limit/index.js'
 
 const User = z.object({ id: z.number().int(), email: z.email() })
 const listUsers = {
@@ -360,5 +367,199 @@ describe('openapi', () => {
     expect(own.join()).toContain('href="/swagger/swagger-ui.css"')
     expect(own.join()).toContain('src="/swagger/swagger-ui-bundle.js"')
     expect(own.join()).not.toMatch(/integrity|https:/)
+  })
+})
+
+describe('who may read the document', () => {
+  const swagger = '<html>'
+  const bearer = ({ c }: ExecutionContext) => {
+    if (c.req.header('authorization') !== 'Bearer ada') throw new UnauthorizedException()
+    return true
+  }
+  const staff = ({ c }: ExecutionContext) => c.req.header('x-role') === 'staff'
+  const signedIn = { authorization: 'Bearer ada' }
+  const build = (extra: Partial<OpenApiPluginOptions> = {}, app: AppOptions = {}) =>
+    createApp({
+      controllers: [UserController],
+      logger: false,
+      ...app,
+      plugins: [openapi({ ...options, ui: 'docs', ...extra }), ...(app.plugins ?? [])],
+    })
+  const statuses = async (app: App, paths: string[], headers: Record<string, string> = {}) => {
+    const got: number[] = []
+    for (const path of paths) got.push((await app.request(path, { headers })).status)
+    return got
+  }
+  const both = ['/openapi.json', '/docs']
+
+  test('the guards of the app run in front of the document and the page, then their own', async () => {
+    const app = await build({ guards: [staff] }, { guards: [bearer], requireGuards: true })
+    expect(await statuses(app, both)).toEqual([401, 401])
+    expect(await statuses(app, both, signedIn)).toEqual([403, 403])
+    expect(await statuses(app, both, { ...signedIn, 'x-role': 'staff' })).toEqual([200, 200])
+    // Hono answers a HEAD as the GET.
+    expect((await app.request('/openapi.json', { method: 'HEAD' })).status).toBe(401)
+    expect(app.mounts()).toEqual([
+      {
+        path: '/openapi.json',
+        public: false,
+        guards: [bearer, staff],
+        routes: [{ method: 'GET', path: '/openapi.json' }],
+      },
+      { path: '/docs', public: false, guards: [bearer, staff], routes: [{ method: 'GET', path: '/docs' }] },
+    ])
+    expect(app.plainRoutes()).toEqual([])
+  })
+
+  test('`public` runs none, and `requireGuards` asks for one or the other', async () => {
+    const app = await build({ public: true }, { guards: [bearer], requireGuards: true })
+    expect(await statuses(app, both)).toEqual([200, 200])
+    expect(app.mounts().map((mount) => [mount.path, mount.public])).toEqual([
+      ['/openapi.json', true],
+      ['/docs', true],
+    ])
+    // Also where the guards are asked for every path that has no route.
+    const strict = await build({ public: true }, { guards: [bearer], guardUnknownPaths: true })
+    expect(await statuses(strict, [...both, '/docs/no'])).toEqual([200, 200, 401])
+
+    await expect(build({}, { requireGuards: true })).rejects.toThrow(
+      'these mounted routers have neither guards nor `public: true`:\n  /openapi.json\n  /docs',
+    )
+    await expect(
+      build({ middleware: [async (_c, next) => next()] }, { requireGuards: true }),
+    ).rejects.toThrow('/openapi.json')
+    expect(await statuses(await build({ public: true }, { requireGuards: true }), both)).toEqual([200, 200])
+  })
+
+  test('the paths are outside of the prefix, and the guards cover nothing else of the app', async () => {
+    @Controller('docs')
+    class Docs {
+      @Post()
+      add() {
+        return {}
+      }
+      @Get('guide')
+      guide() {
+        return {}
+      }
+    }
+    for (const ui of ['docs', '/', 'docs/']) {
+      const app = await build(
+        { ui, path: 'docs/api.json', guards: [staff], uiAssets: '/docs/files' },
+        { controllers: [Docs] },
+      )
+      app.hono.get('/docs/files/:name', (c) => c.text(swagger))
+      const page = ui === '/' ? '/' : `/${ui}`
+      expect([ui, await statuses(app, [page, '/docs/api.json'])]).toEqual([ui, [403, 403]])
+      expect([ui, await statuses(app, [page, '/docs/api.json'], { 'x-role': 'staff' })]).toEqual([
+        ui,
+        [200, 200],
+      ])
+      expect(await statuses(app, ['/docs/guide', '/docs/files/logo.svg', '/docs/no'])).toEqual([
+        200, 200, 404,
+      ])
+      const added = await app.request('/docs', { method: 'POST' })
+      expect([added.status, added.headers.get('x-frame-options')]).toEqual([201, null])
+    }
+    const prefixed = await build({}, { prefix: 'api' })
+    expect(await statuses(prefixed, [...both, '/api/openapi.json'])).toEqual([200, 200, 404])
+  })
+
+  test('the files of the page that the app serves are behind the same guards, those of others are not', async () => {
+    const files = ['/swagger/swagger-ui.css', '/swagger/swagger-ui-bundle.js']
+    const served = async (extra: Partial<OpenApiPluginOptions>) => {
+      const app = await build(extra)
+      app.hono.get('/swagger/:name', (c) => c.text(swagger))
+      return app
+    }
+    for (const uiAssets of ['/swagger', 'swagger/', './swagger']) {
+      const app = await served({ uiAssets, guards: [staff] })
+      expect([uiAssets, await statuses(app, files)]).toEqual([uiAssets, [403, 403]])
+      expect(await statuses(app, files, { 'x-role': 'staff' })).toEqual([200, 200])
+      // No route of the plugin's own.
+      expect(app.mounts().flatMap((mount) => mount.routes.map((route) => route.path))).toEqual(both)
+    }
+    expect(await statuses(await served({ uiAssets: '/swagger', public: true }), files)).toEqual([200, 200])
+    const elsewhere = await served({ uiAssets: 'https://files.example/swagger', guards: [staff] })
+    expect(await statuses(elsewhere, files)).toEqual([200, 200])
+  })
+
+  test('a rate limit counts the document and the page, and not what the page loads', async () => {
+    const app = await build(
+      { uiAssets: '/swagger', guards: [() => true] },
+      { plugins: [rateLimit({ limit: 2, window: 60_000 })] },
+    )
+    app.hono.get('/swagger/:name', (c) => c.text(swagger))
+    const load = ['/docs', '/swagger/swagger-ui.css', '/swagger/swagger-ui-bundle.js', '/openapi.json']
+    expect(await statuses(app, load)).toEqual([200, 200, 200, 200])
+    expect(await statuses(app, load)).toEqual([429, 200, 200, 429])
+  })
+
+  test('basicAuth in front of a public page asks for the name and the password alone', async () => {
+    const app = await build(
+      { public: true, middleware: [basicAuth({ username: 'docs', password: 'test-only' })] },
+      { guards: [bearer], requireGuards: true },
+    )
+    const headers = { authorization: `Basic ${btoa('docs:test-only')}` }
+    const asked = await app.request('/docs')
+    expect([asked.status, asked.headers.get('www-authenticate')]).toEqual([401, 'Basic realm="Secure Area"'])
+    expect(await statuses(app, both)).toEqual([401, 401])
+    expect(await statuses(app, both, headers)).toEqual([200, 200])
+  })
+
+  test('middleware runs behind the guards, and answers a preflight', async () => {
+    let ran = 0
+    const app = await build(
+      {
+        middleware: [
+          cors(),
+          async (_c, next) => {
+            ran++
+            await next()
+          },
+        ],
+      },
+      { guards: [bearer] },
+    )
+    expect(await statuses(app, both)).toEqual([401, 401])
+    expect(ran).toBe(0)
+    expect(await statuses(app, both, signedIn)).toEqual([200, 200])
+    expect(ran).toBe(2)
+    const preflight = await app.request('/openapi.json', { method: 'OPTIONS' })
+    expect([preflight.status, preflight.headers.get('access-control-allow-origin')]).toEqual([204, '*'])
+  })
+
+  test('the document has the routes of every controller, also of a plugin behind it', async () => {
+    @Controller('late')
+    class Late {
+      @Get()
+      list() {
+        return []
+      }
+    }
+    const app = await build({}, { plugins: [{ name: 'late', controllers: [Late] }] })
+    const document = (await (await app.request('/openapi.json')).json()) as { paths: object }
+    expect(Object.keys(document.paths)).toEqual(expect.arrayContaining(['/users', '/late']))
+  })
+
+  test('no other site may show the page in a frame, whatever policy the app has', async () => {
+    const page = await (await build()).request('/docs')
+    expect(page.headers.get('x-frame-options')).toBe('DENY')
+    expect(page.headers.get('content-security-policy')).toBe("frame-ancestors 'none'")
+    const strict = await build(
+      {},
+      {
+        middleware: [
+          async (c, next) => {
+            c.header('content-security-policy', "default-src 'self'")
+            await next()
+          },
+        ],
+      },
+    )
+    expect((await strict.request('/docs')).headers.get('content-security-policy')).toBe(
+      "default-src 'self', frame-ancestors 'none'",
+    )
+    expect((await strict.request('/openapi.json')).headers.get('x-frame-options')).toBeNull()
   })
 })

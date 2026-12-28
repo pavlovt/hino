@@ -1,7 +1,9 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
-import type { MiddlewareHandler } from 'hono'
-import type { App, Plugin } from '../app.js'
+import { Hono, type MiddlewareHandler } from 'hono'
+import { App, type InnerMount, type Plugin } from '../app.js'
+import { inject } from '../di/inject.js'
 import type { ClassOrMethodDecorator, MethodDecorator } from '../http/decorators.js'
+import type { GuardLike } from '../http/guards.js'
 import type { InnerRoute, RouteInfo } from '../http/router.js'
 import {
   type Class,
@@ -591,9 +593,22 @@ export function createOpenApiDocument(
 }
 
 export interface OpenApiPluginOptions extends OpenApiOptions {
-  /** Path of the JSON document. Default `openapi.json`. */
+  /** Path of the JSON document, outside the app's prefix. Default `openapi.json`. */
   path?: string
-  /** Path of a Swagger UI page, for example `docs`. Needs `@hono/swagger-ui`. Default: no page. */
+  /**
+   * Guards in front of the document and the page, after the app's `guards`. As `guards` of a mounted
+   * router, but for these paths alone and nothing below them.
+   */
+  guards?: GuardLike[]
+  /**
+   * No guard runs in front of the document and the page, the app's included. As `public` of a mounted
+   * router. A browser that opens the page sends no token, so an app whose guard reads one needs this.
+   */
+  public?: boolean
+  /**
+   * Path of a Swagger UI page, for example `docs`, outside the app's prefix. Needs `@hono/swagger-ui`.
+   * Default: no page.
+   */
   ui?: string | false
   /**
    * Where the page gets `swagger-ui.css` and `swagger-ui-bundle.js` from: a path or URL without
@@ -601,7 +616,7 @@ export interface OpenApiPluginOptions extends OpenApiOptions {
    * Default: one fixed version from jsDelivr, which the browser runs only when it is unchanged.
    */
   uiAssets?: string
-  /** Hono middleware in front of the document and the page, for example basic auth. */
+  /** Hono middleware in front of the document and the page, behind the guards. For example basic auth. */
   middleware?: MiddlewareHandler[]
 }
 
@@ -628,68 +643,97 @@ function swaggerPage(document: string, assets: string | undefined): string {
 </script>`
 }
 
+/** The files of Swagger UI that the app itself serves for the page at `page`, so that its guards cover them. */
+function ownFiles(assets: string | undefined, page: string): string[] {
+  if (assets === undefined) return []
+  const app = 'http://app.invalid'
+  return ['swagger-ui.css', 'swagger-ui-bundle.js'].flatMap((name) => {
+    const url = new URL(`${assets.replace(/\/+$/, '')}/${name}`, `${app}${page}`)
+    return url.origin === app ? [decodeURI(url.pathname)] : []
+  })
+}
+
+/** The router of the document. It is built on the first request, of the routes that the app has then. */
+function documentRouter(options: OpenApiPluginOptions): Hono {
+  const app = inject(App)
+  // One document for each API version that is asked for, and one for no version.
+  const documents = new Map<string | undefined, OpenApiDocument>()
+  const versions = new Set(app.routes().map((route) => route.version))
+  const build = (apiVersion: string | undefined) => {
+    const unconverted: string[] = []
+    const document = createOpenApiDocument(app, {
+      ...options,
+      apiVersion: apiVersion ?? options.apiVersion,
+      onUnconverted: (where, reason) => {
+        unconverted.push(reason ? `${where}: ${reason}` : where)
+        options.onUnconverted?.(where, reason)
+      },
+    })
+    if (unconverted.length) {
+      app.logger.warn('OpenAPI: some schemas have no JSON Schema and are documented as any value', {
+        schemas: unconverted,
+      })
+    }
+    documents.set(apiVersion, document)
+    return document
+  }
+  const router = new Hono()
+  for (const handler of options.middleware ?? []) router.use('/', handler)
+  return router.get('/', (c) => {
+    // `?version=2`: the document of one API version. An unknown version gets the whole one, and
+    // with `apiVersion` there is only that one: nobody is told of the others.
+    const asked = options.apiVersion === undefined ? c.req.query('version') : undefined
+    const apiVersion = asked !== undefined && versions.has(asked) ? asked : undefined
+    return c.json(documents.get(apiVersion) ?? build(apiVersion))
+  })
+}
+
+/** The router of the Swagger UI page. */
+async function pageRouter(documentPath: string, options: OpenApiPluginOptions): Promise<Hono> {
+  let swaggerUI: typeof import('@hono/swagger-ui').swaggerUI
+  try {
+    ;({ swaggerUI } = await import('@hono/swagger-ui'))
+  } catch (cause) {
+    throw new Error('hino: openapi({ ui }) needs the package @hono/swagger-ui. Install it, or remove `ui`.', {
+      cause,
+    })
+  }
+  const router = new Hono()
+  for (const handler of options.middleware ?? []) router.use('/', handler)
+  const page = swaggerUI({
+    url: documentPath,
+    manuallySwaggerUIHtml: () => swaggerPage(documentPath, options.uiAssets),
+  })
+  return router.get('/', (c, next) => {
+    // The page sends requests with what the user has, so no other site may show it in a frame.
+    c.header('x-frame-options', 'DENY')
+    // Beside a policy that the app has set already: a browser keeps to both.
+    c.header('content-security-policy', "frame-ancestors 'none'", { append: true })
+    return page(c, next)
+  })
+}
+
 /**
  * Serves the OpenAPI document, and optionally a Swagger UI page:
  * `createApp({ plugins: [openapi({ info: { title: 'Shop', version: '1.0.0' }, ui: 'docs' })] })`.
- * The document is built on the first request and kept.
+ * The document is built on the first request and kept. Both are behind the app's `guards`, unless
+ * `public: true` says otherwise.
  */
 export function openapi(options: OpenApiPluginOptions): Plugin {
-  const documentPath = `/${(options.path ?? 'openapi.json').replace(/^\/+/, '')}`
-  return {
-    name: 'openapi',
-    async setup(app) {
-      // One document for each API version that is asked for, and one for no version.
-      const documents = new Map<string | undefined, OpenApiDocument>()
-      const versions = new Set(app.routes().map((route) => route.version))
-      const build = (apiVersion: string | undefined) => {
-        const unconverted: string[] = []
-        const document = createOpenApiDocument(app, {
-          ...options,
-          apiVersion: apiVersion ?? options.apiVersion,
-          onUnconverted: (where, reason) => {
-            unconverted.push(reason ? `${where}: ${reason}` : where)
-            options.onUnconverted?.(where, reason)
-          },
-        })
-        if (unconverted.length) {
-          app.logger.warn('OpenAPI: some schemas have no JSON Schema and are documented as any value', {
-            schemas: unconverted,
-          })
-        }
-        documents.set(apiVersion, document)
-        return document
-      }
-      const middleware = options.middleware ?? []
-      for (const handler of middleware) app.hono.use(documentPath, handler)
-      app.hono.get(documentPath, (c) => {
-        // `?version=2`: the document of one API version. An unknown version gets the whole one, and
-        // with `apiVersion` there is only that one: nobody is told of the others.
-        const asked = options.apiVersion === undefined ? c.req.query('version') : undefined
-        const apiVersion = asked !== undefined && versions.has(asked) ? asked : undefined
-        return c.json(documents.get(apiVersion) ?? build(apiVersion))
-      })
-      if (options.ui) {
-        const uiPath = `/${options.ui.replace(/^\/+/, '')}`
-        let swaggerUI: typeof import('@hono/swagger-ui').swaggerUI
-        try {
-          ;({ swaggerUI } = await import('@hono/swagger-ui'))
-        } catch (cause) {
-          throw new Error(
-            'hino: openapi({ ui }) needs the package @hono/swagger-ui. Install it, or remove `ui`.',
-            {
-              cause,
-            },
-          )
-        }
-        for (const handler of middleware) app.hono.use(uiPath, handler)
-        app.hono.get(
-          uiPath,
-          swaggerUI({
-            url: documentPath,
-            manuallySwaggerUIHtml: () => swaggerPage(documentPath, options.uiAssets),
-          }),
-        )
-      }
-    },
+  const pathOf = (path: string) => `/${path.replace(/^\/+/, '')}`
+  const documentPath = pathOf(options.path ?? 'openapi.json')
+  const access = { guards: options.guards, public: options.public }
+  const mount: InnerMount[] = [
+    { ...access, path: documentPath, router: () => documentRouter(options), exact: { files: [] } },
+  ]
+  if (options.ui) {
+    const path = pathOf(options.ui)
+    mount.push({
+      ...access,
+      path,
+      router: () => pageRouter(documentPath, options),
+      exact: { files: ownFiles(options.uiAssets, path) },
+    })
   }
+  return { name: 'openapi', mount }
 }

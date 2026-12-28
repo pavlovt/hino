@@ -279,6 +279,16 @@ export interface Mount {
   public?: boolean
 }
 
+/** @internal What a plugin of Hino's own may mount besides: not public, since one plugin needs it. */
+export interface InnerMount extends Mount {
+  /**
+   * The router answers a `GET` of `path` and nothing below it, and `path` is not under the app's prefix.
+   * The guards run in front of that one path, and of `files`: what the page there loads from the app.
+   * Another route serves those, so they are not in `app.mounts()`.
+   */
+  readonly exact?: { readonly files: readonly string[] }
+}
+
 /** A mounted router as `app.mounts()` lists it. */
 export interface MountInfo {
   /** Full path, with the app's prefix. */
@@ -914,9 +924,11 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     )
   }
   const mounts = [...(options.mount ?? []), ...plugins.flatMap((plugin) => plugin.mount ?? [])].map(
-    (mount) => {
-      const path = joinPath(settings.prefix, mount.path)
-      const found = uncovered(path)
+    (mount: InnerMount) => {
+      const { exact } = mount
+      const path = exact ? mount.path : joinPath(settings.prefix, mount.path)
+      // The guards of a single path are at that path itself, whatever is in it.
+      const found = exact ? undefined : uncovered(path)
       if (found) {
         throw new Error(
           `hino: the router mounted at ${path} ${UNCOVERED[found]}, and its guards would not run for every ` +
@@ -940,6 +952,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       return {
         router: mount.router,
         path,
+        exact,
         public: mount.public === true,
         // A public router has only guards that prove who sent the request: see SENDER_GUARDS.
         guards: mount.public === true ? (mount.guards ?? []) : [...settings.guards, ...(mount.guards ?? [])],
@@ -1150,8 +1163,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     // The guards in front of something that is not a controller's handler, with what the
     // plugins run there. The request scope ends after the first and what follows, unless the
     // app's middleware ends it already.
-    const guarding = (place: RouteInfo): MiddlewareHandler[] => {
-      const steps = stepsOf(place)
+    const guarding = (place: RouteInfo, steps = stepsOf(place)): MiddlewareHandler[] => {
       const handlers = steps.flatMap((step) => step.before ?? [])
       if (place.guards.length > 0 || steps.some((step) => step.afterGuards)) {
         handlers.push(guardsAsMiddleware(place, container, steps))
@@ -1176,13 +1188,22 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     app._setMounts(
       mounts.map((mount, index) =>
         app._owning(() => {
-          const guards = guarding(placeRoute(mount.path, NoController, mount.guards, '(mounted router)'))
+          const place = placeRoute(mount.path, NoController, mount.guards, '(mounted router)')
+          const guards = guarding(place)
           // With nothing in front, nothing would end the scope of what the router resolves for a request.
           if (guards.length === 0 && !deps.endsOutside) {
             guards.push(endingRequest((_c, next) => next(), logger))
           }
-          // Hono's `/auth/*` is also the path `/auth` itself.
-          if (guards.length > 0) hono.use(joinPath(mount.path, '*'), ...guards)
+          if (mount.exact) {
+            // For `GET` alone: a controller may have another method at the same path.
+            if (guards.length > 0) hono.on('GET', mount.path, ...(guards as [MiddlewareHandler]))
+            // The guards without what the plugins run, so that a page is one request for a rate limit.
+            const files = mount.guards.length > 0 ? mount.exact.files : []
+            for (const file of files) hono.on('GET', file, ...(guarding(place, []) as [MiddlewareHandler]))
+          } else if (guards.length > 0) {
+            // Hono's `/auth/*` is also the path `/auth` itself.
+            hono.use(joinPath(mount.path, '*'), ...guards)
+          }
           const first = hono.routes.length
           hono.route(mount.path, routers[index]!)
           return {
