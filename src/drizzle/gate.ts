@@ -156,9 +156,11 @@ export class Gate {
     }
     const until = performance.now() + this.#wait
     for (let pause = 1; ; pause = Math.min(pause * 2, 50)) {
-      await this.#enter(until)
+      const waited = await this.#enter(until)
       let refusal: unknown
       try {
+        // `close()` may have come between the turn and now, when it was not among those that waited.
+        if (waited && this.#isClosed) throw isClosed()
         if (!this.#isReady) {
           await this.#options.first?.()
           this.#isReady = true
@@ -187,11 +189,12 @@ export class Gate {
     if (!this.#isClosed) await this.#options.refused?.()
   }
 
-  async #enter(until: number): Promise<void> {
+  /** Whether it had to wait for its turn. */
+  async #enter(until: number): Promise<boolean> {
     if (this.#isClosed) throw isClosed()
     if (!this.#held) {
       this.#held = true
-      return
+      return false
     }
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -206,6 +209,7 @@ export class Gate {
       const waiter: Waiter = { resolve, reject, timer }
       this.#waiting.add(waiter)
     })
+    return true
   }
 
   /** Gives the database to the one that has waited longest, so that nobody can come in between. */
