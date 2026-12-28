@@ -87,6 +87,16 @@ function gate() {
 }
 
 describe('a delivery that comes again', () => {
+  test('is not another one whose body only has the field of the id by itself', async () => {
+    const scheme = { header: 'x-hub-signature-256', prefix: 'sha256=', id: 'length' }
+    const { send, runs } = await receiver({ secret: SECRET, scheme, once: memoryStore() }, () => ({}))
+    // Each list has the length 1, which is not an id.
+    for (const body of ['[1]', '[2]', '"a"', '"b"']) {
+      expect((await send(body, github(body))).status, body).toBe(201)
+    }
+    expect(runs()).toBe(4)
+  })
+
   test('is answered as a handler that returns nothing, and does not run', async () => {
     const { send, runs } = await receiver({ secret: STANDARD, once: memoryStore() }, () => ({ took: true }))
     const first = await send('{}', standard('{}'))
@@ -260,7 +270,7 @@ describe('what makes a delivery', () => {
 
   test('a scheme of your own names the field, which must hold a text or a number', async () => {
     const scheme = { header: 'x-hub-signature-256', prefix: 'sha256=', id: 'delivery' }
-    const { send, runs } = await receiver({ secret: SECRET, scheme, once: memoryStore() })
+    const { send, runs } = await receiver({ secret: SECRET, scheme, once: memoryStore() }, () => ({}))
     for (const body of ['{"delivery":7,"try":1}', '{"delivery":7,"try":2}']) await send(body, github(body))
     expect(runs()).toBe(1)
     // An object would be one text for all.
