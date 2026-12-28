@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from 'hono'
 import { describe, expect, test } from 'vitest'
@@ -108,6 +111,54 @@ describe('braceml()', () => {
     await expect(build({ errorViews: { 500: 'broken' } })).rejects.toThrow(
       /the error view 'broken' cannot be used/,
     )
+  })
+
+  test('a view outside the folder stops the boot, as rendering refuses it', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'hino-views-'))
+    try {
+      const inside = join(base, 'views')
+      for (const folder of ['views', 'views-more', 'views/sub']) mkdirSync(join(base, folder))
+      for (const file of ['outside', 'views-more/page', 'views/sub/page', 'views/..odd']) {
+        writeFileSync(join(base, `${file}.braceml`), "p 'hello'")
+      }
+      // A junction needs no rights on Windows, and is a plain link elsewhere.
+      symlinkSync(join(base, 'views-more'), join(inside, 'linked'), 'junction')
+      symlinkSync(join(inside, 'sub'), join(inside, 'alias'), 'junction')
+      symlinkSync(inside, join(base, 'link-to-views'), 'junction')
+      const boot = (view: string, folder = inside) => {
+        @Controller()
+        class Pages {
+          @Get('page')
+          @Render(view)
+          page() {}
+        }
+        return build({ views: folder }, [Pages])
+      }
+      for (const view of ['../outside', '../views-more/page', 'linked/page']) {
+        await expect(boot(view), view).rejects.toThrow(/cannot be used: .+ is outside the views folder/)
+      }
+      await expect(build({ views: inside, errorViews: { 404: '../outside' } }, [])).rejects.toThrow(
+        /the error view '..\/outside' cannot be used: .+ is outside the views folder/,
+      )
+      // What stays inside boots and is rendered, also through a link, and when the folder is one.
+      for (const [view, folder] of [
+        ['sub/../sub/page', inside],
+        ['alias/page', inside],
+        ['..odd', inside],
+        ['sub/page', join(base, 'link-to-views')],
+      ] as const) {
+        const answer = await (await boot(view, folder)).request('/page')
+        expect([answer.status, await page(answer)], view).toEqual([200, '<p>hello</p>'])
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+
+  test('a folder without a name stops the boot: it would be the working directory', () => {
+    for (const empty of ['', undefined]) {
+      expect(() => braceml({ views: empty as string })).toThrow(/^hino: braceml\(\) needs `views`/)
+    }
   })
 
   test('a mistake that only shows when the view is rendered is a 500, with the error page', async () => {
