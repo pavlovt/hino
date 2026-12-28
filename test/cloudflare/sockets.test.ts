@@ -383,6 +383,19 @@ describe('socketObject()', () => {
     expect(lines).toEqual([])
   })
 
+  it('keeps no place for a socket that a plain handler opened', async () => {
+    // As `upgradeWebSocket()` of Hono does it. Node makes no `Response` with 101.
+    const hono = () =>
+      new Hono().get('/chat', async (_c, _next) =>
+        Object.defineProperty(new Response(null), 'status', { value: 101 }),
+      )
+    const worker = createWorker(() => options({ hono: hono() }))
+    const object = new (socketObject(worker, { maxSockets: 1 }))(context(), env) as unknown as {
+      fetch(request: Request): Promise<Response>
+    }
+    for (let n = 0; n < 3; n++) expect((await object.fetch(get('/chat'))).status).toBe(101)
+  })
+
   it('makes the app again after a boot that failed', async () => {
     let boots = 0
     const worker = createWorker(() => {

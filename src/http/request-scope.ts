@@ -14,12 +14,14 @@ export interface OnRequestEnd {
 }
 
 const scopes = new WeakMap<Context, RequestScope>()
+/** The requests that ended before anything asked for their scope: most of them, so they get none for it. */
+const endedWithout = new WeakSet<Context>()
 
 /** The request scope of a context, created on first use. */
 export function scopeFor(c: Context): RequestScope {
   let scope = scopes.get(c)
   if (!scope) {
-    scope = { context: c, instances: new Map() }
+    scope = { context: c, instances: new Map(), ended: endedWithout.has(c) }
     scopes.set(c, scope)
   }
   return scope
@@ -46,14 +48,27 @@ async function runHooks(hooks: OnRequestEnd[], error: unknown, logger: Logger): 
 }
 
 /**
- * Calls `onRequestEnd` on the request's instances, last created first, once per request.
+ * Calls `onRequestEnd` on the request's instances, last created first, once per request. After
+ * {@link renderFailure} has opened it again, on those that came since.
  * Returns nothing when there is nothing to wait for, which is the usual case.
  */
 export function endRequest(c: Context, error: unknown, logger: Logger): Promise<void> | undefined {
   const scope = scopes.get(c)
-  if (!scope || scope.ended || scope.held) return undefined
+  if (!scope) {
+    endedWithout.add(c)
+    return undefined
+  }
+  if (scope.ended || scope.held) return undefined
   scope.ended = true
-  const hooks = [...scope.instances.values()].filter(hasHook).reverse()
+  let instances = [...scope.instances.values()]
+  const told = scope.told ?? 0
+  scope.told = instances.length
+  if (told > 0) {
+    // A factory may have given one that was told already.
+    const before = new Set(instances.slice(0, told))
+    instances = instances.slice(told).filter((instance) => !before.has(instance))
+  }
+  const hooks = instances.filter(hasHook).reverse()
   return hooks.length === 0 ? undefined : runHooks(hooks, error, logger)
 }
 
@@ -125,6 +140,33 @@ export function setRequestSignal(c: Context, signal: AbortSignal): void {
 /** The signal that says the request should stop: a stream's own, else the request's. */
 export function requestSignal(c: Context): AbortSignal {
   return signals.get(c) ?? c.req.raw.signal
+}
+
+/**
+ * Renders the answer to `error`. A route without middleware has ended its request before Hono asks for that
+ * answer, and `mapError` or a view may still need a provider of the request: it is open again until the answer
+ * is built.
+ */
+export function renderFailure(
+  c: Context,
+  error: unknown,
+  logger: Logger,
+  render: () => Response | Promise<Response>,
+): Response | Promise<Response> {
+  if (!endedWithout.has(c) && !scopes.get(c)?.ended) return render()
+  scopeFor(c).ended = false
+  let response: Response | Promise<Response>
+  try {
+    response = render()
+  } catch (failure) {
+    return fail(c, failure, logger)
+  }
+  return response instanceof Promise
+    ? response.then(
+        (built) => settle(c, built, error, logger),
+        (failure) => fail(c, failure, logger),
+      )
+    : settle(c, response, error, logger)
 }
 
 /** Ends the request, then passes `value` on. */

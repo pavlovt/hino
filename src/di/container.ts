@@ -70,6 +70,8 @@ export interface RequestScope {
   instances: Map<InjectionToken, unknown>
   /** Set once `onRequestEnd` has been called for the request. */
   ended?: boolean
+  /** How many of `instances` were there when `onRequestEnd` was last called. */
+  told?: number
   /** Set once a `@Socket()` route's socket is open: the request is over, and its context lives on. */
   over?: boolean
   /** Set while an `@Sse()` stream is open: the request ends when the stream does. */
@@ -361,7 +363,9 @@ export class Container {
       // Its hook has nobody left who calls it. Refused before it is made, so that it takes nothing.
       if (request.ended && typeof record.cls?.prototype?.onRequestEnd === 'function') throw tooLate(token)
       const value = this.#sync(record, this.#create(record, request))
-      if (request.ended && hasHook(value)) {
+      // One that the request has already, given by a factory, is in the hands of the request.
+      const known = request.ended && [...request.instances.values()].includes(value)
+      if (request.ended && !known && hasHook(value)) {
         // A factory does not say before what it makes. What this one took is given back at once.
         background((async () => value.onRequestEnd())()).catch(() => {})
         throw tooLate(token)

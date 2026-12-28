@@ -20,7 +20,7 @@ import type { GuardLike } from './http/guards.js'
 import { assertNotTakenOff, SENDER_GUARDS } from './http/guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './http/middleware.js'
 import { enter, versionOf } from './http/pinned.js'
-import { scopeFor, whenRequestEnds } from './http/request-scope.js'
+import { renderFailure, scopeFor, whenRequestEnds } from './http/request-scope.js'
 import {
   assertGuarded,
   assertOnRoutes,
@@ -1028,7 +1028,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       return undefined
     }
     if (views?.errorView) {
-      hono.onError((error, c) => {
+      const renderView = (error: Error, c: Context): Response | Promise<Response> => {
         forgetBody(c)
         const resolved = resolveError(overLimit(c) ?? error, c, logger, mapError)
         if (resolved instanceof Response) return resolved
@@ -1043,7 +1043,8 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
               resolved.error,
             )
           : send(resolved.problem, resolved.headers, c, resolved.error)
-      })
+      }
+      hono.onError((error, c) => renderFailure(c, error, logger, () => renderView(error, c)))
       // No route: a page for a request that asks for one, as a browser does, and the document for the rest.
       hono.notFound((c) =>
         c.req.header('accept')?.includes('text/html')
@@ -1051,7 +1052,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
           : send(noRoute(c), undefined, c),
       )
     } else {
-      hono.onError(onError)
+      hono.onError((error, c) => renderFailure(c, error, logger, () => onError(error, c)))
       hono.notFound((c) => send(noRoute(c), undefined, c))
     }
     // The first one also ends the request scope, after all the others and the route have finished.

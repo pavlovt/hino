@@ -227,6 +227,9 @@ after `next()`.
 - After the end, a provider with the hook can no longer be created: in the `onRequestEnd` of another one, in
   `whenRequestEnds()` or after `next()` in `aroundRequest`. Nobody would call its hook, so to resolve it there
   throws. One that the request has created already is still returned, and one without the hook is created.
+  The callback of `stream()` runs after the end too: resolve what it needs in the handler, in front of
+  `stream()`. What `mapError` or the globals of an error page resolve is created, and gets its hook when the
+  answer is built.
 - On an [`@Sse()` stream](streaming.md) it is called when the stream ends. For a `Response` that streams, such
   as one of Hono's `stream()` or `streamSSE()`, it is called when the handler or the router has returned the
   `Response`, while the stream still runs. What such a stream needs must not be given back there: give it back in

@@ -146,18 +146,25 @@ export function socketObject(worker: WorkerExports, options: SocketObjectOptions
         free = () => {}
         this.#taken--
       }
-      let isOpen = false
+      let hasPlace = false
       try {
         const app = this.#app ?? (await this.#boot())
-        const answer = await this.#open(app, request, () => free())
-        isOpen = answer.status === 101
-        return answer
+        return await this.#open(
+          app,
+          request,
+          () => {
+            hasPlace = true
+          },
+          () => free(),
+        )
       } finally {
-        if (!isOpen) free()
+        // Also after a 101 of a handler in front of the route: nobody says when that socket ends.
+        if (!hasPlace) free()
       }
     }
 
-    async #open(app: App, request: Request, over: () => void): Promise<Response> {
+    /** Calls `opened` when it answers with a socket of the route, and `over` when that one has ended. */
+    async #open(app: App, request: Request, opened: () => void, over: () => void): Promise<Response> {
       const headers = new Headers(request.headers)
       // Cloudflare has taken the handshake, whatever it says of the connection to the client.
       headers.set('connection', 'Upgrade')
@@ -186,7 +193,13 @@ export function socketObject(worker: WorkerExports, options: SocketObjectOptions
       if (headers.get('sec-websocket-protocol')?.split(',')[0]?.trim() === BEARER) {
         sent.set('sec-websocket-protocol', BEARER)
       }
-      return new Response(null, { status: 101, headers: sent, webSocket: pair[0] } as ResponseInit)
+      const upgraded = new Response(null, {
+        status: 101,
+        headers: sent,
+        webSocket: pair[0],
+      } as ResponseInit)
+      opened()
+      return upgraded
     }
 
     #sayFull(): void {

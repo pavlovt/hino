@@ -163,7 +163,9 @@ export function isForSocket(app: App, request: Request, env: Cloudflare.Env): bo
       if (read && route.version !== undefined && route.version !== asked) continue
       return route.kind === 'socket'
     }
-    // A plain handler that takes the context alone answers. One that takes `next` too may be middleware.
+    // A plain handler that takes the context alone answers. One that takes `next` too may be middleware, which
+    // Hono does not tell. So one that answers, as `upgradeWebSocket()` of Hono does, is handed over when it is
+    // in front of a `@Socket()` route: it runs in the object, and its socket does not count for `maxSockets`.
     if (target.length === 1 || (target.length === 0 && registered.method !== 'ALL')) return false
   }
   return false
