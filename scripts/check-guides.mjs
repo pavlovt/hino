@@ -1,5 +1,6 @@
 // Type-checks the TypeScript blocks of the README and the guides, so that a guide cannot show
-// code that Hino no longer accepts. Run with `pnpm check:guides`.
+// code that Hino no longer accepts. Run with `pnpm check:guides`. Paths of pages as arguments,
+// from the root of the repository, check those instead of all of them.
 //
 // A block is a fragment: it leaves out imports and uses classes of an imaginary application.
 // So each block becomes a file of its own, and two things are done for it:
@@ -88,7 +89,10 @@ const moduleFor = (name, start) =>
     ({ only, except }, i) => i >= start && (!only || only.includes(name)) && !except?.includes(name),
   )
 
-const pages = ['README.md', ...readdirSync(join(root, 'docs')).filter((name) => name.endsWith('.md')).map((name) => `docs/${name}`)]
+const named = process.argv.slice(2).filter((argument) => !argument.startsWith('--'))
+const pages = named.length
+  ? named
+  : ['README.md', ...readdirSync(join(root, 'docs')).filter((name) => name.endsWith('.md')).map((name) => `docs/${name}`)]
 
 const blocks = []
 let skipped = 0
@@ -240,7 +244,7 @@ for (let pass = 0; pass < MODULES.length + 10; pass++) {
       if ((code === 2571 || code === 18046) && block.own.size) continue
       // A file of the imaginary application, or a package this repository does not install.
       // Hino's and Hono's own modules must exist.
-      if (code === 2307 && !/Cannot find module 'h[io]no[/']/.test(message)) continue
+      if (code === 2307 && !/Cannot find module '(?:hinojs|hono)[/']/.test(message)) continue
       errors.push(`${block.page}:${block.line + line - added}  TS${code}: ${message}`)
     }
   }
