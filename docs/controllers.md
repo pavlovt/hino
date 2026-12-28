@@ -220,6 +220,13 @@ The app's `guards` run first, then the router's own; `public: true` runs none. W
 lists them with their guards and routes. A guard there gets an `ExecutionContext` whose
 route has no controller method: `handlerName` is `'(mounted router)'`.
 
+**The guards cover every path under the router's own**, and so also a controller's route that
+is there, even a `@Public()` one: its request passes the guards of the router first, then its own.
+Give the router a path that no controller shares when you do not want that.
+
+The path takes everything under it, so it is written without a `*`: `'auth'`, not `'auth/*'`. A
+`*` there stops the boot, because the guards would not run for `/auth` itself.
+
 The app's `bodyLimit` does not cover a mounted router, which may take larger bodies than Hino
 knows of. Where it should have one, use Hono's:
 `legacy.use(bodyLimit({ maxSize: 1024 * 1024 }))` from `hono/body-limit`.

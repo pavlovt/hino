@@ -325,6 +325,31 @@ export function joinPath(...parts: string[]): string {
 }
 
 /**
+ * What is in a path that makes middleware on everything below it miss a part, or `undefined`. Hono
+ * answers `/auth` too for `/auth/*` and for `/auth/:id?`, but not once another `/*` is behind them, which
+ * is where the guards are. And one of its routers cuts a path at each `/`, also at one in a pattern.
+ */
+export function uncovered(path: string): 'wildcard' | 'optional' | 'slash' | undefined {
+  let depth = 0
+  let plain = ''
+  for (const char of path) {
+    if (char === '{') depth++
+    if (depth === 0) plain += char
+    else if (char === '/') return 'slash'
+    if (char === '}' && depth > 0) depth--
+  }
+  if (plain.includes('*')) return 'wildcard'
+  return plain.replace(/\/+$/, '').endsWith('?') ? 'optional' : undefined
+}
+
+/** What {@link uncovered} found, for the error that names the place. */
+export const UNCOVERED = {
+  wildcard: 'has a `*` in its path',
+  optional: 'ends with a parameter that may be left out',
+  slash: 'has a pattern with a `/` in it',
+} as const
+
+/**
  * Stops the boot for a `@Socket()` route that has something which only an answer has, and for
  * `receive` and `send` on a route that is no socket: neither would do anything.
  */

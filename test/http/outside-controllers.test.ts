@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { describe, expect, test } from 'vitest'
 import {
+  type AppOptions,
   type CanActivate,
   Controller,
   createApp,
@@ -386,6 +387,52 @@ describe('mount', () => {
     expect(await (await app.request('/auth/session')).json()).toEqual({ ok: true })
     expect(await (await app.request('/posts/1')).json()).toEqual({ from: 'controller' })
     await app.close()
+  })
+})
+
+describe('a path that the guards in front of it would not cover', () => {
+  const router = new Hono().get('/', (c) => c.text('rows')).get('/export', (c) => c.text('rows'))
+  const mounted = (path: string, options: AppOptions = {}) =>
+    createApp({ mount: [{ path, router, guards: [admin] }], logger: false, ...options })
+
+  test('a wildcard in the path of a mounted router stops the boot', async () => {
+    await expect(mounted('/auth/*')).rejects.toThrow(
+      'hino: the router mounted at /auth/* has a `*` in its path, and its guards would not run for every path ' +
+        'that it takes. Leave the `*` out: a mounted router has every path under its own.',
+    )
+    for (const path of ['*', 'auth*', 'a/*/b', '/:id{[0-9]+}/*']) {
+      await expect(mounted(path)).rejects.toThrow('has a `*` in its path')
+    }
+    // A public one too, and one of a plugin: what it is behind may change later.
+    await expect(
+      createApp({ mount: [{ path: 'auth/*', router, public: true }], logger: false }),
+    ).rejects.toThrow('has a `*` in its path')
+    await expect(
+      createApp({ plugins: [{ name: 'p', mount: [{ path: 'auth/*', router }] }], logger: false }),
+    ).rejects.toThrow('has a `*` in its path')
+  })
+
+  test('so does a last parameter that may be left out, and a pattern with a slash in it', async () => {
+    for (const path of ['auth/:id?', 'auth/:id{[0-9]+}?']) {
+      await expect(mounted(path)).rejects.toThrow('ends with a parameter that may be left out')
+    }
+    await expect(mounted('auth/:id{a/b}')).rejects.toThrow('has a pattern with a `/` in it')
+  })
+
+  test('a parameter and a pattern in the path are behind the guards', async () => {
+    for (const path of ['auth/:id', 'auth/:id{[0-9]+}', 'auth/:id{[0-9]{1,3}}', 'auth/:id{[0-9]*}']) {
+      const app = await mounted(path)
+      expect((await app.request('/auth/7')).status, path).toBe(403)
+      expect((await app.request('/auth/7/export')).status, path).toBe(403)
+      expect((await app.request('/auth/7/export', { headers: { role: 'admin' } })).status, path).toBe(200)
+      await app.close()
+    }
+  })
+
+  test('the prefix of the app counts too', async () => {
+    await expect(mounted('auth', { prefix: 'api/*' })).rejects.toThrow(
+      'hino: the router mounted at /api/*/auth has a `*` in its path',
+    )
   })
 })
 

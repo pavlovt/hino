@@ -42,6 +42,8 @@ import {
   ROUTE_OF,
   type RouteInfo,
   type RouteSteps,
+  UNCOVERED,
+  uncovered,
   type Versioning,
   versionReader,
   versionsFirst,
@@ -913,6 +915,18 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
   }
   const mounts = [...(options.mount ?? []), ...plugins.flatMap((plugin) => plugin.mount ?? [])].map(
     (mount) => {
+      const path = joinPath(settings.prefix, mount.path)
+      const found = uncovered(path)
+      if (found) {
+        throw new Error(
+          `hino: the router mounted at ${path} ${UNCOVERED[found]}, and its guards would not run for every ` +
+            `path that it takes. ${
+              found === 'wildcard'
+                ? 'Leave the `*` out: a mounted router has every path under its own.'
+                : 'Mount it without that part, and write it in the routes of the router.'
+            }`,
+        )
+      }
       if (mount.public === true) {
         assertNotTakenOff(mount.guards ?? [], '`public: true`', `the router mounted at ${mount.path}`)
       }
@@ -925,7 +939,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       }
       return {
         router: mount.router,
-        path: joinPath(settings.prefix, mount.path),
+        path,
         public: mount.public === true,
         // A public router has only guards that prove who sent the request: see SENDER_GUARDS.
         guards: mount.public === true ? (mount.guards ?? []) : [...settings.guards, ...(mount.guards ?? [])],
