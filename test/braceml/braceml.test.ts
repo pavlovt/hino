@@ -2,11 +2,22 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Context } from 'hono'
+import type { Context, Next } from 'hono'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import { type BracemlOptions, braceml } from '../../src/braceml/index.js'
-import { Controller, createApp, Get, type Input, NotFoundException, Render } from '../../src/index.js'
+import {
+  type App,
+  Controller,
+  createApp,
+  Get,
+  Injectable,
+  type Input,
+  NotFoundException,
+  type OnRequestEnd,
+  Render,
+  Scope,
+} from '../../src/index.js'
 
 const views = fileURLToPath(new URL('./views', import.meta.url))
 const globals = { site: 'Blog', shout: (text: string) => text.toUpperCase() }
@@ -85,6 +96,51 @@ describe('braceml()', () => {
     expect(await page(nowhere)).toContain('<p class="detail">No route for GET /nowhere</p>')
     expect((await app.request('/nowhere')).headers.get('content-type')).toBe('application/problem+json')
   })
+
+  test.each([
+    ['without middleware', []],
+    ['with middleware', [(_c: Context, next: Next) => next()]],
+  ])(
+    'the globals of an error view may need a provider that the request gives back, %s',
+    async (_name, middleware) => {
+      const log: string[] = []
+
+      @Injectable({ scope: Scope.REQUEST })
+      class Unit implements OnRequestEnd {
+        readonly name = 'Ada'
+
+        onRequestEnd(error?: unknown) {
+          log.push(error ? `ended with ${(error as Error).message}` : 'ended')
+        }
+      }
+      let app: App | undefined
+      app = await createApp({
+        controllers: [BlogController],
+        middleware,
+        logger: false,
+        plugins: [
+          braceml({
+            views,
+            globals: (c) => ({ ...globals, user: { name: app!.resolve(Unit, c).name } }),
+            errorViews: { default: 'error' },
+          }),
+        ],
+      })
+      const missing = await app.request('/posts/2')
+      expect(missing.status).toBe(404)
+      expect(await page(missing)).toContain('<h1>404 Not Found</h1>')
+      expect(log).toEqual(['ended with No post 2'])
+
+      // Nor is there a route that would end the request.
+      for (const method of ['GET', 'HEAD']) {
+        log.length = 0
+        const nowhere = await app.request('/nowhere', { method, headers: { accept: 'text/html' } })
+        expect(nowhere.status).toBe(404)
+        if (method === 'GET') expect(await page(nowhere)).toContain('No route for GET /nowhere')
+        expect(log).toEqual(['ended'])
+      }
+    },
+  )
 
   test('a view that is missing or does not compile stops the boot', async () => {
     @Controller()

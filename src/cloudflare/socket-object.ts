@@ -133,7 +133,7 @@ export function socketObject(worker: WorkerExports, options: SocketObjectOptions
     }
 
     fetch(request: Request): Promise<Response> {
-      return maker!.outside(() => this.#answer(request))
+      return maker!.inObject(this.ctx, () => this.#answer(request))
     }
 
     async #answer(request: Request): Promise<Response> {
@@ -146,18 +146,25 @@ export function socketObject(worker: WorkerExports, options: SocketObjectOptions
         free = () => {}
         this.#taken--
       }
-      let isOpen = false
+      let hasPlace = false
       try {
         const app = this.#app ?? (await this.#boot())
-        const answer = await this.#open(app, request, () => free())
-        isOpen = answer.status === 101
-        return answer
+        return await this.#open(
+          app,
+          request,
+          () => {
+            hasPlace = true
+          },
+          () => free(),
+        )
       } finally {
-        if (!isOpen) free()
+        // Also after a 101 of a handler in front of the route: nobody says when that socket ends.
+        if (!hasPlace) free()
       }
     }
 
-    async #open(app: App, request: Request, over: () => void): Promise<Response> {
+    /** Calls `opened` when it answers with a socket of the route, and `over` when that one has ended. */
+    async #open(app: App, request: Request, opened: () => void, over: () => void): Promise<Response> {
       const headers = new Headers(request.headers)
       // Cloudflare has taken the handshake, whatever it says of the connection to the client.
       headers.set('connection', 'Upgrade')
@@ -181,12 +188,18 @@ export function socketObject(worker: WorkerExports, options: SocketObjectOptions
         return answer
       }
       const pair = new WebSocketPair()
-      route.opening.opened(wireOf(pair[1], app, over))
+      route.opening.opened(wireOf(pair[1], app, over, (work) => maker!.inObject(this.ctx, work)))
       const sent = new Headers(answer.headers)
       if (headers.get('sec-websocket-protocol')?.split(',')[0]?.trim() === BEARER) {
         sent.set('sec-websocket-protocol', BEARER)
       }
-      return new Response(null, { status: 101, headers: sent, webSocket: pair[0] } as ResponseInit)
+      const upgraded = new Response(null, {
+        status: 101,
+        headers: sent,
+        webSocket: pair[0],
+      } as ResponseInit)
+      opened()
+      return upgraded
     }
 
     #sayFull(): void {
@@ -202,18 +215,26 @@ export function socketObject(worker: WorkerExports, options: SocketObjectOptions
 
     /** @internal Without an app no socket is open, and there is nobody to send to. */
     roomSend(route: string, room: string | null, except: readonly string[], frame: string): void {
-      this.#app?._sockets?.deliver(route, room, except, frame)
+      maker!.inObject(this.ctx, () => this.#app?._sockets?.deliver(route, room, except, frame))
     }
 
     /** @internal */
     callerDisconnect(caller: string): void {
-      this.#app?._sockets?.signOut(caller)
+      maker!.inObject(this.ctx, () => this.#app?._sockets?.signOut(caller))
     }
   }
 }
 
-/** @internal Takes the socket, and calls `over` once when it has ended. */
-export function wireOf(socket: ServerSocket, app: App, over: () => void): Wire {
+/**
+ * @internal Takes the socket, and calls `over` once when it has ended. What the socket says is heard in
+ * `within`: each message is an event of its own for Cloudflare, without the async context of the handshake.
+ */
+export function wireOf(
+  socket: ServerSocket,
+  app: App,
+  over: () => void,
+  within: (work: () => void) => void = (work) => work(),
+): Wire {
   const { maxMessage, maxBuffered } = app._sockets!
   /** What came while the connection reads nothing: this socket cannot be paused. */
   const held: string[] = []
@@ -291,7 +312,7 @@ export function wireOf(socket: ServerSocket, app: App, over: () => void): Wire {
     onClose: () => {},
   }
 
-  socket.addEventListener('message', ({ data }) => {
+  const hear = (data: unknown) => {
     if (ended) return
     moved = true
     const text = typeof data === 'string' ? data : undefined
@@ -310,11 +331,14 @@ export function wireOf(socket: ServerSocket, app: App, over: () => void): Wire {
       held.push(text)
       heldSize += ENTRY + size
     }
-  })
-  socket.addEventListener('close', ({ code, reason }) => end(code, reason))
+  }
+  socket.addEventListener('message', ({ data }) => within(() => hear(data)))
+  socket.addEventListener('close', ({ code, reason }) => within(() => end(code, reason)))
   // No `close` comes after it. One for a message above Cloudflare's own limit, and the rest for connections
   // that broke.
-  socket.addEventListener('error', ({ message = '' }) => end(/too large/i.test(message) ? 1009 : 1006, ''))
+  socket.addEventListener('error', ({ message = '' }) =>
+    within(() => end(/too large/i.test(message) ? 1009 : 1006, '')),
+  )
   socket.accept()
   return wire
 }

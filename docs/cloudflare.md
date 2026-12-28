@@ -610,6 +610,9 @@ Differences from Node:
 - One object holds all sockets, so this is for one app's sockets, not for millions.
   `socketObject(worker, { maxSockets })` limits them, 2000 by default. One more gets 503. An object
   has 128 MB; an idle socket takes 10 to 20 KB, besides what your method keeps.
+- A plain Hono handler in front of a `@Socket()` route, on the same path, runs in the object too when it takes
+  `next`, as that of Hono's `upgradeWebSocket()` does: it cannot be told from middleware. Its sockets do not
+  count for `maxSockets`. Give it a path of its own, and it stays in the Worker.
 - No ping frames: an object cannot send one. A connection on which nothing moved gets the text
   `{}` about every half minute, so that Cloudflare does not close it as idle. Hino's client ignores
   it. A client of your own must ignore a message without an `event`.

@@ -1,4 +1,5 @@
 import { type Context, Hono, type Next } from 'hono'
+import { stream } from 'hono/streaming'
 import { describe, expect, test } from 'vitest'
 import {
   App,
@@ -11,6 +12,8 @@ import {
   type ExecutionContext,
   Get,
   Injectable,
+  type InjectionToken,
+  type Input,
   inject,
   type LoggerLike,
   type Middleware,
@@ -18,6 +21,7 @@ import {
   type OnRequestEnd,
   Public,
   Scope,
+  Token,
   Use,
   UseGuards,
 } from '../../src/index.js'
@@ -602,5 +606,353 @@ describe('onRequestEnd', () => {
     expect(response.status).toBe(200)
     expect(errors.map((entry) => entry.message)).toEqual(['Faulty.onRequestEnd failed'])
     expect(events).toEqual(['connection created', 'connection ended'])
+  })
+
+  describe('a provider that is first asked for after the end', () => {
+    const POOLED = new Token<Connection>('POOLED')
+
+    @Injectable({ scope: Scope.REQUEST })
+    class Holder {
+      readonly connection = inject(Connection)
+    }
+
+    @Injectable({ scope: Scope.REQUEST })
+    class Plain {}
+
+    @Injectable({ scope: Scope.REQUEST })
+    class Late implements OnRequestEnd {
+      readonly connection = inject.lazy(Connection)
+
+      onRequestEnd() {
+        this.connection()
+      }
+    }
+
+    @Controller({ path: 'late', scope: Scope.REQUEST })
+    class LateController {
+      readonly connection = inject.lazy(Connection)
+
+      @Get()
+      ok() {
+        return { ok: true }
+      }
+
+      @Get('hook')
+      hook(_input: Input, c: Context) {
+        app.resolve(Late, c)
+        return { ok: true }
+      }
+
+      @Get('other')
+      other() {
+        throw new Error('boom')
+      }
+
+      @Get('fails')
+      fails() {
+        this.connection()
+        throw new Error('boom')
+      }
+
+      @Get('early')
+      early(_input: Input, c: Context) {
+        app.resolve(Connection, c)
+        return { ok: true }
+      }
+    }
+
+    /** A singleton that resolves nothing: the request has no scope when it ends. */
+    @Controller('bare')
+    class BareController {
+      @Get()
+      ok() {
+        return { ok: true }
+      }
+
+      @Get('fails')
+      fails() {
+        throw new Error('boom')
+      }
+
+      @Get('stream')
+      stream(_input: Input, c: Context) {
+        if (c.req.query('early') !== undefined) app.resolve(Connection, c)
+        return stream(c, async (out) => {
+          await new Promise((resolve) => setTimeout(resolve, 5))
+          try {
+            app.resolve(Connection, c)
+            await out.write('made')
+          } catch (error) {
+            await out.write((error as Error).message)
+          }
+        })
+      }
+    }
+
+    const SAME = new Token<Connection>('SAME')
+
+    let app: App
+    /** Asks for the token at the two places of a plugin that come after the end. */
+    const askLate = async (token: InjectionToken, path = '/late') => {
+      events = []
+      const { logger, errors } = recordingLogger()
+      const said: string[] = []
+      const ask = (c: Context) => {
+        try {
+          said.push(app.resolve(token, c) ? 'made' : 'nothing')
+        } catch (error) {
+          said.push((error as Error).message)
+        }
+      }
+      app = await createApp({
+        controllers: [LateController, BareController],
+        providers: [
+          { provide: SAME, useFactory: () => inject(Connection), scope: Scope.REQUEST },
+          { provide: POOLED, useFactory: () => new Connection(), scope: Scope.REQUEST },
+        ],
+        plugins: [
+          {
+            name: 'late',
+            aroundRequest: async (c, next) => {
+              await next()
+              ask(c)
+              app.whenRequestEnds(c, () => ask(c))
+            },
+          },
+        ],
+        logger,
+      })
+      expect((await app.request(path)).status).toBe(200)
+      return { app, said, errors: errors.map((entry) => entry.message) }
+    }
+
+    test('is refused when it has the hook, before it holds anything', async () => {
+      const refusal = expect.stringMatching(
+        /request-scoped Connection was resolved after its request had ended/,
+      )
+      expect((await askLate(Connection)).said).toEqual([refusal, refusal])
+      expect(events).toEqual([])
+      // Also behind another provider.
+      expect((await askLate(Holder)).said).toEqual([refusal, refusal])
+      expect(events).toEqual([])
+    })
+
+    test('is ended at once when only what its factory made says that it has the hook', async () => {
+      const refusal = expect.stringMatching(/request-scoped .*POOLED.* was resolved after/)
+      expect((await askLate(POOLED)).said).toEqual([refusal, refusal])
+      const both = ['connection created', 'connection ended']
+      expect(events).toEqual([...both, ...both])
+    })
+
+    test('is refused in an onRequestEnd too, which is logged', async () => {
+      expect((await askLate(Plain, '/late/hook')).errors).toEqual(['Late.onRequestEnd failed'])
+      expect(events).toEqual([])
+    })
+
+    test('is refused too when the request had resolved nothing before', async () => {
+      const { said } = await askLate(Connection, '/bare')
+      const refusal = expect.stringMatching(/Connection was resolved after its request had ended/)
+      expect(said).toEqual([refusal, refusal])
+      expect(events).toEqual([])
+    })
+
+    test('is refused in the callback of a stream of Hono, unless the handler resolved it', async () => {
+      const refusal = expect.stringMatching(/Connection was resolved after its request had ended/)
+      for (const [path, expected] of [
+        ['/bare/stream', refusal],
+        ['/bare/stream?early', 'made'],
+      ] as const) {
+        const { app } = await askLate(Plain)
+        events = []
+        expect(await (await app.request(path)).text()).toEqual(expected)
+        expect(events).toEqual(expected === 'made' ? ['connection created', 'connection ended'] : [])
+      }
+    })
+
+    test('is made by a factory that gives what the request has already, and not ended again', async () => {
+      const { said } = await askLate(SAME, '/late/early')
+      expect(said).toEqual(['made', 'made'])
+      expect(events).toEqual(['connection created', 'connection ended'])
+    })
+
+    describe.each([
+      ['without middleware', []],
+      ['with middleware', [(_c: Context, next: Next) => next()]],
+    ])('by what renders an error, %s', (_name, middleware) => {
+      const failing = async (more: Partial<Parameters<typeof createApp>[0]>, path: string) => {
+        events = []
+        const app = await createApp({
+          controllers: [BareController, LateController],
+          providers: [{ provide: SAME, useFactory: () => inject(Connection), scope: Scope.REQUEST }],
+          middleware,
+          logger: false,
+          ...more,
+        })
+        return app.request(path)
+      }
+
+      test.each([
+        ['mapError', Connection, '/bare/fails'],
+        ['mapError, when the request had others', Connection, '/late/other'],
+        ['mapError, through a factory', SAME, '/bare/fails'],
+      ])('is made and ended for %s', async (_what, token, path) => {
+        let app: App | undefined
+        const answer = await failing(
+          {
+            plugins: [
+              {
+                name: 'keep',
+                setup: (made) => {
+                  app = made
+                },
+              },
+            ],
+            mapError: (error, c) => {
+              app!.resolve(token as InjectionToken, c)
+              events.push('mapped')
+              return new ConflictException((error as Error).message)
+            },
+          },
+          path,
+        )
+        expect(answer.status).toBe(409)
+        expect(events).toEqual(['connection created', 'mapped', 'connection ended with boom'])
+      })
+
+      test('is not ended twice when the handler had it', async () => {
+        let app: App | undefined
+        const answer = await failing(
+          {
+            plugins: [
+              {
+                name: 'keep',
+                setup: (made) => {
+                  app = made
+                },
+              },
+            ],
+            mapError: (_error, c) => {
+              app!.resolve(Connection, c)
+              return new ConflictException()
+            },
+          },
+          '/late/fails',
+        )
+        expect(answer.status).toBe(409)
+        expect(events).toEqual(['connection created', 'connection ended with boom'])
+      })
+    })
+
+    test('is made for the answer to an unknown path, also on an instance of the app', async () => {
+      @Controller({ path: 'versioned', version: '1' })
+      class VersionedController {
+        @Get()
+        ok() {
+          return { ok: true }
+        }
+      }
+      for (const hono of [undefined, new Hono()]) {
+        events = []
+        let made: App | undefined
+        const app = await createApp({
+          controllers: [VersionedController],
+          versioning: { type: 'header', header: 'x-version' },
+          ...(hono && { hono }),
+          logger: false,
+          renderProblem: (problem, c) => {
+            made!.resolve(Connection, c)
+            return c.json(problem, 404)
+          },
+        })
+        made = app
+        expect((await app.request('/nowhere')).status).toBe(404)
+        expect(events).toEqual(['connection created', 'connection ended'])
+        // Its route lets a request for another version pass.
+        events = []
+        expect((await app.request('/versioned', { headers: { 'x-version': '2' } })).status).toBe(404)
+        expect(events).toEqual(['connection created', 'connection ended'])
+      }
+    })
+
+    test('is made after `c.notFound()` in a handler that still runs', async () => {
+      let made: App | undefined
+      const goOn = async (c: Context) => {
+        const answer = await c.notFound()
+        made!.resolve(Connection, c)
+        events.push('handler done')
+        return answer
+      }
+
+      @Controller('asks')
+      class AskingController {
+        @Get()
+        ask(_input: Input, c: Context) {
+          return goOn(c)
+        }
+      }
+      const app = await createApp({ controllers: [AskingController], logger: false })
+      made = app
+      app.hono.get('/plain', (c) => goOn(c))
+      app.hono.get('/plain-next', (c, _next) => goOn(c))
+      events = []
+      expect((await app.request('/asks')).status).toBe(404)
+      expect(events).toEqual(['connection created', 'handler done', 'connection ended'])
+      for (const path of ['/plain', '/plain-next']) {
+        events = []
+        expect((await app.request(path)).status).toBe(404)
+        // Nothing ends the request of a plain Hono route.
+        expect(events).toEqual(['connection created', 'handler done'])
+      }
+    })
+
+    test('is made in the middleware of an app that has another one mounted', async () => {
+      const inner = await createApp({ controllers: [BareController], logger: false })
+      for (const path of ['/in/bare', '/in/bare/fails', '/in/nowhere']) {
+        events = []
+        let made: App | undefined
+        const app = await createApp({
+          mount: [{ path: '/in', router: inner.hono, public: true }],
+          middleware: [
+            async (c, next) => {
+              await next()
+              made!.resolve(Connection, c)
+              events.push('middleware done')
+            },
+          ],
+          logger: false,
+        })
+        made = app
+        expect((await app.request(path)).status).toBe({ '/in/bare': 200, '/in/bare/fails': 500 }[path] ?? 404)
+        const error =
+          path === '/in/bare/fails' ? expect.stringMatching(/^connection ended/) : 'connection ended'
+        expect(events).toEqual(['connection created', 'middleware done', error])
+      }
+    })
+
+    test('is ended once when a factory gives the instance of another provider', async () => {
+      @Controller({ path: 'twice', scope: Scope.REQUEST })
+      class TwiceController {
+        readonly connection = inject(SAME)
+
+        @Get()
+        ok() {
+          return { ok: true }
+        }
+      }
+      const app = await createApp({
+        controllers: [TwiceController],
+        providers: [{ provide: SAME, useFactory: () => inject(Connection), scope: Scope.REQUEST }],
+        logger: false,
+      })
+      events = []
+      await app.request('/twice')
+      expect(events).toEqual(['connection created', 'connection ended'])
+    })
+
+    test('is made when it has no hook, and one that was made before is still given', async () => {
+      expect((await askLate(Plain)).said).toEqual(['made', 'made'])
+      expect((await askLate(Connection, '/late/early')).said).toEqual(['made', 'made'])
+      expect(events).toEqual(['connection created', 'connection ended'])
+    })
   })
 })

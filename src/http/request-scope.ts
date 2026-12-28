@@ -14,18 +14,35 @@ export interface OnRequestEnd {
 }
 
 const scopes = new WeakMap<Context, RequestScope>()
+/** The requests that ended before anything asked for their scope: most of them, so they get none for it. */
+const endedWithout = new WeakSet<Context>()
+/** The requests that the outermost middleware ends, and nothing further in. */
+const claimed = new WeakSet<Context>()
+
+/**
+ * Leaves the end of the request to the caller, until {@link unclaimRequest}. `false` when it is another's
+ * already: that of the app in which this one is mounted.
+ */
+export function claimRequest(c: Context): boolean {
+  if (claimed.has(c)) return false
+  claimed.add(c)
+  return true
+}
+
+export const unclaimRequest = (c: Context): boolean => claimed.delete(c)
 
 /** The request scope of a context, created on first use. */
 export function scopeFor(c: Context): RequestScope {
   let scope = scopes.get(c)
   if (!scope) {
-    scope = { context: c, instances: new Map() }
+    scope = { context: c, instances: new Map(), ended: endedWithout.has(c) }
     scopes.set(c, scope)
   }
   return scope
 }
 
-function hasHook(instance: unknown): instance is OnRequestEnd {
+/** @internal */
+export function hasHook(instance: unknown): instance is OnRequestEnd {
   return (
     typeof instance === 'object' &&
     instance !== null &&
@@ -45,14 +62,30 @@ async function runHooks(hooks: OnRequestEnd[], error: unknown, logger: Logger): 
 }
 
 /**
- * Calls `onRequestEnd` on the request's instances, last created first, once per request.
- * Returns nothing when there is nothing to wait for, which is the usual case.
+ * Calls `onRequestEnd` on the request's instances, last created first, once per request. After
+ * {@link renderFailure} has opened it again, on those that came since.
+ * Returns nothing when there is nothing to wait for, which is the usual case. Does nothing while the request
+ * is claimed.
  */
 export function endRequest(c: Context, error: unknown, logger: Logger): Promise<void> | undefined {
+  return claimed.has(c) ? undefined : endNow(c, error, logger)
+}
+
+function endNow(c: Context, error: unknown, logger: Logger): Promise<void> | undefined {
   const scope = scopes.get(c)
-  if (!scope || scope.ended || scope.held) return undefined
+  if (!scope) {
+    endedWithout.add(c)
+    return undefined
+  }
+  if (scope.ended || scope.held) return undefined
   scope.ended = true
-  const hooks = [...scope.instances.values()].filter(hasHook).reverse()
+  // Each once: a factory may give the instance of another provider.
+  const instances = [...new Set(scope.instances.values())]
+  const hooks = instances
+    .slice(scope.told ?? 0)
+    .filter(hasHook)
+    .reverse()
+  scope.told = instances.length
   return hooks.length === 0 ? undefined : runHooks(hooks, error, logger)
 }
 
@@ -68,7 +101,8 @@ export const isHeld = (c: Context): boolean => scopes.get(c)?.held === true
 export function releaseRequest(c: Context, error: unknown, logger: Logger): Promise<void> | undefined {
   const scope = scopes.get(c)
   if (scope) scope.held = false
-  const ending = endRequest(c, error, logger)
+  // Also when it is claimed: the end is that of the stream, with what made it fail.
+  const ending = endNow(c, error, logger)
   const released = scope?.released
   if (!released) return ending
   return Promise.resolve(ending).then(() => {
@@ -124,6 +158,33 @@ export function setRequestSignal(c: Context, signal: AbortSignal): void {
 /** The signal that says the request should stop: a stream's own, else the request's. */
 export function requestSignal(c: Context): AbortSignal {
   return signals.get(c) ?? c.req.raw.signal
+}
+
+/**
+ * Renders the answer to `error`. A route without middleware has ended its request before Hono asks for that
+ * answer, and `mapError` or a view may still need a provider of the request: it is open again until the answer
+ * is built.
+ */
+export function renderFailure(
+  c: Context,
+  error: unknown,
+  logger: Logger,
+  render: () => Response | Promise<Response>,
+): Response | Promise<Response> {
+  if (!endedWithout.has(c) && !scopes.get(c)?.ended) return render()
+  scopeFor(c).ended = false
+  let response: Response | Promise<Response>
+  try {
+    response = render()
+  } catch (failure) {
+    return fail(c, failure, logger)
+  }
+  return response instanceof Promise
+    ? response.then(
+        (built) => settle(c, built, error, logger),
+        (failure) => fail(c, failure, logger),
+      )
+    : settle(c, response, error, logger)
 }
 
 /** Ends the request, then passes `value` on. */

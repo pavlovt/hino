@@ -1,7 +1,9 @@
+import type { Context } from 'hono'
+import { findTargetHandler } from 'hono/utils/handler'
 import type { App } from '../app.js'
 import { background } from '../background.js'
 import { forLog } from '../error-for-log.js'
-import { ROUTE_OF } from '../http/router.js'
+import { ROUTE_OF, versionReader } from '../http/router.js'
 import type { SocketsElsewhere } from '../on-demand.js'
 import type { WorkerContext, WorkerExports } from './index.js'
 
@@ -34,10 +36,11 @@ export const MAKERS = new WeakMap<WorkerExports, Maker>()
 export interface Maker {
   make(env: Cloudflare.Env): Promise<App>
   /**
-   * Runs what the object does. It is no invocation in the sense of `invocation()`: a connection that the
-   * object opens is good for as long as the object is there, so its app keeps one, as on Node.
+   * Runs what the object does, `ctx` being that of the object. It is no invocation in the sense of
+   * `invocation()`: a connection that the object opens is good for as long as the object is there, so its app
+   * keeps one, as on Node. What goes on in the background is given to `ctx` all the same.
    */
-  outside<T>(work: () => T): T
+  inObject<T>(ctx: WorkerContext, work: () => T): T
 }
 
 /** The one object that has all sockets of the app. */
@@ -136,13 +139,34 @@ export function unavailable(detail: string): Response {
  * handler may open a socket of its own there. So does one whose origin is refused in any case: the route
  * refuses it here, and the object has nothing to do with it.
  *
+ * What decides is the first handler that would answer: a later match, such as `/rooms/:id` behind
+ * `/rooms/list`, never gets the request, and neither does a route of another version.
+ *
  * Only `Upgrade` is asked for. A Worker in front that calls this one with `fetch()` opens a good socket
  * without `Connection` and without `Sec-WebSocket-Key`.
  */
 export function isForSocket(app: App, request: Request, env: Cloudflare.Env): boolean {
   if (request.method !== 'GET' || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return false
   if (!app._sockets || app._sockets.refusesOrigin(request)) return false
-  const { hono } = app
+  const { hono, versioning } = app
   const [matched] = hono.router.match('GET', hono.getPath(request, { env }))
-  return matched.some(([[handler]]) => ROUTE_OF.get(handler as Function)?.kind === 'socket')
+  const read = versioning && versionReader(versioning)
+  // The readers ask for a header, and nothing else. There is no context yet.
+  const asked = read?.({
+    req: { header: (name: string) => request.headers.get(name) ?? undefined },
+  } as unknown as Context)
+  for (const [[handler, registered]] of matched) {
+    const target = findTargetHandler(handler) as Function
+    const route = ROUTE_OF.get(target)
+    if (route) {
+      // A route of another version lets the request pass.
+      if (read && route.version !== undefined && route.version !== asked) continue
+      return route.kind === 'socket'
+    }
+    // A plain handler that takes the context alone answers. One that takes `next` too may be middleware, which
+    // Hono does not tell. So one that answers, as `upgradeWebSocket()` of Hono does, is handed over when it is
+    // in front of a `@Socket()` route: it runs in the object, and its socket does not count for `maxSockets`.
+    if (target.length === 1 || (target.length === 0 && registered.method !== 'ALL')) return false
+  }
+  return false
 }

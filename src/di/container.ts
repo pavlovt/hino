@@ -1,4 +1,6 @@
 import type { Context } from 'hono'
+import { background } from '../background.js'
+import { hasHook } from '../http/request-scope.js'
 import { type AbstractClass, type Class, createMetaKey, getClassMeta } from '../metadata.js'
 import { hasEverything } from './everything.js'
 import { type InjectOptions, runInInjectionContext } from './inject.js'
@@ -68,6 +70,8 @@ export interface RequestScope {
   instances: Map<InjectionToken, unknown>
   /** Set once `onRequestEnd` has been called for the request. */
   ended?: boolean
+  /** How many different `instances` there were when `onRequestEnd` was last called. */
+  told?: number
   /** Set once a `@Socket()` route's socket is open: the request is over, and its context lives on. */
   over?: boolean
   /** Set while an `@Sse()` stream is open: the request ends when the stream does. */
@@ -103,6 +107,13 @@ const asyncOutsideSingleton = (token: InjectionToken, scope: Scope) =>
   `hino: ${tokenName(token)} has an async factory, and its scope is ${scope}. Only a singleton can ` +
   'have one: it is awaited once, at boot. Make the provider a singleton, or make the factory ' +
   'return at once and let what it returns do the waiting.'
+
+const tooLate = (token: InjectionToken) =>
+  new Error(
+    `hino: request-scoped ${tokenName(token)} was resolved after its request had ended, and its ` +
+      'onRequestEnd() would never be called. Resolve it earlier: in the handler, in a guard, or in front of ' +
+      '`next()`. What the request has made already can still be read.',
+  )
 
 const mixed = (token: InjectionToken) =>
   `hino: ${tokenName(token)} is provided both with and without \`multi: true\`. A token is either one ` +
@@ -349,7 +360,16 @@ export class Container {
         )
       }
       if (request.instances.has(token)) return request.instances.get(token)
+      // Its hook has nobody left who calls it. Refused before it is made, so that it takes nothing.
+      if (request.ended && typeof record.cls?.prototype?.onRequestEnd === 'function') throw tooLate(token)
       const value = this.#sync(record, this.#create(record, request))
+      // One that the request has already, given by a factory, is in the hands of the request.
+      const known = request.ended && [...request.instances.values()].includes(value)
+      if (request.ended && !known && hasHook(value)) {
+        // A factory does not say before what it makes. What this one took is given back at once.
+        background((async () => value.onRequestEnd())()).catch(() => {})
+        throw tooLate(token)
+      }
       request.instances.set(token, value)
       return value
     }

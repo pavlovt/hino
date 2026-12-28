@@ -20,7 +20,7 @@ import type { GuardLike } from './http/guards.js'
 import { assertNotTakenOff, SENDER_GUARDS } from './http/guards.js'
 import { compileMiddleware, endingRequest, type MiddlewareLike } from './http/middleware.js'
 import { enter, versionOf } from './http/pinned.js'
-import { scopeFor, whenRequestEnds } from './http/request-scope.js'
+import { fail, renderFailure, scopeFor, settle, whenRequestEnds } from './http/request-scope.js'
 import {
   assertGuarded,
   assertOnRoutes,
@@ -1027,6 +1027,11 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     // With a version in a header, several routes share one path, and each runs only for its own.
     const reader = versioning ? versionReader(versioning) : undefined
     const readVersion = reader && versionOf(app, reader)
+    /** What stands in front of every path of an instance that the app was given, and answers nothing. */
+    const marks: MiddlewareHandler = (c, next) => {
+      knowRequest(c, true)
+      return next()
+    }
     // An error on the way to a `@Render()` route is shown as a page. Which route a request was
     // on the way to is asked of Hono, since middleware in front of the route may have thrown:
     // it is the first of the app's routes among those that match, as that one answers. Any
@@ -1040,8 +1045,31 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
       }
       return undefined
     }
+    /**
+     * Ends the request of an unknown path once its answer is built, for no route does. Not when a handler of
+     * the path may have called `c.notFound()`: it still runs. A route of Hino ends the request itself.
+     */
+    const unknown = (render: (c: Context) => Response | Promise<Response>) => {
+      const ending = async (c: Context) => {
+        try {
+          return await settle(c, await render(c), undefined, logger)
+        } catch (error) {
+          return fail(c, error, logger)
+        }
+      }
+      const runs = (c: Context) => {
+        const asked = readVersion?.(c)
+        return matchedRoutes(c).some(({ handler }) => {
+          if (handler === marks) return false
+          const route = ROUTE_OF.get(handler)
+          // A route of another version has let the request pass.
+          return !route || !readVersion || route.version === undefined || route.version === asked
+        })
+      }
+      return (c: Context) => (runs(c) ? render(c) : ending(c))
+    }
     if (views?.errorView) {
-      hono.onError((error, c) => {
+      const renderView = (error: Error, c: Context): Response | Promise<Response> => {
         forgetBody(c)
         const resolved = resolveError(overLimit(c) ?? error, c, logger, mapError)
         if (resolved instanceof Response) return resolved
@@ -1056,16 +1084,19 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
               resolved.error,
             )
           : send(resolved.problem, resolved.headers, c, resolved.error)
-      })
+      }
+      hono.onError((error, c) => renderFailure(c, error, logger, () => renderView(error, c)))
       // No route: a page for a request that asks for one, as a browser does, and the document for the rest.
-      hono.notFound((c) =>
-        c.req.header('accept')?.includes('text/html')
-          ? renderErrorView(views, noRoute(c), undefined, c, logger, renderProblem)
-          : send(noRoute(c), undefined, c),
+      hono.notFound(
+        unknown((c) =>
+          c.req.header('accept')?.includes('text/html')
+            ? renderErrorView(views, noRoute(c), undefined, c, logger, renderProblem)
+            : send(noRoute(c), undefined, c),
+        ),
       )
     } else {
-      hono.onError(onError)
-      hono.notFound((c) => send(noRoute(c), undefined, c))
+      hono.onError((error, c) => renderFailure(c, error, logger, () => onError(error, c)))
+      hono.notFound(unknown((c) => send(noRoute(c), undefined, c)))
     }
     // The first one also ends the request scope, after all the others and the route have finished.
     // The app's own first, as listed. Then what the plugins bring, unless the app, or a plugin
@@ -1123,12 +1154,7 @@ export async function createApp(options: AppOptions = {}): Promise<App> {
     }
     // What is on the instance already ran before this, and may have put another request there.
     if (foreign && middleware.length === 0) {
-      app._owning(() =>
-        hono.use((c, next) => {
-          knowRequest(c, true)
-          return next()
-        }),
-      )
+      app._owning(() => hono.use(marks))
     }
     if (middleware.length > 0) {
       const [first, ...rest] = [...outside, endingRequest(middleware[0]!, logger), ...middleware.slice(1)]

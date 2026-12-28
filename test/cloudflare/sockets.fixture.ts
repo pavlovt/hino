@@ -17,6 +17,7 @@ import {
 } from 'hinojs'
 import { type CreateWorkerOptions, createWorker } from 'hinojs/cloudflare'
 import { type SocketObjectClass, socketObject } from 'hinojs/cloudflare/objects'
+import { EventBus, events, OnEvent } from 'hinojs/events'
 import { rateLimit } from 'hinojs/rate-limit'
 import { Cron, schedule } from 'hinojs/schedule'
 import { type Connection, type Handlers, Socket, Sockets, sockets } from 'hinojs/ws'
@@ -54,6 +55,7 @@ const chat = {
     leave: z.undefined(),
     flood: z.object({ frames: z.number(), size: z.number() }),
     bye: z.undefined(),
+    background: z.undefined(),
   },
   send: {
     hello: z.object({ id: z.string(), user: z.string().nullable(), address: z.string().nullable() }),
@@ -61,8 +63,12 @@ const chat = {
     done: z.object({ name: z.string() }),
     count: z.object({ count: z.number(), app: z.number() }),
     noise: z.object({ noise: z.string() }),
+    kept: z.object({ promises: z.number() }),
   },
 }
+
+/** What `waitUntil` of the object was given. */
+let kept = 0
 
 /** Counts in the memory of one app. */
 @Injectable()
@@ -75,6 +81,7 @@ class Counter {
 class ChatController {
   private logger = inject(Logger)
   private counter = inject(Counter)
+  private events = inject(EventBus)
 
   @Socket(':room', chat)
   async join(
@@ -108,6 +115,11 @@ class ChatController {
         for (let sent = 0; sent < frames; sent++) void socket.send('noise', { noise: 'x'.repeat(size) })
       },
       bye: () => socket.close(4123, 'Told'),
+      background: () => {
+        const before = kept
+        void this.events.emit('something')
+        void socket.send('kept', { promises: kept - before })
+      },
     }
   }
 }
@@ -143,6 +155,9 @@ class Jobs {
   private sockets = inject(Sockets)
   private logger = inject(Logger)
 
+  @OnEvent('something')
+  heard() {}
+
   @Cron('0 * * * *')
   async hourly() {
     await this.sockets.of(ChatController, 'join').all().send('said', { text: 'one more hour' })
@@ -170,6 +185,7 @@ const options = (CASE: string, SOCKETS: Cloudflare.Env['SOCKETS']): CreateWorker
   ],
   plugins: [
     schedule(),
+    events(),
     rateLimit({ limit: 1000, window: 60_000 }),
     sockets({
       caller: userOf,
@@ -196,6 +212,15 @@ const options = (CASE: string, SOCKETS: Cloudflare.Env['SOCKETS']): CreateWorker
 
 /** With what only a test asks for. */
 export class HinoSockets extends socketObject(worker, { maxSockets: 12 }) {
+  constructor(ctx: { waitUntil(promise: Promise<unknown>): void }, env: Cloudflare.Env) {
+    const waitUntil = ctx.waitUntil.bind(ctx)
+    ctx.waitUntil = (promise) => {
+      kept++
+      waitUntil(promise)
+    }
+    super(ctx, env)
+  }
+
   override async roomSend(...args: Parameters<InstanceType<SocketObjectClass>['roomSend']>) {
     if (args[1] === 'fails') throw new Error('The object is ill')
     return super.roomSend(...args)

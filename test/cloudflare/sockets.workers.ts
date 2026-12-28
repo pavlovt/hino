@@ -249,6 +249,12 @@ describe('the handshake', () => {
 })
 
 describe('messages', () => {
+  it('gives what a handler leaves in the background to waitUntil of the object', async () => {
+    const socket = await open('/chat/lobby')
+    socket.send('background')
+    expect(await socket.got('kept')).toEqual([{ promises: 1 }])
+  })
+
   it('sends to the others in a room, and not to another room', async () => {
     const [ada, bob, cleo] = await Promise.all([open('/chat/a'), open('/chat/a'), open('/chat/b')])
     ada.send('say', { text: 'Hello' })
