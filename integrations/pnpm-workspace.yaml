@@ -8,6 +8,8 @@ packages:
   - nuxt
   - angular
   - store
+  - store-react
+  - store-documents
   - store-api
   - e2e
 
@@ -70,4 +72,7 @@ minimumReleaseAgeExclude:
   - hinojs@0.58.1
   - hinojs@0.59.0
   - hinojs@0.62.0
+  - hinojs@0.63.0
   - torioki@0.24.1
+  - "@re-runes/core@0.15.0"
+  - "@re-runes/react@0.15.0"

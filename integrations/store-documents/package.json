@@ -1,0 +1,20 @@
+{
+  "name": "store-documents",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "generate:graphql": "gql-tada generate-output",
+    "typecheck": "tsc --noEmit && gql-tada check --fail-on-warn"
+  },
+  "dependencies": {
+    "gql.tada": "1.11.7"
+  },
+  "devDependencies": {
+    "graphql": "^16.15.0",
+    "typescript": "~5.9.3"
+  }
+}
