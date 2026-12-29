@@ -8,11 +8,28 @@ import { appConfig } from './app.config'
 // Every page is rendered for the one who asks, so no cache on the way may keep it.
 const headers = { 'cache-control': 'private, no-store' }
 
-export const serverConfig: ApplicationConfig = mergeApplicationConfig(appConfig, {
-  providers: [
-    provideServerRendering(withRoutes([{ path: '**', renderMode: RenderMode.Server, headers }])),
-    // Each request has a client of its own, with the visitor's cookie. Its calls go straight to Hino in
-    // this process, without a network request.
-    provideTorioki({ client: api, server: { fetch: async (request) => (await tracker()).fetch(request) } }),
-  ],
-})
+/**
+ * Asks the API for the page of one visitor, and `init` is the answer that this visitor gets. better-auth renews a
+ * session once a day, with a new cookie in the answer to whichever request comes first. That can be a call from
+ * here, and without its cookie a person who comes back every day is signed out after a week.
+ */
+const fetchFor = (init: ResponseInit | null) => async (request: Request) => {
+  const answer = await (await tracker()).fetch(request)
+  const cookies = answer.headers.getSetCookie()
+  if (init && cookies.length > 0) {
+    const all = new Headers(init.headers)
+    for (const cookie of cookies) all.append('set-cookie', cookie)
+    init.headers = all
+  }
+  return answer
+}
+
+export const serverConfig = (init: ResponseInit | null): ApplicationConfig =>
+  mergeApplicationConfig(appConfig, {
+    providers: [
+      provideServerRendering(withRoutes([{ path: '**', renderMode: RenderMode.Server, headers }])),
+      // Each request has a client of its own, with the visitor's cookie. Its calls go straight to Hino in
+      // this process, without a network request.
+      provideTorioki({ client: api, server: { fetch: fetchFor(init) } }),
+    ],
+  })
