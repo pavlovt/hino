@@ -11,16 +11,25 @@ const Change = z.object({
   taskId: z.string().optional(),
   /** The user who did it. */
   by: z.string(),
+  /**
+   * The id that the client gave its write, so that its page knows the event of its own change and does not load
+   * again what it has loaded after the write. torioki sends one. It says nothing of the user.
+   */
+  write: z.string().optional(),
 })
 export type Change = z.infer<typeof Change>
+
+/** torioki gives 24 characters. Everybody who follows the project gets it, so not whatever length somebody sends. */
+const writeOf = (c: Context) => c.req.header('x-torioki-write')?.slice(0, 64)
 
 /** Kept in this process. With several instances, send the changes to all: see the guide on instances. */
 @Injectable()
 export class LiveChanges {
   readonly logs = new EventLogs<Change>({ size: 200 })
 
-  add(projectId: string, change: Change) {
-    this.logs.add(projectId, change)
+  /** Tells of what this request has changed. Call it when the change can be read: the pages load it at once. */
+  add(projectId: string, change: Pick<Change, 'kind' | 'taskId'>, c: Context) {
+    this.logs.add(projectId, { ...change, by: Session.get(c).user.id, write: writeOf(c) })
   }
 }
 

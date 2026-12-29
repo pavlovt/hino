@@ -1,18 +1,23 @@
 <script setup lang="ts">
-import api, { calls, typed } from '~/torioki'
+import type { TrackerClient } from 'tracker-api/client'
+import { calls } from '~/torioki'
 
 useHead({ title: 'Projects' })
 
 // Not kept for long: this page follows no project, so nobody tells it of a change.
-const projects = await useApi(() => calls.projects.list.request(), { staleTime: 5_000 })
+const { data: projects, stop, refetch } = await useApi(() => calls.projects.list.request(), { staleTime: 5_000 })
 
-const client = useClient(api)
-async function create(_api: unknown, form: FormData) {
+async function create(api: TrackerClient, form: FormData) {
   const body = { name: String(form.get('name')), description: String(form.get('description')) }
-  // The list is dropped when this page has gone: it would show the new project just before that.
-  const { id } = await typed(client, []).projects.create({ body })
-  await navigateTo(`/projects/${id}`)
-  await client.invalidate({ exact: '/api/projects' })
+  // It would show the new project just before the page of that.
+  stop()
+  try {
+    const { id } = await api.projects.create({ body })
+    await navigateTo(`/projects/${id}`)
+  } catch (error) {
+    refetch()
+    throw error
+  }
 }
 </script>
 

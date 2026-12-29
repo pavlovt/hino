@@ -6,9 +6,9 @@ const route = useRoute('projects-id')
 const { id } = route.params
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 
-const project = await useApi(() => calls.projects.get.request({ params: { id } }))
+const { data: project } = await useApi(() => calls.projects.get.request({ params: { id } }))
 // The filter is in the URL. Another one is another call, and one that was shown before is known.
-const tasks = await useApi(() =>
+const { data: tasks } = await useApi(() =>
   calls.projectTasks.list.request({
     params: { projectId: id },
     query: { search: text(route.query.search) || undefined, assignee: text(route.query.assignee) || undefined },

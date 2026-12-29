@@ -1,5 +1,6 @@
 import { Hydrate } from 'torioki/react'
 import { Board } from '@/components/board'
+import { Providers } from '@/components/providers'
 import { answers, ask, load } from '@/lib/api'
 import { projectCall, tasksCall } from '@/lib/torioki'
 
@@ -20,8 +21,10 @@ export default async function BoardPage({ params, searchParams }: PageProps<'/pr
   const filter = { search: first(search), assignee: first(assignee) }
   await load(() => Promise.all([ask(projectCall(id)), ask(tasksCall(id, filter))]))
   return (
-    <Hydrate data={answers()}>
-      <Board id={id} />
-    </Hydrate>
+    <Providers>
+      <Hydrate data={answers()}>
+        <Board id={id} />
+      </Hydrate>
+    </Providers>
   )
 }

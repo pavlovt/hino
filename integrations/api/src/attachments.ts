@@ -62,11 +62,10 @@ export class AttachmentController {
   @Post('tasks/:taskId/attachments', add)
   @BodyLimit(6 * MiB) // the file and the rest of the form
   async add({ params, body }: Input<typeof add>, c: Context) {
-    const by = Session.get(c).user.id
     const task = await this.tasks.getById(params.taskId)
-    await this.access.member(task.projectId, by)
+    await this.access.member(task.projectId, Session.get(c).user.id)
     await this.attachments.add(params.taskId, body.file)
-    this.live.add(task.projectId, { kind: 'attachment', taskId: params.taskId, by })
+    this.live.add(task.projectId, { kind: 'attachment', taskId: params.taskId }, c)
   }
 
   @Get('attachments/:id', get)
@@ -89,7 +88,7 @@ export class AttachmentController {
   async remove({ params }: Input<typeof remove>, c: Context) {
     const { task } = await this.mine(params.id, c)
     await this.attachments.drop(params.id)
-    this.live.add(task.projectId, { kind: 'attachment', taskId: task.id, by: Session.get(c).user.id })
+    this.live.add(task.projectId, { kind: 'attachment', taskId: task.id }, c)
   }
 
   private async mine(id: string, c: Context) {

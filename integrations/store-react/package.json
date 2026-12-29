@@ -12,9 +12,9 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
-    "@re-runes/core": "^0.15.0",
-    "@re-runes/react": "^0.15.0",
-    "hinojs": "^0.63.0",
+    "@re-runes/core": "^0.16.0",
+    "@re-runes/react": "^0.16.0",
+    "hinojs": "^0.64.0",
     "hono": "^5.0.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

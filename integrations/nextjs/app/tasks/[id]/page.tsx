@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { STATUSES } from 'tracker-api/client'
-import { ActionForm } from '@/components/action-form'
+import { ChangeForm } from '@/components/change-form'
 import { Live } from '@/components/live'
 import { addAttachment, addComment, removeAttachment, removeTask, updateTask } from '@/lib/actions'
 import { load } from '@/lib/api'
@@ -23,7 +23,7 @@ export default async function TaskPage({ params }: PageProps<'/tasks/[id]'>) {
         <div className="stack">
           <section className="panel">
             {/* The key: after a change by somebody else, the form starts again from the new values. */}
-            <ActionForm key={task.version} action={updateTask.bind(null, id, task.version)} submit="Save">
+            <ChangeForm key={task.version} action={updateTask.bind(null, id, task.version)} submit="Save">
               <label>
                 Title
                 <input name="title" defaultValue={task.title} required maxLength={200} />
@@ -57,7 +57,7 @@ export default async function TaskPage({ params }: PageProps<'/tasks/[id]'>) {
                 Due
                 <input name="dueOn" type="date" defaultValue={task.dueOn ?? ''} />
               </label>
-            </ActionForm>
+            </ChangeForm>
           </section>
 
           <section className="panel">
@@ -71,9 +71,9 @@ export default async function TaskPage({ params }: PageProps<'/tasks/[id]'>) {
                 {comment.text}
               </article>
             ))}
-            <ActionForm action={addComment.bind(null, id)} submit="Comment" resets>
+            <ChangeForm action={addComment.bind(null, id)} submit="Comment" resets>
               <textarea name="text" aria-label="Your comment" required maxLength={5000} />
-            </ActionForm>
+            </ChangeForm>
           </section>
         </div>
 
@@ -85,7 +85,7 @@ export default async function TaskPage({ params }: PageProps<'/tasks/[id]'>) {
                 <li key={file.id} className="row between">
                   {/* Not a <Link>: it is a file of the API and not a page. */}
                   <a href={`/api/attachments/${file.id}`}>{file.name}</a>
-                  <ActionForm
+                  <ChangeForm
                     action={removeAttachment.bind(null, file.id)}
                     submit="Remove"
                     className=""
@@ -94,11 +94,11 @@ export default async function TaskPage({ params }: PageProps<'/tasks/[id]'>) {
                 </li>
               ))}
             </ul>
-            <ActionForm action={addAttachment.bind(null, id)} submit="Attach" resets>
+            <ChangeForm action={addAttachment.bind(null, id)} submit="Attach" resets>
               <input name="file" type="file" aria-label="File, at most 5 MB" required />
-            </ActionForm>
+            </ChangeForm>
           </section>
-          <ActionForm action={removeTask.bind(null, id, project.id)} submit="Delete task" button="danger" />
+          <ChangeForm action={removeTask.bind(null, id, project.id)} submit="Delete task" button="danger" />
         </div>
       </div>
     </>

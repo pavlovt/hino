@@ -1,12 +1,13 @@
-/**
- * While a page uses it, the page follows what others do in the project. Gives back a function that stops it,
- * for a page that is about to delete the project itself.
- */
+import { followChanges } from 'torioki/browser'
+import { changesOf } from 'tracker-api/client'
+import api from '~/torioki'
+
+/** While a page uses it, the page follows what others do in the project. */
 export function useLive(projectId: string) {
-  let following: ReturnType<typeof followProject> | undefined
+  const client = useClient(api)
+  let stop: (() => void) | undefined
   onMounted(() => {
-    following = followProject(projectId)
+    stop = followChanges(client, ...changesOf(projectId))
   })
-  onUnmounted(() => following?.leave())
-  return () => following?.end()
+  onUnmounted(() => stop?.())
 }

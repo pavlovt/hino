@@ -66,9 +66,8 @@ test('a page stays when loading it again fails, and goes when it is refused', as
   await createProject(page, 'Garden')
   await page.getByLabel('New task').fill('Plant a tree')
   await page.getByRole('button', { name: 'Add task' }).click()
-  const following = page.waitForRequest(/\/changes$/)
+  // The board follows the project already, and the page of the task takes its stream over.
   await page.getByRole('link', { name: 'Plant a tree' }).click()
-  await following
   await expect(page.getByRole('heading', { name: 'Plant a tree' })).toBeVisible()
   const task = `/api/tasks/${page.url().split('/').pop()}`
   await page.getByLabel('Description').fill('Not saved yet')
@@ -103,6 +102,10 @@ test('a failure says so, and can be tried again', async ({ page }) => {
   await createProject(page, 'Harbour')
 
   for (const way of ['Try again', 'Your projects']) {
+    // A write, so that the list is asked for again: it is kept for a few seconds.
+    await page.getByLabel('New task').fill('Paint the boats')
+    await page.getByRole('button', { name: 'Add task' }).click()
+    await expect(page.getByLabel('New task')).toHaveValue('')
     await page.route('**/api/projects', (route) => route.fulfill(unavailable))
     await page.getByRole('link', { name: 'Tracker' }).click()
     await expect(page.getByRole('heading', { name: 'Something went wrong' })).toBeVisible()

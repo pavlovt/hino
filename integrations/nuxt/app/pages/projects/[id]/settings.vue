@@ -1,25 +1,27 @@
 <script setup lang="ts">
 import type { TrackerClient } from 'tracker-api/client'
-import api, { calls, typed } from '~/torioki'
+import { calls } from '~/torioki'
 
 useHead({ title: 'Members and settings' })
 
 const { id } = useRoute('projects-id-settings').params
-const project = await useApi(() => calls.projects.get.request({ params: { id } }))
+const { data: project, stop, refetch } = await useApi(() => calls.projects.get.request({ params: { id } }))
 const owner = computed(() => project.value.role === 'owner')
-const stopLive = useLive(id)
-const client = useClient(api)
+useLive(id)
 
 const invite = (api: TrackerClient, form: FormData) =>
   api.projects.invite({ params: { id }, body: { email: String(form.get('email')) } })
 const dismiss = (userId: string) => (api: TrackerClient) => api.projects.dismiss({ params: { id, userId } })
 
-async function remove() {
-  stopLive()
-  // Only the list is dropped, until this page has gone: it would ask for a project that is not there.
-  await typed(client, [{ exact: '/api/projects' }]).projects.remove({ params: { id } })
+async function remove(api: TrackerClient) {
+  stop()
+  try {
+    await api.projects.remove({ params: { id } })
+  } catch (error) {
+    refetch()
+    throw error
+  }
   await navigateTo('/projects')
-  await forgetProject(id)
 }
 </script>
 

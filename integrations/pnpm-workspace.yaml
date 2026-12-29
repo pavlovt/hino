@@ -75,9 +75,16 @@ minimumReleaseAgeExclude:
   - hinojs@0.59.0
   - hinojs@0.62.0
   - hinojs@0.63.0
+  - hinojs@0.64.0
   - torioki@0.24.1
+  - torioki@0.26.0
   - "@re-runes/core@0.15.0"
   - "@re-runes/react@0.15.0"
   - "@re-runes/transform@0.15.0"
   - "@re-runes/vue@0.15.0"
   - "@re-runes/angular@0.15.0"
+  - "@re-runes/core@0.16.0"
+  - "@re-runes/react@0.16.0"
+  - "@re-runes/transform@0.16.0"
+  - "@re-runes/vue@0.16.0"
+  - "@re-runes/angular@0.16.0"

@@ -1,10 +1,9 @@
-import { Component, computed, inject, input } from '@angular/core'
+import { Component, inject } from '@angular/core'
 import { Router, RouterLink } from '@angular/router'
 import { injectClient, query } from 'torioki/angular'
 import { ActionForm } from './action-form'
-import { api, calls, send } from './api'
-import { refused } from './loading'
-import { Failure, pageTitle } from './page'
+import { api, calls } from './api'
+import { Failure, failureOf, pageTitle } from './page'
 
 @Component({
   selector: 'app-projects',
@@ -35,15 +34,17 @@ import { Failure, pageTitle } from './page'
           <label>Description <textarea name="description" maxlength="1000"></textarea></label>
         </form>
       </section>
+    } @else {
+      <p class="muted">Loading</p>
     }
   `,
 })
 export class ProjectsPage {
   private readonly client = injectClient(api)
   private readonly router = inject(Router)
-  readonly failed = input<number>()
-  protected readonly projects = query(api, () => calls.projects.list.request())
-  protected readonly failure = computed(() => this.failed() ?? refused(this.projects))
+  // Not kept for long: this page follows no project, so nobody tells it of a change.
+  protected readonly projects = query(api, () => calls.projects.list.request(), { staleTime: 5000 })
+  protected readonly failure = failureOf(this.projects)
 
   constructor() {
     pageTitle(() => 'Projects')
@@ -52,7 +53,7 @@ export class ProjectsPage {
   protected readonly create = async (form: FormData) => {
     const body = { name: String(form.get('name')), description: String(form.get('description')) }
     // The list is dropped when the page is left, or it would show the project for a moment first.
-    const { id } = await send(this.client, calls.projects.create.request({ body }), { invalidates: false })
+    const { id } = await this.client.send(calls.projects.create.request({ body }), { invalidates: false })
     await this.router.navigate(['/projects', id])
     await this.client.invalidate({ exact: '/api/projects' })
   }
