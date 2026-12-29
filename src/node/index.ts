@@ -4,6 +4,7 @@ import type { App } from '../app.js'
 import { forLog } from '../error-for-log.js'
 import { isOpenSocket, isWebSocket, type WebSocketOption, websocket } from './sockets.js'
 
+export { type ServeAppOptions, serveApp } from './serve-app.js'
 export { type WebSocketOption, websocket } from './sockets.js'
 
 export interface ShutdownOptions {

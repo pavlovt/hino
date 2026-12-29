@@ -111,7 +111,7 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 | Import | What is there | Guide |
 | --- | --- | --- |
 | `hinojs` | `createApp`, controllers, `inject()`, guards, errors, configuration, logger | [getting-started](getting-started.md) |
-| `hinojs/node` | `listen()` and `gracefulShutdown()` for Node | [lifecycle](lifecycle.md) |
+| `hinojs/node` | `listen()` and `gracefulShutdown()` for Node, `serveApp()` for a built single-page app | [lifecycle](lifecycle.md), [deployment](deployment.md#a-single-page-app-beside-the-api) |
 | `hinojs/testing` | `createTestApp()`, `createService()`, `connect()` | [testing](testing.md) |
 | `hinojs/vite` | `decorators()`, for Vite and Vitest | [build-tools](build-tools.md) |
 | `hinojs/tasks` | `runTask()` and `runCommands()` for scripts | [tasks](tasks.md) |
@@ -120,7 +120,7 @@ Read "Hino for agents" first if you know Nest: the names are the same, but handl
 | `hinojs/better-auth` | `betterAuthPlugin()` | [better-auth](better-auth.md) |
 | `hinojs/brace-auth` | `braceAuthPlugin()` | [brace-auth](brace-auth.md) |
 | `hinojs/openapi` | `openapi()`, `@ApiOperation()` | [openapi](openapi.md) |
-| `hinojs/client` | `createClient()`, `createGraphqlClient()` | [client](client.md) |
+| `hinojs/client` | `createClient()`, `createGraphqlClient()`, `refusalOf()` | [client](client.md) |
 | `hinojs/client/manifest` | `createClientManifest()` | [client](client.md) |
 | `hinojs/graphql` | `graphql()`, `@Resolver()`, `Subscriptions` | [graphql](graphql.md) |
 | `hinojs/mcp` | `mcp()`, `@Tool()` | [mcp](mcp.md) |
@@ -163,7 +163,7 @@ Small apps for one feature each, and a few whole projects. Each has `app.ts`, `m
 - [better-auth](../examples/better-auth/app.ts): Sign-in with better-auth, as a small project: accounts, a user's own notes and an admin area. better-auth keeps the users, passwords and sessions and serves the sign-in routes; Hino's guards, @Public() and @Roles() decide who reaches a handler. Uses Auth, betterAuthPlugin, betterAuthToken, sessionKey, RolesGuard, @Roles(), databaseErrors, defineDatabase.
 - [brace-auth](../examples/brace-auth/app.ts): Sign-in with brace-auth: passwords, sessions, API keys and forced two-factor login come from the library, and braceAuthPlugin() tells the guards of Hino who is calling. Uses apiKeyOf, braceAuthPlugin, braceAuthToken, TwoFactorReady, userKey, RolesGuard, @Roles().
 - [cache](../examples/cache/app.ts): Caching: keep what is costly to load for a minute with getOrSet, in memory or Redis, and drop it by tag when a write makes it old. Uses @Put(), cache, Cache, redisStore, memoryTransport, memoryStore.
-- [client](../examples/client/app.ts): Typed client: call the API through the controllers' own methods, with inputs and results checked by the compiler and no generated code. Uses createClient, createClientManifest, ClientError.
+- [client](../examples/client/app.ts): Typed client: call the API through the controllers' own methods, with inputs and results checked by the compiler and no generated code. Uses createClient, createClientManifest, ClientError, refusalOf.
 - [cloudflare](../examples/cloudflare/app.ts): Cloudflare Workers: a notice board. A posted notice goes into a Cloudflare Queue, its consumer pins it and tells every open WebSocket, a Cron Trigger sends a summary each hour, and the board, its lock and the rate limit are kept in Durable Objects. main.ts is the Worker. Uses Bindings, cloudflareQueues, createWorker, durableStores, socketObject, Locks, @Socket(), locks.
 - [config](../examples/config/app.ts): Configuration: environment variables checked against a schema at boot, then injected with their types. Uses parseConfig, ConfigError.
 - [controllers](../examples/controllers/app.ts): Controllers and routes: paths, what a handler returns, status codes, headers, redirects. Uses @Header(), @Redirect(), @Put().

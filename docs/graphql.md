@@ -1107,6 +1107,9 @@ try {
 const { data, errors } = await gql.query({ me: true, books: { title: true } }, { partial: true })
 ```
 
+For what a page shows of a refused call, its status, message and issues, there is
+[`refusalOf()`](client.md#what-a-page-shows-of-a-refusal), which reads the problem documents of routes too.
+
 The fields of your own in `extensions`, such as those of an exception of the application, get their types from
 `GraphqlExtensions`. The application adds to it once, and `errors` has them then, thrown or returned. Write them as
 optional, since the errors of Hino itself do not have them.
