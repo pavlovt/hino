@@ -189,7 +189,13 @@ export const serverConfig: ApplicationConfig = mergeApplicationConfig(appConfig,
       client: api,
       // Each request has a client of its own, with the visitor's cookie. Its calls go straight to Hino in
       // this process, without a network request.
-      server: { fetch: async (request) => (await tracker()).fetch(request) },
+      server: {
+        fetch: async (request) => {
+          const answer = await (await tracker()).fetch(request)
+          // 400 is an id in the URL that is none, so there is no such page.
+          return answer.status === 400 ? new Response(answer.body, { status: 404, headers: answer.headers }) : answer
+        },
+      },
       // A page whose query was refused has that status, such as 404.
       status: true,
     }),
@@ -209,7 +215,8 @@ answers to the browser in Angular's `TransferState`. So the browser shows the pa
 - **Which answers reach the browser.** An answer of a call with headers other than `accept`, such as one with a body
   or with headers of your own, is not handed over, and the browser asks for it itself.
 - **A `staleTime`.** Without one, a guard and its page each ask `/api/me`. The example keeps an answer for a minute, since
-  its pages [hear of a change](#live-updates). Its list of projects, which follows nothing, is kept for five seconds.
+  its pages [hear of a change](#live-updates). Its list of projects, which follows nothing, is kept for five seconds, and
+  `/api/me` for one: another tab may [sign somebody else in](#sign-in).
 - **`Cache-Control`.** Angular does not set it for a page that is rendered for one person: give `private, no-store`, as
   above. The API answers with `private, no-cache`, set once for the whole app. Not `no-store`: torioki would then keep
   nothing.
@@ -288,12 +295,29 @@ post to it with the client, so that the answer can set the cookie:
 export class Session {
   private readonly client = injectClient(api)
   private readonly router = inject(Router)
-  readonly me = query(api, () => calls.account.me.request())
+  /** The user whose answers are kept. `undefined`: nothing is kept yet, or nothing any more. */
+  private whose: string | null | undefined
+  readonly me = query(api, () => calls.account.me.request(), { staleTime: 1000 })
   readonly user = computed(() => this.me.current?.user)
+
+  /** Who is signed in, for the guard of a page. `undefined` when it is not known. */
+  async visitor() {
+    const { me } = this
+    // For the first page it has just come: with the page of the server, or after a sign-in or a sign-out.
+    const isNew = this.whose === undefined && me.current && !me.loading && !me.error
+    const answer = isNew ? me.current : await me.load()
+    if (me.error || !answer) return undefined
+    const id = answer.user?.id ?? null
+    const changed = this.whose !== undefined && this.whose !== id
+    this.whose = id
+    if (changed) void this.client.invalidate()
+    return answer
+  }
 
   /** better-auth sets the cookie in its answer. Nothing that was loaded for somebody else stays. */
   async enter(kind: 'sign-in' | 'sign-up', values: Record<string, FormDataEntryValue>) {
     await this.client.post(`/api/auth/${kind}/email`, values, { invalidates: false })
+    this.whose = undefined
     await this.client.invalidate()
   }
 
@@ -304,6 +328,7 @@ export class Session {
 
   /** The page that is open is left first, or it would ask for its data in vain. */
   async ended() {
+    this.whose = undefined
     await this.client.invalidate('/api/me')
     await this.router.navigateByUrl('/sign-in')
     await this.client.invalidate()
@@ -312,7 +337,9 @@ export class Session {
 ```
 
 **Call `invalidate()` at every sign-in and sign-out**: the answers are kept for a minute, and nothing in them says whose
-they are. `leave()` throws when the API refuses or cannot be reached, so the steps after it do not run. The example makes
+they are. A sign-in in another tab is not heard of, so the guard of each page asks who is here with `visitor()`, which drops
+the answers when it is another person. When that is not known, since the API failed, let the page be shown, and do not lead
+to `/sign-in`: its own queries say what is wrong, and the server answers with `503`. `leave()` throws when the API refuses or cannot be reached, so the steps after it do not run. The example makes
 it an `action`, and shows its `error` in the header.
 
 ## Files

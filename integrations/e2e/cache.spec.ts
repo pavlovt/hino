@@ -3,16 +3,17 @@ import { type Browser, expect, type Page, test } from '@playwright/test'
 /**
  * Writes down what a page asks the server for: calls of the API, and in Next.js the pages that the
  * server draws again. Not the stream of changes, and not what Next.js fetches ahead for a link.
- * `during` gives what was asked while something was done, with the ids left out.
+ * `during` gives what was asked while something was done, with the ids left out. `except` is a call that does not
+ * count: each page asks who is here, unless one did a second ago.
  */
-function watch(page: Page) {
+function watch(page: Page, except?: string) {
   let asked: string[] = []
   page.on('request', (request) => {
     const { pathname, search } = new URL(request.url())
     const headers = request.headers()
     const call = `${request.method()} ${pathname}${search}`.replace(/[\da-f]{8}-[\da-f-]{27}/g, 'ID')
     if (pathname.startsWith('/api/')) {
-      if (!pathname.endsWith('/changes')) asked.push(call)
+      if (!pathname.endsWith('/changes') && call !== except) asked.push(call)
     } else if (headers.rsc && !headers['next-router-prefetch']) asked.push(`page: ${call}`)
   })
   return async (work: () => Promise<unknown>) => {
@@ -111,7 +112,7 @@ test('the pages of a project share their answers', async ({ browser }) => {
   // In Next.js a link brings a page that the server has drawn: one request, with its answers in it.
   test.skip(test.info().project.name === 'nextjs', 'only the board has its answers in the browser')
   const page = await openBoard(browser)
-  const during = watch(page)
+  const during = watch(page, 'GET /api/me')
   await load(page)
 
   const board = async () => {
@@ -139,7 +140,7 @@ test('a write loads what is shown once', async ({ browser }) => {
   const next = test.info().project.name === 'nextjs'
   const [project, tasks, task] = ['GET /api/projects/ID', 'GET /api/projects/ID/tasks', 'GET /api/tasks/ID']
   const page = await openBoard(browser)
-  const during = watch(page)
+  const during = watch(page, 'GET /api/me')
   await load(page)
 
   const add = await during(async () => {

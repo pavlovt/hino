@@ -15,7 +15,13 @@ export const serverConfig: ApplicationConfig = mergeApplicationConfig(appConfig,
       client: api,
       // Each request has a client of its own, with the visitor's cookie. Its calls go straight to Hino in this
       // process, without a network request. A session that the API renews meanwhile goes to the visitor with the page.
-      server: { fetch: async (request) => (await tracker()).fetch(request) },
+      server: {
+        fetch: async (request) => {
+          const answer = await (await tracker()).fetch(request)
+          // 400 is an id in the URL that is none, so there is no such page.
+          return answer.status === 400 ? new Response(answer.body, { status: 404, headers: answer.headers }) : answer
+        },
+      },
       // A page whose query was refused has that status, such as 404.
       status: true,
     }),

@@ -21,8 +21,15 @@ export default defineConfig({
   use: { channel: process.env.BROWSER_CHANNEL, trace: 'retain-on-failure' },
   projects: Object.entries(apps).map(([name, port]) => ({
     name,
-    // Angular has tests of its own besides: whose answer its client keeps, and what a failure does.
-    testMatch: ['tracker.spec.ts', 'back.spec.ts', 'session.spec.ts', ...(name === 'angular' ? ['angular.spec.ts'] : [])],
+    testMatch: [
+      'tracker.spec.ts',
+      'back.spec.ts',
+      'session.spec.ts',
+      // These two keep who is signed in. Angular has tests of its own besides: whose answer its client keeps, and
+      // what a failure does.
+      ...(name === 'nuxt' || name === 'angular' ? ['accounts.spec.ts'] : []),
+      ...(name === 'angular' ? ['angular.spec.ts', 'failing.spec.ts'] : []),
+    ],
     use: { baseURL: `http://localhost:${port}` },
   })),
   webServer: chosen.map(([name, port]) => ({

@@ -10,14 +10,12 @@ import { Session } from './session'
 const visitor =
   (wanted: 'user' | 'nobody', otherwise: string): CanActivateFn =>
   async () => {
-    const { me } = inject(Session)
+    const session = inject(Session)
     const elsewhere = new RedirectCommand(inject(Router).parseUrl(otherwise))
-    // Known from the page of the server, or from a guard before. A sign-in and a sign-out ask again, and so does
-    // a call that the API refuses: see `failureOf` in page.ts.
-    const answer = me.current && !me.loading ? me.current : await me.load()
-    // Not known: the page's own calls say what is wrong.
-    if (me.error) return true
-    return (wanted === 'user') === Boolean(answer?.user) ? true : elsewhere
+    const answer = await session.visitor()
+    // Not known, which is not "nobody": the page's own calls say what is wrong.
+    if (!answer) return true
+    return (wanted === 'user') === Boolean(answer.user) ? true : elsewhere
   }
 export const signedIn = visitor('user', '/sign-in')
 export const signedOut = visitor('nobody', '/projects')
