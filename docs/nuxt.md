@@ -45,22 +45,41 @@ This needs Hino 0.53.2 or newer. For a request with a body, `event.req` is a sta
 ### The address of the visitor
 
 For a [rate limit](rate-limiting.md) or `clientAddress(c)`, add the address of the connection to `X-Forwarded-For`, as a
-proxy does. A server middleware does it for the pages and the API:
+proxy does. It takes two places. For the API it is the route, on the very request that Hino reads:
+
+```ts no-check
+// server/api/[...path].ts
+import { defineHandler, getRequestIP } from 'nuxt/server'
+import { tracker } from 'tracker-api'
+
+export default defineHandler(async (event) => {
+  // None for a call that a page makes in this process: the middleware below has seen to it.
+  const ip = getRequestIP(event)
+  const { headers } = event.req
+  if (ip) headers.set('x-forwarded-for', [headers.get('x-forwarded-for'), ip].filter(Boolean).join(', '))
+  return (await tracker()).fetch(event.req)
+})
+```
+
+For the calls that a page makes while it is rendered, a server middleware adds it to the page's request, whose headers
+those calls take with them:
 
 ```ts no-check
 // server/middleware/address.ts
 export default defineEventHandler((event) => {
-  // None for a call that a page makes in this process: it has the headers of the page's request already.
   const ip = getRequestIP(event)
-  if (!ip) return
+  if (!ip || event.path.startsWith('/api/')) return
   const { headers } = event.node.req
   headers['x-forwarded-for'] = [headers['x-forwarded-for'], ip].flat().filter(Boolean).join(', ')
 })
 ```
 
+Do not move the first into the middleware. A middleware that runs earlier and reads a header leaves a copy of the headers
+behind, which a later change of the node request does not reach, and Hino would believe what the visitor wrote.
+
 The API has `trustProxy: 1`, and one more for each proxy in front of Nuxt: the last address is the one that Nuxt saw, and
 what a visitor wrote stands before it and is not read. Leave out `xForwardedFor: true` of `getRequestIP()`: it takes the
-first address, which a visitor can write. The example has no rate limit, and no such file.
+first address, which a visitor can write. The example has no rate limit, and does neither.
 
 ## The client
 
