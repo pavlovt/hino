@@ -4476,8 +4476,28 @@ implement all reasonable suggestions." The numbers are those of section 2 of `AU
 | 4c | The trackers: does a session that is renewed while a server renders a page reach the browser? Fixed where it does not | Opus, medium | Fable, high |
 | 5 | The releases of the three | the session | |
 | 6 | The applications use what is new, and their own code for it goes. Angular keeps answers longer than a second, Next.js does not load torioki where no page uses it, and a test counts the requests of a write | Opus, medium | Fable, high |
-| 6b | A React app with re-runes and torioki together, asked for by the owner on 2026-12-29: the task tracker, in `integrations/react`, as a single-page app with rune files and `torioki/re-runes/react`, served beside the API by `serveApp`. Built on the releases of step 5. It passes `e2e/tracker.spec.ts` and the tests of Back and of the requests of a write | Opus, medium | Fable, high |
+| 6b | A React app with re-runes and torioki together, asked for by the owner on 2026-12-29: the task tracker as a single-page app, in `integrations/react`. Its own steps and models are below | see below | see below |
 | 7 | The flows of the audit are counted again, and the guides and the sites say what is new | Sonnet, medium | Opus, medium |
+
+**The steps of 6b, the React tracker with re-runes and torioki.** It starts after step 5, on the published versions:
+the size work of step 2 changes how torioki's client is made, so an app written before it would be written twice.
+The pages and the texts are those of the other four trackers, since the same browser tests run on all of them.
+
+| Step | What | Done when | Model | Review |
+|---|---|---|---|---|
+| R1 | The frame: `integrations/react` with Vite, the plugin of re-runes and React's compiler, as `store-react` has it. `server.js` gives the API of `tracker-api` and the built app with `serveApp`, and the headers and hidden files are checked. The CSS of the trackers, in the workspace, `pnpm build` and `typecheck` | the built app opens, `/api/me` answers, an unknown `/api` path is a 404 of the API | Sonnet, medium | with R2 |
+| R2 | The data, in rune files and without a page: torioki's client with the types of the API, the address as state, the session, a `query` each for the projects, a project, its tasks and a task, and an `action` for each write. The changes of a project come through `followChanges` with `writeId`. Nothing of one person is left after a sign-out, in another tab, or on Back | unit tests: a write is one request and one load, another person's change loads once, a stop aborts, a refusal is shown with its fields, and a second account sees nothing of the first | Opus, high | Fable, high |
+| R3 | The pages for signing in and up, the list of projects, the header with the sign-out and its failure, "Not found" | each works in a browser, with labels and errors as the tests ask | Sonnet, medium | with R5 |
+| R4 | The board with its filters in the address, the task with its comments and files, the settings with members and the deletion. What somebody has typed stays when a change of another person arrives | the same | Opus, medium | with R5 |
+| R5 | The browser tests: `tracker.spec.ts`, `back.spec.ts` and `cache.spec.ts` run on this app too, with a fifth port, and in CI. The two checks that need a server that renders (the status 404 of a page, and the content in the first HTML) get the form of a single-page app: the page says "Not found". `session.spec.ts` is left out: the browser calls the API itself, so a renewed cookie reaches it. One test counts the requests of a write | all pass three times in a row, and the other four apps still pass | Opus, medium | Fable, high, of the whole app |
+| R6 | The measurement: requests and loads of the audit's flows, the size of the bundle and the lines of code, beside the four trackers, and torioki's `query` beside `resource`. What was awkward goes to `AUDIT-APPS-NOTES.md` | a table in `AUDIT-APPS.md`, with the commands that give it | Sonnet, medium | the session checks the numbers |
+| R7 | The guide: when to take `query` of `torioki/re-runes` and when `resource`, with code from the app. A page in Hino's docs, the README of `integrations/`, and links from the re-runes pages of both libraries. The sites | the live pages have it | Sonnet, medium | Opus, medium |
+
+- R1 and R2 are one after the other. R3 and R4 run at the same time, each in a worktree of its own, because they
+  touch different pages. R6 and R7 come after the review of R5.
+- A fault found in torioki or re-runes is fixed there and released, and not worked around in the app. The session does
+  that, with a test in that library first.
+- The app is not published to npm and needs no version of its own.
 
 6b is the tracker and not the store: the store speaks GraphQL, where every operation is a `POST` to one path, and
 torioki keeps and drops answers by path (see M52). The tracker's API is REST, which is what torioki is for.
