@@ -98,16 +98,13 @@ import { notFound, redirect } from 'next/navigation'
 import { ToriokiError } from 'torioki'
 import { requestClient } from 'torioki/next'
 import { tracker } from 'tracker-api'
-import { CHANGING, ClientError, trackerClient } from 'tracker-api/client'
+import { ClientError, trackerClient } from 'tracker-api/client'
 
 const requestApi = requestClient({
   // Never contacted. Hino reads only the path.
   origin: 'http://tracker.internal',
   cache: { staleTime: 60_000 },
   fetch: async (request) => (await tracker()).fetch(request),
-  // What a write drops, and that the browser is told of it: see "Change data".
-  invalidates: CHANGING,
-  actionDrops: true,
 })
 
 /** The typed client, for what stays on the server: pages that it draws, and writes. */
@@ -286,21 +283,26 @@ export function ActionForm({ action, submit, resets = false, children }) {
 }
 ```
 
-**A server action writes on the server, so the client of the browser does not know.** With `actionDrops` of
-`requestClient`, the answer of the action says what the write made old, and `useActionDrops()` drops it in the browser,
-also when the action led to another page. The live stream would tell it too, but not when it is down. A form of a page
-that keeps answers has this inside:
+**A server action writes on the server, so the client of the browser does not know.** So a form of a page that
+keeps answers drops them when its action has ended, also when the action led to another page. The live stream would tell
+it too, but not when it is down. The form has this inside:
 
 ```tsx no-check
 import { useFormStatus } from 'react-dom'
-import { useActionDrops } from 'torioki/next/client'
+import { CHANGING } from 'tracker-api/client' // ['/api/projects', '/api/tasks']
 
 function Drops() {
   const { pending } = useFormStatus()
-  useActionDrops(api, pending)
+  useEffect(() => {
+    if (pending) return () => void api.invalidate(CHANGING)
+  }, [pending])
   return null
 }
 ```
+
+torioki can also tell the browser what the action dropped, with `actionDrops` of `requestClient` and `useActionDrops()`.
+It does so in a cookie, and after an action that sets one Next.js loads every link of the page ahead again. In the
+example, where each of those reads the session, that was 24 more calls of the API in a short visit.
 
 The example has that in a [form of its own](https://github.com/pavlovt/hino/blob/main/integrations/nextjs/components/change-form.tsx),
 so that the pages without kept answers, such as the sign-in, do not load torioki.

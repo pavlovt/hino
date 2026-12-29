@@ -5,7 +5,7 @@ import { notFound, redirect } from 'next/navigation'
 import { type ReadyCall, ToriokiError } from 'torioki'
 import { requestClient } from 'torioki/next'
 import { tracker } from 'tracker-api'
-import { CHANGING, ClientError, trackerClient } from 'tracker-api/client'
+import { ClientError, trackerClient } from 'tracker-api/client'
 
 /**
  * The client of the present request. What it keeps is this request's alone, so two parts of a page that
@@ -17,9 +17,6 @@ const requestApi = requestClient({
   origin: 'http://tracker.internal',
   cache: { staleTime: 60_000 },
   fetch: async (request) => (await tracker()).fetch(request),
-  // What the write of an action drops, and that the browser is told of it: see components/change-form.tsx.
-  invalidates: CHANGING,
-  actionDrops: true,
 })
 
 /** The typed client, for what stays on the server: pages that it draws, and writes. */

@@ -1,9 +1,9 @@
 'use client'
 
-import type { ComponentProps } from 'react'
+import { type ComponentProps, useEffect } from 'react'
 import { useFormStatus } from 'react-dom'
-import { useActionDrops } from 'torioki/next/client'
 import { ActionForm } from '@/components/action-form'
+import { CHANGING } from 'tracker-api/client'
 import { api } from '@/lib/torioki'
 
 /**
@@ -20,9 +20,16 @@ export function ChangeForm({ children, ...form }: ComponentProps<typeof ActionFo
   )
 }
 
-/** Renders nothing. Also for an action that leads to another page: then the form goes while it is pending. */
+/**
+ * Renders nothing. Also for an action that leads to another page: then the form goes while it is pending.
+ *
+ * Not `actionDrops` of torioki, which tells the browser in a cookie: Next.js then forgets what it has loaded ahead,
+ * and loads every link of the page again, twice for each write.
+ */
 function Drops() {
   const { pending } = useFormStatus()
-  useActionDrops(api, pending)
+  useEffect(() => {
+    if (pending) return () => void api.invalidate(CHANGING)
+  }, [pending])
   return null
 }
