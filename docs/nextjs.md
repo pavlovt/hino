@@ -343,7 +343,11 @@ export async function proxy(request: NextRequest) {
   if (!getSessionCookie(request)) return response
   const headers = { cookie: request.headers.get('cookie') ?? '' }
   const answer = await (await tracker()).fetch(new Request('http://tracker.internal/api/me', { headers }))
-  for (const cookie of answer.headers.getSetCookie()) response.headers.append('set-cookie', cookie)
+  for (const cookie of answer.headers.getSetCookie()) {
+    response.headers.append('set-cookie', cookie)
+    // Also for a static page or a file of public/: a cache that others share would give them this session.
+    response.headers.set('cache-control', 'private, no-store')
+  }
   return response
 }
 
@@ -353,6 +357,10 @@ export const config = { matcher: '/((?!api/|_next/static/|_next/image).*)' }
 - **The price is one more read of the session for each page** of somebody who is signed in. Any route of yours that reads
   the session will do in place of `/api/me`.
 - **Leave the prefetches in the `matcher`.** Next.js can render for one too, and that would renew the session unseen.
+- **Keep the `cache-control` line.** The `matcher` also takes static pages, the files of `public/` and the icons, whose
+  answers any cache may keep. With a cookie in it, such an answer would hand one person's session to others.
+- **A host may run the proxy apart from the pages.** The API then starts a second time there, so it needs a database that
+  both can reach, and not PGlite.
 - **A request of the browser after the page does not help.** The page has renewed the session by then.
 - With a [rate limit](#the-address-of-the-visitor) in the API, give this call the address of the visitor as well.
 

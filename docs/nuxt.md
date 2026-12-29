@@ -172,8 +172,11 @@ export default defineNuxtPlugin(() => {
   event.fetch = async (request, init) => {
     const answer = await fetch(request, init)
     const { res } = event.node
-    // Only the API's: a call to another site sets no cookie here. A call that no page waited for can be too late.
-    if (typeof request === 'string' && request.startsWith('/api/') && !res.headersSent) {
+    // Only what the API says of this visitor: not another site, and not a call with the cookie of another account.
+    // `event.fetch` sends the visitor's cookie where a call has none. A call that no page waited for can be too late.
+    const own = event.headers.get('cookie')
+    const sent = new Headers(init?.headers).get('cookie') ?? own
+    if (own && sent === own && typeof request === 'string' && request.startsWith('/api/') && !res.headersSent) {
       for (const cookie of answer.headers.getSetCookie()) res.appendHeader('set-cookie', cookie)
     }
     return answer

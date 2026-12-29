@@ -184,11 +184,15 @@ export const appConfig: ApplicationConfig = {
 // Every page is rendered for the one who asks, so no cache on the way may keep it.
 const headers = { 'cache-control': 'private, no-store' }
 
-/** Asks the API for the page of one visitor. `init` is the answer that this visitor gets. */
-const fetchFor = (init: ResponseInit | null) => async (request: Request) => {
+/** Asks the API for the page of one visitor, whose request and answer `platform` has. */
+const fetchFor = (platform: Injector) => async (request: Request) => {
   const answer = await (await tracker()).fetch(request)
   const cookies = answer.headers.getSetCookie()
-  if (init && cookies.length > 0) {
+  // Both are missing while `ng build` looks for the routes.
+  const init = platform.get(RESPONSE_INIT, null)
+  const own = platform.get(REQUEST, null)?.headers.get('cookie')
+  // Not for a call with the cookie of another account: its session is not this visitor's.
+  if (init && own && request.headers.get('cookie') === own && cookies.length > 0) {
     const all = new Headers(init.headers)
     for (const cookie of cookies) all.append('set-cookie', cookie)
     init.headers = all
@@ -196,24 +200,22 @@ const fetchFor = (init: ResponseInit | null) => async (request: Request) => {
   return answer
 }
 
-export const serverConfig = (init: ResponseInit | null): ApplicationConfig =>
+export const serverConfig = (platform: Injector): ApplicationConfig =>
   mergeApplicationConfig(appConfig, {
     providers: [
       provideServerRendering(withRoutes([{ path: '**', renderMode: RenderMode.Server, headers }])),
       // Each request has a client of its own, with the visitor's cookie. Its calls go straight to Hino in
       // this process, without a network request.
-      provideTorioki({ client: api, server: { fetch: fetchFor(init) } }),
+      provideTorioki({ client: api, server: { fetch: fetchFor(platform) } }),
     ],
   })
 ```
 
 ```ts no-check
 // src/main.server.ts
-import { RESPONSE_INIT } from '@angular/core'
-
-// Called for each request. There is no answer while `ng build` looks for the routes.
+// Called for each request, with a platform of its own.
 export default (context: BootstrapContext) =>
-  bootstrapApplication(App, serverConfig(context.platformRef.injector.get(RESPONSE_INIT, null)), context)
+  bootstrapApplication(App, serverConfig(context.platformRef.injector), context)
 ```
 
 `provideTorioki` makes a client of its own for each request on the server, with that visitor's cookie, and hands the

@@ -11,7 +11,11 @@ export async function proxy(request: NextRequest) {
   if (!getSessionCookie(request)) return response
   const headers = { cookie: request.headers.get('cookie') ?? '' }
   const answer = await (await tracker()).fetch(new Request('http://tracker.internal/api/me', { headers }))
-  for (const cookie of answer.headers.getSetCookie()) response.headers.append('set-cookie', cookie)
+  for (const cookie of answer.headers.getSetCookie()) {
+    response.headers.append('set-cookie', cookie)
+    // Also for a static page or a file of public/: a cache that others share would give them this session.
+    response.headers.set('cache-control', 'private, no-store')
+  }
   return response
 }
 

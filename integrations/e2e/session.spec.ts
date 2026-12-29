@@ -85,8 +85,8 @@ async function enter(name: string) {
 }
 
 /** Asked for as a browser does: Nuxt answers anything else with JSON where a page fails. */
-const open = (path: string, cookie = '') =>
-  fetch(address + path, { headers: { accept: 'text/html,*/*', cookie }, redirect: 'manual' })
+const open = (path: string, cookie = '', headers: Record<string, string> = {}) =>
+  fetch(new URL(path, address), { headers: { accept: 'text/html,*/*', cookie, ...headers }, redirect: 'manual' })
 
 /** The answer renews this session and no other, and nothing on the way may keep it. */
 function expectRenewed(answer: Response, session: string) {
@@ -143,5 +143,49 @@ test('a renewed session is only in the answer to its own visitor', async () => {
   answers.forEach((answer, i) => {
     if (i % 3 === 0) expectRenewed(answer, sessions[i / 3]!)
     else expect(answer.headers.getSetCookie()).toEqual([])
+  })
+})
+
+test('a session that has ended is taken from the browser', async () => {
+  const session = await enter('barbara')
+  const left = await fetch(`${address}/api/auth/sign-out`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: address, cookie: session },
+    body: '{}',
+  })
+  expect(left.status).toBe(200)
+  const page = await open('/sign-in', session)
+  expect(page.status).toBe(200)
+  const cookies = page.headers.getSetCookie()
+  const ended = cookies.filter((cookie) => cookie.startsWith(`${session.split('=')[0]}=;`))
+  expect(ended.length).toBeGreaterThan(0)
+  for (const cookie of cookies) expect(cookie).toMatch(/Max-Age=0;/i)
+  expect(page.headers.get('cache-control')).toMatch(/private.*no-store/)
+})
+
+test('Next.js: what a link loads ahead and a public file renew a session too', async () => {
+  test.skip(test.info().project.name !== 'nextjs', 'the proxy of Next.js answers for these')
+  const session = await enter('donald')
+
+  await test.step('a prefetch', async () => {
+    const ahead = { rsc: '1', 'next-router-prefetch': '1' }
+    // Next.js sends such a request to an address with a hash of its headers.
+    const { headers } = await open('/projects', session, ahead)
+    await twoDaysLater()
+    const answer = await open(headers.get('location')!, session, ahead)
+    expect(answer.status).toBe(200)
+    expect(answer.headers.get('content-type')).toContain('text/x-component')
+    expectRenewed(answer, session)
+  })
+
+  await test.step('a file that any cache may keep', async () => {
+    expect((await open('/robots.txt', session)).headers.get('cache-control')).toContain('public')
+    await twoDaysLater()
+    const file = await open('/robots.txt', session)
+    expect(file.status).toBe(200)
+    expectRenewed(file, session)
+    const next = await open('/robots.txt', session)
+    expect(next.headers.getSetCookie()).toEqual([])
+    expect(next.headers.get('cache-control')).toContain('public')
   })
 })
