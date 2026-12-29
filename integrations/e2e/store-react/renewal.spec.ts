@@ -23,8 +23,10 @@ const clock = `
 
 let server: ChildProcess;
 test.beforeAll(async () => {
+  // The store of the project that runs: each has a server.js of its own.
+  const folder = test.info().project.name.replace(/-resources$/, '');
   server = fork('server.js', {
-    cwd: join(import.meta.dirname, '../../store-react'),
+    cwd: join(import.meta.dirname, '../..', folder),
     execArgv: ['--import', `data:text/javascript,${encodeURIComponent(clock)}`],
     stdio: 'ignore',
     env: {
@@ -33,7 +35,7 @@ test.beforeAll(async () => {
       APP_URL: address,
       BETTER_AUTH_SECRET: 'only-for-the-browser-tests-0123456789',
       DEVELOPMENT: 'true',
-      DATA_DIR: mkdtempSync(join(tmpdir(), 'store-react-renewal-')),
+      DATA_DIR: mkdtempSync(join(tmpdir(), `${folder}-renewal-`)),
     },
   });
   await expect.poll(() => fetch(address).then((answer) => answer.status, () => 0), { timeout: 60_000 }).toBe(200);

@@ -272,14 +272,17 @@ jobs:
       - run: pnpm --filter '!store' --filter '!store-api' typecheck
       - run: pnpm --filter tracker-api test
       - run: pnpm --filter tracker-e2e exec playwright install --with-deps chromium
+      # With the Google Chrome of the runner: Playwright's headless shell keeps no page for Back.
       - run: pnpm test:e2e
+        env:
+          BROWSER_CHANNEL: chrome
       # What the cache of torioki saves in Next.js and Nuxt, and whose answers it gives.
       - run: pnpm test:e2e:cache
 
   # The store of integrations/: a GraphQL back end on Hino, and a SvelteKit front end written in BraceML.
   store:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: integrations
@@ -310,14 +313,21 @@ jobs:
       - run: pnpm --filter store typecheck
       - run: pnpm --filter store build
       - run: pnpm --filter store-api check:operations
-      # The documents that the other front ends share, and the app with React.
+      # The documents that the other front ends share, and the apps with React, Vue and Angular.
       - run: pnpm --filter store-documents generate:graphql && git diff --exit-code store-documents/src/graphql-env.d.ts
       - run: pnpm --filter store-documents typecheck
       - run: pnpm --filter store-react typecheck
       - run: pnpm --filter store-react build
+      - run: pnpm --filter store-vue typecheck
+      - run: pnpm --filter store-vue build
+      - run: pnpm --filter store-angular typecheck
+      - run: pnpm --filter store-angular build
       # The built stores in a browser, each with a new database that the seed fills.
       - run: pnpm --filter tracker-e2e exec playwright install --with-deps chromium
+      # With the Google Chrome of the runner: Playwright's headless shell keeps no page for Back.
       - run: pnpm test:e2e:store
+        env:
+          BROWSER_CHANNEL: chrome
       # The same pages with the second set of operations: GraphQL text with gql.tada. The build replaces the first.
       - run: pnpm --filter store typecheck
         env:
@@ -326,6 +336,8 @@ jobs:
         env:
           STORE_OPERATIONS: tada
       - run: pnpm test:e2e:store --project=store
+        env:
+          BROWSER_CHANNEL: chrome
 
   # The application of the benchmark against other frameworks, on each of them: the same answers. No
   # timings, since a shared runner says nothing about speed.

@@ -1,8 +1,9 @@
-// The browser tests of the two stores. Each runs as it would in production, from its build, with a new
-// database that the seed fills: run `pnpm --filter store --filter store-react build` first.
+// The browser tests of the stores. Each runs as it would in production, from its build, with a new
+// database that the seed fills: run `pnpm --filter store --filter store-react --filter store-vue --filter store-angular build`
+// first.
 //
 //   pnpm test:e2e:store
-//   pnpm test:e2e:store --project=store-react
+//   pnpm test:e2e:store --project=store-vue --project=store-vue-resources
 //   $env:BROWSER_CHANNEL = 'msedge'     with a browser that is installed, instead of Playwright's
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -30,25 +31,33 @@ function server(folder: string, port: number) {
 }
 
 /** The sessions are kept in `outputDir`, and belong to one database: each project has a folder of its own. */
-const project = (name: string, port: number, testDir = '.', testMatch = ['store.spec.ts', 'store-back.spec.ts']) => ({
+const project = (name: string, port: number, testMatch = ['store.spec.ts', 'store-back.spec.ts']) => ({
   name,
-  testDir,
   testMatch,
   outputDir: `test-results/${name}`,
   use: { baseURL: `http://localhost:${port}` },
 })
+
+// The stores that fetch in the browser. Besides the tests of every store they share those of their requests, their admin's
+// forms, and what is kept of a visitor who left, which run on a server with a database of its own.
+const spas = ['store-react', 'store-vue', 'store-angular']
+const stores = [
+  { name: 'store', folder: 'store', port: 4500 },
+  ...spas.flatMap((folder, i) => [
+    { name: folder, folder, port: 4501 + 2 * i },
+    { name: `${folder}-resources`, folder, port: 4502 + 2 * i },
+  ]),
+]
 
 export default defineConfig({
   timeout: 60_000,
   // One after the other: the tests share one store, and one customer with one cart.
   workers: 1,
   use: { channel: process.env.BROWSER_CHANNEL, trace: 'retain-on-failure' },
-  projects: [
-    project('store', 4500),
-    project('store-react', 4501),
-    // What is only the React app's: its requests, its admin's forms, and what is kept of a visitor who left. A database of
-    // its own.
-    project('store-react-resources', 4502, './store-react', ['*.spec.ts']),
-  ],
-  webServer: [server('store', 4500), server('store-react', 4501), server('store-react', 4502)],
+  projects: stores.map(({ name, port }) =>
+    name.endsWith('-resources')
+      ? project(name, port, ['store-react/*.spec.ts', 'store-spa/*.spec.ts'])
+      : project(name, port),
+  ),
+  webServer: stores.map(({ folder, port }) => server(folder, port)),
 })

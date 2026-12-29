@@ -9,6 +9,8 @@ packages:
   - angular
   - store
   - store-react
+  - store-vue
+  - store-angular
   - store-documents
   - store-api
   - e2e
@@ -76,3 +78,6 @@ minimumReleaseAgeExclude:
   - torioki@0.24.1
   - "@re-runes/core@0.15.0"
   - "@re-runes/react@0.15.0"
+  - "@re-runes/transform@0.15.0"
+  - "@re-runes/vue@0.15.0"
+  - "@re-runes/angular@0.15.0"
