@@ -800,3 +800,23 @@ describe('a network that fails', () => {
     await expect(all(gql.subscription({ count: true }))).rejects.toThrow('The answer is not a GraphQL answer')
   })
 })
+
+// What an application writes to type the fields of its own, here under a name that no other test uses.
+declare module '../../src/client/index.js' {
+  interface GraphqlExtensions {
+    quotaLeft?: number
+  }
+}
+
+test('the fields that an application adds to `extensions` have their types, beside those of Hino', () => {
+  const error = new GraphqlError(
+    [{ message: 'No', extensions: { quotaLeft: 0, code: 'FORBIDDEN' } }],
+    null,
+    new Response(),
+  )
+  const [fault] = error.errors
+  const left: number | undefined = fault?.extensions?.quotaLeft
+  // @ts-expect-error it is a number
+  const wrong: string | undefined = fault?.extensions?.quotaLeft
+  expect([left, wrong, error.code]).toEqual([0, 0, 'FORBIDDEN'])
+})

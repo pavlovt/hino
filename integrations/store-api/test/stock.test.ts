@@ -12,11 +12,11 @@ afterAll(() => store.app.close())
 const events = { accept: 'text/event-stream' }
 
 /** The events of a stream, one for each call. Undefined at its end. */
-async function listen(productId: string) {
+async function listen(productId: string, query = operation('StockChanged')) {
   const stop = new AbortController()
   const client = new Client(store.app)
   const response = await client.post(
-    operation('StockChanged'),
+    query,
     { productId },
     { headers: events, signal: stop.signal },
   )
@@ -79,6 +79,18 @@ test('a checkout, a cancelled order and the admin each send the stock as it is n
   ).rejects.toThrow()
   await store.admin.changeStock([{ variantId: second!.id, by: 4 }])
   expect(stockOf(await stream.next())).toEqual([9, 7])
+  stream.stop()
+})
+
+test('the product beside a variant is the one of this event, not of the first', async () => {
+  const product = await store.aProduct((await store.aCategory()).id, [[1000, 1]])
+  const stream = await listen(
+    product.id,
+    'subscription ($productId: ID!) { stockChanged(productId: $productId) { stock product { inStock } } }',
+  )
+  expect((await stream.next()).data.stockChanged).toEqual([{ stock: 1, product: { inStock: true } }])
+  await store.admin.changeStock([{ variantId: product.variants[0]!.id, by: -1 }])
+  expect((await stream.next()).data.stockChanged).toEqual([{ stock: 0, product: { inStock: false } }])
   stream.stop()
 })
 

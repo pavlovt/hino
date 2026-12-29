@@ -117,6 +117,7 @@ The version follows the milestones:
 | 0.61.0 | Step 2 of M50, its medium findings |
 | 0.61.1 | Step 3 of M50, its low findings and `docs/security.md` |
 | 0.62.0 | `request()` of the typed client: a call that is not sent, for torioki |
+| 0.63.0 | What the trial of M52 found: `GraphqlExtensions`, a type for an application's own fields of `extensions` |
 
 M21 has no version of its own.
 
@@ -4406,6 +4407,12 @@ are under M61 and M62 of its roadmap. It runs on `store-api` unchanged. What it 
 - `MIGRATIONS_DIR` and `DATA_DIR` of `store-api` are relative to the folder it is started from: resolve the
   first from the package.
 - `stockChanged` does not give `inStock`, so the page computes it.
+
+*Step 2b, done on 2026-12-29.* `listen` keeps throwing when its signal stops it, as `fetch` does, and the
+guide says so and catches it. The fields are typed by an interface that an application adds to, not by a type
+parameter, which `instanceof` would turn into `any`. `MIGRATIONS_DIR` is resolved from the package;
+`DATA_DIR` stays where the app is started. `stockChanged` needed no change: a page selects
+`product { inStock }`, which is read anew for each event, and `store-react` does so.
 
 *Done when* the trial passes the browser test, what it found is fixed, and the stores that the owner
 decided on in step 2 are built and pass it too.

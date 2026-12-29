@@ -1107,6 +1107,18 @@ try {
 const { data, errors } = await gql.query({ me: true, books: { title: true } }, { partial: true })
 ```
 
+The fields of your own in `extensions`, such as those of an exception of the application, get their types from
+`GraphqlExtensions`. The application adds to it once, and `errors` has them then, thrown or returned. Write them as
+optional, since the errors of Hino itself do not have them.
+
+```ts no-check
+declare module 'hinojs/client' {
+  interface GraphqlExtensions {
+    field?: string
+  }
+}
+```
+
 The type of the answer follows `partial`. It is `{ data, errors }` for `{ partial: true }`, and the plain answer without it or
 with `false`. When only the run time knows, as with `{ partial: flag }` or options of the type `GraphqlCallOptions`, it is
 either of the two, and the code has to check which it has.
@@ -1120,7 +1132,8 @@ for await (const { reviewAdded } of gql.subscription({ reviewAdded: { $: { bookI
 ```
 
 Nothing is sent before the loop starts. It ends when the method on the server has ended, and `break` or the signal closes the
-stream. An event with an error throws, unless `partial` is set.
+stream. An event with an error throws, unless `partial` is set. **The signal also makes the loop throw** its reason, an
+`AbortError`, as `fetch` does: code that stops a stream with it, such as a page that is left, catches that.
 
 When the server cuts the stream, the network fails or the endpoint answers `503`, the client asks again after a second, then
 two, up to thirty, and asks `headers` for a new token. `retry: false` turns that off. When the very first request gets no
@@ -1252,8 +1265,12 @@ export async function addBook(title: string, author: string) {
 }
 
 export async function watchReviews(bookId: string, show: (stars: number) => void, signal: AbortSignal) {
-  for await (const { reviewAdded } of gql.listen(ReviewAdded, { bookId }, { signal })) {
-    if (reviewAdded) show(reviewAdded.stars)
+  try {
+    for await (const { reviewAdded } of gql.listen(ReviewAdded, { bookId }, { signal })) {
+      if (reviewAdded) show(reviewAdded.stars)
+    }
+  } catch (error) {
+    if (!signal.aborted) throw error // left on purpose
   }
 }
 ```

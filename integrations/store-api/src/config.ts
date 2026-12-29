@@ -1,4 +1,5 @@
 // The environment, checked at boot. `startStore()` in index.ts says where the values come from.
+import { fileURLToPath } from 'node:url'
 import { createConfig } from 'hinojs'
 import { z } from 'zod'
 
@@ -11,9 +12,9 @@ export const settings = z.object({
   // Without it the app uses PGlite: PostgreSQL inside this process, kept in DATA_DIR.
   DATABASE_URL: optional,
   DATA_DIR: z.string().default('.data'),
-  // The SQL that creates the tables, for PGlite. Seen from the folder of the app that runs, which is this
-  // package or the front end beside it.
-  MIGRATIONS_DIR: z.string().default('../store-api/migrations'),
+  // The SQL that creates the tables, for PGlite: that of this package, from whatever folder the app is
+  // started in.
+  MIGRATIONS_DIR: z.string().default(fileURLToPath(new URL('../migrations', import.meta.url))),
   // better-auth signs its cookies with it. `openssl rand -base64 32` makes one.
   BETTER_AUTH_SECRET: z.string().min(32),
   // Where a browser reaches the app. Changes are accepted from pages of this origin only.

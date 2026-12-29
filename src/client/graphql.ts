@@ -453,12 +453,27 @@ export type GraphqlSchema<S = unknown> = {
   readonly '~schema'?: S
 }
 
+/**
+ * The fields of its own that an application puts into the `extensions` of its errors, so that they have a
+ * type. It is empty here, and the application adds them:
+ *
+ *     declare module 'hinojs/client' {
+ *       interface GraphqlExtensions { field?: string }
+ *     }
+ */
+// biome-ignore lint/suspicious/noEmptyInterface: an application adds to it
+export interface GraphqlExtensions {}
+
 /** One error of an answer. */
 export interface GraphqlFault {
   message: string
   path?: (string | number)[]
   locations?: { line: number; column: number }[]
-  extensions?: { code?: GraphqlCode | (string & {}); status?: number; [key: string]: unknown }
+  extensions?: GraphqlExtensions & {
+    code?: GraphqlCode | (string & {})
+    status?: number
+    [key: string]: unknown
+  }
 }
 
 /** The answer has `errors`. `data` is what was answered beside them, and `code` that of the first error. */

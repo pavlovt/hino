@@ -16,6 +16,7 @@ export {
   type GraphqlDocument,
   type GraphqlDocumentClient,
   GraphqlError,
+  type GraphqlExtensions,
   type GraphqlFault,
   type GraphqlSchema,
   type GraphqlStreamOptions,

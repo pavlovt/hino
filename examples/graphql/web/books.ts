@@ -34,5 +34,9 @@ export async function watchReviews(
   signal: AbortSignal,
 ) {
   const reviews = gql.subscription({ reviewAdded: { $: { bookId }, stars: true } }, { signal })
-  for await (const { reviewAdded } of reviews) if (reviewAdded) show(reviewAdded.stars)
+  try {
+    for await (const { reviewAdded } of reviews) if (reviewAdded) show(reviewAdded.stars)
+  } catch (error) {
+    if (!signal.aborted) throw error // left on purpose
+  }
 }

@@ -2,6 +2,16 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.63.0
+
+Added:
+
+- `hinojs/client`: `GraphqlExtensions`, an interface that an application adds its own fields of `extensions` to, so
+  that the errors of a GraphQL call have them with their types.
+
+Documentation: stopping a subscription with its `signal` makes the loop throw an `AbortError`, which the guide now says
+and its example catches.
+
 ## 0.62.0
 
 Added:
