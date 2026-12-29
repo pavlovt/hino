@@ -276,7 +276,7 @@ jobs:
       - run: pnpm test:e2e
         env:
           BROWSER_CHANNEL: chrome
-      # What the cache of torioki saves in Next.js and Nuxt, and whose answers it gives.
+      # What the cache of torioki saves in Next.js, Nuxt and Angular, and whose answers it gives.
       - run: pnpm test:e2e:cache
 
   # The store of integrations/: a GraphQL back end on Hino, and a SvelteKit front end written in BraceML.
