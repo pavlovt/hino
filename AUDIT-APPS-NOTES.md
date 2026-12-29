@@ -59,6 +59,13 @@ found while building, as raw material. They are claims of the builders and revie
   Wished for: "stop when unread", or `set()` into a key without a source. Not re-runes but Vue: typed text
   needs `:value.attr`, and a template has no `<title>`. Size: 3,117 lines without CSS, against 3,432 in React.
 
+- The Angular store (step 3d): a module-level resource is followed for ever once read, so a new page does not
+  refetch a stale answer and `clear()` refetches what nothing shows; `angular-limits.md` of re-runes does not
+  say so. Both ports found this independently. A component is destroyed after the next page has started
+  asking, so an effect that works in React aborted the next page's query. `ngc` does not run the rune
+  transform, so `$derived(this.product().id)` with a required input fails the type check (NG8118);
+  `$derived.by()` works. Size: 3,846 lines with `server.js`, against 3,481 in React without CSS.
+
 ## How the work went
 
 - The trials before building paid: they found the hand-over defect of torioki before three apps were built on it.
