@@ -4305,8 +4305,8 @@ change two of its lines, and it goes into the index of the guides, `llms.txt`, `
 *Done when* every finding of the audit is fixed with a test, or is named here or in its step with the
 reason, the three releases are out, and the live site has the new guide.
 
-**M51. The tracker with Angular, and torioki in three trackers.** Added on 2026-12-29 by the owner. Steps 1
-to 4 are done, the guides of step 5 are left. The tracker of `integrations/` is built with Next.js (React), SvelteKit and
+**M51. The tracker with Angular, and torioki in three trackers.** Added on 2026-12-29 by the owner. Done on
+2026-12-29. The tracker of `integrations/` is built with Next.js (React), SvelteKit and
 Nuxt (Vue). Angular has no example at all. This milestone adds the tracker with Angular, and makes
 [torioki](https://pavlovt.github.io/projects/torioki/), the owner's HTTP client with a cache, the client of
 the trackers with React, Vue and Angular. The API, `integrations/api`, stays as it is, and so does the
@@ -4373,7 +4373,7 @@ test had a second person on the same tab. Every answer under `/api` is now `priv
 `tracker-api`.
 
 **M52. The store with re-runes, in React, Vue and Angular.** Added on 2026-12-29 by the owner. Steps 1 to
-3d are done, the guides of step 4 are left. Decided by the owner the same day: the stores are wanted, the trial in React comes first and lives in
+3d and the guides of step 4 are done. Decided by the owner the same day: the stores are wanted, the trial in React comes first and lives in
 the repository of re-runes (`D:\work\small\re-runes`), how it reaches GraphQL is the builder's choice, and
 the other stores follow only after the trial is built and what it found in re-runes with GraphQL is fixed. The store with SvelteKit and BraceML (M49) stays as it is. The idea is the same
 store with [re-runes](https://pavlovt.github.io/projects/re-runes/), the owner's runes for React, Vue and
@@ -4460,7 +4460,8 @@ decided on in step 2 are built and pass it too.
 
 *The closing audit of M51 and M52.* Asked for by the owner on 2026-12-29. When all the applications are built,
 Fable 5.2 (high) audits how the work went, how re-runes and torioki performed in them, and what to improve in
-each. Its raw material is `AUDIT-APPS-NOTES.md`; the report goes to `AUDIT-APPS.md`.
+each. Its raw material is `AUDIT-APPS-NOTES.md`; the report goes to `AUDIT-APPS.md`. Done on 2026-12-29; its twelve suggestions for torioki, re-runes and Hino
+wait for the owner to choose.
 
 ### Open items from finished milestones
 
