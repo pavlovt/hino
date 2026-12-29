@@ -4306,7 +4306,7 @@ change two of its lines, and it goes into the index of the guides, `llms.txt`, `
 reason, the three releases are out, and the live site has the new guide.
 
 **M51. The tracker with Angular, and torioki in three trackers.** Added on 2026-12-29 by the owner. Steps 1
-and 2 are done. The tracker of `integrations/` is built with Next.js (React), SvelteKit and
+to 4 are done, the guides of step 5 are left. The tracker of `integrations/` is built with Next.js (React), SvelteKit and
 Nuxt (Vue). Angular has no example at all. This milestone adds the tracker with Angular, and makes
 [torioki](https://pavlovt.github.io/projects/torioki/), the owner's HTTP client with a cache, the client of
 the trackers with React, Vue and Angular. The API, `integrations/api`, stays as it is, and so does the
@@ -4365,8 +4365,15 @@ and torioki 0.24.0. For steps 2 to 4:
 - The client of `tracker-api` already takes a `fetch`, so step 2 is the move to the newer `hinojs`, done on
   2026-12-29.
 
-**M52. The store with re-runes, in React, Vue and Angular.** Added on 2026-12-29 by the owner. Planned
-only. Decided by the owner the same day: the stores are wanted, the trial in React comes first and lives in
+*Steps 3 and 4, done on 2026-12-29*, with torioki 0.24.1. `integrations/angular` passes the browser test as the
+fourth project, and Next.js and Nuxt call through torioki. Fable reviewed both and no answer of one user
+reached another. What it found is fixed: Angular replaced an open page when one reload in the background
+failed; Next.js kept a user's own write out of the kept answers when the change stream did not deliver; no
+test had a second person on the same tab. Every answer under `/api` is now `private`, set once in
+`tracker-api`.
+
+**M52. The store with re-runes, in React, Vue and Angular.** Added on 2026-12-29 by the owner. Steps 1 to
+3d are done, the guides of step 4 are left. Decided by the owner the same day: the stores are wanted, the trial in React comes first and lives in
 the repository of re-runes (`D:\work\small\re-runes`), how it reaches GraphQL is the builder's choice, and
 the other stores follow only after the trial is built and what it found in re-runes with GraphQL is fixed. The store with SvelteKit and BraceML (M49) stays as it is. The idea is the same
 store with [re-runes](https://pavlovt.github.io/projects/re-runes/), the owner's runes for React, Vue and
@@ -4423,6 +4430,14 @@ Decided by the owner on 2026-12-29, after step 1 and M62 of re-runes:
 A step built by Opus or reviewed by Opus goes to the `opus` agent, one built by Sonnet to the session or the
 `sonnet` agent, and a Fable review to a reviewer that runs on Fable. 3c and 3d can run at the same time, each
 in its own folder; the lockfile of `integrations/` is committed by one of them at a time.
+
+*Steps 3a to 3d, done on 2026-12-29.* `store-react`, `store-vue` and `store-angular`, shop and admin, run the
+whole of `e2e/store.spec.ts` on `store-api`, but for the test without JavaScript, which only the store with
+SvelteKit can pass; the documents of the queries are `store-documents`. The reviews found, and the code now
+has tests for: the previous visitor's name kept after a change of session in another tab; a late answer of an
+older cart change over a newer one; pages with a user's data brought back by Back after a sign-out (the
+tracker with SvelteKit had this too, from before these milestones); an admin who lost the role seeing the old
+lists. Not verified: a browser other than Edge and Chrome for the pages kept for Back.
 
 *Step 1, done on 2026-12-29*, in `examples/store-graphql` of re-runes. The answers and what re-runes has to fix
 are under M61 and M62 of its roadmap. It runs on `store-api` unchanged. What it found in Hino, for step 2:
