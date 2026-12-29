@@ -1,9 +1,9 @@
 <!-- `/admin/products/new` -->
 <script setup lang="ts">
 import { $derived } from '@re-runes/vue';
-import { createProduct } from '../../store/admin-actions';
-import { shop } from '../../store/instance.rune';
-import { Submission } from '../../store/submission.rune';
+import { createProduct } from 'store-client/admin-actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import { useTitle } from '../../title.rune';
 import AdminPage from './AdminPage.vue';
 import ProductFields from './ProductFields.vue';

@@ -2,7 +2,7 @@
 import { $derived } from '@re-runes/vue';
 import NotFound from '../components/NotFound.vue';
 import Waiting from '../components/Waiting.vue';
-import { shop } from '../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 import { useTitle } from '../title.rune';
 import Chips from './Chips.vue';
 import Listing from './Listing.vue';

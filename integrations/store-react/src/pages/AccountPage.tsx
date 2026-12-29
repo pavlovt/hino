@@ -3,10 +3,10 @@ import { StateFilter } from '../components/StateFilter';
 import { AddressLines } from '../components/OrderView';
 import { Waiting } from '../components/Waiting';
 import { formatDateTime, stateNames } from '../format';
-import { noSession } from '../store/actions';
-import { withParams } from '../store/filters';
-import { chosenStates } from '../store/orders.rune';
-import { shop } from '../store/instance.rune';
+import { noSession } from 'store-client/actions';
+import { withParams } from 'store-client/filters';
+import { chosenStates } from 'store-client/orders.rune';
+import { shop } from 'store-client/shop.rune';
 
 export function AccountPage() {
   const { account, router, session } = shop;

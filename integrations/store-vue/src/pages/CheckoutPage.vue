@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { $derived, $effect } from '@re-runes/vue';
 import Waiting from '../components/Waiting.vue';
-import { issueAt } from '../client';
+import { issueAt } from 'store-client/client';
 import { formatOptions } from '../format';
-import { noSession, placeOrder } from '../store/actions';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { noSession, placeOrder } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import { useTitle } from '../title.rune';
 
 const FIELDS = [

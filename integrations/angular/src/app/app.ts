@@ -1,5 +1,5 @@
 import { Component, inject } from '@angular/core'
-import { Router, RouterLink, RouterOutlet } from '@angular/router'
+import { RouterLink, RouterOutlet } from '@angular/router'
 import { action } from 'torioki/angular'
 import { sentenceOf } from './action-form'
 import { api } from './api'
@@ -27,14 +27,9 @@ import { Session } from './session'
   `,
 })
 export class App {
-  private readonly router = inject(Router)
   protected readonly session = inject(Session)
 
   protected readonly sentenceOf = sentenceOf
 
-  protected readonly signOut = action(api, async () => {
-    await this.session.leave()
-    await this.router.navigateByUrl('/sign-in')
-    await this.session.forget()
-  })
+  protected readonly signOut = action(api, () => this.session.leave())
 }

@@ -6,12 +6,12 @@ same process. In the browser, the same typed client sends requests over HTTP.
 
 Read [Web frameworks](web-frameworks.md) first: it explains the parts and why the API is a package of its own.
 The code here is from the
-[example app](https://github.com/pavlovt/hino/tree/main/integrations/nuxt), which was made with Nuxt 4 and torioki 0.24.1.
+[example app](https://github.com/pavlovt/hino/tree/main/integrations/nuxt), which was made with Nuxt 4 and torioki 0.26.0.
 The `README` one folder up says how to start it.
 
 ## Set up
 
-Add the package with the API as `"tracker-api": "workspace:*"`, and `"torioki": "^0.24.1"`. The configuration needs
+Add the package with the API as `"tracker-api": "workspace:*"`, and `"torioki": "^0.26.0"`. The configuration needs
 nothing for Hino, and the module of torioki:
 
 ```ts no-check
@@ -90,31 +90,30 @@ answers a call of `/api` with `event.fetch` of Nuxt, in the same process. It tak
 
 ```ts no-check
 // app/torioki.ts
-import { type Client, createClient, type Invalidation } from 'torioki'
-import { trackerClient } from 'tracker-api/client'
+import { createClient } from 'torioki'
+import { CHANGING, trackerClient } from 'tracker-api/client'
 
-/** What a change in a project makes old. */
-export const CHANGING = ['/api/projects', '/api/tasks']
-
-/** An answer is kept for as long as this because the pages of a project follow its changes. */
-const api = createClient({ cache: { staleTime: 60_000 }, invalidates: CHANGING })
-export default api
+export default createClient({
+  // Kept for as long as this because the pages of a project follow its changes.
+  cache: { staleTime: 60_000 },
+  // What a change in a project makes old: ['/api/projects', '/api/tasks'].
+  invalidates: CHANGING,
+  // The event of a write of this page then loads nothing a second time.
+  writeId: true,
+})
 
 /** For `request()`, which says what a call would send. torioki sends it. */
 export const calls = trackerClient()
-
-/** The typed client over a client of torioki, for writes. `invalidates`: what they drop instead of CHANGING. */
-export const typed = (client: Client, invalidates: Invalidation[] = CHANGING) =>
-  trackerClient({ fetch: (url, init) => client.fetch(url, { ...init, invalidates }) })
 ```
 
 A plugin makes the typed client of the request:
 
 ```ts no-check
 // app/plugins/api.ts
-import api, { typed } from '~/torioki'
+import { trackerClient } from 'tracker-api/client'
+import api from '~/torioki'
 
-export default defineNuxtPlugin(() => ({ provide: { api: typed(useClient(api)) } }))
+export default defineNuxtPlugin(() => ({ provide: { api: trackerClient({ fetch: useClient(api).fetch }) } }))
 ```
 
 Every component now has it as `useNuxtApp().$api`, with the types of your controllers. **On the server, always go through
@@ -131,16 +130,15 @@ const answer = query(api, () => calls.projects.get.request({ params: { id } }))
 
 The source runs again when what it reads changes. A query says nothing of an error on the server, though, and the
 answers of `$api`, the typed client, are kept and never handed to the browser. So the example has
-[`useApi`](https://github.com/pavlovt/hino/blob/main/integrations/nuxt/app/composables/useApi.ts), which makes the
-first call with `useClient(api)`, gives the error page the status of the API, and waits for the query. A page uses it
-like this:
+[`useApi`](https://github.com/pavlovt/hino/blob/main/integrations/nuxt/app/composables/useApi.ts), which waits
+for the query with `load()`, and gives the error page the status of the API. A page uses it like this:
 
 ```vue
 <script setup lang="ts">
 import { calls } from '~/torioki'
 
 const { id } = useRoute('projects-id').params
-const project = await useApi(() => calls.projects.get.request({ params: { id } }))
+const { data: project } = await useApi(() => calls.projects.get.request({ params: { id } }))
 </script>
 
 <template>
@@ -158,34 +156,10 @@ A page is drawn for one person, so nothing on the way may keep it. The example's
 ### A session that is renewed
 
 better-auth renews a session once a day, by whichever request comes first, and the answer has a new cookie. While a page
-is rendered that request is a call of the server, and `event.fetch` does not pass its cookies on. The database says that
-the session is new, so no later one that day sends the cookie either, and a person who loads a page every day is signed out
-seven days after the sign-in. A plugin adds the cookies to the answer of the page:
-
-```ts no-check
-// app/plugins/renewed.server.ts
-export default defineNuxtPlugin(() => {
-  const event = useRequestEvent()
-  if (!event) return
-  const { fetch } = event
-  // The event is this request's own, so a cookie never reaches another visitor.
-  event.fetch = async (request, init) => {
-    const answer = await fetch(request, init)
-    const { res } = event.node
-    // Only what the API says of this visitor: not another site, and not a call with the cookie of another account.
-    // `event.fetch` sends the visitor's cookie where a call has none. A call that no page waited for can be too late.
-    const own = event.headers.get('cookie')
-    const sent = new Headers(init?.headers).get('cookie') ?? own
-    if (own && sent === own && typeof request === 'string' && request.startsWith('/api/') && !res.headersSent) {
-      for (const cookie of answer.headers.getSetCookie()) res.appendHeader('set-cookie', cookie)
-    }
-    return answer
-  }
-})
-```
-
-This is for the calls of torioki's module, which go through `event.fetch`. With a `serverFetch` of your own, add the
-cookies there.
+is rendered that request is a call of the server, and no later one that day sends the cookie. torioki's module adds it to
+the answer of the page (torioki 0.26), and makes that answer `private, no-store`. Without that, a person who
+loads a page every day is signed out seven days after the sign-in. With a `serverFetch` of your own, check that its
+answers keep their `Set-Cookie`.
 
 ## Change data
 
@@ -219,7 +193,7 @@ async function add() {
 </template>
 ```
 
-A write of `$api` drops `CHANGING`, what `invalidates` of the client names. For another list, give `typed()` what it drops.
+A write of `$api` drops `CHANGING`, what `invalidates` of the client names.
 
 These forms need JavaScript. Keep `method="post"` on them: if somebody is faster than the JavaScript, the browser sends
 the form itself, and the values, perhaps a password, do not end up in the URL.
@@ -236,17 +210,33 @@ const authClient = createAuthClient()
 const result = await authClient.signIn.email({ email, password })
 ```
 
-Keep who is signed in in `useState`, load it once in a global route middleware, and send visitors to the page that fits:
+Keep who is signed in in `useState`, ask in a global route middleware, and send visitors to the page that fits. Ask for each
+page, since another tab may sign somebody else in, and load a new document then: it keeps nothing of the last person.
 
 ```ts no-check
 // app/middleware/session.global.ts
-export default defineNuxtRouteMiddleware(async (to) => {
+export default defineNuxtRouteMiddleware(async (to, from) => {
   const user = useUser()
-  if (user.value === undefined) await loadUser()
+  const before = user.value
+  if (before === undefined) await loadUser()
+  // Not while the browser takes over the page of the server, which has just asked, nor for another filter.
+  else if (!useNuxtApp().isHydrating && to.path !== from.path) {
+    await loadUser().catch(() => {}) // Not known: the page's own calls say what is wrong.
+    if (before?.id !== user.value?.id) return navigateTo(to.fullPath, { external: true })
+  }
   const outside = to.path === '/sign-in' || to.path === '/sign-up'
   if (!user.value && !outside) return navigateTo('/sign-in')
   if (user.value && (outside || to.path === '/')) return navigateTo('/projects')
 })
+```
+
+`loadUser` keeps its answer for a second only, so that a sign-in and the page after it ask once:
+
+```ts no-check
+export async function loadUser() {
+  const user = useUser()
+  user.value = (await useClient(api).send(calls.account.me.request(), { cache: { staleTime: 1000 } })).user
+}
 ```
 
 Drop the answers when somebody signs in or out, so that nothing stays that was loaded for another person:
@@ -264,6 +254,7 @@ if (error) {
   failed.value = true // Say so: the visitor may still be signed in.
 } else {
   user.value = null
+  await client.invalidate('/api/me')
   await navigateTo('/sign-in')
   await client.invalidate()
 }
@@ -283,23 +274,24 @@ For a download, use a normal `<a href>`. A `<NuxtLink>` looks for a page at that
 ```ts no-check
 // app/composables/useLive.ts
 export function useLive(projectId: string) {
-  let following: ReturnType<typeof followProject> | undefined
+  const client = useClient(api)
+  let stop: (() => void) | undefined
   onMounted(() => {
-    following = followProject(projectId)
+    stop = followChanges(client, ...changesOf(projectId))
   })
-  onUnmounted(() => following?.leave())
-  return () => following?.end()
+  onUnmounted(() => stop?.())
 }
 ```
 
-[`followProject`](https://github.com/pavlovt/hino/blob/main/integrations/nuxt/app/utils/follow.ts) is a function of the
-example around `EventSource`. It drops `CHANGING` when somebody changes the project, and the queries on the screen ask
-again. Two things follow from loading data again at any moment:
+`followChanges` of `torioki/browser` listens to an event stream of the API, and drops what each event makes old, so that
+the queries on the screen ask again. `changesOf` of the example's client says which stream that is and what it drops. An
+event has the id that the browser sent with its write (the header `x-torioki-write`), and one of its own drops nothing a
+second time. Two things follow from loading data again at any moment:
 
 - **A form needs a copy of the values.** Fields bound to the loaded record lose what is typed and not saved. Copy the
   values into a `reactive` object, and give the form component the version of the record as its `key`.
-- **A page that deletes its own record stops first.** Otherwise the event about the deletion makes it load a record that
-  is gone. This is why `useLive` gives back a function.
+- **A page that deletes its own record stops first.** Otherwise it loads a record that is gone. `useApi` gives `stop()`
+  of its query for that, and `refetch()` for when the deletion failed.
 
 ## Deploy
 

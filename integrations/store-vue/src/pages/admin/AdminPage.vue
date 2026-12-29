@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { $derived, $effect } from '@re-runes/vue';
 import type { Resource } from '@re-runes/vue/reactivity';
-import { refused } from '../../client';
+import { refused } from 'store-client/client';
 import Waiting from '../../components/Waiting.vue';
-import { noSession } from '../../store/actions';
-import { shop } from '../../store/instance.rune';
+import { noSession } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
 
 const links = [
   { href: '/admin', name: 'Products' },

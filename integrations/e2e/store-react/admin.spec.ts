@@ -1,6 +1,6 @@
 // The admin: that the shop shows a change without a reload, what a refusal leaves in a form, and what is kept.
 import type { Page } from '@playwright/test';
-import { addShirt, admin, cartLink, expect, fillCheckout, hold, open, openAsAda, openAsAdmin, operations, PASSWORD, signIn, signUp, test } from './page.js';
+import { addShirt, admin, cartLink, expect, expectLogged, fillCheckout, hold, open, openAsAda, openAsAdmin, openUnheard, operations, PASSWORD, signIn, signUp, test } from './page.js';
 
 const link = (page: Page, name: string | RegExp) => page.getByRole('main').getByRole('link', { name, exact: true });
 const adminLink = (page: Page) => page.getByRole('banner').getByRole('link', { name: 'Admin', exact: true });
@@ -121,9 +121,17 @@ test('a product is created, changed and taken out, and the shop shows each witho
   await said(page, 'The product was saved.');
   await expect(page.getByRole('heading', { level: 1, name: 'Velvet curtains' })).toBeVisible();
 
-  // A photo.
+  // A photo. What the server fails at is no refusal, and must not look as if it were done.
   await page.getByLabel('What the photo shows').fill('A red curtain');
   await page.getByLabel('Photo', { exact: true }).setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: png() });
+  for (const [status, message] of [[502, 'Something went wrong. Try again.'], [413, 'The photo was not accepted']] as const) {
+    await page.route('**/photos', (route) => route.fulfill({ status, body: '<h1>From a proxy</h1>' }), { times: 1 });
+    await page.getByRole('button', { name: 'Upload' }).click();
+    await expect(page.getByRole('alert')).toContainText(message);
+    await expect(page.getByRole('status').filter({ hasText: 'The photo was added.' })).toHaveCount(0);
+    await expect(page.getByLabel('What the photo shows')).toHaveValue('A red curtain');
+  }
+  expectLogged('502', '413');
   await page.getByRole('button', { name: 'Upload' }).click();
   await said(page, 'The photo was added.');
   await expect(page.getByLabel('What the photo shows')).toHaveValue('');
@@ -230,7 +238,7 @@ test('what an admin saw is not kept after the sign-out, and a late answer opens 
   await expect(page.getByRole('navigation', { name: 'Admin' })).toHaveCount(0);
 });
 
-test('an admin whose session became a customer\'s in another tab: a refused form leaves nothing', async ({ browser }) => {
+test('an admin whose session became a customer\'s, which no tab heard of: a refused form leaves nothing', async ({ browser }) => {
   const page = await openAsAdmin(browser);
   // A product of the seed, which has a supplier price: one that an earlier test made may be first in the whole list.
   await page.goto('/admin?text=linen');
@@ -240,7 +248,7 @@ test('an admin whose session became a customer\'s in another tab: a refused form
 
   // Not by a sign-out, which would end the session that the other tests use.
   await page.context().clearCookies();
-  const other = await open(page.context());
+  const other = await openUnheard(page.context());
   await signUp(other, 'Lucy Wills', 'lucy@example.com');
   await page.getByRole('button', { name: 'Save the product' }).click();
   await expect(page.getByRole('heading', { name: '403' })).toBeVisible();

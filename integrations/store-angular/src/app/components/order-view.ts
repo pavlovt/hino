@@ -1,7 +1,7 @@
 import { Component, input } from '@angular/core';
 import type { Address, Order } from 'store-documents/orders';
 import { formatDateTime, paymentNames, stateNames } from '../format';
-import { shop } from '../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 
 @Component({
   selector: 'app-address-lines',

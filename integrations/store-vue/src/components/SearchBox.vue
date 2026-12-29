@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { $derived, $effect } from '@re-runes/vue';
-import { shop } from '../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 
 const { router, search } = shop;
 const asked = $derived(router.url.searchParams.get('q') ?? '');

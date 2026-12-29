@@ -133,27 +133,24 @@ export class ProjectController {
 
   @Patch(':id', update)
   async update({ params, body }: Input<typeof update>, c: Context) {
-    const by = Session.get(c).user.id
-    await this.access.owner(params.id, by)
+    await this.access.owner(params.id, Session.get(c).user.id)
     if (Object.keys(body).length > 0) await this.projects.update(params.id, body)
-    this.live.add(params.id, { kind: 'project', by })
+    this.live.add(params.id, { kind: 'project' }, c)
   }
 
   @Delete(':id', remove)
   async remove({ params }: Input<typeof remove>, c: Context) {
-    const by = Session.get(c).user.id
-    await this.access.owner(params.id, by)
+    await this.access.owner(params.id, Session.get(c).user.id)
     await this.projects.remove(params.id)
     // The open pages load it again, and find that it is gone.
-    this.live.add(params.id, { kind: 'project', by })
+    this.live.add(params.id, { kind: 'project' }, c)
   }
 
   @Post(':id/members', invite)
   async invite({ params, body }: Input<typeof invite>, c: Context) {
-    const by = Session.get(c).user.id
-    await this.access.owner(params.id, by)
+    await this.access.owner(params.id, Session.get(c).user.id)
     await this.projects.invite(params.id, body.email)
-    this.live.add(params.id, { kind: 'project', by })
+    this.live.add(params.id, { kind: 'project' }, c)
   }
 
   @Delete(':id/members/:userId', dismiss)
@@ -163,6 +160,6 @@ export class ProjectController {
     if (params.userId === by) await this.access.member(params.id, by)
     else await this.access.owner(params.id, by)
     await this.projects.dismiss(params.id, params.userId)
-    this.live.add(params.id, { kind: 'project', by })
+    this.live.add(params.id, { kind: 'project' }, c)
   }
 }

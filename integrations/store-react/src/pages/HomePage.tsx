@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Cards } from '../components/ProductCard';
 import { Waiting } from '../components/Waiting';
 import type { Card } from 'store-documents/catalogue';
-import { shop } from '../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 
 export function HomePage() {
   const { home } = shop;

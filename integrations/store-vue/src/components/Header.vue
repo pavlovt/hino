@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { signOut } from '../store/actions';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { signOut } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import SearchBox from './SearchBox.vue';
 
 const { session } = shop;

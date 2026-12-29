@@ -1,5 +1,5 @@
 import type { Resource } from '@re-runes/react/reactivity';
-import { refused } from '../client';
+import { refused } from 'store-client/client';
 
 /** In place of a page whose answer is not there: why, or that it is on its way. */
 export function Waiting({ on }: { on: Resource<unknown> }) {

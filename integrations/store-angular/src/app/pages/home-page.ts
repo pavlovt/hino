@@ -2,7 +2,7 @@ import { Component } from '@angular/core';
 import { Cards } from '../components/cards';
 import { Title } from '../components/title';
 import { Waiting } from '../components/waiting';
-import { shop } from '../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 
 @Component({
   selector: 'app-home-page',

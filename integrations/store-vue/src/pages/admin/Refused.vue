@@ -1,6 +1,6 @@
 <!-- What was refused, above the forms of a page. -->
 <script setup lang="ts">
-import type { Refusal } from '../../client';
+import type { Refusal } from 'store-client/client';
 
 defineProps<{ refusal: Refusal | undefined }>();
 

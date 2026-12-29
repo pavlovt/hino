@@ -4,11 +4,11 @@ import Link from 'next/link'
 import { notFound, redirect, useSearchParams } from 'next/navigation'
 import { type FormEvent, useEffect } from 'react'
 import { ToriokiError } from 'torioki'
+import { followChanges } from 'torioki/browser'
 import { useQuery } from 'torioki/react'
-import { STATUSES, type Task } from 'tracker-api/client'
-import { ActionForm } from '@/components/action-form'
+import { changesOf, STATUSES, type Task } from 'tracker-api/client'
+import { ChangeForm } from '@/components/change-form'
 import { createTask, moveTask } from '@/lib/actions'
-import { followProject } from '@/lib/follow'
 import { api, projectCall, tasksCall } from '@/lib/torioki'
 
 export function Board({ id }: { id: string }) {
@@ -20,7 +20,7 @@ export function Board({ id }: { id: string }) {
   const { current: tasks = [], error: noTasks } = useQuery(api, tasksCall(id, { search, assignee }), {
     keepPrevious: true,
   })
-  useEffect(() => followProject(id), [id])
+  useEffect(() => followChanges(api, ...changesOf(id)), [id])
 
   // The server gave the page its title. The project may get another name while the board is open.
   const name = project?.name
@@ -92,9 +92,9 @@ export function Board({ id }: { id: string }) {
         })}
       </div>
 
-      <ActionForm action={createTask.bind(null, id)} submit="Add task" className="row" resets>
+      <ChangeForm action={createTask.bind(null, id)} submit="Add task" className="row" resets>
         <input name="title" placeholder="What needs to be done?" aria-label="New task" required maxLength={200} />
-      </ActionForm>
+      </ChangeForm>
     </>
   )
 }
@@ -106,7 +106,7 @@ function Card({ task }: { task: Task }) {
       <p className="small muted">{[task.assignee?.name, task.dueOn && `due ${task.dueOn}`].filter(Boolean).join(', ')}</p>
       <div className="row">
         {STATUSES.filter(({ value }) => value !== task.status).map(({ value, label }) => (
-          <ActionForm
+          <ChangeForm
             key={value}
             action={moveTask.bind(null, task.id, task.version, value)}
             submit={label}

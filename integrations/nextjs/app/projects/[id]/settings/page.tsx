@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ActionForm } from '@/components/action-form'
+import { ChangeForm } from '@/components/change-form'
 import { Live } from '@/components/live'
 import { dismiss, invite, removeProject, updateProject } from '@/lib/actions'
 import { load } from '@/lib/api'
@@ -29,7 +29,7 @@ export default async function Settings({ params }: PageProps<'/projects/[id]/set
                   <span className="small muted">Owner</span>
                 ) : (
                   owner && (
-                    <ActionForm
+                    <ChangeForm
                       action={dismiss.bind(null, id, member.id)}
                       submit="Remove"
                       className=""
@@ -41,18 +41,18 @@ export default async function Settings({ params }: PageProps<'/projects/[id]/set
             ))}
           </ul>
           {owner && (
-            <ActionForm action={invite.bind(null, id)} submit="Add member" resets>
+            <ChangeForm action={invite.bind(null, id)} submit="Add member" resets>
               <label>
                 Email of somebody who has signed up
                 <input name="email" type="email" required />
               </label>
-            </ActionForm>
+            </ChangeForm>
           )}
         </section>
         {owner && (
           <section className="panel stack">
             <h2>Project</h2>
-            <ActionForm action={updateProject.bind(null, id)} submit="Save">
+            <ChangeForm action={updateProject.bind(null, id)} submit="Save">
               <label>
                 Name
                 <input name="name" defaultValue={project.name} required maxLength={100} />
@@ -61,10 +61,10 @@ export default async function Settings({ params }: PageProps<'/projects/[id]/set
                 Description
                 <textarea name="description" defaultValue={project.description} maxLength={1000} />
               </label>
-            </ActionForm>
-            <ActionForm action={removeProject.bind(null, id)} submit="Delete project" button="danger">
+            </ChangeForm>
+            <ChangeForm action={removeProject.bind(null, id)} submit="Delete project" button="danger">
               <p className="small muted">Deletes its tasks, comments and files. This cannot be undone.</p>
-            </ActionForm>
+            </ChangeForm>
           </section>
         )}
       </div>

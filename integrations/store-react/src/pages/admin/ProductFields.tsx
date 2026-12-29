@@ -1,7 +1,7 @@
 import type { Choices, EditedProduct } from 'store-documents/admin';
-import { issueAt, type Refusal } from '../../client';
+import { issueAt, type Refusal } from 'store-client/client';
 import { Field } from '../../components/Field';
-import { shop } from '../../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 import type { Fields, Row } from './product-form';
 
 type Props = {

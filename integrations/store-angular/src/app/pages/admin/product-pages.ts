@@ -1,13 +1,13 @@
 import { Component, input } from '@angular/core';
 import { $derived, $effect, $state } from '@re-runes/angular';
 import type { EditedProduct } from 'store-documents/admin';
-import type { Refusal } from '../../client';
+import type { Refusal } from 'store-client/client';
 import { Field } from '../../components/field';
 import { Title } from '../../components/title';
 import { NotFound, Waiting } from '../../components/waiting';
-import { addPhoto, changeStock, createProduct, removePhoto, saveProduct } from '../../store/admin-actions';
-import { shop } from '../../store/instance.rune';
-import { Submission } from '../../store/submission.rune';
+import { addPhoto, changeStock, createProduct, removePhoto, saveProduct } from 'store-client/admin-actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import { AdminPage, AdminRefused } from './admin-page';
 import { ChangeBy } from './change-by';
 import { changedVariants, emptyRow, fieldsOf, readForm, rowsOf } from './product-form';

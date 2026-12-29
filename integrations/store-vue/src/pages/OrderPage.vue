@@ -3,9 +3,9 @@ import { $derived, $effect } from '@re-runes/vue';
 import Field from '../components/Field.vue';
 import OrderView from '../components/OrderView.vue';
 import Waiting from '../components/Waiting.vue';
-import { cancelOrder, noSession, paymentEnded, payOrder } from '../store/actions';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { cancelOrder, noSession, paymentEnded, payOrder } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import { useTitle } from '../title.rune';
 
 const props = defineProps<{ id: string }>();

@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { $derived } from '@re-runes/vue';
 import Field from '../../components/Field.vue';
-import { shop } from '../../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 import { useTitle } from '../../title.rune';
 import AdminPage from './AdminPage.vue';
 import StockList from './StockList.vue';

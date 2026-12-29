@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Card } from 'store-documents/catalogue';
 import { formatRating } from '../format';
-import { shop } from '../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 
 withDefaults(defineProps<{ items: readonly Card[]; heading?: 'h2' | 'h3' }>(), { heading: 'h3' });
 const { session } = shop;

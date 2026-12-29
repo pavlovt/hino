@@ -2,11 +2,11 @@
 import { $derived } from '@re-runes/vue';
 import Waiting from '../components/Waiting.vue';
 import { formatDate, formatRating } from '../format';
-import { signInFirst } from '../store/actions';
-import { withParams } from '../store/filters';
-import { shop } from '../store/instance.rune';
-import { STARS } from '../store/product.rune';
-import { Submission } from '../store/submission.rune';
+import { signInFirst } from 'store-client/actions';
+import { withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { STARS } from 'store-client/product.rune';
+import { Submission } from 'store-client/submission.rune';
 import ReviewForm from './ReviewForm.vue';
 
 defineProps<{ slug: string }>();

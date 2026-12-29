@@ -3,10 +3,7 @@
 import { createClient } from 'torioki'
 import { trackerClient } from 'tracker-api/client'
 
-/** What a change in a project makes old. */
-export const CHANGING = ['/api/projects', '/api/tasks']
-
-/** An answer is kept for as long as this because the page follows the project: see follow.ts. */
+/** An answer is kept for as long as this because the page follows the project: `changesOf` of tracker-api. */
 export const api = createClient({ cache: { staleTime: 60_000 } })
 
 /** For `request()`, which says what a call would send. torioki sends it. */

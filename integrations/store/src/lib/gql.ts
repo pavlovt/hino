@@ -1,5 +1,5 @@
 // The one client for the store's GraphQL endpoint, and what a page does with an error of it.
-import { createGraphqlClient, type GraphqlCallOptions, GraphqlError, type GraphqlFault } from 'hinojs/client'
+import { createGraphqlClient, type GraphqlCallOptions, refusalOf } from 'hinojs/client'
 import { schema } from './graphql-schema.ts'
 
 export const gql = createGraphqlClient(schema, { path: '/api/graphql' })
@@ -17,18 +17,19 @@ export interface Refusal {
 }
 
 /**
- * What the store refused, with the status of its first error. Undefined when the fault is the server's. For an
- * operation with `partial`, whose errors are not thrown.
+ * What the store refused, with its status: of what an operation threw, or of the `errors` that one with `partial`
+ * gives. Undefined when the fault is the server's.
  */
-export function refusedBy([fault]: GraphqlFault[]): { status: number; refusal: Refusal } | undefined {
-  const { status, reason, issues = [] } = (fault?.extensions ?? {}) as { status?: number } & Partial<Refusal>
-  if (!fault || status === undefined || status < 400 || status >= 500) return undefined
-  return { status, refusal: { message: fault.message, reason, issues } }
+export function refusedBy(thrown: unknown): { status: number; refusal: Refusal } | undefined {
+  const found = refusalOf(thrown)
+  if (!found) return undefined
+  const { status, message = 'The store did not accept it', reason, issues } = found
+  return { status, refusal: { message, reason, issues } }
 }
 
-/** The same for what an operation threw. Anything else is thrown again. */
+/** The same for a `catch`. Anything else is thrown again. */
 export function refused(thrown: unknown) {
-  const found = thrown instanceof GraphqlError ? refusedBy(thrown.errors) : undefined
+  const found = refusedBy(thrown)
   if (!found) throw thrown
   return found
 }

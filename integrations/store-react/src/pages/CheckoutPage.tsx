@@ -2,10 +2,10 @@ import type { FormEvent } from 'react';
 import { $effect, useFactory } from '@re-runes/react';
 import { Waiting } from '../components/Waiting';
 import { formatOptions } from '../format';
-import { issueAt } from '../client';
-import { noSession, placeOrder } from '../store/actions';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { issueAt } from 'store-client/client';
+import { noSession, placeOrder } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 
 const FIELDS = [
   ['name', 'Name', 'shipping name'],

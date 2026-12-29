@@ -146,11 +146,17 @@ test('a page that is open hears what others do', async () => {
   const { id: projectId } = await gus.projects.create({ body: { name: 'Live' } })
   const stop = new AbortController()
   const changes = await gus.live.follow({ params: { projectId } }, { signal: stop.signal })
-  const { id } = await gus.projectTasks.create({ params: { projectId }, body: { title: 'Ring' } })
-  for await (const change of changes) {
-    expect(change).toMatchObject({ kind: 'task', taskId: id })
-    break
-  }
+  // The id that a client with a cache gives its write, to know the event of it again.
+  const write = { headers: { 'x-torioki-write': 'a'.repeat(100) } }
+  const { id } = await gus.projectTasks.create({ params: { projectId }, body: { title: 'Ring' } }, write)
+  await gus.tasks.comment({ params: { id }, body: { text: 'Rang' } })
+  const heard: unknown[] = []
+  for await (const change of changes) if (heard.push(change) === 2) break
+  const { user } = await gus.account.me()
+  expect(heard).toEqual([
+    { kind: 'task', taskId: id, by: user!.id, write: 'a'.repeat(64) },
+    { kind: 'comment', taskId: id, by: user!.id },
+  ])
   stop.abort()
   expect(await status(as().live.follow({ params: { projectId } }))).toBe(401)
 })

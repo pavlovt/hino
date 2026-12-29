@@ -1,6 +1,6 @@
 // The typed client. It is the only file that reaches a browser, and it takes types from the server
 // and nothing else.
-import { type ClientOptions, ClientError, createClient } from 'hinojs/client'
+import { type ClientOptions, ClientError, createClient, refusalOf } from 'hinojs/client'
 import type { Api } from './api.js'
 import manifest from './manifest.json' with { type: 'json' }
 
@@ -25,14 +25,38 @@ export { ClientError }
 
 /** A sentence for the user about what went wrong. Anything that is not an answer of the API is thrown on. */
 export function messageOf(error: unknown): string {
-  if (!(error instanceof ClientError)) throw error
-  const problem = error.problem as { detail?: string; errors?: { message: string }[] } | undefined
-  if (error.status === 409 && !problem?.detail) return 'Somebody else changed this. Load the page again.'
-  return problem?.errors?.map(({ message }) => message).join('. ') || problem?.detail || 'Something went wrong'
+  const refusal = refusalOf(error)
+  // A 5xx is no refusal, and what it says is not for the user.
+  if (!refusal && !(error instanceof ClientError)) throw error
+  return refusal?.issues.map(({ message }) => message).join('. ') || refusal?.message || 'Something went wrong'
+}
+
+/** What a change in a project makes old, for the pages that keep answers with torioki. */
+export const CHANGING = ['/api/projects', '/api/tasks']
+
+/**
+ * How such a page follows a project: `followChanges(client, ...changesOf(id))` of `torioki/browser`. The pages of
+ * a project share one stream, which stays a moment after the last of them, so that a link to the next misses
+ * nothing. When it ends, nobody says any more what changes, and the kept answers go. So an answer can be kept
+ * for long.
+ */
+export const changesOf = (projectId: string) => {
+  const project = `/api/projects/${encodeURIComponent(projectId)}`
+  return [
+    `${project}/changes`,
+    {
+      drops: [project, '/api/tasks'] as string[],
+      // A write of this page has dropped its own already: see `write` in live.ts.
+      writeId: ({ data }: { data: string }) => (JSON.parse(data) as { write?: string }).write,
+      linger: 1000,
+      dropAtEnd: true,
+    },
+  ] as const
 }
 
 /**
- * Calls `changed` when somebody changes the project. For a browser. Returns the function that stops it.
+ * Calls `changed` when somebody changes the project, for a page without torioki. For a browser. Returns the
+ * function that stops it.
  *
  * `EventSource` connects again by itself and says which event it had last. It gives up when the server
  * refuses: after a restart the server does not know that event any more. So this opens a new one, and

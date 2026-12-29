@@ -1,8 +1,8 @@
 <!-- The form above a list of orders, of the account and of the admin. -->
 <script setup lang="ts">
 import { stateNames } from '../format';
-import { shop } from '../store/instance.rune';
-import { orderStates } from '../store/orders.rune';
+import { shop } from 'store-client/shop.rune';
+import { orderStates } from 'store-client/orders.rune';
 
 defineProps<{ chosen: readonly string[] }>();
 const { router } = shop;

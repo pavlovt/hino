@@ -1,6 +1,6 @@
 // The form of a product: what it shows, and what it sends read back into the arguments of the mutations. From Hino's store.
 import type { EditedProduct } from 'store-documents/admin';
-import type { Refusal } from '../../client';
+import type { Refusal } from 'store-client/client';
 
 /** A variant as the fields of the form have it: everything is text. */
 export interface Row {

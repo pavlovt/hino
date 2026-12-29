@@ -122,11 +122,10 @@ export class ProjectTaskController {
 
   @Post('', create)
   async create({ params, body }: Input<typeof create>, c: Context) {
-    const by = Session.get(c).user.id
-    await this.access.member(params.projectId, by)
+    await this.access.member(params.projectId, Session.get(c).user.id)
     await this.tasks.checkAssignee(params.projectId, body)
     const task = await this.tasks.insert({ ...body, projectId: params.projectId })
-    this.live.add(params.projectId, { kind: 'task', taskId: task.id, by })
+    this.live.add(params.projectId, { kind: 'task', taskId: task.id }, c)
     return { id: task.id }
   }
 }
@@ -179,6 +178,6 @@ export class TaskController {
   }
 
   private changed(task: { id: string; projectId: string }, kind: 'task' | 'comment', c: Context) {
-    this.live.add(task.projectId, { kind, taskId: task.id, by: Session.get(c).user.id })
+    this.live.add(task.projectId, { kind, taskId: task.id }, c)
   }
 }

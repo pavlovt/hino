@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { EditedProduct } from 'store-documents/admin';
-import { issueAt, type Refusal } from '../../client';
+import { issueAt, type Refusal } from 'store-client/client';
 import Field from '../../components/Field.vue';
-import { shop } from '../../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 import type { Row } from './product-form';
 
 const props = defineProps<{ rows: Row[]; refusal: Refusal | undefined; variants?: EditedProduct['variants'] }>();

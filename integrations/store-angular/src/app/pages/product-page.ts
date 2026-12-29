@@ -4,13 +4,13 @@ import { Cards } from '../components/cards';
 import { Refused } from '../components/field';
 import { Title } from '../components/title';
 import { NotFound, Waiting } from '../components/waiting';
-import { issueAt } from '../client';
+import { issueAt } from 'store-client/client';
 import { formatDate, formatOptions, formatRating } from '../format';
-import { addReview, addToCart, signInFirst } from '../store/actions';
-import { whole, withParams } from '../store/filters';
-import { shop } from '../store/instance.rune';
-import { STARS } from '../store/product.rune';
-import { Submission } from '../store/submission.rune';
+import { addReview, addToCart, signInFirst } from 'store-client/actions';
+import { whole, withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { STARS } from 'store-client/product.rune';
+import { Submission } from 'store-client/submission.rune';
 
 @Component({
   selector: 'app-review-form',

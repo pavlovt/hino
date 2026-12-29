@@ -1,7 +1,7 @@
-// What the cache of torioki saves, in the two web apps that have it. They run from their builds, as
+// What the cache of torioki saves, in the three web apps that have it. They run from their builds, as
 // for playwright.config.ts, on ports of their own: run `pnpm build` first.
 //
-//   pnpm test:e2e:cache                       both
+//   pnpm test:e2e:cache                       all three
 //   pnpm test:e2e:cache --project nuxt        one
 //   $env:BROWSER_CHANNEL = 'msedge'           with a browser that is installed, instead of Playwright's
 import { mkdtempSync } from 'node:fs'
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineConfig } from '@playwright/test'
 
-const apps = { nextjs: 4111, nuxt: 4113 }
+const apps = { nextjs: 4111, nuxt: 4113, angular: 4114 }
 const wanted = process.argv.flatMap((arg, i, all) => (arg === '--project' ? (all[i + 1] ?? []) : (/^--project=(.+)/.exec(arg)?.[1] ?? [])))
 const chosen = Object.entries(apps).filter(([name]) => wanted.length === 0 || wanted.includes(name))
 

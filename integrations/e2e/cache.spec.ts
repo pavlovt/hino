@@ -3,16 +3,17 @@ import { type Browser, expect, type Page, test } from '@playwright/test'
 /**
  * Writes down what a page asks the server for: calls of the API, and in Next.js the pages that the
  * server draws again. Not the stream of changes, and not what Next.js fetches ahead for a link.
- * `during` gives what was asked while something was done, with the ids left out.
+ * `during` gives what was asked while something was done, with the ids left out. `except` is a call that does not
+ * count: each page asks who is here, unless one did a second ago.
  */
-function watch(page: Page) {
+function watch(page: Page, except?: string) {
   let asked: string[] = []
   page.on('request', (request) => {
     const { pathname, search } = new URL(request.url())
     const headers = request.headers()
     const call = `${request.method()} ${pathname}${search}`.replace(/[\da-f]{8}-[\da-f-]{27}/g, 'ID')
     if (pathname.startsWith('/api/')) {
-      if (!pathname.endsWith('/changes')) asked.push(call)
+      if (!pathname.endsWith('/changes') && call !== except) asked.push(call)
     } else if (headers.rsc && !headers['next-router-prefetch']) asked.push(`page: ${call}`)
   })
   return async (work: () => Promise<unknown>) => {
@@ -111,7 +112,7 @@ test('the pages of a project share their answers', async ({ browser }) => {
   // In Next.js a link brings a page that the server has drawn: one request, with its answers in it.
   test.skip(test.info().project.name === 'nextjs', 'only the board has its answers in the browser')
   const page = await openBoard(browser)
-  const during = watch(page)
+  const during = watch(page, 'GET /api/me')
   await load(page)
 
   const board = async () => {
@@ -131,6 +132,72 @@ test('the pages of a project share their answers', async ({ browser }) => {
   expect(await during(task)).toEqual(['GET /api/tasks/ID'])
   expect(await during(board)).toEqual([])
   expect(await during(task)).toEqual([])
+})
+
+test('a write loads what is shown once', async ({ browser }) => {
+  // The page also hears of its own change on the stream. The event has the id of the write, so nothing is asked for
+  // a second time.
+  const next = test.info().project.name === 'nextjs'
+  const [project, tasks, task] = ['GET /api/projects/ID', 'GET /api/projects/ID/tasks', 'GET /api/tasks/ID']
+  const page = await openBoard(browser)
+  const during = watch(page, 'GET /api/me')
+  await load(page)
+
+  const add = await during(async () => {
+    await page.getByLabel('New task').fill('Correct the texts')
+    await page.getByRole('button', { name: 'Add task' }).click()
+    await expect(page.getByRole('link', { name: 'Correct the texts' })).toBeVisible()
+  })
+  // In Next.js a server action writes. The browser does not know the id of that write, so its event drops again.
+  expect(add.sort()).toEqual(next ? [project, project, tasks, tasks] : [project, tasks, 'POST /api/projects/ID/tasks'])
+
+  await page.getByRole('link', { name: 'Correct the texts' }).click()
+  await expect(page.getByRole('heading', { name: 'Correct the texts' })).toBeVisible()
+  await page.waitForTimeout(700)
+  const comment = await during(async () => {
+    await page.getByLabel('Your comment').fill('Done')
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await expect(page.getByRole('article')).toContainText('Done')
+  })
+  // The server draws this page of Next.js, and draws it again.
+  if (next) expect(comment).toEqual([expect.stringMatching(/^page: GET \/tasks\/ID/)])
+  else expect(comment.sort()).toEqual([project, task, 'POST /api/tasks/ID/comments'])
+
+  // It leads to the board, and does not ask for what it has deleted.
+  const remove = await during(async () => {
+    await page.getByRole('button', { name: 'Delete task' }).click()
+    await expect(page.getByRole('link', { name: 'Draw the logo' })).toBeVisible()
+  })
+  expect(remove.sort()).toEqual([...(next ? [] : ['DELETE /api/tasks/ID']), project, tasks])
+})
+
+test('Next.js loads torioki only on the pages of a project', async ({ browser }) => {
+  test.skip(test.info().project.name !== 'nextjs', 'the pages of the others share one bundle')
+  const page = await (await browser.newContext()).newPage()
+  const scripts: Promise<string>[] = []
+  page.on('response', (response) => {
+    if (response.request().resourceType() === 'script') scripts.push(response.text())
+  })
+  // The header of a write is in no code but torioki's.
+  const loaded = async () => (await Promise.all(scripts)).some((text) => text.includes('x-torioki-write'))
+  await page.goto('/sign-up')
+  await signUp(page, 'Ana')
+  await page.waitForLoadState('networkidle')
+  expect(scripts.length).toBeGreaterThan(0)
+  expect(await loaded()).toBe(false)
+
+  await page.getByLabel('Name').fill('Website')
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByRole('heading', { name: 'Website' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  expect(await loaded()).toBe(true)
+  // The list has a link to the project by now, and still loads nothing of it.
+  scripts.length = 0
+  await page.goto('/projects')
+  await expect(page.getByRole('link', { name: 'Website' })).toBeVisible()
+  await page.waitForTimeout(1000)
+  expect(scripts.length).toBeGreaterThan(0)
+  expect(await loaded()).toBe(false)
 })
 
 test('a write of one\'s own is in every kept answer, also when the changes do not arrive', async ({ browser }) => {

@@ -1,11 +1,10 @@
-import { Component, computed, inject, input, signal } from '@angular/core'
+import { Component, computed, inject, input } from '@angular/core'
 import { Router, RouterLink } from '@angular/router'
 import { injectClient, query } from 'torioki/angular'
 import { STATUSES, type Status } from 'tracker-api/client'
 import { ActionForm } from './action-form'
-import { api, calls, send } from './api'
-import { refused } from './loading'
-import { Failure, follow, pageTitle } from './page'
+import { api, calls } from './api'
+import { Failure, failureOf, follow, pageTitle } from './page'
 
 @Component({
   selector: 'app-task',
@@ -90,6 +89,8 @@ import { Failure, follow, pageTitle } from './page'
           <form [run]="remove" label="Delete task" button="danger"></form>
         </div>
       </div>
+    } @else {
+      <p class="muted">Loading</p>
     }
   `,
 })
@@ -97,8 +98,6 @@ export class TaskPage {
   private readonly client = injectClient(api)
   private readonly router = inject(Router)
   readonly id = input.required<string>()
-  readonly failed = input<number>()
-  private readonly leaving = signal(false)
   protected readonly statuses = STATUSES
 
   protected readonly task = query(api, () => calls.tasks.get.request({ params: { id: this.id() } }))
@@ -112,11 +111,11 @@ export class TaskPage {
     const project = this.project.current
     return task && project ? { task, project } : undefined
   })
-  protected readonly failure = computed(() => this.failed() ?? refused(this.task, this.project))
+  protected readonly failure = failureOf(this.task, this.project)
 
   constructor() {
     pageTitle(() => (this.failure() ? undefined : this.task.current?.title))
-    follow(() => (this.failure() || this.leaving() ? undefined : this.projectId()))
+    follow(() => (this.failure() ? undefined : this.projectId()))
   }
 
   protected timeOf(at: string) {
@@ -134,35 +133,33 @@ export class TaskPage {
         assigneeId: value('assigneeId') || null,
         dueOn: value('dueOn') || null,
       }
-      return send(this.client, calls.tasks.update.request({ params: { id: this.id() }, body }))
+      return this.client.send(calls.tasks.update.request({ params: { id: this.id() }, body }))
     }
   }
 
   protected readonly comment = (form: FormData) =>
-    send(
-      this.client,
+    this.client.send(
       calls.tasks.comment.request({ params: { id: this.id() }, body: { text: String(form.get('text')) } }),
     )
 
   protected readonly attach = (form: FormData) =>
-    send(
-      this.client,
+    this.client.send(
       calls.attachments.add.request({ params: { taskId: this.id() }, body: { file: form.get('file') as File } }),
     )
 
   protected detach(id: string) {
-    return () => send(this.client, calls.attachments.remove.request({ params: { id } }))
+    return () => this.client.send(calls.attachments.remove.request({ params: { id } }))
   }
 
   protected readonly remove = async () => {
     const projectId = this.projectId()
-    this.leaving.set(true)
+    // This page still shows both, and would ask for the task in vain.
+    const shown = [this.task, this.project]
+    for (const query of shown) query.stop()
     try {
-      // The board and the lists are dropped, and not the task: this page still shows it.
-      const invalidates = ['/api/projects']
-      await send(this.client, calls.tasks.remove.request({ params: { id: this.id() } }), { invalidates })
+      await this.client.send(calls.tasks.remove.request({ params: { id: this.id() } }))
     } catch (error) {
-      this.leaving.set(false)
+      for (const query of shown) query.refetch()
       throw error
     }
     await this.router.navigate(['/projects', projectId])

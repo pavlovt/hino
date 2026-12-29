@@ -1,10 +1,11 @@
 // What the pages have in common.
-import { isPlatformBrowser } from '@angular/common'
-import { Component, computed, effect, inject, input, PLATFORM_ID } from '@angular/core'
+import { Component, computed, effect, inject, input } from '@angular/core'
 import { Title } from '@angular/platform-browser'
 import { injectClient } from 'torioki/angular'
-import { watchProject } from 'tracker-api/client'
-import { api, SHOWN } from './api'
+import { followChanges } from 'torioki/browser'
+import { changesOf, ClientError } from 'tracker-api/client'
+import { api } from './api'
+import { Session } from './session'
 
 /** The title of the page, which follows what it shows. */
 export function pageTitle(text: () => string | undefined) {
@@ -15,18 +16,39 @@ export function pageTitle(text: () => string | undefined) {
   })
 }
 
+/** The status with which the API refused a call. 400 is an id in the URL that is none. */
+const statusOf = (error: unknown) =>
+  error instanceof ClientError ? (error.status === 400 ? 404 : error.status) : undefined
+
 /**
- * While the page is open, it follows what others do in the project. `undefined` stops it, for a page
- * that is about to delete what it shows.
+ * The status to show in place of the page, by the queries that it shows. A page that is open goes only when the
+ * API refuses it: what it shows is gone, or is not this visitor's any more. Any other failure to load it again
+ * passes, so the page stays, with what is typed into it, and the next change loads it again.
  */
+export function failureOf(...queries: { current: unknown; error: unknown }[]) {
+  const session = inject(Session)
+  const failure = computed(() => {
+    for (const { current, error } of queries) {
+      if (!error) continue
+      const status = statusOf(error) ?? 500
+      if ([401, 403, 404].includes(status) || current === undefined) return status
+    }
+    return undefined
+  })
+  effect(() => {
+    if (failure() === 401) void session.ended()
+  })
+  return failure
+}
+
+/** While the page is open, it follows what others do in the project. `undefined` stops it. */
 export function follow(projectId: () => string | undefined) {
-  if (!isPlatformBrowser(inject(PLATFORM_ID))) return
   const client = injectClient(api)
   // Computed, so that a task that is loaded again does not connect again.
   const id = computed(projectId)
   effect((onCleanup) => {
     const project = id()
-    if (project) onCleanup(watchProject(project, () => void client.invalidate(SHOWN)))
+    if (project) onCleanup(followChanges(client, ...changesOf(project)))
   })
 }
 

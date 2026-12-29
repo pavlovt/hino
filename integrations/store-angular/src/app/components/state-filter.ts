@@ -1,7 +1,7 @@
 import { Component, input } from '@angular/core';
 import { stateNames } from '../format';
-import { shop } from '../store/instance.rune';
-import { orderStates } from '../store/orders.rune';
+import { shop } from 'store-client/shop.rune';
+import { orderStates } from 'store-client/orders.rune';
 
 /** The form above a list of orders, of the account and of the admin. */
 @Component({

@@ -2,7 +2,7 @@
 // sends the visitor's cookie, and a call goes straight to Hino in this process, without a network request.
 import 'server-only'
 import { notFound, redirect } from 'next/navigation'
-import { ToriokiError } from 'torioki'
+import { type ReadyCall, ToriokiError } from 'torioki'
 import { requestClient } from 'torioki/next'
 import { tracker } from 'tracker-api'
 import { ClientError, trackerClient } from 'tracker-api/client'
@@ -22,13 +22,8 @@ const requestApi = requestClient({
 /** The typed client, for what stays on the server: pages that it draws, and writes. */
 export const serverApi = () => trackerClient({ fetch: requestApi().fetch })
 
-/** What `request()` of the typed client gives. */
-type Asked<T> = { url: string; method: string; headers: Record<string, string>; '~data'?: T }
-
 /** Makes a call whose answer the browser gets too: `answers()` has it. */
-export function ask<T>({ url, ...call }: Asked<T>): Promise<T> {
-  return requestApi()<T>(url, call)
-}
+export const ask = <T>(call: ReadyCall<T>): Promise<T> => requestApi().send(call)
 
 /** For `<Hydrate>`: the answers of `ask`, so that the browser does not ask again. */
 export const answers = () => requestApi().dehydrate()

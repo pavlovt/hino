@@ -1,5 +1,5 @@
 import type { InputHTMLAttributes } from 'react';
-import type { Refusal } from '../client';
+import type { Refusal } from 'store-client/client';
 
 interface Props extends InputHTMLAttributes<HTMLInputElement> {
   label: string;

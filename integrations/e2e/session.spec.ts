@@ -130,6 +130,9 @@ test('a session that is renewed while a page is rendered reaches the browser', a
     const page = await open('/projects/00000000-0000-4000-8000-000000000000', session)
     expect(page.status).toBe(404)
     expectRenewed(page, session)
+    for (const path of ['/projects/not-an-id', '/tasks/not-an-id']) {
+      expect((await open(path, session)).status, path).toBe(404)
+    }
   })
 })
 

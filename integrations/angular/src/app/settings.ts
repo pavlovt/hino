@@ -1,10 +1,9 @@
-import { Component, computed, inject, input, signal } from '@angular/core'
+import { Component, inject, input } from '@angular/core'
 import { Router, RouterLink } from '@angular/router'
 import { injectClient, query } from 'torioki/angular'
 import { ActionForm } from './action-form'
-import { api, calls, send } from './api'
-import { refused } from './loading'
-import { Failure, follow, pageTitle } from './page'
+import { api, calls } from './api'
+import { Failure, failureOf, follow, pageTitle } from './page'
 
 @Component({
   selector: 'app-settings',
@@ -55,6 +54,8 @@ import { Failure, follow, pageTitle } from './page'
           </section>
         }
       </div>
+    } @else {
+      <p class="muted">Loading</p>
     }
   `,
 })
@@ -62,40 +63,36 @@ export class SettingsPage {
   private readonly client = injectClient(api)
   private readonly router = inject(Router)
   readonly id = input.required<string>()
-  readonly failed = input<number>()
-  private readonly leaving = signal(false)
 
   protected readonly project = query(api, () => calls.projects.get.request({ params: { id: this.id() } }))
-  protected readonly failure = computed(() => this.failed() ?? refused(this.project))
+  protected readonly failure = failureOf(this.project)
 
   constructor() {
     pageTitle(() => (this.failure() ? undefined : 'Members and settings'))
-    follow(() => (this.failure() || this.leaving() ? undefined : this.id()))
+    follow(() => (this.failure() ? undefined : this.id()))
   }
 
   protected readonly invite = (form: FormData) =>
-    send(
-      this.client,
+    this.client.send(
       calls.projects.invite.request({ params: { id: this.id() }, body: { email: String(form.get('email')) } }),
     )
 
   protected dismiss(userId: string) {
-    return () => send(this.client, calls.projects.dismiss.request({ params: { id: this.id(), userId } }))
+    return () => this.client.send(calls.projects.dismiss.request({ params: { id: this.id(), userId } }))
   }
 
   protected readonly save = (form: FormData) => {
     const body = { name: String(form.get('name')), description: String(form.get('description')) }
-    return send(this.client, calls.projects.update.request({ params: { id: this.id() }, body }))
+    return this.client.send(calls.projects.update.request({ params: { id: this.id() }, body }))
   }
 
   protected readonly remove = async () => {
-    this.leaving.set(true)
+    // This page still shows the project, and would ask for it in vain.
+    this.project.stop()
     try {
-      // Only the list is dropped: this page still shows the project, and would ask for it in vain.
-      const invalidates = [{ exact: '/api/projects' }]
-      await send(this.client, calls.projects.remove.request({ params: { id: this.id() } }), { invalidates })
+      await this.client.send(calls.projects.remove.request({ params: { id: this.id() } }))
     } catch (error) {
-      this.leaving.set(false)
+      this.project.refetch()
       throw error
     }
     await this.router.navigateByUrl('/projects')

@@ -1,8 +1,8 @@
 import { Component } from '@angular/core';
 import { $derived, $effect } from '@re-runes/angular';
-import { signOut } from '../store/actions';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { signOut } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 
 @Component({
   selector: 'app-search-box',

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { $derived } from '@re-runes/vue';
-import { changeStock } from '../../store/admin-actions';
-import { withParams } from '../../store/filters';
-import { shop } from '../../store/instance.rune';
-import { Submission } from '../../store/submission.rune';
+import { changeStock } from 'store-client/admin-actions';
+import { withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import ChangeBy from './ChangeBy.vue';
 import Refused from './Refused.vue';
 import { readStock } from './stock-form';

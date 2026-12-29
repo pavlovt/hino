@@ -3,8 +3,8 @@
 import { $derived } from '@re-runes/vue';
 import type { CardPage } from 'store-documents/catalogue';
 import Cards from '../components/Cards.vue';
-import { readFilters, SORTS, withParams } from '../store/filters';
-import { shop } from '../store/instance.rune';
+import { readFilters, SORTS, withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
 
 /** `words` is false where the page has a search box of its own. */
 withDefaults(defineProps<{ products: CardPage | null | undefined; words?: boolean }>(), { words: true });

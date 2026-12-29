@@ -4,10 +4,10 @@ import { Refused } from '../components/field';
 import { Title } from '../components/title';
 import { Waiting } from '../components/waiting';
 import { formatOptions } from '../format';
-import { applyVoucher, changeCart } from '../store/actions';
-import { whole } from '../store/filters';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { applyVoucher, changeCart } from 'store-client/actions';
+import { whole } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 
 @Component({
   selector: 'app-cart-page',

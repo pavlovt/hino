@@ -1,6 +1,6 @@
 import { formatDateTime, paymentNames, stateNames } from '../format';
 import type { Address, Order } from 'store-documents/orders';
-import { shop } from '../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 
 export function AddressLines({ address }: { address: Address }) {
   return (

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Waiting from '../components/Waiting.vue';
-import { shop } from '../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 import { useTitle } from '../title.rune';
 import Listing from './Listing.vue';
 

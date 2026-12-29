@@ -3,9 +3,8 @@ import { Router, RouterLink } from '@angular/router'
 import { injectClient, query } from 'torioki/angular'
 import { STATUSES, type Status, type Task } from 'tracker-api/client'
 import { ActionForm } from './action-form'
-import { api, calls, send, tasksOf, text } from './api'
-import { refused } from './loading'
-import { Failure, follow, pageTitle } from './page'
+import { api, calls, text } from './api'
+import { Failure, failureOf, follow, pageTitle } from './page'
 
 /** The board of a project. The filter is in the URL. */
 @Component({
@@ -69,6 +68,8 @@ import { Failure, follow, pageTitle } from './page'
       <form class="row" [run]="add" label="Add task" [resets]="true">
         <input name="title" placeholder="What needs to be done?" aria-label="New task" required maxlength="200">
       </form>
+    } @else {
+      <p class="muted">Loading</p>
     }
   `,
 })
@@ -78,14 +79,19 @@ export class ProjectPage {
   readonly id = input.required<string>()
   readonly search = input('', { transform: text })
   readonly assignee = input('', { transform: text })
-  readonly failed = input<number>()
 
   protected readonly project = query(api, () => calls.projects.get.request({ params: { id: this.id() } }))
   // Another filter shows the tasks of the last one until its own are there.
-  protected readonly tasks = query(api, () => tasksOf(this.id(), this.search(), this.assignee()), {
-    keepPrevious: true,
-  })
-  protected readonly failure = computed(() => this.failed() ?? refused(this.project, this.tasks))
+  protected readonly tasks = query(
+    api,
+    () =>
+      calls.projectTasks.list.request({
+        params: { projectId: this.id() },
+        query: { search: this.search() || undefined, assignee: this.assignee() || undefined },
+      }),
+    { keepPrevious: true },
+  )
+  protected readonly failure = failureOf(this.project, this.tasks)
 
   protected readonly board = computed(() =>
     STATUSES.map((column) => ({
@@ -115,8 +121,7 @@ export class ProjectPage {
   }
 
   protected readonly add = (form: FormData) =>
-    send(
-      this.client,
+    this.client.send(
       calls.projectTasks.create.request({
         params: { projectId: this.id() },
         body: { title: String(form.get('title')) },
@@ -125,6 +130,6 @@ export class ProjectPage {
 
   private move(task: Task, status: Status) {
     const call = { params: { id: task.id }, body: { version: task.version, status } }
-    return send(this.client, calls.tasks.update.request(call))
+    return this.client.send(calls.tasks.update.request(call))
   }
 }

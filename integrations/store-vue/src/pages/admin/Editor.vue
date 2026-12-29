@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { $derived, $effect, $state } from '@re-runes/vue';
 import type { EditedProduct } from 'store-documents/admin';
-import type { Refusal } from '../../client';
+import type { Refusal } from 'store-client/client';
 import Field from '../../components/Field.vue';
 import Waiting from '../../components/Waiting.vue';
-import { addPhoto, changeStock, removePhoto, saveProduct } from '../../store/admin-actions';
-import { shop } from '../../store/instance.rune';
-import { Submission } from '../../store/submission.rune';
+import { addPhoto, changeStock, removePhoto, saveProduct } from 'store-client/admin-actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import ChangeBy from './ChangeBy.vue';
 import { changedVariants, fieldsOf, readForm, rowsOf } from './product-form';
 import ProductFields from './ProductFields.vue';

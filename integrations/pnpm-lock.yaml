@@ -215,8 +215,8 @@ importers:
         specifier: ^2.2.0
         version: 2.2.0(hono@5.0.6)
       hinojs:
-        specifier: ^0.62.0
-        version: 0.62.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(26901decdedb0f1ab758587fcd09fdcf))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
+        specifier: ^0.64.0
+        version: 0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(26901decdedb0f1ab758587fcd09fdcf))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -224,8 +224,8 @@ importers:
         specifier: ^7.8.2
         version: 7.8.2
       torioki:
-        specifier: ^0.24.1
-        version: 0.24.1(a44b24ccf9a033fb2925b765cbbb0a37)
+        specifier: ^0.26.0
+        version: 0.26.0(5535ce74f125152cf02c62b41e1eb01b)
       tracker-api:
         specifier: workspace:*
         version: link:../api
@@ -270,8 +270,8 @@ importers:
         specifier: 1.0.0-rc.6
         version: 1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)
       hinojs:
-        specifier: ^0.62.0
-        version: 0.62.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(15a97873d0134f8c41ad6bc6375b1d55))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
+        specifier: ^0.64.0
+        version: 0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(15a97873d0134f8c41ad6bc6375b1d55))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -331,8 +331,8 @@ importers:
         specifier: ^0.0.1
         version: 0.0.1
       torioki:
-        specifier: ^0.24.1
-        version: 0.24.1(37c15a934764d58a06f33e3439c1725b)
+        specifier: ^0.26.0
+        version: 0.26.0(cbbbf6dda4dcb8233395cd6c92b9413a)
       tracker-api:
         specifier: workspace:*
         version: link:../api
@@ -362,8 +362,8 @@ importers:
         specifier: ^4.7.1
         version: 4.7.1(f7a4b618c378a953693aefbf04c2b07e)
       torioki:
-        specifier: ^0.24.1
-        version: 0.24.1(6a7c2753d22885659329b3d31723f00e)
+        specifier: ^0.26.0
+        version: 0.26.0(baa4ac343bf875f48769f5a871bd5030)
       tracker-api:
         specifier: workspace:*
         version: link:../api
@@ -393,8 +393,8 @@ importers:
         specifier: ^16.15.0
         version: 16.15.0
       hinojs:
-        specifier: ^0.63.0
-        version: 0.63.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(211b3723e34f86adc7c925afd1ece944))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
+        specifier: ^0.64.0
+        version: 0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(211b3723e34f86adc7c925afd1ece944))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -457,11 +457,11 @@ importers:
         specifier: ^2.2.0
         version: 2.2.0(hono@5.0.6)
       '@re-runes/angular':
-        specifier: ^0.15.0
-        version: 0.15.0(@angular/build@22.3.2(a919d868637366bb29d56bc8a8a0b777))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(chokidar@6.0.0)(supports-color@10.2.2)(typescript@6.0.3)
+        specifier: ^0.16.0
+        version: 0.16.0(@angular/build@22.3.2(a919d868637366bb29d56bc8a8a0b777))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(chokidar@6.0.0)(supports-color@10.2.2)(typescript@6.0.3)
       hinojs:
-        specifier: ^0.63.0
-        version: 0.63.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(dc07bee90d4f3d3b6c8a055739b29ae6))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
+        specifier: ^0.64.0
+        version: 0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(dc07bee90d4f3d3b6c8a055739b29ae6))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -471,6 +471,9 @@ importers:
       store-api:
         specifier: workspace:*
         version: link:../store-api
+      store-client:
+        specifier: workspace:*
+        version: link:../store-client
       store-documents:
         specifier: workspace:*
         version: link:../store-documents
@@ -521,8 +524,8 @@ importers:
         specifier: ^16.15.0
         version: 16.15.0
       hinojs:
-        specifier: ^0.63.0
-        version: 0.63.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(15a97873d0134f8c41ad6bc6375b1d55))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
+        specifier: ^0.64.0
+        version: 0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(15a97873d0134f8c41ad6bc6375b1d55))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -552,6 +555,25 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
 
+  store-client:
+    dependencies:
+      '@re-runes/core':
+        specifier: ^0.16.0
+        version: 0.16.0
+      gql.tada:
+        specifier: 1.11.7
+        version: 1.11.7(graphql@16.15.0)(typescript@5.9.3)
+      hinojs:
+        specifier: ^0.64.0
+        version: 0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(oxc-parser@0.158.0))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@8.1.0)(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@5.9.3)))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
+      store-documents:
+        specifier: workspace:*
+        version: link:../store-documents
+    devDependencies:
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+
   store-documents:
     dependencies:
       gql.tada:
@@ -571,14 +593,14 @@ importers:
         specifier: ^2.2.0
         version: 2.2.0(hono@5.0.6)
       '@re-runes/core':
-        specifier: ^0.15.0
-        version: 0.15.0
+        specifier: ^0.16.0
+        version: 0.16.0
       '@re-runes/react':
-        specifier: ^0.15.0
-        version: 0.15.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
+        specifier: ^0.16.0
+        version: 0.16.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
       hinojs:
-        specifier: ^0.63.0
-        version: 0.63.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(oxc-parser@0.158.0))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@5.9.3)))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
+        specifier: ^0.64.0
+        version: 0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(oxc-parser@0.158.0))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@5.9.3)))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -591,6 +613,9 @@ importers:
       store-api:
         specifier: workspace:*
         version: link:../store-api
+      store-client:
+        specifier: workspace:*
+        version: link:../store-client
       store-documents:
         specifier: workspace:*
         version: link:../store-documents
@@ -632,17 +657,20 @@ importers:
         specifier: ^2.2.0
         version: 2.2.0(hono@5.0.6)
       '@re-runes/vue':
-        specifier: ^0.15.0
-        version: 0.15.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@5.9.3))
+        specifier: ^0.16.0
+        version: 0.16.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@5.9.3))
       hinojs:
-        specifier: ^0.63.0
-        version: 0.63.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(oxc-parser@0.158.0))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@8.1.0)(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@5.9.3)))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
+        specifier: ^0.64.0
+        version: 0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(oxc-parser@0.158.0))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@8.1.0)(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@5.9.3)))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
       store-api:
         specifier: workspace:*
         version: link:../store-api
+      store-client:
+        specifier: workspace:*
+        version: link:../store-client
       store-documents:
         specifier: workspace:*
         version: link:../store-documents
@@ -2541,20 +2569,20 @@ packages:
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
 
-  '@re-runes/angular@0.15.0':
-    resolution: {integrity: sha512-U7PtMHfI/7IJK3afDTS1P8OqT7dZ5ArNVxWHhrSM/V0cZvJ6FIp1XJPvGUBJg88PpU1k+nFlvD1sIUJMxyDOuA==}
+  '@re-runes/angular@0.16.0':
+    resolution: {integrity: sha512-k/cd/IwG81FVMrtqGAqOzGQTuTJGGfFLzMr+T4cMMYzPlEcUx04AzKDQnZ1eeAFeMBxd+2hCzU+sO+BEGLSusQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@angular/build': ^22.0.0
       '@angular/core': ^22.0.0
       typescript: '>=5.9 <7'
 
-  '@re-runes/core@0.15.0':
-    resolution: {integrity: sha512-T2BfdaooUFLDX02u7mOZrKLd7dmU/fvF7IP8WibRhWrFRxXaPbLPZ/vJ9zAB1YV4YiPXdWQ/c0GUEes9pyxQzQ==}
+  '@re-runes/core@0.16.0':
+    resolution: {integrity: sha512-N/0MyGGtk+LOz9egJKppOxKOH0uGe0VF4TStIBJqdYvmm6hDcC9hs0jBUHTj7352J3qL5HWwewKdc3t99TaPvw==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
-  '@re-runes/react@0.15.0':
-    resolution: {integrity: sha512-DTFJAQWN7woKsxNmbEcDFyZJWmf6jXkXngL+99uGMATihsoe4OL94ovVW8CHuWM547r5s4MVCeEc95+XP5vRrw==}
+  '@re-runes/react@0.16.0':
+    resolution: {integrity: sha512-ty62ce/lNPrcckkAI+xrp2S0reF3hFgqhjJN5Og/CIp+TIdYbAxXlW7574ZIxKg97koIyqtg1IxQj0vbI5Thqg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@tanstack/react-query': ^5.8.2
@@ -2569,12 +2597,12 @@ packages:
       next:
         optional: true
 
-  '@re-runes/transform@0.15.0':
-    resolution: {integrity: sha512-WTx1cXbFdwYLg/s1Q+i/zu8ctRjI9kW4H6mfvk1AQjq66vCx6dgQm5OYby1AnAtFU8RxGDkBHnDv8ybZW6GHjw==}
+  '@re-runes/transform@0.16.0':
+    resolution: {integrity: sha512-IfKvbO3yoxAOvluLO8hwTlUSfpgye/G10Zm+qa4dlq9m59p5utVhl3eYOiLuB5aljecFUaSK2/WJn4y6Mz8JzQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
-  '@re-runes/vue@0.15.0':
-    resolution: {integrity: sha512-0lJcagbxiwxYUYAHJIMleef8gXtDG3ywumaVr1yh6vkXjv/5bC5kLkzmnxaQ1bnIksM7k6aBvRTQlCxdMJ1vTg==}
+  '@re-runes/vue@0.16.0':
+    resolution: {integrity: sha512-+GT1wkSRQEzzWjgR06gAXDwXUHdmu7Ewa5JDkPBtJapRTzMexMgX7eUsXHTr3vgLLs/VBKmWeQV5GoPhbTH0OA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@vue/reactivity': ^3.5.12
@@ -4608,69 +4636,8 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  hinojs@0.62.0:
-    resolution: {integrity: sha512-9Wc/tP0p6hH3EIEgXdTycDFgXzPgpOPx/qYwWYGP+oPJZWfoQIeU6ONPLiBUTWCWBBS4cTmWYosOsCUb64sS/w==}
-    engines: {node: '>=22.12'}
-    peerDependencies:
-      '@braceml/html': '>=0.8.0'
-      '@electric-sql/pglite': '>=0.3.0'
-      '@fastify/busboy': ^3.2.7
-      '@hono/node-server': '>=2.1.4'
-      '@hono/swagger-ui': '>=0.5.0'
-      '@libsql/client': '>=0.18.0'
-      '@modelcontextprotocol/sdk': '>=1.32.0'
-      '@opentelemetry/api': ^1.9.0
-      aws4fetch: ^1.0.20
-      better-auth: '>=1.7.0 <2.0.0'
-      bullmq: '>=5.0.0'
-      croner: '>=9.0.0'
-      drizzle-orm: '>=1.0.0-rc.6'
-      esbuild: '>=0.21.0'
-      graphql: ^16.15.0
-      hono: ^5.0.0
-      nodemailer: '>=11.1.0'
-      ws: '>=8.17.1'
-      zod: '>=4.0.0'
-    peerDependenciesMeta:
-      '@braceml/html':
-        optional: true
-      '@electric-sql/pglite':
-        optional: true
-      '@fastify/busboy':
-        optional: true
-      '@hono/node-server':
-        optional: true
-      '@hono/swagger-ui':
-        optional: true
-      '@libsql/client':
-        optional: true
-      '@modelcontextprotocol/sdk':
-        optional: true
-      '@opentelemetry/api':
-        optional: true
-      aws4fetch:
-        optional: true
-      better-auth:
-        optional: true
-      bullmq:
-        optional: true
-      croner:
-        optional: true
-      drizzle-orm:
-        optional: true
-      esbuild:
-        optional: true
-      graphql:
-        optional: true
-      nodemailer:
-        optional: true
-      ws:
-        optional: true
-      zod:
-        optional: true
-
-  hinojs@0.63.0:
-    resolution: {integrity: sha512-XHY6KBh3bsuCdhgL3WjIPCgKccMYx6+GHWsc92aD6mtXOB3SWQX1ZqWP0xAbn23KnuloJUyKXAjHdqMCGPYK+g==}
+  hinojs@0.64.0:
+    resolution: {integrity: sha512-kD0NndORIkwDmaTRCPuLzqc+HovvK202pltkN8gHHZ5MA27dHhF0mMHjc3f0VpORb835lfe2niH2dkARbyIQrA==}
     engines: {node: '>=22.12'}
     peerDependencies:
       '@braceml/html': '>=0.8.0'
@@ -6005,8 +5972,8 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
-  torioki@0.24.1:
-    resolution: {integrity: sha512-HQ8eGuW+U1DzBmK4OrLZtqaHH6vvzIeEhrTRA5pa4QPKSaohtzS5iX7550hj4bXyLq5s7FRCL6N9RAavYm5GFQ==}
+  torioki@0.26.0:
+    resolution: {integrity: sha512-5NIcLTAZ1W6lfCqqVp8EXodbNGO+HuOL8CTAgVcC5DeECcmh5+EeFmN6a1eORpGY1X+TYpLZcCBDcS6FZPhwBw==}
     engines: {node: '>=22.12'}
     hasBin: true
     peerDependencies:
@@ -9247,41 +9214,41 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
-  '@re-runes/angular@0.15.0(@angular/build@22.3.2(0809f7afd1c5b8e21e1d0b1567672ad9))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(chokidar@6.0.0)(supports-color@10.2.2)(typescript@6.0.3)':
+  '@re-runes/angular@0.16.0(@angular/build@22.3.2(0809f7afd1c5b8e21e1d0b1567672ad9))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(chokidar@6.0.0)(supports-color@10.2.2)(typescript@6.0.3)':
     dependencies:
       '@angular-devkit/architect': 0.2203.2(chokidar@6.0.0)
       '@angular/build': 22.3.2(0809f7afd1c5b8e21e1d0b1567672ad9)
       '@angular/core': 22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)
-      '@re-runes/core': 0.15.0
-      '@re-runes/transform': 0.15.0(supports-color@10.2.2)
+      '@re-runes/core': 0.16.0
+      '@re-runes/transform': 0.16.0(supports-color@10.2.2)
       typescript: 6.0.3
     transitivePeerDependencies:
       - chokidar
       - supports-color
     optional: true
 
-  '@re-runes/angular@0.15.0(@angular/build@22.3.2(a919d868637366bb29d56bc8a8a0b777))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(chokidar@6.0.0)(supports-color@10.2.2)(typescript@6.0.3)':
+  '@re-runes/angular@0.16.0(@angular/build@22.3.2(a919d868637366bb29d56bc8a8a0b777))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(chokidar@6.0.0)(supports-color@10.2.2)(typescript@6.0.3)':
     dependencies:
       '@angular-devkit/architect': 0.2203.2(chokidar@6.0.0)
       '@angular/build': 22.3.2(a919d868637366bb29d56bc8a8a0b777)
       '@angular/core': 22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)
-      '@re-runes/core': 0.15.0
-      '@re-runes/transform': 0.15.0(supports-color@10.2.2)
+      '@re-runes/core': 0.16.0
+      '@re-runes/transform': 0.16.0(supports-color@10.2.2)
       typescript: 6.0.3
     transitivePeerDependencies:
       - chokidar
       - supports-color
 
-  '@re-runes/core@0.15.0': {}
+  '@re-runes/core@0.16.0': {}
 
-  '@re-runes/react@0.15.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.3.1)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))':
+  '@re-runes/react@0.16.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.3.1)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))':
     dependencies:
       '@babel/code-frame': 7.29.20
       '@babel/generator': 7.29.21
       '@babel/parser': 7.29.21
       '@babel/traverse': 7.29.20(supports-color@10.2.2)
       '@babel/types': 7.29.20
-      '@re-runes/core': 0.15.0
+      '@re-runes/core': 0.16.0
       react: 19.3.1
       unplugin: 3.8.0(esbuild@0.28.2)(rolldown@1.3.1)(rollup@4.71.1)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
     optionalDependencies:
@@ -9300,14 +9267,14 @@ snapshots:
       - webpack
     optional: true
 
-  '@re-runes/react@0.15.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))':
+  '@re-runes/react@0.16.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))':
     dependencies:
       '@babel/code-frame': 7.29.20
       '@babel/generator': 7.29.21
       '@babel/parser': 7.29.21
       '@babel/traverse': 7.29.20(supports-color@10.2.2)
       '@babel/types': 7.29.20
-      '@re-runes/core': 0.15.0
+      '@re-runes/core': 0.16.0
       react: 19.3.1
       unplugin: 3.8.0(esbuild@0.28.2)(rolldown@1.6.0)(rollup@4.71.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
     optionalDependencies:
@@ -9325,7 +9292,7 @@ snapshots:
       - vite
       - webpack
 
-  '@re-runes/transform@0.15.0(supports-color@10.2.2)':
+  '@re-runes/transform@0.16.0(supports-color@10.2.2)':
     dependencies:
       '@babel/code-frame': 7.29.20
       '@babel/parser': 7.29.21
@@ -9335,10 +9302,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@re-runes/vue@0.15.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@6.0.3))':
+  '@re-runes/vue@0.16.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@6.0.3))':
     dependencies:
-      '@re-runes/core': 0.15.0
-      '@re-runes/transform': 0.15.0(supports-color@10.2.2)
+      '@re-runes/core': 0.16.0
+      '@re-runes/transform': 0.16.0(supports-color@10.2.2)
       '@vue/reactivity': 3.5.48
       vue: 3.5.48(typescript@6.0.3)
     optionalDependencies:
@@ -9347,10 +9314,10 @@ snapshots:
       - supports-color
     optional: true
 
-  '@re-runes/vue@0.15.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@5.9.3))':
+  '@re-runes/vue@0.16.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@5.9.3))':
     dependencies:
-      '@re-runes/core': 0.15.0
-      '@re-runes/transform': 0.15.0(supports-color@10.2.2)
+      '@re-runes/core': 0.16.0
+      '@re-runes/transform': 0.16.0(supports-color@10.2.2)
       '@vue/reactivity': 3.5.48
       vue: 3.5.48(typescript@5.9.3)
     optionalDependencies:
@@ -9358,10 +9325,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@re-runes/vue@0.15.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@6.0.3))':
+  '@re-runes/vue@0.16.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@6.0.3))':
     dependencies:
-      '@re-runes/core': 0.15.0
-      '@re-runes/transform': 0.15.0(supports-color@10.2.2)
+      '@re-runes/core': 0.16.0
+      '@re-runes/transform': 0.16.0(supports-color@10.2.2)
       '@vue/reactivity': 3.5.48
       vue: 3.5.48(typescript@6.0.3)
     optionalDependencies:
@@ -9370,10 +9337,10 @@ snapshots:
       - supports-color
     optional: true
 
-  '@re-runes/vue@0.15.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@7.1.2))':
+  '@re-runes/vue@0.16.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@7.1.2))':
     dependencies:
-      '@re-runes/core': 0.15.0
-      '@re-runes/transform': 0.15.0(supports-color@10.2.2)
+      '@re-runes/core': 0.16.0
+      '@re-runes/transform': 0.16.0(supports-color@10.2.2)
       '@vue/reactivity': 3.5.48
       vue: 3.5.48(typescript@7.1.2)
     optionalDependencies:
@@ -11363,7 +11330,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  hinojs@0.62.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(15a97873d0134f8c41ad6bc6375b1d55))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
+  hinojs@0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(15a97873d0134f8c41ad6bc6375b1d55))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
     dependencies:
       '@standard-schema/spec': 1.1.0
       hono: 5.0.6
@@ -11379,39 +11346,7 @@ snapshots:
       graphql: 16.15.0
       zod: 4.6.7
 
-  hinojs@0.62.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(26901decdedb0f1ab758587fcd09fdcf))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
-    dependencies:
-      '@standard-schema/spec': 1.1.0
-      hono: 5.0.6
-    optionalDependencies:
-      '@braceml/html': 0.8.1
-      '@electric-sql/pglite': 0.6.4
-      '@fastify/busboy': 3.2.7
-      '@hono/node-server': 2.2.0(hono@5.0.6)
-      better-auth: 1.7.31(26901decdedb0f1ab758587fcd09fdcf)
-      croner: 11.2.1
-      drizzle-orm: 1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)
-      esbuild: 0.28.2
-      graphql: 16.15.0
-      zod: 4.6.7
-
-  hinojs@0.63.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(15a97873d0134f8c41ad6bc6375b1d55))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
-    dependencies:
-      '@standard-schema/spec': 1.1.0
-      hono: 5.0.6
-    optionalDependencies:
-      '@braceml/html': 0.8.1
-      '@electric-sql/pglite': 0.6.4
-      '@fastify/busboy': 3.2.7
-      '@hono/node-server': 2.2.0(hono@5.0.6)
-      better-auth: 1.7.31(15a97873d0134f8c41ad6bc6375b1d55)
-      croner: 11.2.1
-      drizzle-orm: 1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)
-      esbuild: 0.28.2
-      graphql: 16.15.0
-      zod: 4.6.7
-
-  hinojs@0.63.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(211b3723e34f86adc7c925afd1ece944))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
+  hinojs@0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(211b3723e34f86adc7c925afd1ece944))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
     dependencies:
       '@standard-schema/spec': 1.1.0
       hono: 5.0.6
@@ -11427,7 +11362,23 @@ snapshots:
       graphql: 16.15.0
       zod: 4.6.7
 
-  hinojs@0.63.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(dc07bee90d4f3d3b6c8a055739b29ae6))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
+  hinojs@0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(26901decdedb0f1ab758587fcd09fdcf))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
+    dependencies:
+      '@standard-schema/spec': 1.1.0
+      hono: 5.0.6
+    optionalDependencies:
+      '@braceml/html': 0.8.1
+      '@electric-sql/pglite': 0.6.4
+      '@fastify/busboy': 3.2.7
+      '@hono/node-server': 2.2.0(hono@5.0.6)
+      better-auth: 1.7.31(26901decdedb0f1ab758587fcd09fdcf)
+      croner: 11.2.1
+      drizzle-orm: 1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)
+      esbuild: 0.28.2
+      graphql: 16.15.0
+      zod: 4.6.7
+
+  hinojs@0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(dc07bee90d4f3d3b6c8a055739b29ae6))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
     dependencies:
       '@standard-schema/spec': 1.1.0
       hono: 5.0.6
@@ -11443,7 +11394,7 @@ snapshots:
       graphql: 16.15.0
       zod: 4.6.7
 
-  hinojs@0.63.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(oxc-parser@0.158.0))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@5.9.3)))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
+  hinojs@0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(oxc-parser@0.158.0))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@5.9.3)))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
     dependencies:
       '@standard-schema/spec': 1.1.0
       hono: 5.0.6
@@ -11459,7 +11410,7 @@ snapshots:
       graphql: 16.15.0
       zod: 4.6.7
 
-  hinojs@0.63.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(oxc-parser@0.158.0))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@8.1.0)(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@5.9.3)))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
+  hinojs@0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(oxc-parser@0.158.0))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@8.1.0)(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@5.9.3)))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7):
     dependencies:
       '@standard-schema/spec': 1.1.0
       hono: 5.0.6
@@ -13742,40 +13693,40 @@ snapshots:
 
   toidentifier@1.0.1: {}
 
-  torioki@0.24.1(37c15a934764d58a06f33e3439c1725b):
+  torioki@0.26.0(5535ce74f125152cf02c62b41e1eb01b):
     optionalDependencies:
       '@angular/core': 22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)
-      '@re-runes/react': 0.15.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
-      '@re-runes/vue': 0.15.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@7.1.2))
+      '@re-runes/angular': 0.16.0(@angular/build@22.3.2(0809f7afd1c5b8e21e1d0b1567672ad9))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(chokidar@6.0.0)(supports-color@10.2.2)(typescript@6.0.3)
+      '@re-runes/react': 0.16.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.3.1)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
+      '@re-runes/vue': 0.16.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@6.0.3))
       next: 16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2)
-      nuxt: 4.7.1(a47b925238a34b942c4f841f565284c1)
+      nuxt: 4.7.1(3e36437cab78abadcd0e7e4fc1b7bbae)
       react: 19.3.1
       svelte: 5.63.0
-      vue: 3.5.48(typescript@7.1.2)
+      vue: 3.5.48(typescript@6.0.3)
 
-  torioki@0.24.1(6a7c2753d22885659329b3d31723f00e):
+  torioki@0.26.0(baa4ac343bf875f48769f5a871bd5030):
     optionalDependencies:
       '@angular/core': 22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)
-      '@re-runes/angular': 0.15.0(@angular/build@22.3.2(a919d868637366bb29d56bc8a8a0b777))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(chokidar@6.0.0)(supports-color@10.2.2)(typescript@6.0.3)
-      '@re-runes/react': 0.15.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
-      '@re-runes/vue': 0.15.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@6.0.3))
+      '@re-runes/angular': 0.16.0(@angular/build@22.3.2(a919d868637366bb29d56bc8a8a0b777))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(chokidar@6.0.0)(supports-color@10.2.2)(typescript@6.0.3)
+      '@re-runes/react': 0.16.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
+      '@re-runes/vue': 0.16.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@6.0.3))
       next: 16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2)
       nuxt: 4.7.1(f7a4b618c378a953693aefbf04c2b07e)
       react: 19.3.1
       svelte: 5.63.0
       vue: 3.5.48(typescript@6.0.3)
 
-  torioki@0.24.1(a44b24ccf9a033fb2925b765cbbb0a37):
+  torioki@0.26.0(cbbbf6dda4dcb8233395cd6c92b9413a):
     optionalDependencies:
       '@angular/core': 22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)
-      '@re-runes/angular': 0.15.0(@angular/build@22.3.2(0809f7afd1c5b8e21e1d0b1567672ad9))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(chokidar@6.0.0)(supports-color@10.2.2)(typescript@6.0.3)
-      '@re-runes/react': 0.15.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.3.1)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
-      '@re-runes/vue': 0.15.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@6.0.3))
+      '@re-runes/react': 0.16.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
+      '@re-runes/vue': 0.16.0(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@7.1.2))
       next: 16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2)
-      nuxt: 4.7.1(3e36437cab78abadcd0e7e4fc1b7bbae)
+      nuxt: 4.7.1(a47b925238a34b942c4f841f565284c1)
       react: 19.3.1
       svelte: 5.63.0
-      vue: 3.5.48(typescript@6.0.3)
+      vue: 3.5.48(typescript@7.1.2)
 
   totalist@3.0.1: {}
 

@@ -1502,13 +1502,15 @@ provider is a fake.
 The same shop has a front end in [React](https://github.com/pavlovt/hino/tree/main/integrations/store-react),
 [Vue](https://github.com/pavlovt/hino/tree/main/integrations/store-vue) and
 [Angular](https://github.com/pavlovt/hino/tree/main/integrations/store-angular), on the same `store-api`, with
-[re-runes](https://pavlovt.github.io/projects/re-runes/) (0.15.0). The documents of the queries are one package,
+[re-runes](https://pavlovt.github.io/projects/re-runes/) (0.16.0). The documents of the queries are one package,
 [`store-documents`](https://github.com/pavlovt/hino/tree/main/integrations/store-documents), with gql.tada. These front
 ends fetch in the browser, and one process serves the built app and the API. The SvelteKit one does its calls on the
 server, so it also works without JavaScript, which these do not.
 
 There is no cache by object, as urql and Apollo have, and nothing else caches: each resource keeps its own answers, by its
-variables. The code of the examples below is from `store-react`.
+variables. The queries and the mutations are one package too,
+[`store-client`](https://github.com/pavlovt/hino/tree/main/integrations/store-client), which the three share: its files
+import the runes from `@re-runes/core/runes`, and each app compiles them with the package of its framework.
 
 **A query is a resource.** `gql.send` takes the document, the variables and the signal. A source says when to ask, and with
 which variables; `undefined` is "not now":
@@ -1531,9 +1533,11 @@ fields, and calls `invalidate()` (ask again) or `clear()` (forget) for the rest.
 cart's page, the header and the checkout, whose fields are others:
 
 ```ts no-check
-function cartIs(cart: CartAnswer | null) {
-  shop.cart.set({ cart })
-  session.change({ cart }) // the header's answer, written with set()
+export async function changeCart(changes: Changes) {
+  const write = visitor.begin() // before the request
+  const { changeCart } = await gql.send(ChangeCart, { changes })
+  if (write.set(shop.cart, { cart: changeCart })) session.cartIs(changeCart) // the header's answer
+  else void shop.cart.invalidate() // a newer answer is there, or another visitor: ask
   shop.checkout.clear()
 }
 ```
@@ -1543,13 +1547,13 @@ named, so a forgotten one shows an old answer and no error. Resources that becom
 names where it is made:
 
 ```ts no-check
-import { resourceGroup } from '@re-runes/react/reactivity'
+import { resourceGroup } from '@re-runes/core/runes/reactivity'
 
 export const products = resourceGroup('products') // changed by orders, reviews and the admin
-export const visitor = resourceGroup('visitor') // belongs to who is signed in
+export const visitor = resourceGroup('visitor', { tabs: 'hino-store/visitor' }) // belongs to who is signed in
 ```
 
-[`store-react/README.md`](https://github.com/pavlovt/hino/blob/main/integrations/store-react/README.md) has a table of
+[`store-client/README.md`](https://github.com/pavlovt/hino/blob/main/integrations/store-client/README.md) has a table of
 what each mutation sets, invalidates and clears.
 
 **A subscription writes into a resource.** `gql.listen` gives the events. The store keeps the newest, and writes it into
@@ -1560,17 +1564,17 @@ page cannot read.
 
 - At a sign-in and a sign-out, `visitor.clear()` forgets all that belonged to the one who left. A change of role counts as
   another visitor.
-- A mutation that was sent before the change may answer after it, and `clear()` does not stop it. Ask before writing its
-  answer whether the same visitor is still there.
-- A sign-in in another tab is not heard of. A query of a visitor also asks who the viewer is, and clears when it is
-  another one.
-- An answer to an older change of the cart can come after a newer one. The store writes only the answer of the newest and
-  asks again otherwise.
-- Back can show a page that the browser kept, without a request: on `pageshow` with `persisted`, clear what belongs to a
-  visitor, and the header, which names them. `invalidate()` would show the name until the answer is there.
+- A mutation that was sent before the change may answer after it. `visitor.begin()`, before the request, gives a `set()`
+  that writes nothing then, and `cleared` for what is not in a resource, such as a change of page.
+- An answer to an older change of the cart can come after a newer one. The same `set()` refuses it, and the store asks
+  again.
+- With `tabs`, `clear()` reaches the other tabs of the shop, and a page that Back shows as the browser kept it is cleared
+  too.
+- A session can also end or change where no tab hears of it. A query of a visitor asks who the viewer is as well, and
+  clears when it is another one.
 
-**The three differ in small ways.** Each imports its own package (`@re-runes/react`, `@re-runes/vue`,
-`@re-runes/angular`), so the rune files are not shared. In `store-vue` a resource of a module is never stopped, so each
-has a source that is there only on its page, and `set()` names the key with `{ for }`.
+**A resource asks only on its page.** One of a module is followed for ever in Vue and Angular once it was read, so a
+`clear()` would ask for pages that are not open. A source that is `undefined` elsewhere prevents that, and `when` does it for
+a query without variables: `resource(fetcher, { when: () => router.url.pathname === '/cart' })`.
 
 All the examples are described in [Examples](examples.md).

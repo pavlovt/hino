@@ -7,13 +7,12 @@
     "strict": true,
     "skipLibCheck": true,
     "isolatedModules": true,
-    "experimentalDecorators": true,
-    "importHelpers": true
+    "experimentalDecorators": true
   },
   "angularCompilerOptions": {
     "strictTemplates": true,
     "strictInjectionParameters": true
   },
-  // The documents of the queries are .ts files of another package, with imports without extensions.
-  "include": ["src/**/*.ts", "../store-documents/src/**/*.ts"]
+  // The documents of the queries and the store are .ts files of other packages, with imports without extensions.
+  "include": ["src/**/*.ts", "../store-documents/src/**/*.ts", "../store-client/src/**/*.ts"]
 }

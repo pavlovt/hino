@@ -1,6 +1,6 @@
 // What the resources ask the store, and what they show meanwhile. Not in Hino's test, whose pages ask on the server.
 import { request, type Page } from '@playwright/test';
-import { addShirt, admin, cartLink, expect, fillCheckout, hold, open, openAsAda, operations, PASSWORD, signUp, test } from './page.js';
+import { addShirt, admin, cartLink, expect, fillCheckout, hold, open, openAsAda, openUnheard, operations, PASSWORD, signUp, test } from './page.js';
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 const cards = (page: Page) => page.getByRole('main').getByRole('article').getByRole('link');
@@ -393,9 +393,24 @@ test('the stock changes, and the open page shows it', async ({ browser, baseURL 
   await expect(page.getByText('This product is sold out.')).toHaveCount(0);
 });
 
-test('somebody else signs in, in another tab: nothing of the last visitor stays', async ({ browser }) => {
+test('another tab hears of a sign-out and a sign-in at once', async ({ browser }) => {
   const context = await browser.newContext();
-  const [anna, berta] = [await open(context), await open(context)];
+  const [anna, other] = [await open(context), await open(context)];
+  await signUp(anna, 'Dora Maar', 'dora@example.com');
+  await anna.getByRole('banner').getByRole('link', { name: 'Dora Maar' }).click();
+  await expect(anna.getByRole('main')).toContainText('dora@example.com');
+  await other.goto('/');
+  await other.getByRole('banner').getByRole('button', { name: 'Sign out' }).click();
+  // Nothing is touched in the first tab: its page is an account's, so it goes to the sign-in.
+  await expect(anna.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(anna.getByText('Dora Maar')).toHaveCount(0);
+  await signUp(other, 'Vera Rubin', 'vera@example.com');
+  await expect(anna.getByRole('banner').getByRole('link', { name: 'Vera Rubin' })).toBeVisible();
+});
+
+test('somebody else signs in, which no tab hears of: nothing of the last visitor stays', async ({ browser }) => {
+  const context = await browser.newContext();
+  const [anna, berta] = [await open(context), await openUnheard(context)];
   const banner = anna.getByRole('banner');
   await signUp(anna, 'Anna Atkins', 'anna@example.com');
   await addShirt(anna, /Size: S, Colour: Green/);

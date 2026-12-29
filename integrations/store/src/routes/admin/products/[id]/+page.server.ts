@@ -1,5 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit'
-import { GraphqlError } from 'hinojs/client'
+import { GraphqlError, refusalIn } from 'hinojs/client'
 import { signInFirst } from '#lib/account/urls.ts'
 import { atRows, changedVariants, readForm } from '#lib/admin/product-form.ts'
 import { adminRefusal, asAdminPage } from '#lib/admin/refusals.ts'
@@ -74,10 +74,11 @@ export const actions: Actions = {
     })
     if (response.status === 401) signInFirst(url.pathname)
     if (!response.ok) {
-      // A problem document, not an answer of GraphQL.
-      const problem = await response.json().catch(() => ({}))
-      const message = String(problem.detail ?? problem.title ?? 'The photo was not accepted')
-      return fail(response.status, { message, issues: problem.issues ?? [], alt })
+      const refusal = await refusalIn(response)
+      // An answer of 500 is no refusal: what it says is not for the page.
+      if (!refusal) return fail(response.status, { message: 'Something went wrong. Try again.', issues: [], alt })
+      const { message = 'The photo was not accepted', issues } = refusal
+      return fail(response.status, { message, issues, alt })
     }
     redirect(303, `${url.pathname}?done=photo`)
   },

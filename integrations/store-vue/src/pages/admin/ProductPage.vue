@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { $derived } from '@re-runes/vue';
 import NotFound from '../../components/NotFound.vue';
-import { shop } from '../../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 import { useTitle } from '../../title.rune';
 import AdminPage from './AdminPage.vue';
 import Editor from './Editor.vue';

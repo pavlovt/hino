@@ -3,10 +3,10 @@ import { $derived } from '@re-runes/vue';
 import Refused from '../components/Refused.vue';
 import Waiting from '../components/Waiting.vue';
 import { formatOptions } from '../format';
-import { applyVoucher, changeCart } from '../store/actions';
-import { whole } from '../store/filters';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { applyVoucher, changeCart } from 'store-client/actions';
+import { whole } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import { useTitle } from '../title.rune';
 
 const { cart, session } = shop;

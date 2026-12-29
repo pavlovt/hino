@@ -5,10 +5,10 @@ import { StateFilter } from '../components/state-filter';
 import { Title } from '../components/title';
 import { Waiting } from '../components/waiting';
 import { formatDateTime, stateNames } from '../format';
-import { noSession } from '../store/actions';
-import { withParams } from '../store/filters';
-import { shop } from '../store/instance.rune';
-import { chosenStates } from '../store/orders.rune';
+import { noSession } from 'store-client/actions';
+import { withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { chosenStates } from 'store-client/orders.rune';
 
 @Component({
   selector: 'app-account-page',

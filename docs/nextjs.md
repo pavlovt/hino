@@ -7,7 +7,7 @@ actions call it in the same process, and client components call it over HTTP, al
 Read [Web frameworks](web-frameworks.md) first: it explains the parts and why the API is a package of its own.
 The code here is from the
 [example app](https://github.com/pavlovt/hino/tree/main/integrations/nextjs), which was made with Next.js 16
-and the App Router and torioki 0.24.1. Its `README` one folder up says how to start it.
+and the App Router and torioki 0.26.0. Its `README` one folder up says how to start it.
 
 ## Set up
 
@@ -21,7 +21,7 @@ Add the package with the API to the web app:
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
-    "torioki": "^0.24.1"
+    "torioki": "^0.26.0"
   }
 }
 ```
@@ -161,10 +161,7 @@ or newer):
 import { createClient } from 'torioki'
 import { trackerClient } from 'tracker-api/client'
 
-/** What a change in a project makes old. */
-export const CHANGING = ['/api/projects', '/api/tasks']
-
-/** An answer is kept for as long as this because the page follows the project: see follow.ts. */
+/** An answer is kept for as long as this because the page follows the project: see "Live updates". */
 export const api = createClient({ cache: { staleTime: 60_000 } })
 
 /** For `request()`, which says what a call would send. torioki sends it. */
@@ -179,12 +176,10 @@ calls through `api.fetch`, such as those of the typed client, are kept on the se
 
 ```ts no-check
 // lib/api.ts, continued
-type Asked<T> = { url: string; method: string; headers: Record<string, string>; '~data'?: T }
+import type { ReadyCall } from 'torioki'
 
 /** Makes a call whose answer the browser gets too: `answers()` has it. */
-export function ask<T>({ url, ...call }: Asked<T>): Promise<T> {
-  return requestApi()<T>(url, call)
-}
+export const ask = <T>(call: ReadyCall<T>): Promise<T> => requestApi().send(call)
 
 /** For `<Hydrate>`: the answers of `ask`, so that the browser does not ask again. */
 export const answers = () => requestApi().dehydrate()
@@ -199,15 +194,17 @@ export default async function BoardPage({ params, searchParams }: PageProps<'/pr
   // ... `filter` from searchParams
   await load(() => Promise.all([ask(projectCall(id)), ask(tasksCall(id, filter))]))
   return (
-    <Hydrate data={answers()}>
-      <Board id={id} />
-    </Hydrate>
+    <Providers>
+      <Hydrate data={answers()}>
+        <Board id={id} />
+      </Hydrate>
+    </Providers>
   )
 }
 ```
 
-`<ToriokiProvider>`, in a `'use client'` file that the layout renders, gives each render on the server a client of its
-own in place of `api`:
+`<ToriokiProvider>`, in a `'use client'` file, gives each render on the server a client of its own in place of `api`. Put
+it in the page that has queries, not in the layout: every page would then load torioki.
 
 ```tsx no-check
 // components/providers.tsx
@@ -276,10 +273,6 @@ The form is a client component with `useActionState`. It also works before the J
 
 export function ActionForm({ action, submit, resets = false, children }) {
   const [state, run, pending] = useActionState(action, {})
-  // The action wrote on the server, so the browser has to be told that its kept answers are old.
-  useEffect(() => {
-    if (pending) return () => void api.invalidate(CHANGING)
-  }, [pending])
   return (
     <form action={run} onReset={(event) => (!state.done || !resets) && event.preventDefault()}>
       {children}
@@ -290,9 +283,29 @@ export function ActionForm({ action, submit, resets = false, children }) {
 }
 ```
 
-**A server action writes on the server, so the client of the browser does not know.** The `useEffect` above drops what
-it kept when the action has ended, also when the action led to another page. The live stream would tell it too, but not
-when it is down.
+**A server action writes on the server, so the client of the browser does not know.** So a form of a page that
+keeps answers drops them when its action has ended, also when the action led to another page. The live stream would tell
+it too, but not when it is down. The form has this inside:
+
+```tsx no-check
+import { useFormStatus } from 'react-dom'
+import { CHANGING } from 'tracker-api/client' // ['/api/projects', '/api/tasks']
+
+function Drops() {
+  const { pending } = useFormStatus()
+  useEffect(() => {
+    if (pending) return () => void api.invalidate(CHANGING)
+  }, [pending])
+  return null
+}
+```
+
+torioki can also tell the browser what the action dropped, with `actionDrops` of `requestClient` and `useActionDrops()`.
+It does so in a cookie, and after an action that sets one Next.js loads every link of the page ahead again. In the
+example, where each of those reads the session, that was 24 more calls of the API in a short visit.
+
+The example has that in a [form of its own](https://github.com/pavlovt/hino/blob/main/integrations/nextjs/components/change-form.tsx),
+so that the pages without kept answers, such as the sign-in, do not load torioki.
 
 React empties a form after its action, also when the action refused the values. The `onReset` line keeps what the person
 typed, and empties a form that adds something after a success. The
@@ -385,14 +398,28 @@ For a download, link to the route of the API with a normal `<a href>`. A `<Link>
 
 export function Live({ projectId }: { projectId: string }) {
   const router = useRouter()
-  useEffect(() => followProject(projectId, () => router.refresh()), [projectId, router])
+  useEffect(() => {
+    const stop = followChanges(api, ...changesOf(projectId))
+    // Several drops at once are one page.
+    let soon: ReturnType<typeof setTimeout> | undefined
+    const off = api.subscribe(({ type }) => {
+      if (type !== 'invalidate') return
+      clearTimeout(soon)
+      soon = setTimeout(() => router.refresh(), 100)
+    })
+    return () => {
+      clearTimeout(soon)
+      off()
+      stop()
+    }
+  }, [projectId, router])
   return null
 }
 ```
 
-[`followProject`](https://github.com/pavlovt/hino/blob/main/integrations/nextjs/lib/follow.ts) is a function of the
-example around `EventSource`. It drops the kept answers of the board when somebody changes the project, and calls the
-function that it is given. The pages of a project share one stream. `router.refresh()` renders the server components
+`followChanges` of `torioki/browser` listens to an event stream of the API, and drops the kept answers of the board when
+somebody changes the project. The pages of a project share one stream. `changesOf` of the example's client says which
+stream that is and what an event drops. `router.refresh()` renders the server components
 again and leaves the client components as they are, so a half-written comment stays. Give a form with values from the
 server a `key` that changes with the record, such as its version, to start it again after a change by somebody else.
 

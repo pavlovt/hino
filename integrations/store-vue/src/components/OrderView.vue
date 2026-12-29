@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Order } from 'store-documents/orders';
 import { formatDateTime, paymentNames, stateNames } from '../format';
-import { shop } from '../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 import AddressLines from './AddressLines.vue';
 
 defineProps<{ order: Order }>();
