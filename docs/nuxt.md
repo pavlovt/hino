@@ -210,17 +210,33 @@ const authClient = createAuthClient()
 const result = await authClient.signIn.email({ email, password })
 ```
 
-Keep who is signed in in `useState`, load it once in a global route middleware, and send visitors to the page that fits:
+Keep who is signed in in `useState`, ask in a global route middleware, and send visitors to the page that fits. Ask for each
+page, since another tab may sign somebody else in, and load a new document then: it keeps nothing of the last person.
 
 ```ts no-check
 // app/middleware/session.global.ts
-export default defineNuxtRouteMiddleware(async (to) => {
+export default defineNuxtRouteMiddleware(async (to, from) => {
   const user = useUser()
-  if (user.value === undefined) await loadUser()
+  const before = user.value
+  if (before === undefined) await loadUser()
+  // Not while the browser takes over the page of the server, which has just asked, nor for another filter.
+  else if (!useNuxtApp().isHydrating && to.path !== from.path) {
+    await loadUser().catch(() => {}) // Not known: the page's own calls say what is wrong.
+    if (before?.id !== user.value?.id) return navigateTo(to.fullPath, { external: true })
+  }
   const outside = to.path === '/sign-in' || to.path === '/sign-up'
   if (!user.value && !outside) return navigateTo('/sign-in')
   if (user.value && (outside || to.path === '/')) return navigateTo('/projects')
 })
+```
+
+`loadUser` keeps its answer for a second only, so that a sign-in and the page after it ask once:
+
+```ts no-check
+export async function loadUser() {
+  const user = useUser()
+  user.value = (await useClient(api).send(calls.account.me.request(), { cache: { staleTime: 1000 } })).user
+}
 ```
 
 Drop the answers when somebody signs in or out, so that nothing stays that was loaded for another person:
@@ -238,6 +254,7 @@ if (error) {
   failed.value = true // Say so: the visitor may still be signed in.
 } else {
   user.value = null
+  await client.invalidate('/api/me')
   await navigateTo('/sign-in')
   await client.invalidate()
 }

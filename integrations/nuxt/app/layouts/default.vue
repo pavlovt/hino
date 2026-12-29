@@ -14,6 +14,7 @@ async function signOut() {
     return
   }
   user.value = null
+  await client.invalidate('/api/me')
   await navigateTo('/sign-in')
   // After the page has gone, which would ask again. Nothing stays for the next person.
   await client.invalidate()
