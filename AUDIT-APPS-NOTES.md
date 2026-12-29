@@ -71,6 +71,11 @@ found while building, as raw material. They are claims of the builders and revie
   under "Data that belongs to a user" in `resource.md`, would help every app. The same fault, older than
   these milestones, was in the SvelteKit tracker, whose pages had no `Cache-Control`.
 
+- The reviews of the ports: in Angular, two navigations inside one render (A, B, A) keep the old component,
+  because a rune field changes at once and Angular draws in a later task. Vue's review and Angular's port both
+  lacked the role in "who is the visitor": they were ported before React got it, so a fix of the model has to be
+  carried to each port by hand. No leak of data between visitors in either port.
+
 ## How the work went
 
 - The trials before building paid: they found the hand-over defect of torioki before three apps were built on it.
