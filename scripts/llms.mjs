@@ -74,7 +74,7 @@ function imports(guide) {
     .map((path) => `hinojs${path.slice(1)}`)
     .filter((path) => !table.includes(`\n| \`${path}\` |`))
   if (missing.length) throw new Error(`docs/for-agents.md, "Import paths", has no line for ${missing}`)
-  return table.replace(/\]\(([\w-]+)\.md\)/g, (_, name) => `](${guide(name)})`)
+  return table.replace(/\]\(([\w-]+)\.md(#[^)]*)?\)/g, (_, name, hash = '') => `](${guide(name)}${hash})`)
 }
 
 /** The names that the files import from hinojs, a decorator written as \`@Name()\`. */
