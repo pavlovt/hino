@@ -48,6 +48,11 @@ found while building, as raw material. They are claims of the builders and revie
 - Hino: an upload answers refusals with a problem document and GraphQL with `errors`, so a client needs two
   readers of refusals.
 
+- Fable's review of the React admin: Back after sign-out brought an admin page back from the browser's
+  back/forward cache, since a group of re-runes is cleared only in the document where the sign-out happens
+  (a question for re-runes: should a group hear `pageshow`?). Playwright switches that cache off, so the tests
+  could not see it.
+
 ## How the work went
 
 - The trials before building paid: they found the hand-over defect of torioki before three apps were built on it.
