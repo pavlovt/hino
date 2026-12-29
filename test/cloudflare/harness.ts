@@ -32,6 +32,15 @@ const worker = (name: string, port: number) => ({
   },
 })
 
+/**
+ * An answer of a Worker with its body read at once. wrangler wraps the answer that it got in another one, and
+ * undici cancels the body when the first is collected as garbage: read later, it "has already been read".
+ */
+export async function whole(answer: Promise<unknown>): Promise<Response> {
+  const response = (await answer) as Response
+  return new Response(response.body && (await response.arrayBuffer()), response)
+}
+
 /** The Workers of `fixture.ts`, on workerd, and a server for the connections they open. */
 export async function startWorkers(names: readonly string[]) {
   const { createTestHarness } = await import('wrangler')
