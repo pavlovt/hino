@@ -20,9 +20,8 @@ async function send(event: Event) {
   error.value = ''
   try {
     await props.run($api, new FormData(form))
+    // The write has dropped what it changed, and the page is asking for it again.
     if (props.resets) form.reset()
-    // Everything that the page has loaded is loaded again, so it shows the change.
-    await refreshNuxtData()
   } catch (cause) {
     error.value = messageOf(cause)
   } finally {

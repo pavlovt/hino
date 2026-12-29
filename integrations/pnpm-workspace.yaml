@@ -67,3 +67,4 @@ minimumReleaseAgeExclude:
   - hinojs@0.58.1
   - hinojs@0.59.0
   - hinojs@0.62.0
+  - torioki@0.24.1

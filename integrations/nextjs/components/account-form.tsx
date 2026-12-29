@@ -1,12 +1,10 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
 import { type FormEvent, useState } from 'react'
 import { authClient } from '@/lib/auth-client'
 
 /** Signing in and signing up. better-auth sets the cookie in its answer, so the browser itself asks. */
 export function AccountForm({ kind }: { kind: 'sign-in' | 'sign-up' }) {
-  const router = useRouter()
   const [error, setError] = useState<string>()
   const [pending, setPending] = useState(false)
 
@@ -21,9 +19,9 @@ export function AccountForm({ kind }: { kind: 'sign-in' | 'sign-up' }) {
         : await authClient.signIn.email({ email, password })
     setPending(false)
     if (result.error) return setError(result.error.message ?? 'That did not work')
-    router.push('/projects')
-    // The layout was rendered for somebody who is not signed in.
-    router.refresh()
+    // Loaded anew: the layout was rendered for somebody who is not signed in, and nothing that was fetched
+    // for somebody else stays.
+    window.location.assign('/projects')
   }
 
   return (

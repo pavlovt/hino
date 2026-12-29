@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import 'tracker-ui/tracker.css'
+import { Providers } from '@/components/providers'
 import { SignOut } from '@/components/sign-out'
 import { currentUser } from '@/lib/api'
 
@@ -27,7 +28,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             )}
           </div>
         </header>
-        <main>{children}</main>
+        <main>
+          <Providers>{children}</Providers>
+        </main>
       </body>
     </html>
   )

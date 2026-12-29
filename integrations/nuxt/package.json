@@ -12,6 +12,7 @@
   "dependencies": {
     "better-auth": "1.7.31",
     "nuxt": "^4.7.1",
+    "torioki": "^0.24.1",
     "tracker-api": "workspace:*",
     "tracker-ui": "workspace:*",
     "vue": "^3.5.48",

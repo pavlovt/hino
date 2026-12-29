@@ -9,12 +9,12 @@ import { messageOf, type Status } from 'tracker-api/client'
 import { serverApi } from './api'
 
 export type FormState = { error?: string; done?: number }
-type Api = Awaited<ReturnType<typeof serverApi>>
+type Api = ReturnType<typeof serverApi>
 
 /** Runs a change and shows the page as it is now, or returns what to tell the user. */
 async function change(work: (api: Api) => Promise<unknown>): Promise<FormState> {
   try {
-    await work(await serverApi())
+    await work(serverApi())
   } catch (error) {
     return { error: messageOf(error) }
   }
@@ -28,7 +28,7 @@ const text = (form: FormData, name: string) => String(form.get(name) ?? '')
 export async function createProject(_state: FormState, form: FormData): Promise<FormState> {
   let id: string
   try {
-    const api = await serverApi()
+    const api = serverApi()
     id = (await api.projects.create({ body: { name: text(form, 'name'), description: text(form, 'description') } })).id
   } catch (error) {
     return { error: messageOf(error) }

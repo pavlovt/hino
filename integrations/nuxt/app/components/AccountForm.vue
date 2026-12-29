@@ -1,7 +1,10 @@
 <script setup lang="ts">
 // Signing in and signing up. better-auth sets the cookie in its answer.
+import api from '~/torioki'
+
 const props = defineProps<{ kind: 'sign-in' | 'sign-up' }>()
 
+const client = useClient(api)
 const name = ref('')
 const email = ref('')
 const password = ref('')
@@ -21,7 +24,7 @@ async function submit() {
     return
   }
   // Nothing that was loaded for somebody else stays.
-  clearNuxtData()
+  await client.invalidate()
   await loadUser()
   await navigateTo('/projects')
 }
