@@ -1,5 +1,5 @@
-// The browser tests of the two stores. Each runs as it would in production, from its build, with a new
-// database that the seed fills: run `pnpm --filter store --filter store-react build` first.
+// The browser tests of the stores. Each runs as it would in production, from its build, with a new
+// database that the seed fills: run `pnpm --filter store --filter store-react --filter store-vue build` first.
 //
 //   pnpm test:e2e:store
 //   pnpm test:e2e:store --project=store-react
@@ -30,7 +30,7 @@ function server(folder: string, port: number) {
 }
 
 /** The sessions are kept in `outputDir`, and belong to one database: each project has a folder of its own. */
-const project = (name: string, port: number, testDir = '.', testMatch = 'store.spec.ts') => ({
+const project = (name: string, port: number, testDir = '.', testMatch: string | string[] = 'store.spec.ts') => ({
   name,
   testDir,
   testMatch,
@@ -46,9 +46,17 @@ export default defineConfig({
   projects: [
     project('store', 4500),
     project('store-react', 4501),
-    // What is only the React app's: its requests, its admin's forms, and what is kept of a visitor who left. A database of
-    // its own.
+    // What is only of an app that fetches in the browser: its requests, its admin's forms, and what is kept of a visitor who
+    // left. Each has a database of its own.
     project('store-react-resources', 4502, './store-react', '*.spec.ts'),
+    project('store-vue', 4503),
+    project('store-vue-resources', 4504, '.', ['store-react/*.spec.ts', 'store-spa/*.spec.ts']),
   ],
-  webServer: [server('store', 4500), server('store-react', 4501), server('store-react', 4502)],
+  webServer: [
+    server('store', 4500),
+    server('store-react', 4501),
+    server('store-react', 4502),
+    server('store-vue', 4503),
+    server('store-vue', 4504),
+  ],
 })

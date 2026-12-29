@@ -193,7 +193,7 @@ test('the admin changes the stock, and the shop shows it', async ({ browser }) =
 test('without JavaScript: the catalogue, a product, the cart and the checkout are plain forms', async ({
   browser,
 }) => {
-  test.skip(test.info().project.name === 'store-react', 'the app is rendered in the browser')
+  test.skip(test.info().project.name !== 'store', 'the app is rendered in the browser')
   const page = await open(await browser.newContext({ javaScriptEnabled: false }))
   await page.goto('/')
   await page.getByRole('navigation', { name: 'Categories' }).getByRole('link', { name: 'Clothes' }).click()

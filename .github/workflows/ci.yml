@@ -310,11 +310,13 @@ jobs:
       - run: pnpm --filter store typecheck
       - run: pnpm --filter store build
       - run: pnpm --filter store-api check:operations
-      # The documents that the other front ends share, and the app with React.
+      # The documents that the other front ends share, and the apps with React and Vue.
       - run: pnpm --filter store-documents generate:graphql && git diff --exit-code store-documents/src/graphql-env.d.ts
       - run: pnpm --filter store-documents typecheck
       - run: pnpm --filter store-react typecheck
       - run: pnpm --filter store-react build
+      - run: pnpm --filter store-vue typecheck
+      - run: pnpm --filter store-vue build
       # The built stores in a browser, each with a new database that the seed fills.
       - run: pnpm --filter tracker-e2e exec playwright install --with-deps chromium
       - run: pnpm test:e2e:store

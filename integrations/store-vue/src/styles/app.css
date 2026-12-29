@@ -1,0 +1,126 @@
+/* The styles of the store: a few rules for every page. */
+:root {
+  --ink: #1c1c1c;
+  --quiet: #666;
+  --line: #ddd;
+  --accent: #155e75;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+a {
+  color: var(--accent);
+}
+
+input,
+button {
+  font: inherit;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+button {
+  cursor: pointer;
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+header.site,
+main,
+footer.site {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+}
+
+header.site {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+header.site .name {
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.search {
+  display: flex;
+  flex: 1 1 14rem;
+  gap: 0.5rem;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+}
+
+.account {
+  display: flex;
+  gap: 1rem;
+}
+
+header.site nav {
+  flex-basis: 100%;
+}
+
+header.site ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+footer.site {
+  color: var(--quiet);
+  border-top: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+
+.products {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.products li {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.fields {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 20rem;
+}
+
+.fields label {
+  display: grid;
+}
+
+.problem {
+  color: #a40000;
+}
