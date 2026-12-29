@@ -314,8 +314,15 @@ if (!result.error) window.location.assign('/projects')
 ```
 
 The page is loaded anew, for two reasons: the layout was rendered for somebody who was not signed in, and nothing that
-was fetched for somebody else may stay in the memory of the page. Sign out the same way: `await authClient.signOut()`,
-then `window.location.assign('/sign-in')`.
+was fetched for somebody else may stay in the memory of the page. Sign out the same way, and only when it worked:
+
+```ts no-check
+const { error } = await authClient.signOut().catch((error: unknown) => ({ error }))
+if (error) setFailed(true) // Say so: the visitor may still be signed in.
+else window.location.assign('/sign-in')
+```
+
+better-auth's client gives a refusal as `error` and does not throw, and throws only when there was no answer at all.
 
 ## Files
 

@@ -208,11 +208,17 @@ await client.invalidate()
 await loadUser()
 
 // Signing out. The page is left first, or it would ask again.
-await authClient.signOut()
-user.value = null
-await navigateTo('/sign-in')
-await client.invalidate()
+const { error } = await authClient.signOut().catch((error: unknown) => ({ error }))
+if (error) {
+  failed.value = true // Say so: the visitor may still be signed in.
+} else {
+  user.value = null
+  await navigateTo('/sign-in')
+  await client.invalidate()
+}
 ```
+
+better-auth's client gives a refusal as `error` and does not throw, and throws only when there was no answer at all.
 
 ## Files
 

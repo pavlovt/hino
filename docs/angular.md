@@ -312,7 +312,9 @@ export class Session {
 }
 ```
 
-Sign out in this order: `leave()`, navigate to `/sign-in`, then `forget()`.
+Sign out in this order: `leave()`, navigate to `/sign-in`, then `forget()`. `leave()` throws when the API refuses or
+cannot be reached, so the steps after it do not run. The example makes the three one `action`, and shows its `error` in
+the header.
 
 ## Files
 
