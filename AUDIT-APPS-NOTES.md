@@ -39,6 +39,15 @@ found while building, as raw material. They are claims of the builders and revie
   resources; a `resourceGroup` could pass `clear()` to other tabs, or be cleared when an identity changes;
   `refetchOnFocus` does nothing with `staleTime: Infinity`, and it does not hear the focus of a window.
 
+- The admin in React (step 3b): the table of what each mutation drops is in `store-react/README.md`. Asked
+  whether re-runes could have prevented the two kept-data faults, the builder said: the change of session only
+  in part (a group with an identity, and a refetch on focus that ignores `staleTime`), the late answer of an
+  older mutation fully, with a ticket taken before a mutation and given to `set()`. A fetcher that learns that
+  the visitor changed can only `clear()` its own group. The live stock does not reconnect after a dropped
+  stream, as SvelteKit's `EventSource` does.
+- Hino: an upload answers refusals with a problem document and GraphQL with `errors`, so a client needs two
+  readers of refusals.
+
 ## How the work went
 
 - The trials before building paid: they found the hand-over defect of torioki before three apps were built on it.
@@ -51,3 +60,4 @@ found while building, as raw material. They are claims of the builders and revie
   server renders a page may not reach the browser, in all the trackers.
 - A command suggested to the owner without its folder added torioki to Hino's own dependencies; it was undone.
 - A message with review findings was sent to the reviewer in place of the builder; it was noticed and sent again.
+- Git merged two pnpm lockfiles without a conflict into a broken one; the lockfile had to be rebuilt.
