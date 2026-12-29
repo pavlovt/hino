@@ -15,8 +15,8 @@ browser, from the GraphQL endpoint of [`store-api`](../store-api), with `createG
 - What a mutation drops is as in React: see the table in
   [`store-react/README.md`](../store-react/README.md#what-each-mutation-drops). The one difference is that the
   cart is written with `set(value, { for })`, which keeps it while the cart's page is not open.
-- A page that the browser kept whole and shows again on Back drops what is one visitor's, and the header asks who
-  is here.
+- A page that the browser kept whole and shows again on Back drops what is one visitor's, the header's answer with
+  their name included, and the header asks who is here.
 - A mutation of the admin that is refused with 403 makes the header and the pages ask again.
 - `server.js` gives the cookies of its question about the admin to the page's response, so that a renewed or an
   ended session reaches the browser.

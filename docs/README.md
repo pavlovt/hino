@@ -60,6 +60,7 @@ for a coding agent.
 - [Next.js](nextjs.md): server components, server actions and one route for the API.
 - [SvelteKit](sveltekit.md): `load` functions, form actions and one route for the API.
 - [Nuxt](nuxt.md): the typed client in pages, on the server and in the browser.
+- [Angular](angular.md): Hino in Angular's server, and pages that call it through torioki.
 
 ## Access and data
 

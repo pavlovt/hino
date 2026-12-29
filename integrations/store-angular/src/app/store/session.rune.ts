@@ -43,6 +43,15 @@ export class Session {
     visitor.clear();
   }
 
+  /**
+   * The page is shown again as it was left: what is one visitor's goes, the header's answer too, which names them.
+   * `clear()` asks again by itself, since the header is on the screen.
+   */
+  restored() {
+    this.#next();
+    this.layout.clear();
+  }
+
   /** Somebody else is at the shop now. */
   enters(viewer: LayoutAnswer['viewer'], cart: LayoutAnswer['cart']) {
     this.#next();

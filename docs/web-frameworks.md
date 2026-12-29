@@ -1,16 +1,16 @@
 # Web frameworks
 
-Next.js, SvelteKit and Nuxt render pages, and each can answer API requests too. Hino can take over that
+Next.js, SvelteKit, Nuxt and Angular render pages, and each can answer API requests too. Hino can take over that
 second part: controllers, guards, validation, the database, jobs and live updates. The framework keeps
 the pages.
 
-This page explains what is the same for all three. Then read the guide of yours:
-[Next.js](nextjs.md), [SvelteKit](sveltekit.md) or [Nuxt](nuxt.md).
+This page explains what is the same for all four. Then read the guide of yours:
+[Next.js](nextjs.md), [SvelteKit](sveltekit.md), [Nuxt](nuxt.md) or [Angular](angular.md).
 
-The code in these guides comes from one example, built three times: a task tracker with sign-in,
+The code in these guides comes from one example, built four times: a task tracker with sign-in,
 projects, members, a board, comments, files and live updates. It is in
 [`integrations`](https://github.com/pavlovt/hino/tree/main/integrations), and one browser test runs
-against all three.
+against all four.
 
 ## One app or two
 
@@ -35,7 +35,7 @@ process that stays.
 api/          the Hino app, a package of its own, compiled by tsc
   dist/index.js     tracker(): the running app, for the server
   dist/client.js    trackerClient(): the typed client, for the server and the browser
-web/          the Next.js, SvelteKit or Nuxt app
+web/          the Next.js, SvelteKit, Nuxt or Angular app
   one route         /api/* goes to tracker()
   pages             call the API with trackerClient()
 ```
@@ -80,8 +80,8 @@ does not open the database.
 
 ### The route
 
-Hino's `app.fetch` takes a standard `Request` and returns a standard `Response`. The three frameworks work with
-these too, so one catch-all route is the whole connection. The routes of Hino have the prefix `/api`, and
+Hino's `app.fetch` takes a standard `Request` and returns a standard `Response`. The four frameworks work with
+these too, so one catch-all route is the whole connection. In Angular, the route is in the server of the app, a Hono app. The routes of Hino have the prefix `/api`, and
 those of better-auth are under `/api/auth`.
 
 ### The client
@@ -99,6 +99,19 @@ export const trackerClient = (options?: ClientOptions) => createClient<Api>(mani
 
 In a browser, `trackerClient()` sends requests to `/api` of the same site. On the server it gets a `fetch` that
 calls the app directly. Each guide shows how.
+
+### torioki
+
+The trackers with React, Vue and Angular send their calls through [torioki](https://pavlovt.github.io/projects/torioki/),
+an HTTP client with a cache: an answer that is kept is shown at once, a write drops what it changed, and what the server
+asked goes to the browser with the page, so it does not ask again. The typed client takes `api.fetch` of torioki as its
+`fetch`, and its `request()` gives a call that torioki's `query` takes as it is (Hino 0.62.0 or newer). The tracker with
+SvelteKit uses SvelteKit's own `fetch`.
+
+Two rules keep one user's answer away from another. On the server, use only the client of the present request, which
+`requestClient` of `torioki/next`, the module `torioki/nuxt` and `provideTorioki` of `torioki/angular` make. A client that
+a module exports serves every visitor, so give it no cookie there. And drop the kept answers when somebody signs in or out.
+Each guide says how.
 
 ## Things to know
 
@@ -132,7 +145,8 @@ createApp({ ...options, trustProxy: 1 })
 
 What a visitor wrote in that header must not count, so the route replaces it or adds the real address at its end. How, and which
 number is right behind a proxy, is different in each: [SvelteKit](sveltekit.md#the-address-of-the-visitor),
-[Next.js](nextjs.md#the-address-of-the-visitor), [Nuxt](nuxt.md#the-address-of-the-visitor). Calls from a page on the server need
+[Next.js](nextjs.md#the-address-of-the-visitor), [Nuxt](nuxt.md#the-address-of-the-visitor),
+[Angular](angular.md#the-address-of-the-visitor). Calls from a page on the server need
 the header too, or all pages share one count.
 
 ### Two body limits
@@ -149,7 +163,7 @@ example the folder of the migrations.
 
 ### Live updates
 
-A [server-sent events](streaming.md) route works through all three. In the example, an event says that something changed, and
+A [server-sent events](streaming.md) route works through all four. In the example, an event says that something changed, and
 carries no data. The page then loads its data again, through the same routes and checks:
 
 ```ts no-check
@@ -166,7 +180,8 @@ framework. Use server-sent events, or run [two apps](#two-apps).
 ### The end of the process
 
 The app should close when the server stops: it ends open streams and closes the database. SvelteKit and Nuxt
-tell you when that is, and Next.js does not: its [guide](nextjs.md#deploy) says what that means.
+tell you when that is, and Next.js does not: its [guide](nextjs.md#deploy) says what that means. With Angular the server
+is yours, and closes Hino with `gracefulShutdown`.
 
 ## Two apps
 

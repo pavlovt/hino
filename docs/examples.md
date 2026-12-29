@@ -12,7 +12,7 @@ example to write.
 This page says what each example shows. To find one by what you want to do ("return a
 `201`", "check roles"), use the [index by task](../examples/README.md).
 
-For Hino inside Next.js, SvelteKit or Nuxt there is a larger app, in a folder of its own that is not part
+For Hino inside Next.js, SvelteKit, Nuxt or Angular there is a larger app, in a folder of its own that is not part
 of the npm package: see [Web frameworks](web-frameworks.md).
 
 ## What is in an example
@@ -66,7 +66,7 @@ GraphQL, and its front end is SvelteKit with pages in BraceML.
 
 | Project | What it shows | To start it |
 | --- | --- | --- |
-| [store-api](https://github.com/pavlovt/hino/tree/main/integrations/store-api) and [store](https://github.com/pavlovt/hino/tree/main/integrations/store) | A shop: catalogue, cart, checkout with a fake payment, accounts and an admin. Resolver classes, loaders, guards on fields, limits, a subscription, sign-in with better-auth, photo uploads, and typed operations as objects or with gql.tada. Tests of the back end, and of the pages in a browser. | In `integrations`: `pnpm install`, then `pnpm --filter store dev`. PGlite keeps the database in a folder. See [GraphQL](graphql.md#a-larger-example-the-store) and [SvelteKit](sveltekit.md#a-larger-example-the-store). |
+| [store-api](https://github.com/pavlovt/hino/tree/main/integrations/store-api) and [store](https://github.com/pavlovt/hino/tree/main/integrations/store) | A shop: catalogue, cart, checkout with a fake payment, accounts and an admin. Resolver classes, loaders, guards on fields, limits, a subscription, sign-in with better-auth, photo uploads, and typed operations as objects or with gql.tada. Tests of the back end, and of the pages in a browser. | In `integrations`: `pnpm install`, then `pnpm --filter store dev`. PGlite keeps the database in a folder. The same shop has front ends in [React, Vue and Angular](graphql.md#the-store-in-react-vue-and-angular). See [GraphQL](graphql.md#a-larger-example-the-store) and [SvelteKit](sveltekit.md#a-larger-example-the-store). |
 
 ## Routes and requests
 

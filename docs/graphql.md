@@ -1480,7 +1480,8 @@ costs too much. Its folder [`web`](https://github.com/pavlovt/hino/blob/main/exa
 ### A larger example: the store
 
 The [store](https://github.com/pavlovt/hino/tree/main/integrations/store-api) is a shop on this page's features, with a
-[front end](https://github.com/pavlovt/hino/tree/main/integrations/store) in SvelteKit. It is not part of the npm package. It shows:
+[front end](https://github.com/pavlovt/hino/tree/main/integrations/store) in SvelteKit, and [three more](#the-store-in-react-vue-and-angular).
+It is not part of the npm package. It shows:
 
 - [resolver classes](https://github.com/pavlovt/hino/tree/main/integrations/store-api/src/resolvers) over services, and
   [loaders](https://github.com/pavlovt/hino/blob/main/integrations/store-api/src/rows.ts), also for a field with arguments;
@@ -1492,5 +1493,81 @@ The [store](https://github.com/pavlovt/hino/tree/main/integrations/store-api) is
 
 It is an example and not a product: its database is PGlite in a folder unless you give `DATABASE_URL`, and its payment
 provider is a fake.
+
+### The store in React, Vue and Angular
+
+The same shop has a front end in [React](https://github.com/pavlovt/hino/tree/main/integrations/store-react),
+[Vue](https://github.com/pavlovt/hino/tree/main/integrations/store-vue) and
+[Angular](https://github.com/pavlovt/hino/tree/main/integrations/store-angular), on the same `store-api`, with
+[re-runes](https://pavlovt.github.io/projects/re-runes/) (0.15.0). The documents of the queries are one package,
+[`store-documents`](https://github.com/pavlovt/hino/tree/main/integrations/store-documents), with gql.tada. These front
+ends fetch in the browser, and one process serves the built app and the API. The SvelteKit one does its calls on the
+server, so it also works without JavaScript, which these do not.
+
+There is no cache by object, as urql and Apollo have, and nothing else caches: each resource keeps its own answers, by its
+variables. The code of the examples below is from `store-react`.
+
+**A query is a resource.** `gql.send` takes the document, the variables and the signal. A source says when to ask, and with
+which variables; `undefined` is "not now":
+
+```ts no-check
+details = $state.raw(
+  resource(
+    () => {
+      const slug = this.router.match('/products/')
+      return slug === undefined ? undefined : { slug }
+    },
+    (variables, { signal }) => gql.send(ProductDetails, variables, { signal }),
+    { staleTime: 30_000, name: 'product', groups: [products, visitor] },
+  ),
+)
+```
+
+**A mutation is a function that says what it changed.** It writes its answer with `set()` where a query asks for the same
+fields, and calls `invalidate()` (ask again) or `clear()` (forget) for the rest. The cart is in three answers: the
+cart's page, the header and the checkout, whose fields are others:
+
+```ts no-check
+function cartIs(cart: CartAnswer | null) {
+  shop.cart.set({ cart })
+  session.change({ cart }) // the header's answer, written with set()
+  shop.checkout.clear()
+}
+```
+
+The store's schema helps: its mutations of the cart answer with the whole `Cart`. Nothing checks that every resource was
+named, so a forgotten one shows an old answer and no error. Resources that become old together are a group, which each
+names where it is made:
+
+```ts no-check
+import { resourceGroup } from '@re-runes/react/reactivity'
+
+export const products = resourceGroup('products') // changed by orders, reviews and the admin
+export const visitor = resourceGroup('visitor') // belongs to who is signed in
+```
+
+[`store-react/README.md`](https://github.com/pavlovt/hino/blob/main/integrations/store-react/README.md) has a table of
+what each mutation sets, invalidates and clears.
+
+**A subscription writes into a resource.** `gql.listen` gives the events. The store keeps the newest, and writes it into
+the product with `update()`. Stopping it by its signal [throws](#subscriptions-in-the-front-end), so the loop catches.
+
+**Data that belongs to a user needs care**, since no key of a resource has the user in it: the session is a cookie that the
+page cannot read.
+
+- At a sign-in and a sign-out, `visitor.clear()` forgets all that belonged to the one who left. A change of role counts as
+  another visitor.
+- A mutation that was sent before the change may answer after it, and `clear()` does not stop it. Ask before writing its
+  answer whether the same visitor is still there.
+- A sign-in in another tab is not heard of. A query of a visitor also asks who the viewer is, and clears when it is
+  another one.
+- An answer to an older change of the cart can come after a newer one. The store writes only the answer of the newest and
+  asks again otherwise.
+- Back can show a page that the browser kept, without a request: on `pageshow` with `persisted`, clear what belongs to a
+  visitor, and the header, which names them. `invalidate()` would show the name until the answer is there.
+
+**The three differ in small ways.** Each imports its own package (`@re-runes/react`, `@re-runes/vue`,
+`@re-runes/angular`), so the rune files are not shared. In `store-vue` a resource of a module is never stopped, so each
+has a source that is there only on its page, and `set()` names the key with `{ for }`.
 
 All the examples are described in [Examples](examples.md).

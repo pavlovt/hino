@@ -2,11 +2,12 @@
 
 Hino runs inside the Next.js server and answers everything under `/api`. Server components and server
 actions call it in the same process, and client components call it over HTTP, all with one typed client.
+[torioki](https://pavlovt.github.io/projects/torioki/), an HTTP client with a cache, sends the calls.
 
 Read [Web frameworks](web-frameworks.md) first: it explains the parts and why the API is a package of its own.
 The code here is from the
 [example app](https://github.com/pavlovt/hino/tree/main/integrations/nextjs), which was made with Next.js 16
-and the App Router. Its `README` one folder up says how to start it.
+and the App Router and torioki 0.24.1. Its `README` one folder up says how to start it.
 
 ## Set up
 
@@ -17,9 +18,10 @@ Add the package with the API to the web app:
   "dependencies": {
     "tracker-api": "workspace:*",
     "next": "^16.5.3",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "server-only": "^0.0.1"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
+    "torioki": "^0.24.1"
   }
 }
 ```
@@ -71,76 +73,167 @@ request has no such header. So the number for [`trustProxy`](rate-limiting.md#th
 **Without a proxy** `trustProxy: 1` works too, but a visitor who sends the header chooses an address, and gets around a
 [rate limit](rate-limiting.md). Put a proxy in front, and let nobody reach Next.js past it.
 
-The client for the server, below, starts a request of its own. Give it the header:
+The client for the server, below, starts a request of its own. Give it the header, in the `fetch` of `requestClient`:
 
 ```ts no-check
-import { cookies, headers } from 'next/headers'
+import { headers } from 'next/headers'
 
-const from = (await headers()).get('x-forwarded-for')
-// in trackerClient():
-//   headers: { cookie, ...(from && { 'x-forwarded-for': from }) }
+// in lib/api.ts:
+fetch: async (request) => {
+  const from = (await headers()).get('x-forwarded-for')
+  if (from) request.headers.set('x-forwarded-for', from)
+  return (await tracker()).fetch(request)
+},
 ```
 
 ## Load data in a page
 
-A server component gets the client from one function. It gives the client the cookie of the visitor, and a `fetch` that
-calls Hino directly:
+torioki gives each request a client of its own with `requestClient`. It sends the visitor's cookie, and its `fetch` calls
+Hino directly:
 
 ```ts no-check
 // lib/api.ts
 import 'server-only'
-import { cookies } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
-import { cache } from 'react'
+import { ToriokiError } from 'torioki'
+import { requestClient } from 'torioki/next'
 import { tracker } from 'tracker-api'
 import { ClientError, trackerClient } from 'tracker-api/client'
 
-export async function serverApi() {
-  // First: it tells Next to render at request time, so a build does not start the API and its database.
-  const cookie = (await cookies()).toString()
-  const app = await tracker()
-  return trackerClient({
-    // Never contacted. Hino reads only the path.
-    baseUrl: 'http://tracker.internal',
-    headers: { cookie },
-    fetch: async (url, init) => app.fetch(new Request(url, init)),
-  })
-}
+const requestApi = requestClient({
+  // Never contacted. Hino reads only the path.
+  origin: 'http://tracker.internal',
+  cache: { staleTime: 60_000 },
+  fetch: async (request) => (await tracker()).fetch(request),
+})
+
+/** The typed client, for what stays on the server: pages that it draws, and writes. */
+export const serverApi = () => trackerClient({ fetch: requestApi().fetch })
 ```
 
-What the API refuses should become what Next.js has for it: a redirect, or the "not found" page.
+What the client keeps is this request's alone. So two parts of a page that ask the same make one call, and no visitor
+gets what was fetched for another. It needs no `scope`. **On the server, never use a client that a module exports**,
+such as the one for the browser [below](#the-board-in-the-browser): all visitors would share it. Asking for the client
+reads the headers of the request, which also tells Next.js to render the page for each request.
+
+What the API refuses should become what Next.js has for it: a redirect, or the "not found" page. The typed client
+throws a `ClientError`, and torioki itself a `ToriokiError`:
 
 ```ts no-check
-export async function load<T>(read: (api: Awaited<ReturnType<typeof serverApi>>) => Promise<T>): Promise<T> {
+export async function load<T>(read: (api: ReturnType<typeof serverApi>) => Promise<T>): Promise<T> {
   try {
-    return await read(await serverApi())
+    return await read(serverApi())
   } catch (error) {
-    if (error instanceof ClientError && error.status === 401) redirect('/sign-in')
+    if (!(error instanceof ClientError || error instanceof ToriokiError)) throw error
+    if (error.status === 401) redirect('/sign-in')
     // 400 is an id in the URL that is none.
-    if (error instanceof ClientError && [400, 404].includes(error.status)) notFound()
+    if (error.status === 400 || error.status === 404) notFound()
     throw error
   }
 }
 
-/** Who is signed in. `cache()`: the layout and the page both ask, and the session is read once. */
-export const currentUser = cache(async () => (await (await serverApi()).account.me()).user)
+/** Who is signed in. The layout and the page both ask, and the session is read once. */
+export const currentUser = async () => (await serverApi().account.me()).user
 ```
 
 A page then says only what it needs:
 
 ```tsx no-check
-// app/projects/[id]/page.tsx
-export default async function ProjectPage({ params }: PageProps<'/projects/[id]'>) {
+// app/tasks/[id]/page.tsx
+export default async function TaskPage({ params }: PageProps<'/tasks/[id]'>) {
   const { id } = await params
-  const [project, tasks] = await load((api) =>
-    Promise.all([
-      api.projects.get({ params: { id } }),
-      api.projectTasks.list({ params: { projectId: id }, query: {} }),
-    ]),
-  )
-  return <h1>{project.name}</h1>
+  const task = await load((api) => api.tasks.get({ params: { id } }))
+  return <h1>{task.title}</h1>
 }
 ```
+
+## The board in the browser
+
+A page that only the server draws gains little from torioki: its answers last one request. In the example, one page shows
+the same data again and again, a filter at a time: the board of a project. The server draws its first view, and hands its
+answers to the browser, which then asks by itself.
+
+The browser has a client of its own, and Hino's typed client says what a call would send, with `request()` (Hino 0.62.0
+or newer):
+
+```ts no-check
+// lib/torioki.ts
+import { createClient } from 'torioki'
+import { trackerClient } from 'tracker-api/client'
+
+/** What a change in a project makes old. */
+export const CHANGING = ['/api/projects', '/api/tasks']
+
+/** An answer is kept for as long as this because the page follows the project: see follow.ts. */
+export const api = createClient({ cache: { staleTime: 60_000 } })
+
+/** For `request()`, which says what a call would send. torioki sends it. */
+const calls = trackerClient()
+
+/** What the board asks for. The server and the browser take it from here: an answer is known by its call. */
+export const projectCall = (id: string) => calls.projects.get.request({ params: { id } })
+```
+
+On the server, the page makes the same calls with the client of the request. Only these answers reach the browser:
+calls through `api.fetch`, such as those of the typed client, are kept on the server and never handed over.
+
+```ts no-check
+// lib/api.ts, continued
+type Asked<T> = { url: string; method: string; headers: Record<string, string>; '~data'?: T }
+
+/** Makes a call whose answer the browser gets too: `answers()` has it. */
+export function ask<T>({ url, ...call }: Asked<T>): Promise<T> {
+  return requestApi()<T>(url, call)
+}
+
+/** For `<Hydrate>`: the answers of `ask`, so that the browser does not ask again. */
+export const answers = () => requestApi().dehydrate()
+```
+
+```tsx no-check
+// app/projects/[id]/page.tsx
+import { Hydrate } from 'torioki/react'
+
+export default async function BoardPage({ params, searchParams }: PageProps<'/projects/[id]'>) {
+  const { id } = await params
+  // ... `filter` from searchParams
+  await load(() => Promise.all([ask(projectCall(id)), ask(tasksCall(id, filter))]))
+  return (
+    <Hydrate data={answers()}>
+      <Board id={id} />
+    </Hydrate>
+  )
+}
+```
+
+`<ToriokiProvider>`, in a `'use client'` file that the layout renders, gives each render on the server a client of its
+own in place of `api`:
+
+```tsx no-check
+// components/providers.tsx
+'use client'
+
+import type { ReactNode } from 'react'
+import { ToriokiProvider } from 'torioki/react'
+import { api } from '@/lib/torioki'
+
+export function Providers({ children }: { children: ReactNode }) {
+  return <ToriokiProvider client={api}>{children}</ToriokiProvider>
+}
+```
+
+The board is a client component with `useQuery`. A filter that was shown before is there at once:
+
+```tsx no-check
+const { current: project, error: noProject } = useQuery(api, projectCall(id))
+const { current: tasks = [], error: noTasks } = useQuery(api, tasksCall(id, { search, assignee }), {
+  keepPrevious: true,
+})
+```
+
+A `useQuery` that is refused gives its error, not the "not found" page by itself. The
+[board](https://github.com/pavlovt/hino/blob/main/integrations/nextjs/components/board.tsx) turns a `ToriokiError`
+with `401` into a redirect and `400` or `404` into `notFound()`: the project was deleted, or this person was removed.
 
 ## Change data
 
@@ -158,9 +251,9 @@ import { serverApi } from './api'
 
 export type FormState = { error?: string; done?: number }
 
-async function change(work: (api: Awaited<ReturnType<typeof serverApi>>) => Promise<unknown>): Promise<FormState> {
+async function change(work: (api: ReturnType<typeof serverApi>) => Promise<unknown>): Promise<FormState> {
   try {
-    await work(await serverApi())
+    await work(serverApi())
   } catch (error) {
     return { error: messageOf(error) }
   }
@@ -181,10 +274,14 @@ The form is a client component with `useActionState`. It also works before the J
 ```tsx no-check
 'use client'
 
-export function ActionForm({ action, submit, children }) {
+export function ActionForm({ action, submit, resets = false, children }) {
   const [state, run, pending] = useActionState(action, {})
+  // The action wrote on the server, so the browser has to be told that its kept answers are old.
+  useEffect(() => {
+    if (pending) return () => void api.invalidate(CHANGING)
+  }, [pending])
   return (
-    <form action={run} onReset={(event) => state.error && event.preventDefault()}>
+    <form action={run} onReset={(event) => (!state.done || !resets) && event.preventDefault()}>
       {children}
       {state.error && <p role="alert">{state.error}</p>}
       <button type="submit" disabled={pending}>{submit}</button>
@@ -193,9 +290,14 @@ export function ActionForm({ action, submit, children }) {
 }
 ```
 
-React empties a form after its action, also when the action refused the values. The `onReset` line keeps what the person typed.
-The [whole component](https://github.com/pavlovt/hino/blob/main/integrations/nextjs/components/action-form.tsx)
-also handles forms that should be empty after a success.
+**A server action writes on the server, so the client of the browser does not know.** The `useEffect` above drops what
+it kept when the action has ended, also when the action led to another page. The live stream would tell it too, but not
+when it is down.
+
+React empties a form after its action, also when the action refused the values. The `onReset` line keeps what the person
+typed, and empties a form that adds something after a success. The
+[whole component](https://github.com/pavlovt/hino/blob/main/integrations/nextjs/components/action-form.tsx)
+also resets the fields.
 
 ## Sign-in
 
@@ -208,13 +310,19 @@ import { createAuthClient } from 'better-auth/react'
 const authClient = createAuthClient()
 
 const result = await authClient.signIn.email({ email, password })
-if (!result.error) {
-  router.push('/projects')
-  router.refresh()
-}
+if (!result.error) window.location.assign('/projects')
 ```
 
-`router.refresh()` is needed because the layout was rendered for somebody who was not signed in.
+The page is loaded anew, for two reasons: the layout was rendered for somebody who was not signed in, and nothing that
+was fetched for somebody else may stay in the memory of the page. Sign out the same way, and only when it worked:
+
+```ts no-check
+const { error } = await authClient.signOut().catch((error: unknown) => ({ error }))
+if (error) setFailed(true) // Say so: the visitor may still be signed in.
+else window.location.assign('/sign-in')
+```
+
+better-auth's client gives a refusal as `error` and does not throw, and throws only when there was no answer at all.
 
 ## Files
 
@@ -234,14 +342,16 @@ For a download, link to the route of the API with a normal `<a href>`. A `<Link>
 
 export function Live({ projectId }: { projectId: string }) {
   const router = useRouter()
-  useEffect(() => watchProject(projectId, () => router.refresh()), [projectId, router])
+  useEffect(() => followProject(projectId, () => router.refresh()), [projectId, router])
   return null
 }
 ```
 
-`watchProject` is a function of the example's client around `EventSource`. `router.refresh()` renders the server components again and
-leaves the client components as they are, so a half-written comment stays. Give a form with values from the server a
-`key` that changes with the record, such as its version, to start it again after a change by somebody else.
+[`followProject`](https://github.com/pavlovt/hino/blob/main/integrations/nextjs/lib/follow.ts) is a function of the
+example around `EventSource`. It drops the kept answers of the board when somebody changes the project, and calls the
+function that it is given. The pages of a project share one stream. `router.refresh()` renders the server components
+again and leaves the client components as they are, so a half-written comment stays. Give a form with values from the
+server a `key` that changes with the record, such as its version, to start it again after a change by somebody else.
 
 ## Deploy
 
@@ -265,5 +375,7 @@ pnpm --filter tracker-nextjs start
 | `Can't resolve '../migrations'` in the build | A path from `import.meta.url` in your package. Make it a setting. |
 | `Module not found` for a package you never installed | `hinojs` or another library is missing in `serverExternalPackages`. |
 | Every page says "not signed in", and the API works in the browser | The client on the server has no `cookie` header. |
-| The database opens during `next build` | The API is started before `cookies()` is read, so Next.js renders the page during the build. |
+| The database opens during `next build` | The API is started outside the `fetch` of a request's client, for example at the top of a module. |
+| The board does not show your own change | The server action wrote, and nobody dropped the answers of the browser. |
+| The browser asks again for what the server rendered | The server's call differs from the query's, or went through `api.fetch`. |
 | `Cannot find module 'tracker-api'` | The API has not been built yet. |

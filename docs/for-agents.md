@@ -66,6 +66,7 @@ Where to go for common tasks:
 | What to switch on before production | [security](security.md) | `examples/deployment` |
 | A whole API project | [getting-started](getting-started.md) | `examples/shop` |
 | A whole project with pages | [views](views.md) | `examples/helpdesk` |
+| Pages with Next.js, SvelteKit, Nuxt or Angular | [web-frameworks](web-frameworks.md), then [nextjs](nextjs.md), [sveltekit](sveltekit.md), [nuxt](nuxt.md) or [angular](angular.md) | `integrations/`, in the repository only |
 
 ## Import paths
 

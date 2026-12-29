@@ -137,3 +137,23 @@ test('two people work on a project', async ({ browser, request }) => {
   await expect(ana).toHaveURL(/\/sign-in$/)
   expect(errors).toEqual([])
 })
+
+test('a sign-out that fails says so', async ({ browser }) => {
+  // better-auth limits how many sign up within ten seconds, and the tests before this one have.
+  await new Promise((resolve) => setTimeout(resolve, 11_000))
+  const page = await signUp(browser, 'Dora', [])
+  await page.route('**/api/auth/sign-out', (route) =>
+    route.fulfill({ status: 503, json: { title: 'Service Unavailable', status: 503 } }),
+  )
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('banner').getByRole('alert')).toBeVisible()
+  await expect(page).toHaveURL(/\/projects$/)
+  // Without an answer at all, better-auth's client throws.
+  await page.unroute('**/api/auth/sign-out')
+  await page.route('**/api/auth/sign-out', (route) => route.abort())
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('banner').getByRole('alert')).toBeVisible()
+  await page.unroute('**/api/auth/sign-out')
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL(/\/sign-in$/)
+})
