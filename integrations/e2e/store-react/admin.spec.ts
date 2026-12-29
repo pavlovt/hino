@@ -1,6 +1,6 @@
 // The admin: that the shop shows a change without a reload, what a refusal leaves in a form, and what is kept.
 import type { Page } from '@playwright/test';
-import { addShirt, admin, cartLink, expect, fillCheckout, hold, open, openAsAda, openAsAdmin, operations, signIn, signUp, test } from './page.js';
+import { addShirt, admin, cartLink, expect, fillCheckout, hold, open, openAsAda, openAsAdmin, operations, PASSWORD, signIn, signUp, test } from './page.js';
 
 const link = (page: Page, name: string | RegExp) => page.getByRole('main').getByRole('link', { name, exact: true });
 const adminLink = (page: Page) => page.getByRole('banner').getByRole('link', { name: 'Admin', exact: true });
@@ -23,6 +23,15 @@ function png() {
   bytes.writeUInt32BE(2, 20);
   return bytes;
 }
+
+/** Goes to an address as a link of the app does, without a new document. */
+const followLink = (page: Page, path: string) =>
+  page.evaluate((href) => {
+    const a = Object.assign(document.createElement('a'), { href });
+    document.querySelector('main')!.append(a);
+    a.click();
+    a.remove();
+  }, path);
 
 test('who may open the admin: the server and the pages agree', async ({ browser, baseURL }) => {
   const guest = await browser.newContext();
@@ -153,13 +162,8 @@ test('an admin ships an order, and the lists say so', async ({ browser }) => {
   const before = Number((await toShip.innerText()).replace(/\D/g, ''));
   expect(before).toBeGreaterThan(0);
 
-  // By a link, so that the lists are kept.
-  await page.evaluate((path) => {
-    const a = Object.assign(document.createElement('a'), { href: path });
-    document.querySelector('main')!.append(a);
-    a.click();
-    a.remove();
-  }, `/admin/orders/${id}`);
+  // The lists are kept.
+  await followLink(page, `/admin/orders/${id}`);
   await expect(page.getByText('(alice@example.com)')).toBeVisible();
   const asked = operations(page);
   await page.getByRole('button', { name: 'Ship the order' }).click();
@@ -210,11 +214,59 @@ test('what an admin saw is not kept after the sign-out, and a late answer opens 
   await expect(page).toHaveURL(/\/admin$/);
   await expect(found).toHaveCount(0);
 
-  // And with them: a guest is sent to sign in, and a customer sees nothing of it.
-  await page.unrouteAll();
-  await page.goto('/');
-  await signUp(page, 'Nettie Stevens', 'nettie@example.com');
-  await page.goBack();
-  await page.goBack();
+  // And with them, for the customer who signs in next. No document is loaded, so what was kept would still be there.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.getByRole('banner').getByRole('link', { name: 'Hino Store' }).click();
+  await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Create one' }).click();
+  await page.getByLabel('Name').fill('Nettie Stevens');
+  await page.getByLabel('Email').fill('nettie@example.com');
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Create the account' }).click();
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Nettie Stevens' })).toBeVisible();
+  await followLink(page, '/admin');
+  await expect(page.getByRole('heading', { name: '403' })).toBeVisible();
+  await expect(found).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'Admin' })).toHaveCount(0);
+});
+
+test('an admin whose session became a customer\'s in another tab: a refused form leaves nothing', async ({ browser }) => {
+  const page = await openAsAdmin(browser);
+  await page.goto('/admin');
+  await page.getByRole('main').getByRole('rowheader').getByRole('link').first().click();
+  const supplier = page.getByText(/^Supplier price/).first();
+  await expect(supplier).toBeVisible();
+
+  // Not by a sign-out, which would end the session that the other tests use.
+  await page.context().clearCookies();
+  const other = await open(page.context());
+  await signUp(other, 'Lucy Wills', 'lucy@example.com');
+  await page.getByRole('button', { name: 'Save the product' }).click();
+  await expect(page.getByRole('heading', { name: '403' })).toBeVisible();
+  await expect(supplier).toHaveCount(0);
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Lucy Wills' })).toBeVisible();
+  await expect(page.getByText('Grace Admin')).toHaveCount(0);
+  await expect(adminLink(page)).toHaveCount(0);
+});
+
+test('the stock is live as soon as a product is published', async ({ browser }) => {
+  const page = await openAsAdmin(browser);
+  // The seed has some.
+  await page.goto('/admin?published=no');
+  await page.getByRole('main').getByRole('rowheader').getByRole('link').first().click();
+  await expect(page.getByText('Not published: only an admin sees it.')).toBeVisible();
+  const events = page.waitForRequest((request) => !!request.postData()?.includes('subscription StockChanged'));
+  await page.getByLabel('Published in the store').check();
+  await page.getByRole('button', { name: 'Save the product' }).click();
+  await said(page, 'The product was saved.');
+  await events;
+
+  const other = await open(page.context());
+  await other.goto(page.url());
+  const stock = page.getByRole('status').and(page.locator('output')).first();
+  const before = Number(await stock.innerText());
+  await other.getByRole('spinbutton', { name: /^Change the stock/ }).first().fill('7');
+  await other.getByRole('button', { name: 'Change the stock' }).click();
+  await said(other, 'The stock was changed.');
+  await expect(stock).toHaveText(String(before + 7));
 });

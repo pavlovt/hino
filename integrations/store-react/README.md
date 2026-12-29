@@ -14,6 +14,8 @@ orders to ship. It fetches in the browser, from the GraphQL endpoint of
   `visitor` is cleared at a sign-in and a sign-out, so that nothing of one visitor is left for the next.
 - The queries of one visitor ask who that is. When the session has changed in another tab, their answer says so,
   and the header and what was kept of the last visitor go.
+- Back can show a page that the browser kept in memory, without a request. `instance.rune.ts` then clears the group
+  `visitor` and asks for the header again.
 - The subscription `stockChanged` feeds `update()` of the product's resource.
 - `server.js` asks the API who may see `/admin`, so that the page of a customer has the status 403. What the
   pages show is still decided by the API alone.
