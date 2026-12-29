@@ -232,7 +232,8 @@ test('what an admin saw is not kept after the sign-out, and a late answer opens 
 
 test('an admin whose session became a customer\'s in another tab: a refused form leaves nothing', async ({ browser }) => {
   const page = await openAsAdmin(browser);
-  await page.goto('/admin');
+  // A product of the seed, which has a supplier price: one that an earlier test made may be first in the whole list.
+  await page.goto('/admin?text=linen');
   await page.getByRole('main').getByRole('rowheader').getByRole('link').first().click();
   const supplier = page.getByText(/^Supplier price/).first();
   await expect(supplier).toBeVisible();
@@ -270,3 +271,33 @@ test('the stock is live as soon as a product is published', async ({ browser }) 
   await said(other, 'The stock was changed.');
   await expect(stock).toHaveText(String(before + 7));
 });
+
+// The API still answers as for an admin: only what it says of the role is changed, so the store sees another one.
+for (const [by, path] of [
+  ['the query of a page', '/account'],
+  // A refusal does not say who is here, so the header is asked for.
+  ['the header', '/account/orders/none'],
+] as const) {
+  test(`an admin who loses the role sees none of the old lists, told by ${by}`, async ({ browser }) => {
+    const page = await openAsAdmin(browser);
+    await page.goto('/admin');
+    const found = page.getByText(/^Products found: \d+\./);
+    await expect(found).toBeVisible();
+
+    await page.route('**/api/graphql', async (route) => {
+      // The next list of the admin is never answered: only a kept one could show.
+      if (route.request().postData()!.includes('query AdminProducts')) return;
+      const response = await route.fetch();
+      const body = (await response.text()).replaceAll('"role":"ADMIN"', '"role":"CUSTOMER"');
+      await route.fulfill({ response, body });
+    });
+    await followLink(page, path);
+    await expect(adminLink(page)).toHaveCount(0);
+
+    const asked = page.waitForRequest((request) => !!request.postData()?.includes('query AdminProducts'));
+    await followLink(page, '/admin');
+    await asked;
+    await expect(found).toHaveCount(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+}

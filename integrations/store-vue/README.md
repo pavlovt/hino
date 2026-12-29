@@ -42,6 +42,8 @@ pnpm --filter store-vue start    # http://localhost:3000
 The settings are in `.env.example`; put your own in `.env`, with a secret of your own.
 
 The browser tests are `pnpm test:e2e:store`, after `pnpm build`: [`e2e/store.spec.ts`](../e2e/store.spec.ts),
-without its test for a browser that has no JavaScript, [`e2e/store-react`](../e2e/store-react), which the stores
-that fetch in the browser share, and [`e2e/store-spa`](../e2e/store-spa) for what is left after a visitor has
-gone.
+without its test for a browser that has no JavaScript, [`e2e/store-back.spec.ts`](../e2e/store-back.spec.ts), and
+those that the stores which fetch in the browser share: [`e2e/store-react`](../e2e/store-react) for the requests,
+the live stock, the admin's forms and what is kept after a sign-out, and [`e2e/store-spa`](../e2e/store-spa) for
+the session's cookie. The tests of Back need a browser that keeps the page: they are skipped without
+`BROWSER_CHANNEL`.

@@ -8,6 +8,10 @@ import { visitor } from './groups';
 
 export type LayoutAnswer = ResultOf<typeof Layout>;
 
+/** Also not the same when the role is another one: who is no admin any more keeps nothing of it. */
+const isSame = (one: ViewerAnswer | null, other: ViewerAnswer | null) =>
+  one?.id === other?.id && one?.role === other?.role;
+
 /** The header of every page: who is signed in, the number of things in the cart, the categories. */
 export class Session {
   // The header is always on the screen, so nothing asks again by itself: each mutation says what it changed.
@@ -16,7 +20,7 @@ export class Session {
       const answer = await gql.send(Layout, {}, { signal });
       const { current } = this.layout;
       // The header is not in the group `visitor`: the answer itself is of the one who is here now.
-      if (!signal.aborted && current && current.viewer?.id !== answer.viewer?.id) this.#next();
+      if (!signal.aborted && current && !isSame(current.viewer, answer.viewer)) this.#next();
       return answer;
     },
     { staleTime: Infinity, name: 'layout' },
@@ -55,7 +59,7 @@ export class Session {
     const { current } = this.layout;
     // Without a header there is nothing to compare with. A request that was dropped may be of the last visitor.
     if (signal.aborted || !current) return;
-    if (current.viewer?.id !== viewer?.id) {
+    if (!isSame(current.viewer, viewer)) {
       this.enters(viewer, cart ?? null);
       // The number of things in the cart is not known.
       if (cart === undefined) void this.layout.invalidate();

@@ -1,4 +1,4 @@
-// What Back shows in the two stores after a sign-out, when the browser has kept the page.
+// What Back shows in the stores after a sign-out, when the browser has kept the page.
 import { expect, test } from '@playwright/test'
 import { goBack, needsBackCache, noteRestored, withBackCache } from './back.js'
 
@@ -23,8 +23,8 @@ test('Back after a sign-out does not show the account of who has left', async ({
   await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible()
   let restored: string | null = null
   for (let i = 0; i < 3 && new URL(page.url()).pathname === '/'; i++) restored = await goBack(page)
-  // The app of React is one document, and is kept. The pages of SvelteKit say `no-store`.
-  if (test.info().project.name === 'store-react') expect(restored).toBe('/account')
+  // An app that fetches in the browser is one document, and is kept. The pages of SvelteKit say `no-store`.
+  if (test.info().project.name !== 'store') expect(restored).toBe('/account')
   await expect(page).toHaveURL(/\/sign-in\?next=%2Faccount$/)
   await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible()
   await expect(page.getByText(/zelda/i)).toHaveCount(0)

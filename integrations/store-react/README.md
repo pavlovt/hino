@@ -13,7 +13,7 @@ orders to ship. It fetches in the browser, from the GraphQL endpoint of
   [`src/store/admin-actions.ts`](src/store/admin-actions.ts), which says what it made old. What becomes old together is a group in [`src/store/groups.ts`](src/store/groups.ts). The group
   `visitor` is cleared at a sign-in and a sign-out, so that nothing of one visitor is left for the next.
 - The queries of one visitor ask who that is. When the session has changed in another tab, their answer says so,
-  and the header and what was kept of the last visitor go.
+  and the header and what was kept of the last visitor go. A changed role is another visitor too.
 - Back can show a page that the browser kept in memory, without a request. `instance.rune.ts` then clears the group
   `visitor` and asks for the header again.
 - The subscription `stockChanged` feeds `update()` of the product's resource.
@@ -65,6 +65,9 @@ pnpm --filter store-react start    # http://localhost:3000
 The settings are in `.env.example`; put your own in `.env`, with a secret of your own. The first start
 fills the database with made-up rows, and the log says which accounts there are.
 
-The browser tests are `pnpm test:e2e:store`, after `pnpm build`: [`e2e/store.spec.ts`](../e2e/store.spec.ts), without its
-test for a browser that has no JavaScript, and [`e2e/store-react`](../e2e/store-react) for the requests, the live
-stock, the admin's forms and what is kept after a sign-out.
+The browser tests are `pnpm test:e2e:store`, after `pnpm build`: [`e2e/store.spec.ts`](../e2e/store.spec.ts),
+without its test for a browser that has no JavaScript, [`e2e/store-back.spec.ts`](../e2e/store-back.spec.ts), and
+those that the stores which fetch in the browser share: [`e2e/store-react`](../e2e/store-react) for the requests,
+the live stock, the admin's forms and what is kept after a sign-out, and [`e2e/store-spa`](../e2e/store-spa) for
+the session's cookie. The tests of Back need a browser that keeps the page: they are skipped without
+`BROWSER_CHANNEL`.
