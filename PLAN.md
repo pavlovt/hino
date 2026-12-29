@@ -49,7 +49,7 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
   types of its queries from Hino. It takes parts 7 and 8 of M45.
 - M50, on 2026-12-28: the audit of 0.58.1, with what of it is not taken over and why.
 - M51, on 2026-12-29: the tracker with Angular, and torioki as the HTTP client of the trackers with React,
-  Vue and Angular. Planned, not built.
+  Vue and Angular. Steps 1 and 2 are done.
 - M52, on 2026-12-29: the store's front end again with re-runes. A trial in React comes first, in the
   repository of re-runes; Vue and Angular follow when what it found is fixed. The trial is built.
 
@@ -4305,8 +4305,8 @@ change two of its lines, and it goes into the index of the guides, `llms.txt`, `
 *Done when* every finding of the audit is fixed with a test, or is named here or in its step with the
 reason, the three releases are out, and the live site has the new guide.
 
-**M51. The tracker with Angular, and torioki in three trackers.** Added on 2026-12-29 by the owner. Planned
-only: nothing of it is built yet. The tracker of `integrations/` is built with Next.js (React), SvelteKit and
+**M51. The tracker with Angular, and torioki in three trackers.** Added on 2026-12-29 by the owner. Steps 1
+and 2 are done. The tracker of `integrations/` is built with Next.js (React), SvelteKit and
 Nuxt (Vue). Angular has no example at all. This milestone adds the tracker with Angular, and makes
 [torioki](https://pavlovt.github.io/projects/torioki/), the owner's HTTP client with a cache, the client of
 the trackers with React, Vue and Angular. The API, `integrations/api`, stays as it is, and so does the
@@ -4338,6 +4338,32 @@ finds something to change in the client.
 
 *Done when* four trackers pass one browser test, three of them through torioki, and the live site has the
 guide for Angular.
+
+*Step 1, done on 2026-12-29.* It works in all three: one process answers the pages and `/api`, with the real
+`tracker-api`, and the server's calls stay in the process. 200 pages at once for two users and a visitor gave
+none another's answer. Run as production builds with Angular 22.3, Next 16.5.3, Nuxt 4.7.1, `hinojs` 0.62.0
+and torioki 0.24.0. For steps 2 to 4:
+
+- **A `request()` given to `query` is not handed over from the server.** Hino adds `accept` to every call,
+  and torioki leaves out of the hand-over any call with a header, so the page shows "loading" and the browser
+  asks again. Seen in Angular and in torioki's core. To fix in torioki (not count `accept`), or work around by
+  taking `accept` off the call in `tracker-api`. Decide before step 3.
+- Calls of the typed client through `api.fetch` are cached and never handed over: they are for writes and for
+  pages that only the server draws. What the browser needs goes through `query` or `client(url, call)`.
+- **Only the clients of one request** (`provideTorioki`, `requestClient`, the Nuxt module). A client of the
+  module whose `fetch` adds the visitor's cookie gave one user the other's list. No `scope` with them: an
+  answer with one is not handed over.
+- Set `staleTime`, or a guard and its page each ask `/api/me`. A guard reads what was handed over before it
+  asks.
+- Angular: `@electric-sql/pglite` in `externalDependencies`; `allowedHosts`, or every page is a `400`;
+  `Cache-Control: private, no-store` by hand; `isMainModule` around `serve`, since `ng build` runs
+  `server.ts`; its own not-found state, since a `404` answer leaves the HTML at "loading".
+- Next.js: pages that only the server draws gain little from torioki. Step 4 decides which pages become
+  client components with `useQuery`.
+- Nuxt: `torioki/nuxt` is a direct swap, and `event.fetch` already answers in the process.
+- Not tried: live changes for a second user, shutdown, a proxy, `e2e/tracker.spec.ts`.
+- The client of `tracker-api` already takes a `fetch`, so step 2 is the move to the newer `hinojs`, done on
+  2026-12-29.
 
 **M52. The store with re-runes, in React, Vue and Angular.** Added on 2026-12-29 by the owner. Planned
 only. Decided by the owner the same day: the stores are wanted, the trial in React comes first and lives in
