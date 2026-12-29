@@ -1,26 +1,27 @@
 # Hino inside Next.js, SvelteKit, Nuxt and Angular
 
 One app, a task tracker, built four times: with sign-in, projects and their members, a board, tasks,
-comments, files and pages that follow what others do. The API is the same Hino app each time. It runs
+comments, files and pages that follow what others do. The back end, `api`, is the same Hino app each time. It runs
 inside the web framework's server, so there is one thing to start and to deploy.
 
 | Folder | What it is |
 | --- | --- |
 | [`api`](api) | The Hino app: controllers, guards, database, sign-in with better-auth, files, live changes, and a typed client. It has its own tests. |
-| [`nextjs`](nextjs) | The pages with Next.js: server components and server actions. |
+| [`nextjs`](nextjs) | The pages with Next.js: server components and server actions, and torioki for the board. |
 | [`sveltekit`](sveltekit) | The pages with SvelteKit: `load` functions and form actions. |
-| [`nuxt`](nuxt) | The pages with Nuxt: `useAsyncData` and the typed client in the browser. |
+| [`nuxt`](nuxt) | The pages with Nuxt: queries of torioki, and the typed client. |
 | [`angular`](angular) | The pages with Angular: signals, and [torioki](https://pavlovt.github.io/projects/torioki/) as the HTTP client with a cache. |
 | [`ui`](ui) | The style that the four share. |
 | [`e2e`](e2e) | One browser test, with two people who work on a project. All four apps pass it. Angular has a few tests more, for its cache and its failures. |
 
 The guides explain how it works and why:
 [Web frameworks](../docs/web-frameworks.md), [Next.js](../docs/nextjs.md),
-[SvelteKit](../docs/sveltekit.md) and [Nuxt](../docs/nuxt.md).
+[SvelteKit](../docs/sveltekit.md), [Nuxt](../docs/nuxt.md) and [Angular](../docs/angular.md).
 
 ## The store
 
-A second application, a shop. It has three front ends.
+A second application, a shop. It has one back end, `store-api`, and four front ends. [GraphQL](../docs/graphql.md)
+explains both sides.
 
 | Folder | What it is |
 | --- | --- |
