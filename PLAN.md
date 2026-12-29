@@ -4390,6 +4390,16 @@ that repeat one Hino feature. So the first step is small and decides the rest.
 If it lives in `integrations/`: `store-api`, `store` (SvelteKit, unchanged), `store-react`, `store-vue` and
 `store-angular`, and the documents of the queries in a package that all four read.
 
+*Step 1, done on 2026-12-29*, in `examples/store-graphql` of re-runes. The answers and what re-runes has to fix
+are under M61 and M62 of its roadmap. It runs on `store-api` unchanged. What it found in Hino, for step 2:
+
+- Stopping `listen` of the GraphQL client by its signal throws, so leaving a page needs a `catch`: end the
+  loop quietly, or say so in `docs/graphql.md`.
+- `extensions` of a GraphQL error has no type for an application's own fields: a type parameter.
+- `MIGRATIONS_DIR` and `DATA_DIR` of `store-api` are relative to the folder it is started from: resolve the
+  first from the package.
+- `stockChanged` does not give `inStock`, so the page computes it.
+
 *Done when* the trial passes the browser test, what it found is fixed, and the stores that the owner
 decided on in step 2 are built and pass it too.
 
