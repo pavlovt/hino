@@ -315,6 +315,8 @@ jobs:
       - run: pnpm --filter store-documents typecheck
       - run: pnpm --filter store-react typecheck
       - run: pnpm --filter store-react build
+      - run: pnpm --filter store-angular typecheck
+      - run: pnpm --filter store-angular build
       # The built stores in a browser, each with a new database that the seed fills.
       - run: pnpm --filter tracker-e2e exec playwright install --with-deps chromium
       - run: pnpm test:e2e:store

@@ -27,10 +27,12 @@ A second application, a shop. It has two front ends.
 | [`store-api`](store-api) | The Hino app: a GraphQL endpoint, services, database, sign-in with better-auth and photo uploads. |
 | [`store`](store) | The pages with SvelteKit, written in BraceML. They reach `store-api` inside SvelteKit's server. |
 | [`store-react`](store-react) | The same pages with React and [re-runes](https://pavlovt.github.io/projects/re-runes/), which fetches in the browser. One process serves the built app and `store-api`. |
+| [`store-angular`](store-angular) | The same with Angular 22 and re-runes. |
 | [`store-documents`](store-documents) | The documents of the queries, typed by gql.tada, for the front ends other than `store`. |
 
 The SvelteKit one starts with `pnpm --filter store dev`, and [`store/README.md`](store/README.md) says more.
-For the one with React see [`store-react/README.md`](store-react/README.md).
+For the one with React see [`store-react/README.md`](store-react/README.md), with Angular
+[`store-angular/README.md`](store-angular/README.md).
 
 ## Start one
 

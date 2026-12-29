@@ -1,0 +1,35 @@
+{
+  "name": "store-angular",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "ng serve",
+    "dev:api": "pnpm --filter store-api build && node --env-file=.env.example --env-file-if-exists=.env server.js 4000",
+    "build": "pnpm --filter store-api build && ng build",
+    "start": "node --env-file=.env.example --env-file-if-exists=.env server.js",
+    "typecheck": "pnpm --filter store-api build && ngc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json"
+  },
+  "dependencies": {
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
+    "@hono/node-server": "^2.2.0",
+    "@re-runes/angular": "^0.15.0",
+    "hinojs": "^0.63.0",
+    "hono": "^5.0.6",
+    "rxjs": "^7.8.2",
+    "store-api": "workspace:*",
+    "store-documents": "workspace:*",
+    "tslib": "^2.8.1"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "^22.3.2",
+    "@angular/compiler-cli": "^22.3.4",
+    "@types/node": "^26.6.12",
+    "gql.tada": "1.11.7",
+    "typescript": "~6.0.3"
+  }
+}
