@@ -33,13 +33,27 @@ export async function open(context: BrowserContext): Promise<Page> {
 
 const sessionFile = (email: string) => join(test.info().project.outputDir, `sessions-${test.info().project.name}`, `${email}.json`);
 
+/** Sends the form. The store takes 20 a minute from one address, which the tests together can pass: then it waits. */
+async function enter(page: Page, name: string, button: string) {
+  const entered = page.getByRole('banner').getByRole('link', { name });
+  const wait = page.getByRole('main').getByText(/^Try again in \d+ seconds$/);
+  const send = page.getByRole('main').getByRole('button', { name: button });
+  await send.click();
+  await expect(entered.or(wait)).toBeVisible();
+  if (await wait.isVisible()) {
+    const seconds = Number((await wait.innerText()).replace(/\D/g, ''));
+    test.setTimeout(test.info().timeout + seconds * 1000);
+    await page.waitForTimeout(seconds * 1000);
+    await send.click();
+  }
+  await expect(entered).toBeVisible();
+}
+
 /** Fills the sign-in form that is open. */
 export async function signIn(page: Page, { name, email } = ada, password = PASSWORD) {
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
-  await page.getByRole('main').getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('banner').getByRole('link', { name })).toBeVisible();
-  if (email === ada.email || email === admin.email) await page.context().storageState({ path: sessionFile(email) });
+  await enter(page, name, 'Sign in');
 }
 
 async function openAs(browser: Browser, who: typeof ada): Promise<Page> {
@@ -48,6 +62,7 @@ async function openAs(browser: Browser, who: typeof ada): Promise<Page> {
   const page = await open(await browser.newContext());
   await page.goto('/sign-in');
   await signIn(page, who);
+  await page.context().storageState({ path: file });
   return page;
 }
 
@@ -62,8 +77,7 @@ export async function signUp(page: Page, name: string, email: string) {
   await page.getByLabel('Name').fill(name);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Create the account' }).click();
-  await expect(page.getByRole('banner').getByRole('link', { name })).toBeVisible();
+  await enter(page, name, 'Create the account');
 }
 
 /** Keeps the first answer of a mutation back. `answered` ends when the store has given it, `release()` lets the page have it. */

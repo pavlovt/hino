@@ -70,9 +70,10 @@ function Editor({ product }: { product: EditedProduct }) {
   // One for the four forms: a message is about what was sent last.
   const form = useFactory(() => new Submission());
   const said = $state({ message: '' });
-  const { id } = product;
+  const { id, published } = product;
 
-  $effect(() => shop.admin.stock.watch(id));
+  // The store has no live stock of a product that is not published. It is followed as soon as it is.
+  $effect(() => (published ? shop.admin.stock.watch(id) : undefined));
   const live = stock.newest?.productId === id ? stock.newest.variants : [];
   const stockOf = (variant: { id: string; stock: number }) =>
     live.find((one) => one.id === variant.id)?.stock ?? variant.stock;

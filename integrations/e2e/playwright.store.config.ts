@@ -30,7 +30,7 @@ function server(folder: string, port: number) {
 }
 
 /** The sessions are kept in `outputDir`, and belong to one database: each project has a folder of its own. */
-const project = (name: string, port: number, testDir = '.', testMatch = 'store.spec.ts') => ({
+const project = (name: string, port: number, testDir = '.', testMatch = ['store.spec.ts', 'store-back.spec.ts']) => ({
   name,
   testDir,
   testMatch,
@@ -48,7 +48,7 @@ export default defineConfig({
     project('store-react', 4501),
     // What is only the React app's: its requests, its admin's forms, and what is kept of a visitor who left. A database of
     // its own.
-    project('store-react-resources', 4502, './store-react', '*.spec.ts'),
+    project('store-react-resources', 4502, './store-react', ['*.spec.ts']),
   ],
   webServer: [server('store', 4500), server('store-react', 4501), server('store-react', 4502)],
 })

@@ -15,7 +15,7 @@ import { asker, sessionEnded } from './actions';
 import { orderLists, products } from './groups';
 import { shop } from './instance.rune';
 
-const { admin, router } = shop;
+const { admin, router, session } = shop;
 
 /** The session has ended since the page was opened: to the sign-in, and from there back to the page that is open. */
 const signInAgain = () => sessionEnded(router.url.pathname + router.url.search);
@@ -25,6 +25,12 @@ function refusalFor(isHere: () => boolean, errors: readonly GraphqlFault[]): Ref
   if (errors.length === 0 || !isHere()) return undefined;
   const refusal = refusedBy(errors);
   if (!refusal) throw new Error('The change could not be made');
+  return pageRefusal(refusal);
+}
+
+/** Without a session, the page is left. Who is no admin may be another visitor by now: the header asks, as for a query. */
+function pageRefusal(refusal: Refusal): Refusal | undefined {
+  if (refusal.status === 403) void session.layout.invalidate();
   if (refusal.status !== 401) return refusal;
   signInAgain();
   return undefined;
@@ -83,12 +89,8 @@ export async function addPhoto(productId: string, alt: string, photo: File) {
   body.set('alt', alt);
   body.set('photo', photo);
   const response = await fetch(`/api/products/${encodeURIComponent(productId)}/photos`, { method: 'POST', body });
-  const refusal = response.ok ? undefined : await refusedUpload(response);
-  if (refusal && !isHere()) return undefined;
-  if (refusal?.status === 401) {
-    signInAgain();
-    return undefined;
-  }
+  const refused = response.ok ? undefined : await refusedUpload(response);
+  const refusal = refused && isHere() ? pageRefusal(refused) : undefined;
   // After a refusal too: another admin may have added the last one that there is room for.
   await products.invalidate();
   return refusal;

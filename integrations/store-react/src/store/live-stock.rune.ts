@@ -10,11 +10,13 @@ export class LiveStock {
 
   /** Follows the stock of a product until the function that it returns is called. For an effect of the page. */
   watch(productId: string) {
-    // An event of the last visit is older than what the page asks for now.
-    this.newest = undefined;
     const controller = new AbortController();
     void this.#listen(productId, controller.signal);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      // Nothing follows it any more, and it would hide the newer stock of an answer.
+      this.newest = undefined;
+    };
   }
 
   async #listen(productId: string, signal: AbortSignal) {
@@ -25,7 +27,7 @@ export class LiveStock {
     } catch {
       // The page was left, or the store ended the stream. The stock is then as old as the page, and the cart checks it.
     }
-    // An event that nothing follows any more would hide the newer stock of an answer.
+    // Not after an abort: the next page may be following by now.
     if (!signal.aborted) this.newest = undefined;
   }
 }
