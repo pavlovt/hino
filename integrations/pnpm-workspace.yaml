@@ -6,6 +6,7 @@ packages:
   - nextjs
   - sveltekit
   - nuxt
+  - angular
   - store
   - store-api
   - e2e
@@ -17,6 +18,8 @@ allowBuilds:
   unrs-resolver: false
   "@swc/core": false
   vue-demi: false
+  lmdb: false
+  msgpackr-extract: false
 
 # Advisories that `pnpm audit` passes over, each for a reason that holds for these examples. All are
 # in packages that the newest version of the direct dependency still brings, and are fixed only in a
@@ -67,3 +70,4 @@ minimumReleaseAgeExclude:
   - hinojs@0.58.1
   - hinojs@0.59.0
   - hinojs@0.62.0
+  - torioki@0.24.1

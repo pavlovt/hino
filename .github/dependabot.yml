@@ -21,7 +21,7 @@ updates:
       template-minor-and-patch:
         update-types: [minor, patch]
 
-  # The applications in Next.js, SvelteKit and Nuxt, a workspace with a lockfile of its own.
+  # The applications in Next.js, SvelteKit, Nuxt and Angular, a workspace with a lockfile of its own.
   - package-ecosystem: npm
     directory: /integrations
     schedule:

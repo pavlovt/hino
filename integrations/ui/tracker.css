@@ -1,4 +1,4 @@
-/* The look of the tracker, the same in the three web apps. */
+/* The look of the tracker, the same in the four web apps. */
 :root {
   color-scheme: light dark;
   --bg: light-dark(#f7f7f5, #15171b);
