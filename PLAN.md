@@ -4344,10 +4344,10 @@ guide for Angular.
 none another's answer. Run as production builds with Angular 22.3, Next 16.5.3, Nuxt 4.7.1, `hinojs` 0.62.0
 and torioki 0.24.0. For steps 2 to 4:
 
-- **A `request()` given to `query` is not handed over from the server.** Hino adds `accept` to every call,
-  and torioki leaves out of the hand-over any call with a header, so the page shows "loading" and the browser
-  asks again. Seen in Angular and in torioki's core. To fix in torioki (not count `accept`), or work around by
-  taking `accept` off the call in `tracker-api`. Decide before step 3.
+- A `request()` given to `query` was not handed over from the server: Hino adds `accept` to every call, and
+  torioki left out any call with a header. Fixed in torioki 0.24.1, as the owner decided, so `tracker-api`
+  needs no workaround; steps 3 and 4 use 0.24.1 or newer. A call to which Hino adds another header (one
+  with a body, an app versioned by a header, headers of the typed client) still stays on the server.
 - Calls of the typed client through `api.fetch` are cached and never handed over: they are for writes and for
   pages that only the server draws. What the browser needs goes through `query` or `client(url, call)`.
 - **Only the clients of one request** (`provideTorioki`, `requestClient`, the Nuxt module). A client of the
