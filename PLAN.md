@@ -4482,6 +4482,10 @@ implement all reasonable suggestions." The numbers are those of section 2 of `AU
 **Steps 1 to 5 are done** (2026-12-29): `hinojs` 0.64.0, `@re-runes/*` 0.16.0 and `torioki` 0.26.0 are on npm. The size of
 torioki was measured and left as it is: the optional parts would save about 1.3 kB of 14.
 
+**Step 6 is done** (2026-12-30), reviewed and fixed. For step 7: the request counts of Nuxt and Angular are to be measured
+again, since a change of page now asks `/api/me`, and a tab that stays on its page can still write once as the person who
+signed in in another tab.
+
 **Pause after step 6**, asked for by the owner on 2026-12-29: 6b and 7 start when the owner says so.
 
 **The steps of 6b, the React tracker with re-runes and torioki.** It starts after step 5, on the published versions:
