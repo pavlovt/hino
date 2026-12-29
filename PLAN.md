@@ -51,7 +51,7 @@ When each milestone was added, on 2026-12-23 after M0 to M8 unless a line says o
 - M51, on 2026-12-29: the tracker with Angular, and torioki as the HTTP client of the trackers with React,
   Vue and Angular. Planned, not built.
 - M52, on 2026-12-29: the store's front end again with re-runes. A trial in React comes first, in the
-  repository of re-runes; Vue and Angular follow when what it found is fixed. Planned, not built.
+  repository of re-runes; Vue and Angular follow when what it found is fixed. The trial is built.
 
 The version follows the milestones:
 
