@@ -56,6 +56,10 @@ audit:
     - GHSA-5qxq-cgm8-6j7r # quadratic getDirs on a deep symlink linkpath
     - GHSA-343g-5v7x-x325 # uncapped linkpath in path reservation
     - GHSA-9239-v992-p74f # unbounded allocation past maxDecompressionRatio
+    - GHSA-2h56-6pjq-xv8m # published 2026-12-29, fixed in tar 8
+    - GHSA-9pfw-68pj-348w # published 2026-12-29, fixed in tar 8
+    - GHSA-hjrx-998g-jwmr # published 2026-12-29, fixed in tar 8
+    - GHSA-5vw7-xqq4-x9hg # published 2026-12-29, fixed in tar 8
     # minimatch 10, fixed in 11. nuxt > nitropack > archiver 8.0.0, the newest, > readdir-glob 3,
     # which requires minimatch ^10. Nitro loads archiver only in its Azure preset, which these
     # examples do not build, and the patterns are Nitro's own, not from a request.
