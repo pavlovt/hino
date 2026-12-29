@@ -4377,8 +4377,12 @@ that repeat one Hino feature. So the first step is small and decides the rest.
 | Step | What | Builds | Reviews |
 | --- | --- | --- | --- |
 | 1 | The trial, in the repository of re-runes, as one of its `examples/`: the shop without the admin (catalogue, search with its suggestions, a product with its live stock, cart, checkout, sign-in, orders) in React with re-runes, on `store-api` unchanged. Its GraphQL part: `createGraphqlClient` of `hinojs/client` with documents of gql.tada, each query a `resource`, each mutation a function that calls `set()` with its answer or `invalidate()`, and `gql.listen` for the stock; no second cache. It gets `store-api`, a private package of `integrations/`, from a clone of Hino beside the repository of re-runes, as the owner decided; nothing is published for it. It is M61 of the roadmap of re-runes, and what it finds is M62 there. It passes the shop part of `e2e/store.spec.ts`. It reports the lines against the SvelteKit store, the requests, which resources each mutation has to name, and what is missing in re-runes and in Hino | Opus, high | Fable, high |
-| 2 | What step 1 found in re-runes with GraphQL is fixed in re-runes, and what it found in Hino here. Then the owner decides where the other stores live (`integrations/`, as one back end with several front ends, or the repository of re-runes) and whether they have the admin | each repository by its own plan; the owner | |
-| 3 | The same in Vue and in Angular. The documents of the queries are shared by all front ends; the rune files are not, since each imports its own package of re-runes | Sonnet, medium, after the React one as the model | Opus, medium |
+| 2a | What step 1 found in re-runes with GraphQL, fixed there (M62) and released as `@re-runes/*` 0.15.0 | Opus, high; the release: Sonnet, medium | Fable, high |
+| 2b | What step 1 found in Hino, the four points below | Sonnet, medium | Opus, medium |
+| 3a | `integrations/store-react`: the shop of the trial moves here, with the documents of the queries in a package of their own. It passes the shop part of `e2e/store.spec.ts` | Sonnet, medium | Opus, medium |
+| 3b | The admin in `store-react`, with re-runes. It is the model of the two after it: which resources each mutation drops is decided here. The whole of `e2e/store.spec.ts` passes | Opus, medium | Fable, high: what an admin sees and what is kept after sign-out |
+| 3c | `integrations/store-vue`, shop and admin, after `store-react`. The documents of the queries are shared; the rune files are not, since each imports its own package of re-runes | Sonnet, medium | Opus, medium |
+| 3d | `integrations/store-angular`, shop and admin, after `store-react` | Sonnet, medium; Opus if it fails its review twice | Opus, medium |
 | 4 | The guides and the site: `integrations/README.md` with the store as one back end and its front ends, `docs/graphql.md`, and a page in re-runes about GraphQL | Sonnet, medium | Opus, medium |
 
 Decided by the owner on 2026-12-29, after step 1 and M62 of re-runes:
@@ -4388,6 +4392,10 @@ Decided by the owner on 2026-12-29, after step 1 and M62 of re-runes:
   use the published `@re-runes/*` packages, 0.15.0 or newer, which holds what M62 fixed.
 - They have the admin too, as the SvelteKit store does, and pass the whole of `e2e/store.spec.ts`. So step 3
   starts in React: the trial moves here as `store-react` and gets the admin, and Vue and Angular follow it.
+
+A step built by Opus or reviewed by Opus goes to the `opus` agent, one built by Sonnet to the session or the
+`sonnet` agent, and a Fable review to a reviewer that runs on Fable. 3c and 3d can run at the same time, each
+in its own folder; the lockfile of `integrations/` is committed by one of them at a time.
 
 *Step 1, done on 2026-12-29*, in `examples/store-graphql` of re-runes. The answers and what re-runes has to fix
 are under M61 and M62 of its roadmap. It runs on `store-api` unchanged. What it found in Hino, for step 2:
@@ -4491,12 +4499,10 @@ tested on the version applications use.
     adds, so 1.0 does not wait for it.
 27. **M50** (the audit of 0.58.1), before M47 and M48: its step 1 is a security matter, and it changes
     exports that M47 would freeze.
-28. **M51** (the tracker with Angular, torioki in three trackers). It needs 0.62.0, which is out. Its
-    steps for Angular and Nuxt wait for steps 22 to 24 of torioki's plan; the one for Next.js does not. It
-    adds examples, so 1.0 does not wait for it.
-29. **M52** (the store with re-runes). Its step 1 is built in the repository of re-runes and can come at
-    any time; the rest waits for step 2. Step 3 comes after M51 if the stores live in `integrations/`, since
-    both change it and its browser tests.
+28. **M51** (the tracker with Angular, torioki in three trackers). What it needs is out: `hinojs` 0.62.0
+    and torioki 0.24.0. It adds examples, so 1.0 does not wait for it.
+29. **M52** (the store with re-runes). Step 1 is built, in the repository of re-runes. Step 3 comes after
+    M51, since both change `integrations/` and its browser tests.
 
 Decided on 2026-12-26: M18 and M40 are built before v1 after all, since a change that they need in the
 core is cheaper now. Step 5 of M39 (adapters for Azure and SQS) stays out until an application asks. No
