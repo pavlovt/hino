@@ -1,5 +1,5 @@
 /**
- * Writes what the front end needs of the schema into the package `store`: `pnpm write:types`. A test fails when
+ * Writes what the front ends need of the schema into the packages `store` and `store-documents`: `pnpm write:types`. A test fails when
  * a file there is not the one that the schema gives.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -8,20 +8,22 @@ import { buildSchema, printSchema } from 'graphql'
 import { createGraphqlTypes } from 'hinojs/graphql'
 import { typeDefs } from '../src/type-defs.js'
 
-const pathOf = (name: string) => fileURLToPath(new URL(`../../store/src/lib/${name}`, import.meta.url))
+const pathOf = (name: string) => fileURLToPath(new URL(`../../${name}`, import.meta.url))
+// For the queries as text. `generate:graphql` of the package makes the types of gql.tada from it.
+const schemaText = () => `${printSchema(buildSchema(typeDefs))}\n`
 
 export const files = [
   {
     // For the queries as objects. The scalars are typed as what they are in JSON.
-    path: pathOf('graphql-schema.ts'),
+    path: pathOf('store/src/lib/graphql-schema.ts'),
     text: () =>
       createGraphqlTypes(buildSchema(typeDefs), { scalars: { Money: 'number', DateTime: 'string' } }),
   },
   {
-    // For the queries as text. `pnpm --filter store generate:graphql` makes the types of gql.tada from it.
-    path: pathOf('schema.graphql'),
-    text: () => `${printSchema(buildSchema(typeDefs))}\n`,
+    path: pathOf('store/src/lib/schema.graphql'),
+    text: schemaText,
   },
+  { path: pathOf('store-documents/src/schema.graphql'), text: schemaText },
 ]
 
 export const kept = (path: string) =>

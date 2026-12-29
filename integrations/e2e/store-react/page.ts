@@ -1,0 +1,117 @@
+// What the specs share: people, a page that fails its test on any error, and what the page asked the store.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+
+// The accounts of the seed (store-api/src/seed.ts). The store lets an email sign in 5 times a minute, so each
+// one is signed in as seldom as possible, and the session is kept.
+export const PASSWORD = 'correct horse battery';
+export const ada = { name: 'Ada Byron', email: 'ada@example.com' };
+export const admin = { name: 'Grace Admin', email: 'admin@example.com' };
+
+let errors: string[] = [];
+export const test = base.extend<{ watched: void }>({
+  watched: [
+    async ({}, use) => {
+      errors = [];
+      await use();
+      expect(errors).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+/** A new page. The test fails when it logs an error or a warning. */
+export async function open(context: BrowserContext): Promise<Page> {
+  const page = await context.newPage();
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text());
+  });
+  return page;
+}
+
+const sessionFile = () => join(test.info().project.outputDir, `sessions-${test.info().project.name}`, 'ada.json');
+
+/** Fills the sign-in form that is open. */
+export async function signIn(page: Page, { name, email } = ada, password = PASSWORD) {
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('main').getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('banner').getByRole('link', { name })).toBeVisible();
+  if (email === ada.email) await page.context().storageState({ path: sessionFile() });
+}
+
+/** A page of Ada, who is signed in. */
+export async function openAsAda(browser: Browser): Promise<Page> {
+  if (existsSync(sessionFile())) return open(await browser.newContext({ storageState: sessionFile() }));
+  const page = await open(await browser.newContext());
+  await page.goto('/sign-in');
+  await signIn(page);
+  return page;
+}
+
+/** Makes a new customer, who is signed in then. For a test that ends the session, or looks at a cart of its own. */
+export async function signUp(page: Page, name: string, email: string) {
+  await page.goto('/sign-up');
+  await page.getByLabel('Name').fill(name);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Create the account' }).click();
+  await expect(page.getByRole('banner').getByRole('link', { name })).toBeVisible();
+}
+
+/** Keeps the answer of an operation back. `answered` ends when the store has given it, `release()` lets the page have it. */
+export async function hold(page: Page, operation: string) {
+  const answered = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const arrived = Promise.withResolvers<void>();
+  await page.route('**/api/graphql', async (route) => {
+    if (!route.request().postData()!.includes(`mutation ${operation}`)) return route.fallback();
+    const response = await route.fetch();
+    answered.resolve();
+    await released.promise;
+    await route.fulfill({ response });
+    arrived.resolve();
+  });
+  return {
+    answered: answered.promise,
+    async release() {
+      released.resolve();
+      await arrived.promise;
+      // The page needs a moment to do what it does with it.
+      await page.waitForTimeout(500);
+    },
+  };
+}
+
+/** The names of the operations that the page sends from now on, in order. */
+export function operations(page: Page): string[] {
+  const names: string[] = [];
+  page.on('request', (request) => {
+    if (!request.url().endsWith('/api/graphql')) return;
+    names.push(/(?:query|mutation|subscription) (\w+)/.exec(request.postDataJSON().query)![1]!);
+  });
+  return names;
+}
+
+export const cartLink = (page: Page) => page.getByRole('banner').getByRole('link', { name: /^Cart \(\d+\)$/ });
+
+/** Fills the checkout that is open, with a payment that is paid a moment after the order. */
+export async function fillCheckout(page: Page) {
+  await page.getByLabel('Street and number').fill('Vitosha 1');
+  await page.getByLabel('Postcode').fill('1000');
+  await page.getByLabel('City').fill('Sofia');
+  await page.getByLabel('Country, two letters').fill('BG');
+  await page.getByLabel('Payment token').fill('pays');
+}
+
+/** Adds one of a variant of the linen shirt to the cart. */
+export async function addShirt(page: Page, variant: RegExp) {
+  await page.goto('/products/linen-shirt');
+  await page.getByRole('radio', { name: variant }).check();
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'It is in your cart' })).toBeVisible();
+}
+
+export { expect };

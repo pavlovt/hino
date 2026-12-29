@@ -1,13 +1,15 @@
 // A script writes the files of the schema that the front end reads, and somebody can forget to run it.
 import { readdirSync, readFileSync } from 'node:fs'
-import { basename } from 'node:path'
+import { relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
 import { files, kept } from '../scripts/write-types.js'
 
 const store = new URL('../../store/', import.meta.url)
+const integrations = fileURLToPath(new URL('../../', import.meta.url))
 
-test.each(files.map((file) => [basename(file.path), file] as const))(
-  '`%s` in `store` is the one that the schema gives',
+test.each(files.map((file) => [relative(integrations, file.path).replaceAll('\\', '/'), file] as const))(
+  '`%s` is the one that the schema gives',
   (_, { path, text }) => {
     expect(kept(path), 'Run `pnpm --filter store-api write:types`').toBe(text())
   },
