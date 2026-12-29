@@ -31,7 +31,7 @@
         },
         "serve": {
           "builder": "@re-runes/angular:dev-server",
-          "options": { "buildTarget": "store-angular:build:development", "port": 3000, "proxyConfig": "proxy.conf.json" }
+          "options": { "buildTarget": "store-angular:build:development", "port": 3000, "proxyConfig": "proxy.conf.json", "prebundle": { "exclude": ["store-client", "store-documents"] } }
         }
       }
     }

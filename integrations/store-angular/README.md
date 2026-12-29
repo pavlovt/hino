@@ -13,6 +13,8 @@ documents of [`store-documents`](../store-documents). The styles are those of `s
   is left.
 - Angular renders in a later task, so away and back again before it would keep the component, with what was typed.
   `main.ts` has the router render after each change of the address.
+- `store-client` and `store-documents` are source and not built packages, so `ng serve` must not bundle them ahead:
+  `prebundle.exclude` in `angular.json`.
 - Where React makes a new element by its `key`, the templates use `@for (x of [value]; track x)`.
 - A page of the admin is in an `<ng-template>`: what is projected by `<ng-content>` would be made before there
   is an answer.
