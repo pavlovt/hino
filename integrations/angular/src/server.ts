@@ -14,8 +14,19 @@ const url = process.env['APP_URL']
 const pages = new AngularAppEngine({ allowedHosts: url ? [new URL(url).hostname] : [] })
 const files = relative(process.cwd(), join(import.meta.dirname, '../browser'))
 
+/** Whether Angular can read the path. It throws for `/%`, and for `//x`, which names a host. */
+function readable(path: string) {
+  try {
+    decodeURIComponent(path)
+    return !path.startsWith('//')
+  } catch {
+    return false
+  }
+}
+
 const server = new Hono()
 server.all('/api/*', async (c) => (await tracker()).fetch(c.req.raw))
+server.use(async (c, next) => (readable(new URL(c.req.url).pathname) ? next() : c.text('Bad request', 400)))
 server.get(
   // Only a path with a file's ending: `/` is a page, and no folder of the build.
   '/:file{.+\\.\\w+}',

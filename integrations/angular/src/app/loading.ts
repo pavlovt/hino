@@ -39,14 +39,13 @@ export const signedOut = visitor('nobody', '/projects')
 const statusOf = (error: unknown) =>
   error instanceof ClientError ? (error.status === 400 ? 404 : error.status) : undefined
 
-/** The status with which the API refused one of the queries. For a page that is open. */
-export const refused = (...queries: { error: unknown }[]) => {
-  for (const { error } of queries) {
-    const status = statusOf(error)
-    if (status) return status
-  }
-  return undefined
-}
+/**
+ * The status with which the API refused one of the queries of an open page: what it shows is gone, or is
+ * not this visitor's any more. Any other failure to load it again passes, so the page stays, with what
+ * is typed into it, and the next change loads it again.
+ */
+export const refused = (...queries: { error: unknown }[]) =>
+  queries.map(({ error }) => statusOf(error)).find((status) => status && [401, 403, 404].includes(status))
 
 const FAILED = makeStateKey<number | undefined>('failed')
 

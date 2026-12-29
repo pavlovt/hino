@@ -16,12 +16,13 @@ const chosen = Object.entries(apps).filter(([name]) => wanted.length === 0 || wa
 export default defineConfig({
   testDir: '.',
   // The store has a config of its own: playwright.store.config.ts.
-  testMatch: 'tracker.spec.ts',
   timeout: 60_000,
   workers: 3,
   use: { channel: process.env.BROWSER_CHANNEL, trace: 'retain-on-failure' },
   projects: Object.entries(apps).map(([name, port]) => ({
     name,
+    // Angular has tests of its own besides: whose answer its client keeps, and what a failure does.
+    testMatch: name === 'angular' ? ['tracker.spec.ts', 'angular.spec.ts'] : 'tracker.spec.ts',
     use: { baseURL: `http://localhost:${port}` },
   })),
   webServer: chosen.map(([name, port]) => ({

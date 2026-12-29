@@ -2,7 +2,6 @@
 import { isPlatformBrowser } from '@angular/common'
 import { Component, computed, effect, inject, input, PLATFORM_ID } from '@angular/core'
 import { Title } from '@angular/platform-browser'
-import { RouterLink } from '@angular/router'
 import { injectClient } from 'torioki/angular'
 import { watchProject } from 'tracker-api/client'
 import { api, SHOWN } from './api'
@@ -31,10 +30,12 @@ export function follow(projectId: () => string | undefined) {
   })
 }
 
-/** In place of a page that cannot be shown. */
+/**
+ * In place of a page that cannot be shown. Both ways out load a page from the server: the router does nothing
+ * for a link to the address that failed.
+ */
 @Component({
   selector: 'app-failure',
-  imports: [RouterLink],
   template: `
     @if (failed() === 404) {
       <h1>Not found</h1>
@@ -42,10 +43,15 @@ export function follow(projectId: () => string | undefined) {
     } @else {
       <h1>Something went wrong</h1>
       <p>Try again in a moment.</p>
+      <p><button type="button" (click)="again()">Try again</button></p>
     }
-    <a routerLink="/projects">Your projects</a>
+    <a href="/projects">Your projects</a>
   `,
 })
 export class Failure {
   readonly failed = input<number>()
+
+  protected again() {
+    location.reload()
+  }
 }

@@ -12,7 +12,7 @@ inside the web framework's server, so there is one thing to start and to deploy.
 | [`nuxt`](nuxt) | The pages with Nuxt: `useAsyncData` and the typed client in the browser. |
 | [`angular`](angular) | The pages with Angular: signals, and [torioki](https://pavlovt.github.io/projects/torioki/) as the HTTP client with a cache. |
 | [`ui`](ui) | The style that the four share. |
-| [`e2e`](e2e) | One browser test, with two people who work on a project. All four apps pass it. |
+| [`e2e`](e2e) | One browser test, with two people who work on a project. All four apps pass it. Angular has a few tests more, for its cache and its failures. |
 
 The guides explain how it works and why:
 [Web frameworks](../docs/web-frameworks.md), [Next.js](../docs/nextjs.md),

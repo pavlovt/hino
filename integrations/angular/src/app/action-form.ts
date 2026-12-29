@@ -3,6 +3,10 @@ import { action } from 'torioki/angular'
 import { ClientError, messageOf } from 'tracker-api/client'
 import { api } from './api'
 
+/** What a failed `action` says to the user. */
+export const sentenceOf = (error: unknown) =>
+  error instanceof ClientError ? messageOf(error) : 'Something went wrong'
+
 /** A form that changes something through the API. It shows what the API says when it refuses. */
 @Component({
   selector: 'form[run]',
@@ -11,7 +15,7 @@ import { api } from './api'
   template: `
     <ng-content />
     @if (work.error) {
-      <p class="error" role="alert">{{ message(work.error) }}</p>
+      <p class="error" role="alert">{{ sentenceOf(work.error) }}</p>
     }
     <button type="submit" [class]="button()" [disabled]="work.pending">{{ label() }}</button>
   `,
@@ -24,6 +28,7 @@ export class ActionForm {
   readonly resets = input(false)
 
   private readonly form = inject<ElementRef<HTMLFormElement>>(ElementRef).nativeElement
+  protected readonly sentenceOf = sentenceOf
   protected readonly work = action(api, async (values: FormData) => {
     await this.run()(values)
     if (this.resets()) this.form.reset()
@@ -32,9 +37,5 @@ export class ActionForm {
   protected send(event: Event) {
     event.preventDefault()
     return this.work.run(new FormData(this.form))
-  }
-
-  protected message(error: unknown) {
-    return error instanceof ClientError ? messageOf(error) : 'Something went wrong'
   }
 }
