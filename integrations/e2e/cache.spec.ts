@@ -24,16 +24,31 @@ function watch(page: Page) {
   }
 }
 
+/** Fills in the sign-up page, which is open. */
+async function signUp(page: Page, name: string) {
+  await expect(page.getByRole('heading', { name: 'Sign up' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await page.getByLabel('Name').fill(name)
+  await page.getByLabel('Email').fill(`${name}-${test.info().testId}-${test.info().repeatEachIndex}@example.com`)
+  await page.getByLabel('Password').fill('correct horse battery')
+  await page.getByRole('button', { name: 'Sign up' }).click()
+  // Next.js runs in production mode, where Better Auth limits how often one can sign up: three in ten seconds.
+  const projects = page.getByRole('heading', { name: 'Projects' })
+  const tooMany = page.getByText('Too many requests')
+  await expect(projects.or(tooMany)).toBeVisible()
+  if (await tooMany.isVisible()) {
+    await page.waitForTimeout(10_500)
+    await page.getByRole('button', { name: 'Sign up' }).click()
+  }
+  await expect(projects).toBeVisible()
+  await expect(page.getByRole('banner')).toContainText(name)
+}
+
 /** A project with two tasks, its board open and followed. */
 async function openBoard(browser: Browser): Promise<Page> {
   const page = await (await browser.newContext()).newPage()
   await page.goto('/sign-up')
-  await page.waitForLoadState('networkidle')
-  await page.getByLabel('Name').fill('Ana')
-  await page.getByLabel('Email').fill(`${test.info().testId}-${test.info().repeatEachIndex}@example.com`)
-  await page.getByLabel('Password').fill('correct horse battery')
-  await page.getByRole('button', { name: 'Sign up' }).click()
-  await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
+  await signUp(page, 'Ana')
   await page.getByLabel('Name').fill('Website')
   await page.getByRole('button', { name: 'Create project' }).click()
   await expect(page.getByRole('heading', { name: 'Website' })).toBeVisible()
@@ -57,8 +72,9 @@ async function load(page: Page) {
 async function filter(page: Page, search: string, shown: string, hidden?: string) {
   await page.getByLabel('Search tasks').fill(search)
   await page.getByRole('button', { name: 'Filter' }).click()
-  await expect(page.getByRole('link', { name: shown })).toBeVisible()
+  // First what goes: what stays was there before the filter too.
   if (hidden) await expect(page.getByRole('link', { name: hidden })).toBeHidden()
+  await expect(page.getByRole('link', { name: shown })).toBeVisible()
 }
 
 test('a filter that was shown before is not asked for again', async ({ browser }) => {
@@ -77,6 +93,7 @@ test('a filter that was shown before is not asked for again', async ({ browser }
       await expect(page.getByRole('link', { name: 'Draw the logo' })).toBeVisible()
     }),
   ).toEqual([])
+  await expect(page.getByLabel('Search tasks')).toHaveValue('')
 
   // Somebody adds a task elsewhere. What the page shows is asked for again, and so is the filter after it.
   const board = new URL(page.url())
@@ -114,4 +131,67 @@ test('the pages of a project share their answers', async ({ browser }) => {
   expect(await during(task)).toEqual(['GET /api/tasks/ID'])
   expect(await during(board)).toEqual([])
   expect(await during(task)).toEqual([])
+})
+
+test('a write of one\'s own is in every kept answer, also when the changes do not arrive', async ({ browser }) => {
+  const page = await openBoard(browser)
+  // The stream is asked for and never answers.
+  await page.route(/\/changes$/, () => {})
+  const following = page.waitForRequest(/\/changes$/)
+  await page.goto(page.url())
+  await following
+  await filter(page, 'texts', 'Write the texts', 'Draw the logo')
+  await filter(page, '', 'Draw the logo')
+
+  await page.getByLabel('New task').fill('Correct the texts')
+  await page.getByRole('button', { name: 'Add task' }).click()
+  await expect(page.getByRole('link', { name: 'Correct the texts' })).toBeVisible()
+  await filter(page, 'texts', 'Correct the texts', 'Draw the logo')
+  await filter(page, '', 'Draw the logo')
+
+  // This one leads to another page.
+  await page.getByRole('link', { name: 'Correct the texts' }).click()
+  await page.getByRole('button', { name: 'Delete task' }).click()
+  await expect(page.getByRole('link', { name: 'Draw the logo' })).toBeVisible()
+  await filter(page, 'texts', 'Write the texts', 'Correct the texts')
+})
+
+test('the next person on the same tab sees nothing of the one before', async ({ browser }) => {
+  const page = await openBoard(browser)
+  const board = page.url()
+  const hers = /Ana|Website|Write the texts/
+  // Her list is among the kept answers when she leaves.
+  await page.getByRole('link', { name: 'Tracker' }).click()
+  await expect(page.getByRole('link', { name: 'Website' })).toBeVisible()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await page.getByRole('main').getByRole('link', { name: 'Sign up' }).click()
+  await signUp(page, 'Ben')
+
+  await expect(page.getByText('You have no projects yet')).toBeVisible()
+  await expect(page.locator('body')).not.toContainText(hers)
+  for (let i = 0; i < 3; i++) {
+    await page.goBack()
+    await page.waitForTimeout(300)
+    await expect(page.locator('body')).not.toContainText(hers)
+  }
+  expect((await page.goto(board))?.status()).toBe(404)
+  await expect(page.getByRole('heading', { name: 'Not found' })).toBeVisible()
+  await expect(page.locator('body')).not.toContainText(hers)
+})
+
+test('nothing on the way keeps what is for one person', async ({ browser }) => {
+  const page = await openBoard(browser)
+  const cacheControl = async (path: string) =>
+    // Asked for as a browser does: Nuxt answers anything else with JSON where a page fails.
+    (await page.request.get(path, { maxRedirects: 0, headers: { accept: 'text/html,*/*' } })).headers()['cache-control'] ?? ''
+  const { pathname } = new URL(page.url())
+  // A page, one that is not there, and one that leads on to another.
+  for (const path of [pathname, `/projects/${crypto.randomUUID()}`, '/']) {
+    expect(await cacheControl(path), path).toMatch(/private.*no-store/)
+  }
+  // Not `no-store`, which torioki would follow.
+  for (const path of ['/api/projects', `/api${pathname}`, '/api/me']) {
+    expect(await cacheControl(path), path).toBe('private, no-cache')
+  }
 })

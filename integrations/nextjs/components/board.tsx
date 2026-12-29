@@ -52,7 +52,14 @@ export function Board({ id }: { id: string }) {
       </div>
       {project.description && <p className="muted">{project.description}</p>}
 
-      <form action={`/projects/${id}`} onSubmit={filter} className="row" role="search">
+      {/* The key: another filter in the URL, for example by the back button, starts a new form. */}
+      <form
+        key={JSON.stringify([search, assignee])}
+        action={`/projects/${id}`}
+        onSubmit={filter}
+        className="row"
+        role="search"
+      >
         <input name="search" type="search" placeholder="Search tasks" aria-label="Search tasks" defaultValue={search} />
         <select name="assignee" aria-label="Assigned to" defaultValue={assignee}>
           <option value="">Everybody</option>
