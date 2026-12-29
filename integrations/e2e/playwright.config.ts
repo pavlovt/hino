@@ -1,7 +1,7 @@
-// The same test for the three web apps. Each runs as it would in production, from its build, with
+// The same test for the four web apps. Each runs as it would in production, from its build, with
 // an empty database of its own: run `pnpm build` first.
 //
-//   pnpm test:e2e                       all three
+//   pnpm test:e2e                       all four
 //   pnpm test:e2e --project nuxt        one
 //   $env:BROWSER_CHANNEL = 'msedge'     with a browser that is installed, instead of Playwright's
 import { mkdtempSync } from 'node:fs'
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineConfig } from '@playwright/test'
 
-const apps = { nextjs: 4101, sveltekit: 4102, nuxt: 4103 }
+const apps = { nextjs: 4101, sveltekit: 4102, nuxt: 4103, angular: 4104 }
 const wanted = process.argv.flatMap((arg, i, all) => (arg === '--project' ? (all[i + 1] ?? []) : (/^--project=(.+)/.exec(arg)?.[1] ?? [])))
 const chosen = Object.entries(apps).filter(([name]) => wanted.length === 0 || wanted.includes(name))
 

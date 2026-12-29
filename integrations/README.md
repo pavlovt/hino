@@ -1,6 +1,6 @@
-# Hino inside Next.js, SvelteKit and Nuxt
+# Hino inside Next.js, SvelteKit, Nuxt and Angular
 
-One app, a task tracker, built three times: with sign-in, projects and their members, a board, tasks,
+One app, a task tracker, built four times: with sign-in, projects and their members, a board, tasks,
 comments, files and pages that follow what others do. The API is the same Hino app each time. It runs
 inside the web framework's server, so there is one thing to start and to deploy.
 
@@ -10,8 +10,9 @@ inside the web framework's server, so there is one thing to start and to deploy.
 | [`nextjs`](nextjs) | The pages with Next.js: server components and server actions. |
 | [`sveltekit`](sveltekit) | The pages with SvelteKit: `load` functions and form actions. |
 | [`nuxt`](nuxt) | The pages with Nuxt: `useAsyncData` and the typed client in the browser. |
-| [`ui`](ui) | The style that the three share. |
-| [`e2e`](e2e) | One browser test, with two people who work on a project. All three apps pass it. |
+| [`angular`](angular) | The pages with Angular: signals, and [torioki](https://pavlovt.github.io/projects/torioki/) as the HTTP client with a cache. |
+| [`ui`](ui) | The style that the four share. |
+| [`e2e`](e2e) | One browser test, with two people who work on a project. All four apps pass it. |
 
 The guides explain how it works and why:
 [Web frameworks](../docs/web-frameworks.md), [Next.js](../docs/nextjs.md),
@@ -19,7 +20,7 @@ The guides explain how it works and why:
 
 ## The store
 
-A second application, a shop. It is not built three times: it has one front end.
+A second application, a shop. It is not built four times: it has one front end.
 
 | Folder | What it is |
 | --- | --- |
@@ -42,7 +43,7 @@ pnpm --filter tracker-nextjs dev
 ```
 
 Put a secret of your own in the `.env` file. The app is at `http://localhost:3000`. For the others, use
-`sveltekit` or `nuxt` in place of `nextjs`.
+`sveltekit`, `nuxt` or `angular` in place of `nextjs`.
 
 To change the API while a web app runs, let it compile in a second terminal, and start the web app again
 after a change:
@@ -58,7 +59,7 @@ pnpm test
 pnpm test:e2e
 ```
 
-The first tests the two APIs. The second starts the three builds of the tracker, each with an empty database, and goes
+The first tests the two APIs. The second starts the four builds of the tracker, each with an empty database, and goes
 through them with a browser. It needs `pnpm build` before it, and a browser:
 `pnpm --filter tracker-e2e exec playwright install chromium`, or `$env:BROWSER_CHANNEL = 'msedge'` for one
 that is installed.
