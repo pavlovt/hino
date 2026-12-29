@@ -35,6 +35,7 @@ const NOT_SHOWN: Record<string, string> = {
   'hinojs resolveError': PROBLEMS,
   'hinojs/drizzle testDatabase': 'deprecated: the old name of memoryDatabase()',
   'hinojs/cloudflare r2Storage': R2,
+  'hinojs/node serveApp': 'needs a built front end: docs/deployment.md shows it, and test/node uses it',
   'hinojs/schedule nodeScheduleAdapter': 'what schedules() uses when it is given no adapter',
   'hinojs/events EventType': 'the class behind createEvent()',
   'hinojs/queue QueueDefinition': 'the class behind createQueue()',

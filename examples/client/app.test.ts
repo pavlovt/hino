@@ -1,4 +1,4 @@
-import { ClientError } from 'hinojs/client'
+import { ClientError, refusalIn, refusalOf } from 'hinojs/client'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test } from 'vitest'
 import { clientFor, manifestOf, options } from './app.js'
@@ -41,4 +41,8 @@ test('an error status is a ClientError that carries the problem document', async
   const error = await client.todos.get({ params: { id: 99 } }).catch((caught: unknown) => caught)
   expect(error).toBeInstanceOf(ClientError)
   expect(error).toMatchObject({ status: 404, problem: { detail: 'No todo with id 99' } })
+  // What a page shows of it. `undefined` for a fault of the server or of the network.
+  expect(refusalOf(error)).toEqual({ status: 404, message: 'No todo with id 99', issues: [] })
+  // The same for a call that was sent without the client.
+  expect(await refusalIn(await app.request('/todos/99'))).toEqual(refusalOf(error))
 })
