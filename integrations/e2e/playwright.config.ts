@@ -22,7 +22,7 @@ export default defineConfig({
   projects: Object.entries(apps).map(([name, port]) => ({
     name,
     // Angular has tests of its own besides: whose answer its client keeps, and what a failure does.
-    testMatch: ['tracker.spec.ts', 'back.spec.ts', ...(name === 'angular' ? ['angular.spec.ts'] : [])],
+    testMatch: ['tracker.spec.ts', 'back.spec.ts', 'session.spec.ts', ...(name === 'angular' ? ['angular.spec.ts'] : [])],
     use: { baseURL: `http://localhost:${port}` },
   })),
   webServer: chosen.map(([name, port]) => ({

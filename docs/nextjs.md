@@ -324,6 +324,46 @@ else window.location.assign('/sign-in')
 
 better-auth's client gives a refusal as `error` and does not throw, and throws only when there was no answer at all.
 
+### A session that is renewed
+
+better-auth renews a session once a day, by whichever request comes first, and the answer has a new cookie. When that
+request is a call of a server component, the cookie is lost: a component cannot set one. The database says that the
+session is new, so no later one that day sends the cookie either, and a person who loads a page every day is signed out seven
+days after the sign-in. So read the session before the page is rendered, in the proxy, which can set a cookie:
+
+```ts no-check
+// proxy.ts, beside the folder app
+import { getSessionCookie } from 'better-auth/cookies'
+import { type NextRequest, NextResponse } from 'next/server'
+import { tracker } from 'tracker-api'
+
+export async function proxy(request: NextRequest) {
+  const response = NextResponse.next()
+  // A guest has nothing to renew, and costs no call.
+  if (!getSessionCookie(request)) return response
+  const headers = { cookie: request.headers.get('cookie') ?? '' }
+  const answer = await (await tracker()).fetch(new Request('http://tracker.internal/api/me', { headers }))
+  for (const cookie of answer.headers.getSetCookie()) {
+    response.headers.append('set-cookie', cookie)
+    // Also for a static page or a file of public/: a cache that others share would give them this session.
+    response.headers.set('cache-control', 'private, no-store')
+  }
+  return response
+}
+
+export const config = { matcher: '/((?!api/|_next/static/|_next/image).*)' }
+```
+
+- **The price is one more read of the session for each page** of somebody who is signed in. Any route of yours that reads
+  the session will do in place of `/api/me`.
+- **Leave the prefetches in the `matcher`.** Next.js can render for one too, and that would renew the session unseen.
+- **Keep the `cache-control` line.** The `matcher` also takes static pages, the files of `public/` and the icons, whose
+  answers any cache may keep. With a cookie in it, such an answer would hand one person's session to others.
+- **A host may run the proxy apart from the pages.** The API then starts a second time there, so it needs a database that
+  both can reach, and not PGlite.
+- **A request of the browser after the page does not help.** The page has renewed the session by then.
+- With a [rate limit](#the-address-of-the-visitor) in the API, give this call the address of the visitor as well.
+
 ## Files
 
 A file in a server action has to fit the limit of Next.js, which is 1 MB unless you raise it. Set it a little above the limit of
@@ -332,6 +372,9 @@ the API, so that people get the API's message:
 ```ts no-check
 experimental: { serverActions: { bodySizeLimit: '6mb' } }
 ```
+
+Above 10 MB, raise `experimental.proxyClientMaxBodySize` too: with a [proxy](#a-session-that-is-renewed), Next.js keeps no
+more than that of the body. The routes under `/api` are not in its `matcher`.
 
 For a download, link to the route of the API with a normal `<a href>`. A `<Link>` would try to load the file as a page.
 
@@ -376,6 +419,7 @@ pnpm --filter tracker-nextjs start
 | `Module not found` for a package you never installed | `hinojs` or another library is missing in `serverExternalPackages`. |
 | Every page says "not signed in", and the API works in the browser | The client on the server has no `cookie` header. |
 | The database opens during `next build` | The API is started outside the `fetch` of a request's client, for example at the top of a module. |
+| Signed out after a week, by a person who came every day | The proxy above is missing, so the cookie of a renewed session is lost. |
 | The board does not show your own change | The server action wrote, and nobody dropped the answers of the browser. |
 | The browser asks again for what the server rendered | The server's call differs from the query's, or went through `api.fetch`. |
 | `Cannot find module 'tracker-api'` | The API has not been built yet. |

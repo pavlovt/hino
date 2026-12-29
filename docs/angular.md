@@ -120,12 +120,10 @@ server.all('*', async (c) => (await visitor.run(addressOf(c), () => pages.handle
 ```
 
 ```ts no-check
-// src/app/app.config.server.ts, the `fetch` of the server
-async (request: Request) => {
-  const from = visitor.getStore()
-  if (from) request.headers.set('x-forwarded-for', from)
-  return (await tracker()).fetch(request)
-}
+// src/app/app.config.server.ts, at the start of `fetchFor`, the `fetch` of the server that is shown below
+const from = visitor.getStore()
+if (from) request.headers.set('x-forwarded-for', from)
+const answer = await (await tracker()).fetch(request)
 ```
 
 Keep the check for `c.env?.incoming`: without it every page is a `500` under `ng serve`, where `reqHandler` passes the
@@ -186,14 +184,38 @@ export const appConfig: ApplicationConfig = {
 // Every page is rendered for the one who asks, so no cache on the way may keep it.
 const headers = { 'cache-control': 'private, no-store' }
 
-export const serverConfig: ApplicationConfig = mergeApplicationConfig(appConfig, {
-  providers: [
-    provideServerRendering(withRoutes([{ path: '**', renderMode: RenderMode.Server, headers }])),
-    // Each request has a client of its own, with the visitor's cookie. Its calls go straight to Hino in
-    // this process, without a network request.
-    provideTorioki({ client: api, server: { fetch: async (request) => (await tracker()).fetch(request) } }),
-  ],
-})
+/** Asks the API for the page of one visitor, whose request and answer `platform` has. */
+const fetchFor = (platform: Injector) => async (request: Request) => {
+  const answer = await (await tracker()).fetch(request)
+  const cookies = answer.headers.getSetCookie()
+  // Both are missing while `ng build` looks for the routes.
+  const init = platform.get(RESPONSE_INIT, null)
+  const own = platform.get(REQUEST, null)?.headers.get('cookie')
+  // Not for a call with the cookie of another account: its session is not this visitor's.
+  if (init && own && request.headers.get('cookie') === own && cookies.length > 0) {
+    const all = new Headers(init.headers)
+    for (const cookie of cookies) all.append('set-cookie', cookie)
+    init.headers = all
+  }
+  return answer
+}
+
+export const serverConfig = (platform: Injector): ApplicationConfig =>
+  mergeApplicationConfig(appConfig, {
+    providers: [
+      provideServerRendering(withRoutes([{ path: '**', renderMode: RenderMode.Server, headers }])),
+      // Each request has a client of its own, with the visitor's cookie. Its calls go straight to Hino in
+      // this process, without a network request.
+      provideTorioki({ client: api, server: { fetch: fetchFor(platform) } }),
+    ],
+  })
+```
+
+```ts no-check
+// src/main.server.ts
+// Called for each request, with a platform of its own.
+export default (context: BootstrapContext) =>
+  bootstrapApplication(App, serverConfig(context.platformRef.injector), context)
 ```
 
 `provideTorioki` makes a client of its own for each request on the server, with that visitor's cookie, and hands the
@@ -211,6 +233,10 @@ answers to the browser in Angular's `TransferState`. So the browser shows the pa
 - **`Cache-Control`.** Angular does not set it for a page that is rendered for one person: give `private, no-store`, as
   above. The API answers with `private, no-cache`, set once for the whole app. Not `no-store`: torioki would then keep
   nothing.
+- **The cookies of the API's answers.** better-auth renews a session once a day, by whichever request comes first, and
+  the answer has a new cookie. While a page is rendered that request is a call of the server. The database then says that
+  the session is new, so no later one that day sends the cookie, and without `fetchFor` above a person who loads a page every
+  day is signed out seven days after the sign-in.
 - **Drop the answers when somebody signs in or out**, as [below](#sign-in).
 
 ## Load data in a page
@@ -366,4 +392,5 @@ pnpm --filter tracker-angular start
 | A page stays at "Loading", with the status `200` | The API refused a query on the server. Ask first with `injectClient`, and show a failure. |
 | The server asks itself over the network | `provideTorioki` has no `server.fetch` in the config of the server. |
 | The browser asks again for what the server rendered | The call has headers other than `accept`, a `scope` or no `staleTime`, or went through `api.fetch`. |
+| Signed out after a week, by a person who came every day | The `fetch` of the server drops the cookie of a renewed session. |
 | One user sees the data of another | A client shared by all requests adds the cookie. Use only `provideTorioki`'s clients. |

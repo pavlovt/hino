@@ -155,6 +155,38 @@ A page is drawn for one person, so nothing on the way may keep it. The example's
 [server middleware](https://github.com/pavlovt/hino/blob/main/integrations/nuxt/server/middleware/private.ts) sets
 `Cache-Control: private, no-store` on the pages. The API answers with `private, no-cache`.
 
+### A session that is renewed
+
+better-auth renews a session once a day, by whichever request comes first, and the answer has a new cookie. While a page
+is rendered that request is a call of the server, and `event.fetch` does not pass its cookies on. The database says that
+the session is new, so no later one that day sends the cookie either, and a person who loads a page every day is signed out
+seven days after the sign-in. A plugin adds the cookies to the answer of the page:
+
+```ts no-check
+// app/plugins/renewed.server.ts
+export default defineNuxtPlugin(() => {
+  const event = useRequestEvent()
+  if (!event) return
+  const { fetch } = event
+  // The event is this request's own, so a cookie never reaches another visitor.
+  event.fetch = async (request, init) => {
+    const answer = await fetch(request, init)
+    const { res } = event.node
+    // Only what the API says of this visitor: not another site, and not a call with the cookie of another account.
+    // `event.fetch` sends the visitor's cookie where a call has none. A call that no page waited for can be too late.
+    const own = event.headers.get('cookie')
+    const sent = new Headers(init?.headers).get('cookie') ?? own
+    if (own && sent === own && typeof request === 'string' && request.startsWith('/api/') && !res.headersSent) {
+      for (const cookie of answer.headers.getSetCookie()) res.appendHeader('set-cookie', cookie)
+    }
+    return answer
+  }
+})
+```
+
+This is for the calls of torioki's module, which go through `event.fetch`. With a `serverFetch` of your own, add the
+cookies there.
+
 ## Change data
 
 Nuxt has no form actions. The browser calls the API with `$api`, and the queries that the write made old ask again:
@@ -303,4 +335,5 @@ pnpm --filter tracker-nuxt start
 | Server code or a database driver in the browser's bundle | Something in `app/` imports `tracker-api` and not `tracker-api/client`. |
 | Signed in in the browser, and signed out in the first answer of the server | A call on the server used the client of `app/torioki.ts`, and not `useClient(api)`. |
 | One user sees the data of another | A client shared by all requests adds the cookie. Use only the clients of the module. |
+| Signed out after a week, by a person who came every day | The cookie of a [renewed session](#a-session-that-is-renewed) is not passed on. |
 | `ERR_PACKAGE_PATH_NOT_EXPORTED` from `nuxt typecheck` | TypeScript 7. Install version 6 in this package. |
