@@ -9,7 +9,7 @@ import { type R2BucketBinding, r2Storage } from '../../src/cloudflare/index.js'
 import { Storage } from '../../src/storage/index.js'
 import { smtpServer } from '../mail/smtp-server.js'
 import { storageContract } from '../storage/contract.js'
-import { root } from './harness.js'
+import { root, whole } from './harness.js'
 
 const postgres = process.env.POSTGRES_URL
 /** A server that speaks S3, as R2 does at its own address. The one of test/s3/storage.test.ts. */
@@ -49,7 +49,7 @@ const worker = (name: string, vars: Record<string, string> = {}, database = post
 let smtp: Awaited<ReturnType<typeof smtpServer>>
 let server: ReturnType<typeof import('wrangler')['createTestHarness']>
 const ask = (path: string, init?: RequestInit, name = 'data'): Promise<Response> =>
-  server.getWorker(name).fetch(`http://app.test${path}`, init as never) as never
+  whole(server.getWorker(name).fetch(`http://app.test${path}`, init as never))
 const json = async (path: string, init?: RequestInit): Promise<any> => (await ask(path, init)).json()
 const post = { method: 'POST' }
 const logged = (message: string) =>

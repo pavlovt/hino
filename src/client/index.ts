@@ -23,6 +23,7 @@ export {
   type ResultOf,
   type Selection,
 } from './graphql.js'
+export { type Refusal, type RefusalIssue, refusalIn, refusalOf } from './refusal.js'
 export { ClientError } from './shared.js'
 export type { ClientSocket, WebSocketClass, WebSocketLike } from './socket.js'
 

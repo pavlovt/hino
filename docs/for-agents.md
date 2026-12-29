@@ -76,7 +76,7 @@ beside it, which the guide names.
 | Import | What is there | Guide |
 | --- | --- | --- |
 | `hinojs` | `createApp`, controllers, `inject()`, guards, errors, configuration, logger | [getting-started](getting-started.md) |
-| `hinojs/node` | `listen()` and `gracefulShutdown()` for Node | [lifecycle](lifecycle.md) |
+| `hinojs/node` | `listen()` and `gracefulShutdown()` for Node, `serveApp()` for a built single-page app | [lifecycle](lifecycle.md), [deployment](deployment.md#a-single-page-app-beside-the-api) |
 | `hinojs/testing` | `createTestApp()`, `createService()`, `connect()` | [testing](testing.md) |
 | `hinojs/vite` | `decorators()`, for Vite and Vitest | [build-tools](build-tools.md) |
 | `hinojs/tasks` | `runTask()` and `runCommands()` for scripts | [tasks](tasks.md) |
@@ -85,7 +85,7 @@ beside it, which the guide names.
 | `hinojs/better-auth` | `betterAuthPlugin()` | [better-auth](better-auth.md) |
 | `hinojs/brace-auth` | `braceAuthPlugin()` | [brace-auth](brace-auth.md) |
 | `hinojs/openapi` | `openapi()`, `@ApiOperation()` | [openapi](openapi.md) |
-| `hinojs/client` | `createClient()`, `createGraphqlClient()` | [client](client.md) |
+| `hinojs/client` | `createClient()`, `createGraphqlClient()`, `refusalOf()`, `refusalIn()` | [client](client.md) |
 | `hinojs/client/manifest` | `createClientManifest()` | [client](client.md) |
 | `hinojs/graphql` | `graphql()`, `@Resolver()`, `Subscriptions` | [graphql](graphql.md) |
 | `hinojs/mcp` | `mcp()`, `@Tool()` | [mcp](mcp.md) |

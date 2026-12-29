@@ -9,7 +9,7 @@ import { Controller, createApp, type Input, Post } from '../../src/index.js'
 import { LockHeldError, LockLostError, type LockStore, Locks } from '../../src/lock/index.js'
 import type { RateLimitStore } from '../../src/rate-limit/index.js'
 import { sleep, storeContract } from '../cache/contract.js'
-import { root } from './harness.js'
+import { root, whole } from './harness.js'
 
 const worker = (name: string) => ({
   config: {
@@ -34,7 +34,7 @@ const worker = (name: string) => ({
 type Server = ReturnType<typeof import('wrangler')['createTestHarness']>
 let server: Server
 const send = (name: string, path: string, init?: RequestInit): Promise<Response> =>
-  server.getWorker(name).fetch(`http://app.test${path}`, init as never) as never
+  whole(server.getWorker(name).fetch(`http://app.test${path}`, init as never))
 
 let turn = 0
 async function call(where: string, body: object): Promise<any> {

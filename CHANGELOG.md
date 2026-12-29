@@ -2,6 +2,20 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.64.0
+
+2026-12-29
+
+Added:
+
+- `hinojs/client`: `refusalOf()`, one reader for what `createClient()` and `createGraphqlClient()` throw and for
+  the `errors` of a GraphQL call, and `refusalIn()` for a `Response` with a problem document. They give the status,
+  the message when the server said one for a person, the `reason` and the issues of a refusal (400 to 499), and
+  `undefined` for everything else, a fault of the server included.
+- `hinojs/node`: `serveApp()`, a built single-page app beside the API, at the root of the host: its files with
+  their cache headers, `index.html` for every address of a page, and a `404` for the API's paths, a missing file,
+  a dotfile and a link that leads out of the folder.
+
 ## 0.63.0
 
 Added:

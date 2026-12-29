@@ -71,6 +71,61 @@ process.off('SIGTERM', stop)
 `runTask()` and `runCommands()` [listen from the start](tasks.md#how-it-ends). An init process in front of
 `node`, such as `docker run --init`, solves it as well.
 
+## A single-page app beside the API
+
+One process can give the API and the built app of a browser framework (Vite, Angular). `serveApp()` of
+`hinojs/node` adds that to every `GET` that no route answers:
+
+```ts
+import { createApp } from 'hinojs'
+import { listen, serveApp } from 'hinojs/node'
+
+const app = await createApp({ prefix: '/api', controllers: [] })
+serveApp(app, { root: new URL('dist', import.meta.url) })
+await listen(app, { port: 3000 })
+```
+
+| A request for | gets |
+| --- | --- |
+| a file of the folder | the file, with its content type. `cache-control: no-cache` |
+| a file under `assets` | the same, to be kept for a year (`immutable`): its name has a hash of its content |
+| any other address | `index.html`, `no-cache` |
+| a path under `api` that has no route | `404` |
+| a file that is not there, a dotfile (but `.well-known`), a link that leads out of the folder | `404` |
+
+A file that is not there is a path under `assets`, or one that ends in an extension and does not ask for
+`text/html`, so that a browser that opens `/people/john.doe` still gets the page. `HEAD` and `Range` are those of
+`serveStatic()` of `@hono/node-server`, which it is made of; there is no `ETag`.
+
+The options are `root`, the folder, `assets`, default `'/assets'`, and `api`, default `'/api'`, one path or
+several. Angular puts the hashed files beside `index.html`: give it `assets: /^\/[^/]+\.(?:js|css)$/`.
+
+It serves at the root of the host only, not under a base path. A build with Vite's `base: '/app/'` asks for
+`/app/assets/…`, and the files are looked for under that whole path in the folder; the same is true of an app that
+another Hono app mounts with `route('/app', app.hono)`. Keep `base` at `'/'`, or let a proxy take the prefix off.
+
+Call it after every route of your own on `app.hono`: what is registered before it comes first. So an application
+decides for some pages before they are served, and changes the response after `next()`:
+
+```ts
+import { createApp } from 'hinojs'
+import { serveApp } from 'hinojs/node'
+
+const app = await createApp({ controllers: [] })
+// Your own check: of a session, or what the API says to this visitor.
+const statusFor = async (request: Request): Promise<200 | 401 | 403> =>
+  request.headers.has('cookie') ? 200 : 401
+
+app.hono.get('/admin/*', async (c, next) => {
+  const status = await statusFor(c.req.raw)
+  if (status === 401) return c.redirect('/sign-in', 303)
+  await next() // the page
+  c.header('cache-control', 'private, no-store') // another visitor gets another status
+  if (status === 403) c.res = new Response(c.res.body, { status, headers: c.res.headers })
+})
+serveApp(app, { root: 'dist' })
+```
+
 ## Configuration
 
 Read everything that differs between environments from environment variables, with

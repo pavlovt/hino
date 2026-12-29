@@ -4468,8 +4468,8 @@ implement all reasonable suggestions." The numbers are those of section 2 of `AU
 
 | Step | What | Builds | Reviews |
 | --- | --- | --- | --- |
-| 1 | torioki 0.25.0: a write of one's own loads once (1). Built by a session of torioki's repository | that session | with step 2 |
-| 2 | torioki: the status of a failed call is handed over (3), `followChanges` shared between pages (6), `api.send(call)` (7), `query.stop()` (9), what a server action dropped (10), and its size measured (12) | Opus, high | Fable, high |
+| 1 | torioki 0.25.0: a write of one's own loads once (1), and the status of a failed call is handed over (3). Built by a session of torioki's repository | that session | with step 2 |
+| 2 | torioki, after 0.25.0: `followChanges` shared between pages (6), `api.send(call)` (7), `query.stop()` (9), what a server action dropped (10), and its size measured (12) | Opus, high | Fable, high |
 | 3 | re-runes: a ticket for `set()` (2), a group that is cleared on Back and in other tabs (5), a resource that asks only while it is `on` (8), one rune file for three frameworks (4), the first read of deep state (12) | Opus, high | Fable, high |
 | 4a | Hino: `refusalOf` and `serveApp` (11) | Sonnet, medium | Opus, medium |
 | 4b | Hino: the test of the Cloudflare stores that fails now and then with "Body has already been read" | the session | with step 4a |
