@@ -154,3 +154,12 @@ test('a page that is open hears what others do', async () => {
   stop.abort()
   expect(await status(as().live.follow({ params: { projectId } }))).toBe(401)
 })
+
+test('no cache that others share may keep an answer, one of better-auth included', async () => {
+  const kept = async (path: string) => (await app.request(path)).headers.get('cache-control')
+  for (const path of ['/api/me', '/api/projects', '/api/nothing-here']) {
+    expect(await kept(path), path).toBe('private, no-cache')
+  }
+  // better-auth says `no-store` of its own, which is stricter and stays.
+  expect(await kept('/api/auth/get-session')).toBe('no-store')
+})

@@ -32,6 +32,13 @@ found while building, as raw material. They are claims of the builders and revie
 - What else M62 fixed is in the roadmap of re-runes.
 - The trial's code ran unchanged on the published 0.15.0.
 
+- The review of the React shop: a change of session in another tab left the previous visitor's name in the
+  header, and a late answer of an older cart mutation overwrote a newer one. Ideas of the reviewer, from the
+  source of re-runes: `set()` has no order, so a write opened before the request (`const write = cart.begin()`,
+  later `write.set(answer)`) could refuse a late answer, shared by a group for a mutation that writes two
+  resources; a `resourceGroup` could pass `clear()` to other tabs, or be cleared when an identity changes;
+  `refetchOnFocus` does nothing with `staleTime: Infinity`, and it does not hear the focus of a window.
+
 ## How the work went
 
 - The trials before building paid: they found the hand-over defect of torioki before three apps were built on it.
@@ -43,3 +50,4 @@ found while building, as raw material. They are claims of the builders and revie
 - Older, not of these milestones: Nuxt's pages sent no `Cache-Control`. Not verified: a session renewed while a
   server renders a page may not reach the browser, in all the trackers.
 - A command suggested to the owner without its folder added torioki to Hino's own dependencies; it was undone.
+- A message with review findings was sent to the reviewer in place of the builder; it was noticed and sent again.
