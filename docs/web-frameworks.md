@@ -125,6 +125,23 @@ This works only if the call carries the visitor's cookie. Without it, every page
 for somebody who is not signed in. Create the client for each request, and never keep one with a cookie in
 a variable that all requests share.
 
+### A session is renewed while a page is rendered
+
+better-auth renews a session once a day, by whichever request comes first, and its answer has a new cookie. When that is
+a call of the server for a page, the cookie is on an answer that no browser sees. It has to go out with the page, or a
+person who loads a page every day is signed out seven days after the sign-in:
+
+| | What passes the cookie on |
+| --- | --- |
+| SvelteKit | The `fetch` of the event does, without setup |
+| Nuxt | [A plugin](nuxt.md#a-session-that-is-renewed) around `event.fetch` |
+| Next.js | [The proxy](nextjs.md#a-session-that-is-renewed), which reads the session before the page: a server component cannot set a cookie |
+| Angular | [The `fetch` of the server](angular.md#the-client), into `RESPONSE_INIT` |
+
+Put it into the answer of the present request and nowhere else, and keep `Cache-Control: private, no-store` on the page:
+what stores this answer has somebody's session. A test needs a clock that it can move: see
+[`session.spec.ts`](https://github.com/pavlovt/hino/blob/main/integrations/e2e/session.spec.ts).
+
 ### The guards are in the API
 
 A redirect to the sign-in page is a convenience. A form action or an API route can be called without ever

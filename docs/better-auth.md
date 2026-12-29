@@ -192,7 +192,9 @@ revoked, or a user who was banned, stays valid until the cache's `maxAge` ends.
 
 better-auth extends a session that is in use, and renews the cookie cache. It then has
 cookies to send, and the plugin adds them to the response of the route. A cookie that the handler
-sets or clears itself stays as it is, so signing out in a handler works.
+sets or clears itself stays as it is, so signing out in a handler works. When a web framework's server
+calls the API to render a page, the cookies have to go
+[from that answer to the page's](web-frameworks.md#a-session-is-renewed-while-a-page-is-rendered).
 
 While a WebSocket or an `@Sse()` stream is open, [`Access`](permissions.md#the-rule) reads the session again
 with each call, and does not extend it: there is no response to send a cookie with. It passes over the

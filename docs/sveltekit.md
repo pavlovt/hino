@@ -188,6 +188,10 @@ The layout loads who is signed in, for the header and for redirects:
 export const load: LayoutServerLoad = (event) => apiOf(event).account.me()
 ```
 
+better-auth renews a session once a day, by whichever request comes first, and that can be this one. There is nothing to
+do for it: SvelteKit adds the cookies that the API sets in an answer to the `fetch` of the event to the answer of the
+page. A `load` that calls Hino past that `fetch` has to pass them on itself, with `cookies.set`.
+
 ## Files
 
 adapter-node refuses a body above 512 KB unless `BODY_SIZE_LIMIT` says otherwise. This counts for form actions and for
