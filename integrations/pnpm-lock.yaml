@@ -203,8 +203,8 @@ importers:
         specifier: 1.0.0-rc.6
         version: 1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)
       hinojs:
-        specifier: ^0.53.2
-        version: 0.53.2(e6667d4e985f4491d10cf21d078a106b)
+        specifier: ^0.62.0
+        version: 0.62.0(e6667d4e985f4491d10cf21d078a106b)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -320,8 +320,8 @@ importers:
         specifier: ^16.15.0
         version: 16.15.0
       hinojs:
-        specifier: ^0.59.0
-        version: 0.59.0(e6667d4e985f4491d10cf21d078a106b)
+        specifier: ^0.62.0
+        version: 0.62.0(e6667d4e985f4491d10cf21d078a106b)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -390,8 +390,8 @@ importers:
         specifier: ^16.15.0
         version: 16.15.0
       hinojs:
-        specifier: ^0.59.0
-        version: 0.59.0(e6667d4e985f4491d10cf21d078a106b)
+        specifier: ^0.62.0
+        version: 0.62.0(e6667d4e985f4491d10cf21d078a106b)
       hono:
         specifier: ^5.0.6
         version: 5.0.6
@@ -3094,72 +3094,14 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  hinojs@0.53.2:
-    resolution: {integrity: sha512-/+3l1wyJq/7W6amntzdPX0uhvuBodilwSxkXhDMYDtkSUR2fxJgZe27CC+EBVlxu/BybAZdT87Kb6a9SfJf2PA==}
+  hinojs@0.62.0:
+    resolution: {integrity: sha512-9Wc/tP0p6hH3EIEgXdTycDFgXzPgpOPx/qYwWYGP+oPJZWfoQIeU6ONPLiBUTWCWBBS4cTmWYosOsCUb64sS/w==}
     engines: {node: '>=22.12'}
     peerDependencies:
       '@braceml/html': '>=0.8.0'
       '@electric-sql/pglite': '>=0.3.0'
       '@fastify/busboy': ^3.2.7
-      '@hono/node-server': '>=1.13.0'
-      '@hono/swagger-ui': '>=0.5.0'
-      '@modelcontextprotocol/sdk': '>=1.32.0'
-      '@opentelemetry/api': ^1.9.0
-      aws4fetch: ^1.0.20
-      better-auth: '>=1.7.0 <2.0.0'
-      bullmq: '>=5.0.0'
-      croner: '>=9.0.0'
-      drizzle-orm: '>=1.0.0-rc.6'
-      esbuild: '>=0.21.0'
-      graphql: ^16.15.0
-      hono: ^5.0.0
-      nodemailer: '>=11.1.0'
-      ws: '>=8.17.1'
-      zod: '>=4.0.0'
-    peerDependenciesMeta:
-      '@braceml/html':
-        optional: true
-      '@electric-sql/pglite':
-        optional: true
-      '@fastify/busboy':
-        optional: true
-      '@hono/node-server':
-        optional: true
-      '@hono/swagger-ui':
-        optional: true
-      '@modelcontextprotocol/sdk':
-        optional: true
-      '@opentelemetry/api':
-        optional: true
-      aws4fetch:
-        optional: true
-      better-auth:
-        optional: true
-      bullmq:
-        optional: true
-      croner:
-        optional: true
-      drizzle-orm:
-        optional: true
-      esbuild:
-        optional: true
-      graphql:
-        optional: true
-      nodemailer:
-        optional: true
-      ws:
-        optional: true
-      zod:
-        optional: true
-
-  hinojs@0.59.0:
-    resolution: {integrity: sha512-u7vHNPYa35A5WPrAO5CTH+FIAUUL0ZA2INRKNc+zlejGa7oP6JaCD6bSUElHQNY9cmT4F+qHgtKdsYj2Q3FAJQ==}
-    engines: {node: '>=22.12'}
-    peerDependencies:
-      '@braceml/html': '>=0.8.0'
-      '@electric-sql/pglite': '>=0.3.0'
-      '@fastify/busboy': ^3.2.7
-      '@hono/node-server': '>=1.13.0'
+      '@hono/node-server': '>=2.1.4'
       '@hono/swagger-ui': '>=0.5.0'
       '@libsql/client': '>=0.18.0'
       '@modelcontextprotocol/sdk': '>=1.32.0'
@@ -7044,23 +6986,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  hinojs@0.53.2(e6667d4e985f4491d10cf21d078a106b):
-    dependencies:
-      '@standard-schema/spec': 1.1.0
-      hono: 5.0.6
-    optionalDependencies:
-      '@braceml/html': 0.8.1
-      '@electric-sql/pglite': 0.6.4
-      '@fastify/busboy': 3.2.7
-      '@hono/node-server': 2.2.0(hono@5.0.6)
-      better-auth: 1.7.31(@sveltejs/kit@3.7.0(@sveltejs/vite-plugin-svelte@7.4.0(svelte@5.63.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)))(svelte@5.63.0)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)))(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@7.1.2))
-      croner: 11.2.1
-      drizzle-orm: 1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7)
-      esbuild: 0.28.2
-      graphql: 16.15.0
-      zod: 4.6.7
-
-  hinojs@0.59.0(e6667d4e985f4491d10cf21d078a106b):
+  hinojs@0.62.0(e6667d4e985f4491d10cf21d078a106b):
     dependencies:
       '@standard-schema/spec': 1.1.0
       hono: 5.0.6
