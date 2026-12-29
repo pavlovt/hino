@@ -1563,7 +1563,8 @@ page cannot read.
   another one.
 - An answer to an older change of the cart can come after a newer one. The store writes only the answer of the newest and
   asks again otherwise.
-- Back can show a page that the browser kept, without a request: on `pageshow` with `persisted`, clear and ask again.
+- Back can show a page that the browser kept, without a request: on `pageshow` with `persisted`, clear what belongs to a
+  visitor, and the header, which names them. `invalidate()` would show the name until the answer is there.
 
 **The three differ in small ways.** Each imports its own package (`@re-runes/react`, `@re-runes/vue`,
 `@re-runes/angular`), so the rune files are not shared. In `store-vue` a resource of a module is never stopped, so each

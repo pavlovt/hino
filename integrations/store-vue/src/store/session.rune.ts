@@ -37,10 +37,13 @@ export class Session {
     visitor.clear();
   }
 
-  /** The page is shown again as it was left: what is one visitor's goes, and the header asks who is here. */
+  /**
+   * The page is shown again as it was left: what is one visitor's goes, the header's answer too, which names them.
+   * `clear()` asks again by itself, since a resource of a module is never stopped.
+   */
   restored() {
     this.#next();
-    void this.layout.invalidate();
+    this.layout.clear();
   }
 
   /** Somebody else is at the shop now. */
