@@ -1,7 +1,13 @@
 import { buildSchema, GraphQLError } from 'graphql'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
-import { createClient, createGraphqlClient, GraphqlError, refusalOf } from '../../src/client/index.js'
+import {
+  createClient,
+  createGraphqlClient,
+  GraphqlError,
+  refusalIn,
+  refusalOf,
+} from '../../src/client/index.js'
 import { graphql } from '../../src/graphql/index.js'
 import {
   ConflictException,
@@ -117,16 +123,34 @@ describe('refusalOf', () => {
   test('reads a response, which can still be read after it', async () => {
     const { app } = await clients()
     const response = await app.hono.request('/books/wrong')
-    expect(await refusalOf(response)).toMatchObject({ status: 422, issues })
+    expect(await refusalIn(response)).toMatchObject({ status: 422, issues })
     expect(await response.json()).toMatchObject({ detail: 'Some of the values are not right' })
     // One that was read before has only its status left.
-    expect(await refusalOf(response)).toEqual({
-      status: 422,
-      message: 'Request failed with status 422',
-      issues: [],
-    })
-    expect(await refusalOf(new Response('<h1>no</h1>', { status: 413 }))).toMatchObject({ status: 413 })
-    expect(await refusalOf(new Response('fine'))).toBeUndefined()
+    expect(await refusalIn(response)).toEqual({ status: 422, message: undefined, issues: [] })
+    expect(await refusalIn(new Response('fine'))).toBeUndefined()
+    expect(await refusalIn(new Response('down', { status: 502 }))).toBeUndefined()
+  })
+
+  test('takes a response that was thrown for no refusal, at once', async () => {
+    const { app } = await clients()
+    const thrown: unknown = await app.hono.request('/books/wrong')
+    expect(refusalOf(thrown)).toBeUndefined()
+  })
+
+  test('makes up no message where the server said nothing for a person', async () => {
+    const proxy = () =>
+      new Response('<h1>413</h1>', { status: 413, headers: { 'content-type': 'text/html' } })
+    const bare = { status: 413, message: undefined, issues: [] }
+    expect(await refusalIn(proxy())).toEqual(bare)
+    const routes = createClient<any>(
+      { books: { add: { method: 'POST', path: '/books' } } },
+      { fetch: async () => proxy() },
+    ) as any
+    expect(refusalOf(await thrownBy(routes.books.add()))).toEqual(bare)
+    const gql = createGraphqlClient({ fetch: async () => proxy() })
+    expect(refusalOf(await thrownBy(gql.send('{ ok }')))).toEqual(bare)
+    const faults = [{ message: '', extensions: { status: 400 } }]
+    expect(refusalOf(faults)).toEqual({ status: 400, message: undefined, issues: [] })
   })
 
   test('reads what the GraphQL client throws and gives', async () => {
@@ -150,7 +174,7 @@ describe('refusalOf', () => {
     for (const call of [routes.books.broken(), routes.books.busy(), gql.send('{ broken }')]) {
       expect(refusalOf(await thrownBy(call))).toBeUndefined()
     }
-    expect(await refusalOf(await app.hono.request('/books/broken'))).toBeUndefined()
+    expect(await refusalIn(await app.hono.request('/books/broken'))).toBeUndefined()
   })
 
   test('says of everything else that it is no refusal', async () => {

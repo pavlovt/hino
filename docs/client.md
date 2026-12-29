@@ -202,7 +202,7 @@ try {
 } catch (error) {
   const refusal = refusalOf(error)
   if (!refusal) throw error // a fault of the server, the network, an abort: nothing to show as it is
-  refusal.message // 'Request validation failed', or the detail of your exception
+  refusal.message ?? 'That was not accepted' // 'Request validation failed', or the detail of your exception
   refusal.issues.find((issue) => issue.path === 'email')?.message
 }
 ```
@@ -210,10 +210,32 @@ try {
 It takes:
 
 - what `createClient()` throws, and what [`createGraphqlClient()`](graphql.md#when-it-fails) throws;
-- the `errors` of a GraphQL call with `partial: true`: `refusalOf(errors)`, by the first of them;
-- a `Response` with a problem document, of a call that was sent with `fetch`, such as an upload. It then gives a
-  promise: `await refusalOf(response)`. It reads a copy of the body, so you can still read the response after it.
-  Call it before you read the body: after that only the status is left.
+- the `errors` of a GraphQL call with `partial: true`: `refusalOf(errors)`, by the first of them.
+
+`message` is what the server said for a person: the `detail` of the problem document, else its `title`, or the
+message of the GraphQL error. It is `undefined` when the server said nothing, as with the `413` page of a proxy,
+so give a text of your own.
+
+A call that you send with `fetch`, such as an upload, gives a `Response`, which `refusalOf()` takes for no
+refusal. `refusalIn()` reads one, and is async:
+
+```ts
+import { refusalIn } from 'hinojs/client'
+
+async function upload(form: FormData, show: (text: string) => void, done: () => void) {
+  const response = await fetch('/api/photos', { method: 'POST', body: form })
+  if (!response.ok) {
+    const refusal = await refusalIn(response)
+    // A 5xx is no refusal: it is thrown, and never taken for done.
+    if (!refusal) throw new Error(`The upload failed with status ${response.status}`)
+    return show(refusal.message ?? 'The photo was not accepted')
+  }
+  done()
+}
+```
+
+It reads a copy of the body, so you can still read the response after it. Call it before you read the body:
+after that only the status is left.
 
 Only a status from 400 to 499 is a refusal. For an answer of 500 or more it gives `undefined`, so the text of a
 fault of the server is not shown as if it were meant for a person; `ClientError.status` still has the status. It

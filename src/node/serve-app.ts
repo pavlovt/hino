@@ -1,7 +1,7 @@
 // A built single-page app beside the API, in the same process.
 
-import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync, realpathSync, statSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serveStatic } from '@hono/node-server/serve-static'
 import type { Context, Next } from 'hono'
@@ -34,9 +34,35 @@ function folder(path: string, option: string): string {
 
 const isUnder = (path: string, parent: string): boolean => path === parent || path.startsWith(`${parent}/`)
 
+/** A name with a dot; `.well-known` is the one that is meant to be read. */
+const isDotName = (name: string): boolean => name.startsWith('.') && name !== '.well-known'
+
+/**
+ * Whether the file that `serveStatic` would give for `path` may be given. The address does not say which file
+ * that is: Windows has a second, short name for `.env` (`ENV~1`), and a link leads anywhere. So the real path
+ * of the file is looked at. True when there is no file.
+ */
+function mayGive(root: string, path: string): boolean {
+  let file = join(root, path)
+  try {
+    if (statSync(file).isDirectory()) file = join(file, 'index.html')
+    statSync(file)
+  } catch {
+    return true
+  }
+  try {
+    const inside = relative(realpathSync.native(root), realpathSync.native(file))
+    const [first] = inside.split(sep)
+    return first !== '..' && !isAbsolute(inside) && !inside.split(sep).some(isDotName)
+  } catch {
+    return false
+  }
+}
+
 /**
  * Serves a built single-page app for every `GET` that no route of `app` answers: its files, and `index.html`
- * for every address of a page. A path of the API, a missing file and a dotfile are a `404`. Call it after
+ * for every address of a page. A path of the API, a missing file, a dotfile and what a link leads to outside
+ * `root` are a `404`. Call it after
  * every route and middleware of your own, and before `listen()`: what is registered on `app.hono` before it
  * comes first, and can answer, or call `next()` and change the response.
  *
@@ -70,8 +96,8 @@ export function serveApp(app: App, options: ServeAppOptions): void {
 
   app.hono.get('*', async (c: Context, next: Next) => {
     const { path } = c.req
-    // `.well-known` is the one name with a dot that is meant to be read.
-    if (apis.some((api) => isUnder(path, api)) || /\/\.(?!well-known(?:\/|$))/.test(path)) return next()
+    if (apis.some((api) => isUnder(path, api)) || path.split('/').some(isDotName)) return next()
+    if (!mayGive(root, path)) return next()
     const found = await file(c, none)
     if (found) return found
     const isFile = /\.[^/.]+$/.test(path) && !c.req.header('accept')?.includes('text/html')

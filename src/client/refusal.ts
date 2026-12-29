@@ -12,10 +12,14 @@ export interface RefusalIssue {
   in?: string
 }
 
-/** A call that the server refused, with a status from 400 to 499: the message is meant for the caller. */
+/** A call that the server refused, with a status from 400 to 499. */
 export interface Refusal {
   status: number
-  message: string
+  /**
+   * What the server said for a person: the `detail` of the problem document, else its `title`, or the message
+   * of the GraphQL error. `undefined` when it said nothing, as with a proxy's own `413`: show a text of your own.
+   */
+  message: string | undefined
   /** The `reason` that the application put beside the message: `PAYMENT_REFUSED`. */
   reason?: string
   /** One for each value that is not right: the `issues` of the answer, else the `errors` of a validation. */
@@ -34,7 +38,7 @@ const isIssue = (issue: unknown): issue is RefusalIssue => {
 }
 
 /** A problem document and the `extensions` of a GraphQL error keep the same things under the same names. */
-function refusal(status: number, message: string, kept: Record<string, unknown>): Refusal {
+function refusal(status: number, message: string | undefined, kept: Record<string, unknown>): Refusal {
   const { reason, issues, errors } = kept
   const list = Array.isArray(issues) ? issues : Array.isArray(errors) ? errors : []
   return {
@@ -47,7 +51,7 @@ function refusal(status: number, message: string, kept: Record<string, unknown>)
 
 function ofProblem(status: number, problem: ClientError['problem']): Refusal | undefined {
   if (!isRefusal(status)) return undefined
-  const message = textOf(problem?.detail) ?? textOf(problem?.title) ?? `Request failed with status ${status}`
+  const message = textOf(problem?.detail) ?? textOf(problem?.title)
   return refusal(status, message, problem ?? {})
 }
 
@@ -56,8 +60,8 @@ function ofFaults(faults: unknown[]): Refusal | undefined {
   const { message, extensions } = (faults[0] ?? {}) as Partial<GraphqlFault>
   // The endpoint refuses too many open subscriptions before there is a resolver to give a status.
   const status = extensions?.status ?? (extensions?.code === 'TOO_MANY_REQUESTS' ? 429 : undefined)
-  if (!isRefusal(status) || typeof message !== 'string') return undefined
-  return refusal(status, message, extensions ?? {})
+  if (!isRefusal(status)) return undefined
+  return refusal(status, textOf(message), extensions ?? {})
 }
 
 /**
@@ -65,28 +69,35 @@ function ofFaults(faults: unknown[]): Refusal | undefined {
  * `undefined` for everything else, which is nothing to show as it is: an answer of 500 or more, a network error,
  * an abort, a `GraphQLError` without a status, and whatever else was thrown.
  *
- * It takes what `createClient()` and `createGraphqlClient()` throw, the `errors` that a call with `partial` gives,
- * and a `Response` with a problem document, such as that of an upload sent with `fetch`. For a `Response` it
- * gives a promise. It reads a copy of the body, so the response can still be read after it; one whose body was
- * read before has no message of its own left.
+ * It takes what `createClient()` and `createGraphqlClient()` throw, and the `errors` that a call with `partial`
+ * gives. A `Response` is no refusal here: read one with `refusalIn()`.
  *
  *     catch (thrown) {
  *       const refusal = refusalOf(thrown)
  *       if (!refusal) throw thrown
- *       show(refusal.message)
+ *       show(refusal.message ?? 'That was not accepted')
  *     }
  */
-export function refusalOf(response: Response): Promise<Refusal | undefined>
-export function refusalOf(thrown: unknown): Refusal | undefined
-export function refusalOf(thrown: unknown): Refusal | undefined | Promise<Refusal | undefined> {
-  if (typeof Response !== 'undefined' && thrown instanceof Response) {
-    return problemIn(thrown)
-      .catch(() => undefined)
-      .then((problem) => ofProblem(thrown.status, problem))
-  }
+export function refusalOf(thrown: unknown): Refusal | undefined {
   if (Array.isArray(thrown)) return ofFaults(thrown)
   if (!(thrown instanceof ClientError)) return undefined
   // A `GraphqlError`: its own status is that of the HTTP answer, which is 200 for a field that was refused.
   const { errors } = thrown as { errors?: unknown }
   return Array.isArray(errors) ? ofFaults(errors) : ofProblem(thrown.status, thrown.problem)
+}
+
+/**
+ * The same for a `Response` with a problem document, of a call that was sent with `fetch`, such as an upload.
+ * `undefined` for a status that is no refusal, a 2xx and a 5xx alike: look at `ok` first. It reads a copy of
+ * the body, so the response can still be read after it; one whose body was read before has no message left.
+ *
+ *     if (!response.ok) {
+ *       const refusal = await refusalIn(response)
+ *       if (!refusal) throw new Error(`The upload failed with status ${response.status}`)
+ *       return show(refusal.message ?? 'The photo was not accepted')
+ *     }
+ */
+export async function refusalIn(response: Response): Promise<Refusal | undefined> {
+  const problem = await problemIn(response).catch(() => undefined)
+  return ofProblem(response.status, problem)
 }

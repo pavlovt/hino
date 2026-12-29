@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -117,6 +117,53 @@ describe('serveApp', () => {
       const res = await app.hono.request(path, asBrowser)
       expect(await res.text(), path).not.toContain('KEEP-OUT')
     }
+  })
+
+  test('gives no dotfile by the short name that Windows has for it', async (context) => {
+    mkdirSync(join(root, '.git'), { recursive: true })
+    writeFileSync(join(root, '.git', 'config'), 'KEEP-OUT')
+    if (!existsSync(join(root, 'ENV~1'))) context.skip('this volume makes no 8.3 names')
+    const app = await build()
+    for (const path of ['/ENV~1', '/env~1', '/ENV~1::$DATA', '/GIT~1/config']) {
+      const res = await app.hono.request(path)
+      expect(res.status, path).toBe(404)
+      expect(await res.text(), path).not.toContain('KEEP-OUT')
+    }
+  })
+
+  test('follows no link out of its folder, or to a dotfile', async (context) => {
+    const outside = join(folder, 'outside')
+    mkdirSync(outside, { recursive: true })
+    mkdirSync(join(root, '.hidden'), { recursive: true })
+    writeFileSync(join(outside, 'key.txt'), 'KEEP-OUT')
+    writeFileSync(join(outside, 'index.html'), 'KEEP-OUT')
+    writeFileSync(join(root, '.hidden', 'key.txt'), 'KEEP-OUT')
+    try {
+      // A junction needs no rights on Windows; elsewhere the type is ignored.
+      symlinkSync(outside, join(root, 'out'), 'junction')
+      symlinkSync(join(root, '.hidden'), join(root, 'shown'), 'junction')
+      symlinkSync(join(root, 'assets'), join(root, 'linked'), 'junction')
+    } catch (error) {
+      context.skip(`no links here: ${String(error)}`)
+    }
+    const app = await build()
+    for (const path of ['/out/key.txt', '/out', '/out/', '/shown/key.txt']) {
+      const res = await app.hono.request(path, asBrowser)
+      expect(res.status, path).toBe(404)
+      expect(await res.text(), path).not.toContain('KEEP-OUT')
+    }
+    expect((await app.hono.request('/linked/main-1a2b.js')).status).toBe(200)
+  })
+
+  test('works when its folder is itself a link', async (context) => {
+    const current = join(folder, 'current')
+    try {
+      symlinkSync(root, current, 'junction')
+    } catch (error) {
+      context.skip(`no links here: ${String(error)}`)
+    }
+    const app = await build({ root: current })
+    expect((await app.hono.request('/assets/main-1a2b.js')).status).toBe(200)
   })
 
   test('has the HEAD and the ranges of serveStatic', async () => {

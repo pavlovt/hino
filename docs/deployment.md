@@ -91,7 +91,7 @@ await listen(app, { port: 3000 })
 | a file under `assets` | the same, to be kept for a year (`immutable`): its name has a hash of its content |
 | any other address | `index.html`, `no-cache` |
 | a path under `api` that has no route | `404` |
-| a file that is not there, a dotfile (but `.well-known`) | `404` |
+| a file that is not there, a dotfile (but `.well-known`), a link that leads out of the folder | `404` |
 
 A file that is not there is a path under `assets`, or one that ends in an extension and does not ask for
 `text/html`, so that a browser that opens `/people/john.doe` still gets the page. `HEAD` and `Range` are those of
@@ -99,6 +99,10 @@ A file that is not there is a path under `assets`, or one that ends in an extens
 
 The options are `root`, the folder, `assets`, default `'/assets'`, and `api`, default `'/api'`, one path or
 several. Angular puts the hashed files beside `index.html`: give it `assets: /^\/[^/]+\.(?:js|css)$/`.
+
+It serves at the root of the host only, not under a base path. A build with Vite's `base: '/app/'` asks for
+`/app/assets/…`, and the files are looked for under that whole path in the folder; the same is true of an app that
+another Hono app mounts with `route('/app', app.hono)`. Keep `base` at `'/'`, or let a proxy take the prefix off.
 
 Call it after every route of your own on `app.hono`: what is registered before it comes first. So an application
 decides for some pages before they are served, and changes the response after `next()`:

@@ -85,7 +85,7 @@ beside it, which the guide names.
 | `hinojs/better-auth` | `betterAuthPlugin()` | [better-auth](better-auth.md) |
 | `hinojs/brace-auth` | `braceAuthPlugin()` | [brace-auth](brace-auth.md) |
 | `hinojs/openapi` | `openapi()`, `@ApiOperation()` | [openapi](openapi.md) |
-| `hinojs/client` | `createClient()`, `createGraphqlClient()`, `refusalOf()` | [client](client.md) |
+| `hinojs/client` | `createClient()`, `createGraphqlClient()`, `refusalOf()`, `refusalIn()` | [client](client.md) |
 | `hinojs/client/manifest` | `createClientManifest()` | [client](client.md) |
 | `hinojs/graphql` | `graphql()`, `@Resolver()`, `Subscriptions` | [graphql](graphql.md) |
 | `hinojs/mcp` | `mcp()`, `@Tool()` | [mcp](mcp.md) |
