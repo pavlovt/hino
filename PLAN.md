@@ -4443,6 +4443,10 @@ parameter, which `instanceof` would turn into `any`. `MIGRATIONS_DIR` is resolve
 *Done when* the trial passes the browser test, what it found is fixed, and the stores that the owner
 decided on in step 2 are built and pass it too.
 
+*The closing audit of M51 and M52.* Asked for by the owner on 2026-12-29. When all the applications are built,
+Fable 5.2 (high) audits how the work went, how re-runes and torioki performed in them, and what to improve in
+each. Its raw material is `AUDIT-APPS-NOTES.md`; the report goes to `AUDIT-APPS.md`.
+
 ### Open items from finished milestones
 
 - M41: an upload read into memory is about 2.4 times slower than on Fastify in the benchmark,

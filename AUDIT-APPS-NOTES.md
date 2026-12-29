@@ -1,0 +1,45 @@
+# Notes for the closing audit of M51 and M52
+
+The owner asked on 2026-12-29: when all the applications are built, Fable 5.2 (high) writes a detailed audit of
+how the work went, how re-runes and torioki performed in these applications (measured: requests, bundle sizes,
+lines; and how they were to build with), and what it suggests to improve in each. These notes collect what was
+found while building, as raw material. They are claims of the builders and reviewers, for the audit to check.
+
+## torioki
+
+- A `request()` of Hino's client was never handed from a server to the browser (`accept` counted as personal).
+  Found by the trial of M51, fixed in 0.24.1.
+- In a pnpm workspace the optional `nuxt` peer is installed for an Angular app too: a second resolution of Nuxt
+  and about 4,700 lines of lockfile.
+- After a write, the page's own live event drops the answers again, so a query on screen usually loads twice.
+  Partly the tracker's: the event has `by`, and `watchProject` of `tracker-api` does not pass it on.
+- A query reports no error on a server, so the Angular tracker has about 40 lines of its own for the page's
+  status and its hand-over (`integrations/angular/src/app/loading.ts`).
+- Vue: after `await client(url, call)` a query that is watched has no `current` yet; `await query.load()` is
+  needed too. The docs do not say so, and the Nuxt task page crashed.
+- A write drops answers at once, so a page that deletes what it shows asks for it again and gets a `404`.
+  Worked around with `invalidates` per call. A way to drop later would help.
+- `TypedSource<T>` cannot be split into `url` and options, so two apps declare a small type of their own.
+- Next.js: the browser cache is of use only where a page is a client component (only the board became one).
+- A `staleTime` above a few seconds was safe only with a change stream that drops what is kept.
+
+## re-runes
+
+- The trial (M61): 2,481 lines in 32 files against 2,364 in 61 for the SvelteKit store, and 21 requests against
+  18 for one flow from home to sign-out, both measured before the fixes of its review.
+- A mutation names the resources it makes old, up to 8 of 12. Forgetting one shows old data with no error.
+  `resourceGroup()` in 0.15.0 is the answer to it; whether it is enough, the admin will show.
+- What else M62 fixed is in the roadmap of re-runes.
+- The trial's code ran unchanged on the published 0.15.0.
+
+## How the work went
+
+- The trials before building paid: they found the hand-over defect of torioki before three apps were built on it.
+- Fable's reviews of the trackers found no answer of one user reaching another. They did find: in Angular, one
+  failed background reload replaced an open page and lost unsaved text; in Next.js, a user's own write was
+  missing from kept answers when the change stream did not deliver, and the search box kept its text after Back;
+  no test covered a second person on the same tab.
+- A builder's commit message said CI ran its new test, and CI did not.
+- Older, not of these milestones: Nuxt's pages sent no `Cache-Control`. Not verified: a session renewed while a
+  server renders a page may not reach the browser, in all the trackers.
+- A command suggested to the owner without its folder added torioki to Hino's own dependencies; it was undone.
