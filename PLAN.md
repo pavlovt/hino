@@ -4486,6 +4486,13 @@ torioki was measured and left as it is: the optional parts would save about 1.3 
 again, since a change of page now asks `/api/me`, and a tab that stays on its page can still write once as the person who
 signed in in another tab.
 
+**Open when the work paused** (2026-12-30), besides 6b and 7:
+- CI of 6df761c was still running.
+- Told to the session that works in torioki and re-runes: a shared `*.rune.ts` with no import of `@re-runes/core/runes`
+  does not build with Vite and pnpm (`publicHoistPattern` in `integrations/` hides it), and a Next.js page loads twice
+  after its own server action.
+- The website was not checked in a browser after the last push of the guides.
+
 **Pause after step 6**, asked for by the owner on 2026-12-29: 6b and 7 start when the owner says so.
 
 **The steps of 6b, the React tracker with re-runes and torioki.** It starts after step 5, on the published versions:
