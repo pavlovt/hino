@@ -66,6 +66,11 @@ found while building, as raw material. They are claims of the builders and revie
   transform, so `$derived(this.product().id)` with a required input fails the type check (NG8118);
   `$derived.by()` works. Size: 3,846 lines with `server.js`, against 3,481 in React without CSS.
 
+- Fixing that: re-runes has nothing for a page restored from the back/forward cache; a module-level resource
+  comes back with its old data and asks for nothing. An option to treat a restored page as stale, or a note
+  under "Data that belongs to a user" in `resource.md`, would help every app. The same fault, older than
+  these milestones, was in the SvelteKit tracker, whose pages had no `Cache-Control`.
+
 ## How the work went
 
 - The trials before building paid: they found the hand-over defect of torioki before three apps were built on it.
