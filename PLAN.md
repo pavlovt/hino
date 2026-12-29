@@ -4476,7 +4476,11 @@ implement all reasonable suggestions." The numbers are those of section 2 of `AU
 | 4c | The trackers: does a session that is renewed while a server renders a page reach the browser? Fixed where it does not | Opus, medium | Fable, high |
 | 5 | The releases of the three | the session | |
 | 6 | The applications use what is new, and their own code for it goes. Angular keeps answers longer than a second, Next.js does not load torioki where no page uses it, and a test counts the requests of a write | Opus, medium | Fable, high |
+| 6b | A React app with re-runes and torioki together, asked for by the owner on 2026-12-29: the task tracker, in `integrations/react`, as a single-page app with rune files and `torioki/re-runes/react`, served beside the API by `serveApp`. Built on the releases of step 5. It passes `e2e/tracker.spec.ts` and the tests of Back and of the requests of a write | Opus, medium | Fable, high |
 | 7 | The flows of the audit are counted again, and the guides and the sites say what is new | Sonnet, medium | Opus, medium |
+
+6b is the tracker and not the store: the store speaks GraphQL, where every operation is a `POST` to one path, and
+torioki keeps and drops answers by path (see M52). The tracker's API is REST, which is what torioki is for.
 
 Left out: packages of torioki for each framework, only to make the lockfile of a workspace shorter. A suggestion
 that proves not worth its cost while it is built is left out too, and the reason is written here.
