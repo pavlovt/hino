@@ -1,0 +1,2 @@
+/* A component's own element is inline by default, and the pages are blocks. */
+main > * { display: block; }
