@@ -108,7 +108,8 @@ import type { Context } from 'hono'
 import { visitor } from './visitor' // in app.config.server.ts it is '../visitor'
 
 const addressOf = (c: Context) =>
-  [c.req.header('x-forwarded-for'), getConnInfo(c).remote.address].filter(Boolean).join(', ')
+  // `ng serve` calls the app with a `Request` alone, which has no connection to ask.
+  [c.req.header('x-forwarded-for'), c.env?.incoming && getConnInfo(c).remote.address].filter(Boolean).join(', ')
 
 server.all('/api/*', async (c) => {
   const request = new Request(c.req.raw)
@@ -126,6 +127,9 @@ async (request: Request) => {
   return (await tracker()).fetch(request)
 }
 ```
+
+Keep the check for `c.env?.incoming`: without it every page is a `500` under `ng serve`, where `reqHandler` passes the
+request on without a connection. There the address is only what the request says, so this is for development alone.
 
 ## The client
 
