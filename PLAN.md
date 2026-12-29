@@ -4488,6 +4488,13 @@ torioki was measured and left as it is: the optional parts would save about 1.3 
 the size work of step 2 changes how torioki's client is made, so an app written before it would be written twice.
 The pages and the texts are those of the other four trackers, since the same browser tests run on all of them.
 
+**Both libraries moved after this was planned** (noted by the owner on 2026-12-30). Before R1, read the changelogs of
+the versions that are on npm then, and build on those: `torioki` 0.27.0 has `bind(api)`, so the app names its client
+once and writes `query`, `action` and `stream` without it. `torioki` 0.28.0, not released on 2026-12-30, adds a
+`resource` of `bind(api)` on `bindResource` of `@re-runes/*` 0.17.0: a write of the client has it asked for again. If
+both are out by then, R2 uses them where they fit, and R8 compares `query` with that `resource`, not with the plain
+one. A sample or a rule of this plan that the new versions make wrong is corrected in the plan first.
+
 | Step | What | Done when | Model | Review |
 |---|---|---|---|---|
 | R1 | The frame: `integrations/react` with Vite, the plugin of re-runes and React's compiler, as `store-react` has it. `server.js` gives the API of `tracker-api` and the built app with `serveApp`, and the headers and hidden files are checked. The CSS of the trackers, in the workspace, `pnpm build` and `typecheck` | the built app opens, `/api/me` answers, an unknown `/api` path is a 404 of the API | Sonnet, medium | with R2 |
