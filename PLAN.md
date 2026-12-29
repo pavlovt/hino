@@ -4319,16 +4319,10 @@ What is known, read on 2026-12-29 in the documentation of torioki and not tried:
 - React has `useQuery()` and Next.js has `torioki/next` for the App Router. The tracker with Next.js is
   server components and server actions, so most of its calls are made on the server, where torioki keeps no
   answer of a signed-in user unless the call says whose it is (`scope`).
-- Vue and Angular have no `query()` yet, and Nuxt has no entry: `dehydrate()` and `hydrate()` are carried by
-  hand. So in those two torioki is the client and its cache, and the page reads it through the framework's
-  own state.
+- Checked on 2026-12-29: torioki 0.24.0 has `query` and `action` in `torioki/vue` and `torioki/angular`,
+  and `torioki/nuxt`, and the review of their server part is done. Nothing here waits for torioki any more.
 - Confirmed by the owner on 2026-12-29: "React" and "Vue" are the trackers that exist, with Next.js and
   Nuxt. They go over to torioki; no new front end is built for them.
-- What torioki lacks is in torioki's own plan since 2026-12-29, under "Asked for by Hino's trackers": its
-  steps 22 (Vue), 23 (Nuxt), 24 (Angular) and 26 (their review) no longer wait for its 1.0. Steps 3 and 4
-  here wait for them: the Angular tracker for step 24, the Nuxt one for steps 22 and 23. The tracker with
-  Next.js waits for nothing.
-
 | Step | What | Builds | Reviews |
 | --- | --- | --- | --- |
 | 1 | A trial, thrown away after it: Hino inside Angular's server, so that one process answers the pages and `/api`; and torioki in each of the three, with a page that is rendered on the server and one call that is made in the browser. What it finds is written here before step 2 | Opus, high | the owner reads the result |
@@ -4387,8 +4381,13 @@ that repeat one Hino feature. So the first step is small and decides the rest.
 | 3 | The same in Vue and in Angular. The documents of the queries are shared by all front ends; the rune files are not, since each imports its own package of re-runes | Sonnet, medium, after the React one as the model | Opus, medium |
 | 4 | The guides and the site: `integrations/README.md` with the store as one back end and its front ends, `docs/graphql.md`, and a page in re-runes about GraphQL | Sonnet, medium | Opus, medium |
 
-If it lives in `integrations/`: `store-api`, `store` (SvelteKit, unchanged), `store-react`, `store-vue` and
-`store-angular`, and the documents of the queries in a package that all four read.
+Decided by the owner on 2026-12-29, after step 1 and M62 of re-runes:
+
+- The stores live in `integrations/`: `store-api`, `store` (SvelteKit, unchanged), `store-react`,
+  `store-vue` and `store-angular`, and the documents of the queries in a package that all four read. They
+  use the published `@re-runes/*` packages, 0.15.0 or newer, which holds what M62 fixed.
+- They have the admin too, as the SvelteKit store does, and pass the whole of `e2e/store.spec.ts`. So step 3
+  starts in React: the trial moves here as `store-react` and gets the admin, and Vue and Angular follow it.
 
 *Step 1, done on 2026-12-29*, in `examples/store-graphql` of re-runes. The answers and what re-runes has to fix
 are under M61 and M62 of its roadmap. It runs on `store-api` unchanged. What it found in Hino, for step 2:
