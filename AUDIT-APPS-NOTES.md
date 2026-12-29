@@ -53,6 +53,12 @@ found while building, as raw material. They are claims of the builders and revie
   (a question for re-runes: should a group hear `pageshow`?). Playwright switches that cache off, so the tests
   could not see it.
 
+- The Vue store (step 3c): a module-level resource is never stopped, so `clear()` and `invalidate()` refetch
+  pages that are not open, and a query without variables needs a source made up for it
+  (`store-vue/src/store/shop.rune.ts`). With that source, `set()` on a closed page keeps nothing without `for`.
+  Wished for: "stop when unread", or `set()` into a key without a source. Not re-runes but Vue: typed text
+  needs `:value.attr`, and a template has no `<title>`. Size: 3,117 lines without CSS, against 3,432 in React.
+
 ## How the work went
 
 - The trials before building paid: they found the hand-over defect of torioki before three apps were built on it.
