@@ -332,7 +332,7 @@ importers:
         version: 0.0.1
       torioki:
         specifier: ^0.24.1
-        version: 0.24.1(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(nuxt@4.7.1(a47b925238a34b942c4f841f565284c1))(react@19.3.1)(svelte@5.63.0)(vue@3.5.48(typescript@7.1.2))
+        version: 0.24.1(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(@re-runes/react@0.15.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(nuxt@4.7.1(a47b925238a34b942c4f841f565284c1))(react@19.3.1)(svelte@5.63.0)(vue@3.5.48(typescript@7.1.2))
       tracker-api:
         specifier: workspace:*
         version: link:../api
@@ -363,7 +363,7 @@ importers:
         version: 4.7.1(f7a4b618c378a953693aefbf04c2b07e)
       torioki:
         specifier: ^0.24.1
-        version: 0.24.1(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(nuxt@4.7.1(f7a4b618c378a953693aefbf04c2b07e))(react@19.3.1)(svelte@5.63.0)(vue@3.5.48(typescript@6.0.3))
+        version: 0.24.1(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(@re-runes/react@0.15.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(nuxt@4.7.1(f7a4b618c378a953693aefbf04c2b07e))(react@19.3.1)(svelte@5.63.0)(vue@3.5.48(typescript@6.0.3))
       tracker-api:
         specifier: workspace:*
         version: link:../api
@@ -13325,19 +13325,21 @@ snapshots:
       svelte: 5.63.0
       vue: 3.5.48(typescript@6.0.3)
 
-  torioki@0.24.1(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(nuxt@4.7.1(a47b925238a34b942c4f841f565284c1))(react@19.3.1)(svelte@5.63.0)(vue@3.5.48(typescript@7.1.2)):
+  torioki@0.24.1(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(@re-runes/react@0.15.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(nuxt@4.7.1(a47b925238a34b942c4f841f565284c1))(react@19.3.1)(svelte@5.63.0)(vue@3.5.48(typescript@7.1.2)):
     optionalDependencies:
       '@angular/core': 22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)
-      next: 16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2)
+      '@re-runes/react': 0.15.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
+      next: 16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2)
       nuxt: 4.7.1(a47b925238a34b942c4f841f565284c1)
       react: 19.3.1
       svelte: 5.63.0
       vue: 3.5.48(typescript@7.1.2)
 
-  torioki@0.24.1(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(nuxt@4.7.1(f7a4b618c378a953693aefbf04c2b07e))(react@19.3.1)(svelte@5.63.0)(vue@3.5.48(typescript@6.0.3)):
+  torioki@0.24.1(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(@re-runes/react@0.15.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(nuxt@4.7.1(f7a4b618c378a953693aefbf04c2b07e))(react@19.3.1)(svelte@5.63.0)(vue@3.5.48(typescript@6.0.3)):
     optionalDependencies:
       '@angular/core': 22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)
-      next: 16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2)
+      '@re-runes/react': 0.15.0(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
+      next: 16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2)
       nuxt: 4.7.1(f7a4b618c378a953693aefbf04c2b07e)
       react: 19.3.1
       svelte: 5.63.0
