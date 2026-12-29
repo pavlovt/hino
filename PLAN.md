@@ -4463,6 +4463,24 @@ Fable 5.2 (high) audits how the work went, how re-runes and torioki performed in
 each. Its raw material is `AUDIT-APPS-NOTES.md`; the report goes to `AUDIT-APPS.md`. Done on 2026-12-29; its twelve suggestions for torioki, re-runes and Hino
 wait for the owner to choose.
 
+**M53. What the audit of the applications asks for.** Added on 2026-12-29 by the owner: "Fix all found bugs and
+implement all reasonable suggestions." The numbers are those of section 2 of `AUDIT-APPS.md`.
+
+| Step | What | Builds | Reviews |
+| --- | --- | --- | --- |
+| 1 | torioki 0.25.0: a write of one's own loads once (1). Built by a session of torioki's repository | that session | with step 2 |
+| 2 | torioki: the status of a failed call is handed over (3), `followChanges` shared between pages (6), `api.send(call)` (7), `query.stop()` (9), what a server action dropped (10), and its size measured (12) | Opus, high | Fable, high |
+| 3 | re-runes: a ticket for `set()` (2), a group that is cleared on Back and in other tabs (5), a resource that asks only while it is `on` (8), one rune file for three frameworks (4), the first read of deep state (12) | Opus, high | Fable, high |
+| 4a | Hino: `refusalOf` and `serveApp` (11) | Sonnet, medium | Opus, medium |
+| 4b | Hino: the test of the Cloudflare stores that fails now and then with "Body has already been read" | the session | with step 4a |
+| 4c | The trackers: does a session that is renewed while a server renders a page reach the browser? Fixed where it does not | Opus, medium | Fable, high |
+| 5 | The releases of the three | the session | |
+| 6 | The applications use what is new, and their own code for it goes. Angular keeps answers longer than a second, Next.js does not load torioki where no page uses it, and a test counts the requests of a write | Opus, medium | Fable, high |
+| 7 | The flows of the audit are counted again, and the guides and the sites say what is new | Sonnet, medium | Opus, medium |
+
+Left out: packages of torioki for each framework, only to make the lockfile of a workspace shorter. A suggestion
+that proves not worth its cost while it is built is left out too, and the reason is written here.
+
 ### Open items from finished milestones
 
 - M41: an upload read into memory is about 2.4 times slower than on Fastify in the benchmark,
