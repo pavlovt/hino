@@ -1,6 +1,7 @@
 // The checkout and the orders of the account.
 import type { ResultOf } from 'gql.tada';
 import { graphql } from './graphql';
+import { ViewerFields } from './viewer';
 
 export const AddressFields = graphql(`
   fragment AddressFields on Address {
@@ -43,7 +44,7 @@ export const CheckoutDetails = graphql(
   `
     query CheckoutDetails {
       viewer {
-        name
+        ...ViewerFields
         email
         lastAddress {
           ...AddressFields
@@ -59,7 +60,7 @@ export const CheckoutDetails = graphql(
       }
     }
   `,
-  [AddressFields, LineSummary],
+  [AddressFields, LineSummary, ViewerFields],
 );
 
 /** `payment` can fail while `order` is there, and then the order is placed. */
@@ -80,7 +81,7 @@ export const Checkout = graphql(`
 `);
 
 // The query and the two mutations of an order select the same fields, for `set()`.
-const OrderFields = graphql(
+export const OrderFields = graphql(
   `
     fragment OrderFields on Order {
       id

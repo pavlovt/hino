@@ -18,9 +18,6 @@ test.afterEach(() => {
   expect(errors).toEqual([])
 })
 
-/** The shop with React has no admin and renders in the browser only (M52): these tests are skipped for it. */
-const notInReactYet = (why: string) => test.skip(test.info().project.name === 'store-react', why)
-
 /** A page in a context of its own. The test fails when a page logs an error. */
 async function open(context: BrowserContext): Promise<Page> {
   const page = await context.newPage()
@@ -163,7 +160,6 @@ test('a voucher changes the total, and a wrong code is refused', async ({ browse
 })
 
 test('a customer may not open the admin pages', async ({ browser }) => {
-  notInReactYet('no admin pages yet (M52, step 3b)')
   const page = await signedIn(browser, 'customer')
   const response = await page.goto('/admin')
   expect(response?.status()).toBe(403)
@@ -171,7 +167,6 @@ test('a customer may not open the admin pages', async ({ browser }) => {
 })
 
 test('the admin changes the stock, and the shop shows it', async ({ browser }) => {
-  notInReactYet('no admin pages yet (M52, step 3b)')
   // In the seed, every variant of this lamp is sold out.
   const shop = await open(await browser.newContext())
   await shop.goto('/products/leather-lamp')
@@ -198,7 +193,7 @@ test('the admin changes the stock, and the shop shows it', async ({ browser }) =
 test('without JavaScript: the catalogue, a product, the cart and the checkout are plain forms', async ({
   browser,
 }) => {
-  notInReactYet('the app is rendered in the browser')
+  test.skip(test.info().project.name === 'store-react', 'the app is rendered in the browser')
   const page = await open(await browser.newContext({ javaScriptEnabled: false }))
   await page.goto('/')
   await page.getByRole('navigation', { name: 'Categories' }).getByRole('link', { name: 'Clothes' }).click()

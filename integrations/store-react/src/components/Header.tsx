@@ -1,11 +1,13 @@
-import { $effect } from '@re-runes/react';
+import { $effect, useFactory } from '@re-runes/react';
 import { signOut } from '../store/actions';
 import { shop } from '../store/instance.rune';
+import { Submission } from '../store/submission.rune';
 
 export function Header() {
   const { session } = shop;
   const { viewer, layout } = session;
   // Then it is not known who is here, what is in the cart and in which currency the prices are.
+  const leaving = useFactory(() => new Submission());
   const failed = layout.error !== undefined && !layout.current;
 
   return (
@@ -20,13 +22,14 @@ export function Header() {
             <a id="viewer" href="/account">
               {viewer.name}
             </a>
+            {viewer.role === 'ADMIN' && <a href="/admin">Admin</a>}
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                void signOut();
+                void leaving.run(signOut);
               }}
             >
-              <button>Sign out</button>
+              <button disabled={leaving.pending}>Sign out</button>
             </form>
           </>
         ) : (
@@ -36,6 +39,11 @@ export function Header() {
           {failed ? 'Cart' : `Cart (${session.cartCount})`}
         </a>
       </div>
+      {viewer && leaving.refusal && (
+        <p className="problem" role="alert">
+          {leaving.refusal.message} You may still be signed in.
+        </p>
+      )}
       {failed && (
         <p className="problem" role="alert">
           Your account, the prices and the categories could not be loaded.{' '}

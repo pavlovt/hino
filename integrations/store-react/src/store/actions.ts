@@ -1,33 +1,43 @@
-// Every mutation: it sends, writes the answer where a query asks for the same fields, and names the group of resources
-// that it made old (`groups.ts`).
+// The mutations of the shop; those of the admin are in `admin-actions.ts`. Each sends, writes the answer where a query
+// asks for the same fields, and names the group of resources that it made old (`groups.ts`).
 import type { VariablesOf } from 'gql.tada';
 import { gql, refused, refusedBy, type Refusal } from '../client';
 import { SignIn, SignOut, SignUp } from 'store-documents/account';
 import { AddToCart, ApplyVoucher, ChangeCart, type CartAnswer } from 'store-documents/cart';
 import { AddReview } from 'store-documents/catalogue';
 import { CancelOrder, Checkout, PayOrder, type Order } from 'store-documents/orders';
-import { products, visitor } from './groups';
+import { orderLists, products, visitor } from './groups';
 import { shop } from './instance.rune';
-import type { LayoutAnswer } from './session.rune';
 
 const { orders, product, router, session } = shop;
 
 export const signInFirst = (path: string) => `/sign-in?next=${encodeURIComponent(path)}`;
-
-/** Another number for each visitor. */
-let visit = 0;
 
 /**
  * Called before a request, gives what to ask when its answer is there: is the visitor who sent it still at the shop?
  * `clear()` drops the queries of the one who left, but nothing drops a mutation, and `set()` would show the next visitor
  * its answer.
  */
-function asker() {
-  const mine = visit;
-  return () => mine === visit;
+export function asker() {
+  const mine = session.visit;
+  return () => mine === session.visit;
 }
 
-/** What a mutation of the last visitor did to the cart of this one is not known, so it is asked for again. */
+/** The number of the newest mutation of the cart. */
+let cartChange = 0;
+
+/**
+ * The same for a mutation of the cart, whose answer is the whole cart: is it also the newest? The answers may come in
+ * another order than they were sent, and an older one lacks what the newer one did.
+ */
+function cartAsker() {
+  const isHere = asker();
+  cartChange += 1;
+  const mine = cartChange;
+  return () => isHere() && mine === cartChange;
+}
+
+/** What is in the cart now is not known: the answer is of the last visitor, or not the newest. So it is asked for again. */
 function lateAnswer() {
   void session.layout.invalidate();
   void shop.cart.invalidate();
@@ -42,23 +52,21 @@ function cartIs(cart: CartAnswer | null) {
   shop.checkout.clear();
 }
 
-/** Somebody else is at the shop now. */
-function visitorIs(viewer: LayoutAnswer['viewer'], cart: LayoutAnswer['cart']) {
-  visit += 1;
-  visitor.clear();
-  session.change({ viewer, cart });
-}
-
 /**
- * The session has ended since the page was opened: to the sign-in, and from there back. Any other error is thrown.
+ * The session has ended since the page was opened: to the sign-in, and from there back.
  *
  * Here and below the page is left first, and what belongs to it is dropped after that: `clear()` then asks for nothing
  * that only the old page read.
  */
+export function sessionEnded(path: string) {
+  router.go(signInFirst(path));
+  session.enters(null, null);
+}
+
+/** For what a mutation threw. Any other error is thrown again. */
 function signInAgain(thrown: unknown, path: string): void {
   if (refused(thrown)?.status !== 401) throw thrown;
-  router.go(signInFirst(path));
-  visitorIs(null, null);
+  sessionEnded(path);
 }
 
 /**
@@ -69,7 +77,7 @@ export function noSession(path: string) {
   // After the effect, which would follow what is read here.
   queueMicrotask(() => {
     router.go(signInFirst(path), { replace: true });
-    if (session.viewer) visitorIs(null, null);
+    if (session.viewer) session.enters(null, null);
   });
 }
 
@@ -83,9 +91,9 @@ const askAgain =
 
 /** Writes the cart that a mutation answers. */
 async function cartFrom(answer: Promise<CartAnswer | null>) {
-  const isHere = asker();
+  const isNewest = cartAsker();
   const cart = await answer;
-  if (isHere()) cartIs(cart);
+  if (isNewest()) cartIs(cart);
   else lateAnswer();
 }
 
@@ -108,20 +116,21 @@ export async function applyVoucher(code: string) {
 export async function placeOrder(input: VariablesOf<typeof Checkout>['input']): Promise<Refusal | undefined> {
   // `payment` can fail while `order` is there, and then the order is placed. So the errors are looked at only without one.
   const isHere = asker();
+  const isNewest = cartAsker();
   const { data, errors } = await gql.send(Checkout, { input }, { partial: true });
   const placed = data?.checkout;
   if (!isHere()) {
     // Neither the order nor a refusal is for the one who is here now.
     lateAnswer();
     void products.invalidate();
+    void orderLists.invalidate();
     return undefined;
   }
   if (!placed) {
     const refusal = refusedBy(errors);
     if (!refusal) throw new Error('The order could not be placed');
     if (refusal.status === 401) {
-      router.go(signInFirst('/checkout'));
-      visitorIs(null, null);
+      sessionEnded('/checkout');
       return undefined;
     }
     // The cart may be another one by now: a price, or the stock.
@@ -129,16 +138,17 @@ export async function placeOrder(input: VariablesOf<typeof Checkout>['input']): 
     return refusal;
   }
   router.go(`/account/orders/${placed.order.id}${placed.payment ? '' : '?payment=failed'}`);
-  cartIs(null);
+  if (isNewest()) cartIs(null);
+  else lateAnswer();
   shop.account.clear();
-  orders.list.clear();
+  orderLists.clear();
   void products.invalidate();
   return undefined;
 }
 
 /** A payment has ended, which only the page of its order sees: who has paid may review what is in the order. */
 export function paymentEnded() {
-  void orders.list.invalidate();
+  void orderLists.invalidate();
   void products.invalidate();
 }
 
@@ -152,10 +162,16 @@ async function changeOrder(id: string, send: () => Promise<Order | null>) {
     const order = await send();
     if (isHere() && order) orders.one.set({ viewer: { order } }, { for: { id } });
     else void orders.one.invalidate();
-    void orders.list.invalidate();
+    void orderLists.invalidate();
     void products.invalidate();
   } catch (thrown) {
-    if (isHere()) signInAgain(thrown, `/account/orders/${id}`);
+    if (!isHere()) return;
+    // It may have another state by now, which is why it was refused.
+    if (refused(thrown)?.status !== 401) {
+      void orders.one.invalidate();
+      void orderLists.invalidate();
+    }
+    signInAgain(thrown, `/account/orders/${id}`);
   }
 }
 
@@ -172,7 +188,6 @@ export async function addReview(slug: string, input: VariablesOf<typeof AddRevie
   try {
     // The answer has the new average, but not the reviews that the page lists. So it is not written, and all is asked again.
     await gql.send(AddReview, { input });
-    void product.reviews.invalidate();
     void products.invalidate();
   } catch (thrown) {
     if (isHere()) signInAgain(thrown, `/products/${slug}`);
@@ -182,18 +197,18 @@ export async function addReview(slug: string, input: VariablesOf<typeof AddRevie
 export async function signIn(variables: VariablesOf<typeof SignIn>, next: string) {
   const { signIn } = await gql.send(SignIn, variables);
   // Before the next page, which may be one that a guest was sent away from.
-  if (signIn) visitorIs(signIn.viewer, signIn.cart);
+  if (signIn) session.enters(signIn.viewer, signIn.cart);
   router.go(next);
 }
 
 export async function signUp(input: VariablesOf<typeof SignUp>['input'], next: string) {
   const { signUp } = await gql.send(SignUp, { input });
-  if (signUp) visitorIs(signUp.viewer, signUp.cart);
+  if (signUp) session.enters(signUp.viewer, signUp.cart);
   router.go(next);
 }
 
 export async function signOut() {
   await gql.send(SignOut);
   router.go('/');
-  visitorIs(null, null);
+  session.enters(null, null);
 }

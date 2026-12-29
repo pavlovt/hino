@@ -46,7 +46,7 @@ export class Catalogue {
           return this.router.url.pathname === '/search' && text ? { text } : undefined;
         },
         (variables, { signal }) => gql.send(Suggestions, variables, { signal }),
-        { staleTime: 30_000, name: 'found' },
+        { staleTime: 30_000, name: 'found', groups: [products] },
       ),
     );
   }
@@ -64,7 +64,7 @@ export class SearchBox {
       resource(
         () => (this.asked ? { text: this.asked } : undefined),
         (variables, { signal }) => gql.send(Suggestions, variables, { signal }),
-        { staleTime: 30_000, name: 'suggestions' },
+        { staleTime: 30_000, name: 'suggestions', groups: [products] },
       ),
     );
   }

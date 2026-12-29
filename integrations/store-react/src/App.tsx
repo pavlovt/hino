@@ -2,6 +2,9 @@ import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import { Header } from './components/Header';
 import { NotFound } from './components/Waiting';
 import { AccountPage } from './pages/AccountPage';
+import { AdminOrderPage, AdminOrdersPage } from './pages/admin/OrderPages';
+import { AdminProductPage, NewProductPage } from './pages/admin/ProductPages';
+import { StockPage } from './pages/admin/StockPage';
 import { CartPage } from './pages/CartPage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { HomePage } from './pages/HomePage';
@@ -21,6 +24,9 @@ const pages: Record<string, () => ReactNode> = {
   '/account': AccountPage,
   '/sign-in': SignInPage,
   '/sign-up': SignUpPage,
+  '/admin': StockPage,
+  '/admin/orders': AdminOrdersPage,
+  '/admin/products/new': NewProductPage,
 };
 
 function pageFor(router: Router) {
@@ -33,6 +39,10 @@ function pageFor(router: Router) {
   if (category !== undefined) return <CategoryPage key={category} slug={category} />;
   const order = router.match('/account/orders/');
   if (order !== undefined) return <OrderPage key={order} id={order} />;
+  const edited = router.match('/admin/products/');
+  if (edited !== undefined) return <AdminProductPage key={edited} id={edited} />;
+  const shipped = router.match('/admin/orders/');
+  if (shipped !== undefined) return <AdminOrderPage key={shipped} id={shipped} />;
   return <NotFound message="Not Found" />;
 }
 

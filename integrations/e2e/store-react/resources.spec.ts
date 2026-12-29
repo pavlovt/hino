@@ -364,8 +364,8 @@ test('an order that is placed after the visitor has left is not opened', async (
   await expect(heading(page, 'Hino Store')).toBeVisible();
 });
 
-// The admin has no page here yet, so the mutation of its page is sent by hand. In the seed, every variant
-// of this lamp is sold out.
+// The mutation is sent by hand, so that no page of the admin has a part in it. In the seed, every variant of this
+// lamp is sold out.
 test('the stock changes, and the open page shows it', async ({ browser, baseURL }) => {
   const page = await open(await browser.newContext());
   await page.goto('/products/leather-lamp');
@@ -391,4 +391,132 @@ test('the stock changes, and the open page shows it', async ({ browser, baseURL 
   await expect(page.getByRole('radio', { name: /Colour: Blue.*Only 3 left/ })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Add to cart' })).toBeVisible();
   await expect(page.getByText('This product is sold out.')).toHaveCount(0);
+});
+
+test('somebody else signs in, in another tab: nothing of the last visitor stays', async ({ browser }) => {
+  const context = await browser.newContext();
+  const [anna, berta] = [await open(context), await open(context)];
+  const banner = anna.getByRole('banner');
+  await signUp(anna, 'Anna Atkins', 'anna@example.com');
+  await addShirt(anna, /Size: S, Colour: Green/);
+  await banner.getByRole('link', { name: 'Anna Atkins' }).click();
+  await expect(anna.getByRole('main')).toContainText('anna@example.com');
+
+  await berta.goto('/');
+  await berta.getByRole('banner').getByRole('button', { name: 'Sign out' }).click();
+  await expect(berta.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await signUp(berta, 'Berta Benz', 'berta@example.com');
+  await addShirt(berta, /Size: S, Colour: Green/);
+  await berta.getByRole('button', { name: 'Add to cart' }).click();
+  await expect(cartLink(berta)).toHaveText('Cart (2)');
+
+  // The account names no cart, so the header asks for its number.
+  const asked = operations(anna);
+  await anna.getByRole('link', { name: 'Hino Store' }).click();
+  await banner.getByRole('link', { name: 'Anna Atkins' }).click();
+  await expect(banner.getByRole('link', { name: 'Berta Benz' })).toBeVisible();
+  await expect(anna.getByRole('main')).toContainText('berta@example.com');
+  await expect(cartLink(anna)).toHaveText('Cart (2)');
+  await expect(anna.getByText('Anna Atkins')).toHaveCount(0);
+  await anna.waitForLoadState('networkidle');
+  // Once for the news, and once for the new visitor: no loop.
+  expect(asked.filter((name) => name === 'Account')).toHaveLength(2);
+  expect(asked.filter((name) => name === 'Layout')).toHaveLength(1);
+
+  // The same visitor changes the cart in the other tab.
+  await berta.getByRole('button', { name: 'Add to cart' }).click();
+  await expect(cartLink(berta)).toHaveText('Cart (3)');
+  await cartLink(anna).click();
+  await expect(cartLink(anna)).toHaveText('Cart (3)');
+
+  // Signed out in the other tab: the page of the product says it.
+  await berta.getByRole('banner').getByRole('button', { name: 'Sign out' }).click();
+  await expect(berta.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await anna.getByRole('main').getByRole('link', { name: 'Linen shirt' }).first().click();
+  await expect(banner.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await expect(cartLink(anna)).toHaveText('Cart (0)');
+  await expect(anna.getByRole('link', { name: 'Sign in to write a review' })).toBeVisible();
+
+  // And a guest's header with the answer of somebody who is signed in.
+  await signUp(berta, 'Clara Barton', 'clara@example.com');
+  await anna.getByRole('link', { name: 'Hino Store' }).click();
+  await cartLink(anna).click();
+  await expect(banner.getByRole('link', { name: 'Clara Barton' })).toBeVisible();
+});
+
+test('a mutation that is under way when another visitor is found is late', async ({ browser }) => {
+  const context = await browser.newContext();
+  const [page, other] = [await open(context), await open(context)];
+  await signUp(page, 'Mary Anning', 'anning@example.com');
+  await addShirt(page, /Size: S, Colour: Green/);
+  const add = await hold(page, 'AddToCart');
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await add.answered;
+
+  await other.goto('/');
+  await other.getByRole('banner').getByRole('button', { name: 'Sign out' }).click();
+  await expect(other.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await signUp(other, 'Rosa Parks', 'rosa@example.com');
+  await cartLink(page).click();
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Rosa Parks' })).toBeVisible();
+  await add.release();
+  await expect(cartLink(page)).toHaveText('Cart (0)');
+  await expect(page.getByRole('main').getByText('Linen shirt')).toHaveCount(0);
+});
+
+test('an older answer about the cart does not replace a newer one', async ({ browser }) => {
+  const page = await open(await browser.newContext());
+  await page.goto('/products/linen-shirt');
+  await page.getByRole('radio', { name: /Size: S, Colour: Green/ }).check();
+  const first = await hold(page, 'AddToCart');
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await first.answered;
+  // Another page has a form of its own, which does not wait for the first.
+  await page.getByRole('link', { name: 'Hino Store' }).click();
+  await page.goBack();
+  await page.getByRole('radio', { name: /Size: S, Colour: Red/ }).check();
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await expect(cartLink(page)).toHaveText('Cart (2)');
+  await first.release();
+  await expect(cartLink(page)).toHaveText('Cart (2)');
+  await cartLink(page).click();
+  await expect(page.getByRole('main').getByRole('spinbutton')).toHaveCount(2);
+});
+
+test('an order that was cancelled in another tab shows it when it is cancelled again', async ({ browser }) => {
+  const page = await openAsAda(browser);
+  await addShirt(page, /Size: S, Colour: Green/);
+  await cartLink(page).click();
+  await page.getByRole('link', { name: 'Go to checkout' }).click();
+  await fillCheckout(page);
+  await page.getByLabel('Payment token').fill('refused');
+  await page.getByRole('button', { name: /^Order and pay/ }).click();
+  await expect(page).toHaveURL(/\/account\/orders\//);
+  const cancel = (tab: Page) => tab.getByRole('button', { name: 'Cancel the order' });
+  await expect(cancel(page)).toBeVisible();
+
+  const other = await open(page.context());
+  await other.goto(page.url());
+  await cancel(other).click();
+  await expect(other.getByRole('definition').filter({ hasText: /^Cancelled$/ })).toBeVisible();
+
+  await cancel(page).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Only an order that is not paid can be cancelled' })).toBeVisible();
+  await expect(page.getByRole('definition').filter({ hasText: /^Cancelled$/ })).toBeVisible();
+  await expect(cancel(page)).toHaveCount(0);
+});
+
+test('a sign-out that failed says so', async ({ browser }) => {
+  const page = await openAsAda(browser);
+  const banner = page.getByRole('banner');
+  await page.goto('/');
+  await expect(banner.getByRole('link', { name: 'Ada Byron' })).toBeVisible();
+  await page.route('**/api/graphql', (route) => {
+    if (!route.request().postData()!.includes('mutation SignOut')) return route.fallback();
+    const error = { message: 'Internal error', extensions: { code: 'INTERNAL_SERVER_ERROR', status: 500 } };
+    return route.fulfill({ json: { data: null, errors: [error] } });
+  });
+  await banner.getByRole('button', { name: 'Sign out' }).click();
+  await expect(banner.getByRole('alert')).toContainText('You may still be signed in');
+  await expect(banner.getByRole('link', { name: 'Ada Byron' })).toBeVisible();
 });

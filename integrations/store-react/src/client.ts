@@ -24,6 +24,13 @@ export function refusedBy([fault]: readonly GraphqlFault[]): Refusal | undefined
 export const refused = (thrown: unknown): Refusal | undefined =>
   thrown instanceof GraphqlError ? refusedBy(thrown.errors) : undefined;
 
+/** What the route for uploads refused: a problem document, not an answer of GraphQL. */
+export async function refusedUpload(response: Response): Promise<Refusal> {
+  const problem = await response.json().catch(() => ({}));
+  const message = String(problem.detail ?? problem.title ?? 'The photo was not accepted');
+  return { status: response.status, message, issues: problem.issues ?? [] };
+}
+
 /** What is wrong with one value of a form. */
 export const issueAt = (refusal: Refusal | undefined, path: string) =>
   refusal?.issues.find((issue) => issue.path === path)?.message;

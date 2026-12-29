@@ -31,7 +31,7 @@ export async function open(context: BrowserContext): Promise<Page> {
   return page;
 }
 
-const sessionFile = () => join(test.info().project.outputDir, `sessions-${test.info().project.name}`, 'ada.json');
+const sessionFile = (email: string) => join(test.info().project.outputDir, `sessions-${test.info().project.name}`, `${email}.json`);
 
 /** Fills the sign-in form that is open. */
 export async function signIn(page: Page, { name, email } = ada, password = PASSWORD) {
@@ -39,17 +39,22 @@ export async function signIn(page: Page, { name, email } = ada, password = PASSW
   await page.getByLabel('Password').fill(password);
   await page.getByRole('main').getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('banner').getByRole('link', { name })).toBeVisible();
-  if (email === ada.email) await page.context().storageState({ path: sessionFile() });
+  if (email === ada.email || email === admin.email) await page.context().storageState({ path: sessionFile(email) });
 }
 
-/** A page of Ada, who is signed in. */
-export async function openAsAda(browser: Browser): Promise<Page> {
-  if (existsSync(sessionFile())) return open(await browser.newContext({ storageState: sessionFile() }));
+async function openAs(browser: Browser, who: typeof ada): Promise<Page> {
+  const file = sessionFile(who.email);
+  if (existsSync(file)) return open(await browser.newContext({ storageState: file }));
   const page = await open(await browser.newContext());
   await page.goto('/sign-in');
-  await signIn(page);
+  await signIn(page, who);
   return page;
 }
+
+/** A page of Ada, who is signed in. A test that signs out ends the kept session: it makes one of its own. */
+export const openAsAda = (browser: Browser) => openAs(browser, ada);
+/** The same for the admin. */
+export const openAsAdmin = (browser: Browser) => openAs(browser, admin);
 
 /** Makes a new customer, who is signed in then. For a test that ends the session, or looks at a cart of its own. */
 export async function signUp(page: Page, name: string, email: string) {
@@ -61,13 +66,15 @@ export async function signUp(page: Page, name: string, email: string) {
   await expect(page.getByRole('banner').getByRole('link', { name })).toBeVisible();
 }
 
-/** Keeps the answer of an operation back. `answered` ends when the store has given it, `release()` lets the page have it. */
+/** Keeps the first answer of a mutation back. `answered` ends when the store has given it, `release()` lets the page have it. */
 export async function hold(page: Page, operation: string) {
   const answered = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
   const arrived = Promise.withResolvers<void>();
+  let held = false;
   await page.route('**/api/graphql', async (route) => {
-    if (!route.request().postData()!.includes(`mutation ${operation}`)) return route.fallback();
+    if (held || !route.request().postData()!.includes(`mutation ${operation}`)) return route.fallback();
+    held = true;
     const response = await route.fetch();
     answered.resolve();
     await released.promise;

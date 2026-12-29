@@ -1,16 +1,16 @@
 import { $effect } from '@re-runes/react';
+import { StateFilter } from '../components/StateFilter';
 import { AddressLines } from '../components/OrderView';
 import { Waiting } from '../components/Waiting';
 import { formatDateTime, stateNames } from '../format';
 import { noSession } from '../store/actions';
-import { orderStates } from '../store/orders.rune';
 import { withParams } from '../store/filters';
+import { chosenStates } from '../store/orders.rune';
 import { shop } from '../store/instance.rune';
 
 export function AccountPage() {
   const { account, router, session } = shop;
   const orders = shop.orders.list;
-  const chosen = shop.orders.chosenStates();
 
   const isGuest = account.current?.viewer === null && !account.loading;
   $effect(() => {
@@ -41,19 +41,7 @@ export function AccountPage() {
         <Waiting on={account} />
       )}
       <h2>Orders</h2>
-      <form className="filters" method="get">
-        {/* New boxes for a new address, so that they show what it says. */}
-        <fieldset key={router.url.search}>
-          <legend>State of the order</legend>
-          {orderStates.map((status) => (
-            <label key={status} className="check">
-              <input type="checkbox" name="status" value={status} defaultChecked={chosen.includes(status)} />{' '}
-              {stateNames[status]}
-            </label>
-          ))}
-        </fieldset>
-        <button>Filter</button>
-      </form>
+      <StateFilter chosen={chosenStates(router.url)} />
       {!list ? (
         <Waiting on={orders} />
       ) : list.items.length === 0 ? (

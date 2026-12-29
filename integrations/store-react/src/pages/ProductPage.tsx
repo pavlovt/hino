@@ -18,8 +18,8 @@ export function ProductPage({ slug }: { slug: string }) {
 
   const product = details.current?.product;
   const id = product?.id;
-  // It writes each event into `store`, which it does not read: only another product subscribes again.
-  $effect(() => (id === undefined ? undefined : store.watchStock(id)));
+  // It writes each event into `store.stock`, whose events it does not read: only another product subscribes again.
+  $effect(() => (id === undefined ? undefined : store.stock.watch(id)));
   $effect(() => store.applyStock());
 
   if (!details.current) return <Waiting on={details} />;

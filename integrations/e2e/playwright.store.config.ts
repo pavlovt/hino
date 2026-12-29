@@ -46,8 +46,9 @@ export default defineConfig({
   projects: [
     project('store', 4500),
     project('store-react', 4501),
-    // What is only the React app's: its requests, and what is kept of a visitor who left. A database of its own.
-    project('store-react-resources', 4502, './store-react', 'resources.spec.ts'),
+    // What is only the React app's: its requests, its admin's forms, and what is kept of a visitor who left. A database of
+    // its own.
+    project('store-react-resources', 4502, './store-react', '*.spec.ts'),
   ],
   webServer: [server('store', 4500), server('store-react', 4501), server('store-react', 4502)],
 })

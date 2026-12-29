@@ -2,6 +2,7 @@
 // cart's page shows, and `set()` takes it as it is. In the SvelteKit store each mutation asks for a few fields only.
 import type { ResultOf } from 'gql.tada';
 import { graphql } from './graphql';
+import { ViewerFields } from './viewer';
 
 const CartFields = graphql(`
   fragment CartFields on Cart {
@@ -45,12 +46,15 @@ const CartFields = graphql(`
 export const CartDetails = graphql(
   `
     query CartDetails {
+      viewer {
+        ...ViewerFields
+      }
       cart {
         ...CartFields
       }
     }
   `,
-  [CartFields],
+  [CartFields, ViewerFields],
 );
 
 export const AddToCart = graphql(

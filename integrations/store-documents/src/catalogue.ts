@@ -1,6 +1,7 @@
 // The header, the home page, the catalogue and a product.
 import type { ResultOf } from 'gql.tada';
 import { graphql } from './graphql';
+import { ViewerFields } from './viewer';
 
 const ProductCard = graphql(`
   fragment ProductCard on Product {
@@ -64,27 +65,28 @@ const Reviews = graphql(`
 `);
 
 /** Every page: the header. */
-export const Layout = graphql(`
-  query Layout {
-    currency
-    viewer {
-      id
-      name
-      role
-    }
-    cart {
-      itemCount
-    }
-    categories {
-      slug
-      name
-      children {
+export const Layout = graphql(
+  `
+    query Layout {
+      currency
+      viewer {
+        ...ViewerFields
+      }
+      cart {
+        itemCount
+      }
+      categories {
         slug
         name
+        children {
+          slug
+          name
+        }
       }
     }
-  }
-`);
+  `,
+  [ViewerFields],
+);
 
 /** Every page: the search box. `description` can be null in one type only, so it needs two names. */
 export const Suggestions = graphql(`
@@ -165,7 +167,7 @@ export const ProductDetails = graphql(
   `
     query ProductDetails($slug: String!, $reviews: Int! = 5) {
       viewer {
-        id
+        ...ViewerFields
       }
       product(slug: $slug) {
         ...ProductCard
@@ -206,7 +208,7 @@ export const ProductDetails = graphql(
       }
     }
   `,
-  [ProductCard, Reviews],
+  [ProductCard, Reviews, ViewerFields],
 );
 
 /** `/products/:slug`: older reviews, and the choice of the stars. */
