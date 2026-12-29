@@ -2,10 +2,10 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, contentChild, input, TemplateRef } from '@angular/core';
 import { $derived, $effect } from '@re-runes/angular';
 import type { Resource } from '@re-runes/angular/reactivity';
-import { refused, type Refusal } from '../../client';
+import { refused, type Refusal } from 'store-client/client';
 import { Waiting } from '../../components/waiting';
-import { noSession } from '../../store/actions';
-import { shop } from '../../store/instance.rune';
+import { noSession } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
 
 const links = [
   { href: '/admin', name: 'Products' },

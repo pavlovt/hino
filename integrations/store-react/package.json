@@ -19,6 +19,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "store-api": "workspace:*",
+    "store-client": "workspace:*",
     "store-documents": "workspace:*"
   },
   "devDependencies": {

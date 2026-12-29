@@ -5,8 +5,8 @@ import type { CardPage } from 'store-documents/catalogue';
 import { Cards } from '../components/cards';
 import { Title } from '../components/title';
 import { NotFound, Waiting } from '../components/waiting';
-import { readFilters, SORTS, withParams } from '../store/filters';
-import { shop } from '../store/instance.rune';
+import { readFilters, SORTS, withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
 
 @Component({
   selector: 'app-chips',

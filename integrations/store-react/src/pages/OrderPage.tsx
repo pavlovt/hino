@@ -3,9 +3,9 @@ import { $effect, useFactory } from '@re-runes/react';
 import { Field } from '../components/Field';
 import { OrderView } from '../components/OrderView';
 import { Waiting } from '../components/Waiting';
-import { cancelOrder, noSession, paymentEnded, payOrder } from '../store/actions';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { cancelOrder, noSession, paymentEnded, payOrder } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 
 export function OrderPage({ id }: { id: string }) {
   const { orders, router } = shop;

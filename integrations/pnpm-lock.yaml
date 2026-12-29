@@ -471,6 +471,9 @@ importers:
       store-api:
         specifier: workspace:*
         version: link:../store-api
+      store-client:
+        specifier: workspace:*
+        version: link:../store-client
       store-documents:
         specifier: workspace:*
         version: link:../store-documents
@@ -552,6 +555,25 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
 
+  store-client:
+    dependencies:
+      '@re-runes/core':
+        specifier: ^0.16.0
+        version: 0.16.0
+      gql.tada:
+        specifier: 1.11.7
+        version: 1.11.7(graphql@16.15.0)(typescript@5.9.3)
+      hinojs:
+        specifier: ^0.64.0
+        version: 0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(oxc-parser@0.158.0))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@8.1.0)(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@5.9.3)))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
+      store-documents:
+        specifier: workspace:*
+        version: link:../store-documents
+    devDependencies:
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+
   store-documents:
     dependencies:
       gql.tada:
@@ -591,6 +613,9 @@ importers:
       store-api:
         specifier: workspace:*
         version: link:../store-api
+      store-client:
+        specifier: workspace:*
+        version: link:../store-client
       store-documents:
         specifier: workspace:*
         version: link:../store-documents
@@ -643,6 +668,9 @@ importers:
       store-api:
         specifier: workspace:*
         version: link:../store-api
+      store-client:
+        specifier: workspace:*
+        version: link:../store-client
       store-documents:
         specifier: workspace:*
         version: link:../store-documents

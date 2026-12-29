@@ -16,6 +16,7 @@
     "hinojs": "^0.64.0",
     "hono": "^5.0.6",
     "store-api": "workspace:*",
+    "store-client": "workspace:*",
     "store-documents": "workspace:*",
     "vue": "^3.5.48"
   },

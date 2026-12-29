@@ -5,10 +5,10 @@ import NotFound from '../components/NotFound.vue';
 import Refused from '../components/Refused.vue';
 import Waiting from '../components/Waiting.vue';
 import { formatOptions, formatRating } from '../format';
-import { addToCart } from '../store/actions';
-import { whole } from '../store/filters';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { addToCart } from 'store-client/actions';
+import { whole } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import { useTitle } from '../title.rune';
 import Reviews from './Reviews.vue';
 

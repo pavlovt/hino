@@ -1,7 +1,7 @@
-import { $state } from '@re-runes/angular';
-import { resource, type Resource } from '@re-runes/angular/reactivity';
+import { $state } from '@re-runes/core/runes';
+import { resource, type Resource } from '@re-runes/core/runes/reactivity';
 import type { ResultOf } from 'gql.tada';
-import { gql } from '../client';
+import { gql } from './client';
 import { ProductDetails, ProductReviews } from 'store-documents/catalogue';
 import { products, visitor } from './groups';
 import { LiveStock } from './live-stock.rune';

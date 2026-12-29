@@ -1,7 +1,7 @@
-import { $derived, $state } from '@re-runes/react';
-import { resource, type Resource } from '@re-runes/react/reactivity';
+import { $derived, $state } from '@re-runes/core/runes';
+import { resource, type Resource } from '@re-runes/core/runes/reactivity';
 import type { ResultOf } from 'gql.tada';
-import { gql, refused } from '../client';
+import { gql, refused } from './client';
 import { Layout } from 'store-documents/catalogue';
 import type { ViewerAnswer } from 'store-documents/viewer';
 import { visitor } from './groups';
@@ -19,50 +19,41 @@ export class Session {
   viewer = $derived.by(() => this.layout.current?.viewer);
   cartCount = $derived.by(() => this.layout.current?.cart?.itemCount ?? 0);
 
-  /** Another number for each visitor. Nothing shows it: see `asker()` in `actions.ts`. */
-  visit = 0;
-
   constructor() {
     this.layout = $state.raw(
       resource(
         async ({ signal }) => {
           const answer = await gql.send(Layout, {}, { signal });
           const { current } = this.layout;
-          // The header is not in the group `visitor`: the answer itself is of the one who is here now.
-          if (!signal.aborted && current && !isSame(current.viewer, answer.viewer)) this.#next();
+          if (!signal.aborted && current && !isSame(current.viewer, answer.viewer)) this.#next(answer);
           return answer;
         },
-        { staleTime: Infinity, name: 'layout' },
+        { staleTime: Infinity, name: 'layout', groups: [visitor] },
       ),
     );
   }
 
-  /** What belongs to the last visitor goes, and an answer to them that is still under way comes too late. */
-  #next() {
-    this.visit += 1;
-    visitor.clear();
-  }
-
   /**
-   * The page is shown again as it was left: what is one visitor's goes, the header's answer too, which names them.
-   * `clear()` asks again by itself, since the header is on the screen.
+   * What belongs to the last visitor goes, in the other tabs too, and an answer to them that is still under way comes too
+   * late. The header is written after that, and asks for nothing.
    */
-  restored() {
-    this.#next();
-    this.layout.clear();
+  #next(header: LayoutAnswer | undefined) {
+    visitor.clear();
+    if (header) this.layout.set(header);
   }
 
   /** Somebody else is at the shop now. */
   enters(viewer: LayoutAnswer['viewer'], cart: LayoutAnswer['cart']) {
-    this.#next();
-    this.change({ viewer, cart });
+    const { current } = this.layout;
+    // Without an answer there is nothing to write into: `clear()` asks for it.
+    this.#next(current && { ...current, viewer, cart });
   }
 
   /**
-   * Who a query says is here, and what it says of the cart. In another tab somebody else may have signed in, or have
-   * changed the cart, and the header asks for nothing by itself. The query of a visitor calls it before it gives its
-   * answer. If the visitor is another one, `clear()` drops that answer as well, and the page asks once more: the header
-   * has the new name by then, so the second answer agrees with it.
+   * Who a query says is here, and what it says of the cart. A session can end or change where no tab of the shop hears of
+   * it, and another tab may have changed the cart, and the header asks for nothing by itself. The query of a visitor calls
+   * it before it gives its answer. If the visitor is another one, `clear()` drops that answer as well, and the page asks
+   * once more: the header has the new name by then, so the second answer agrees with it.
    */
   seen(signal: AbortSignal, viewer: ViewerAnswer | null, cart?: LayoutAnswer['cart']) {
     const { current } = this.layout;
@@ -87,10 +78,10 @@ export class Session {
     throw thrown;
   };
 
-  /** Writes a part of the header's answer. Without an answer there is nothing to write into: it is asked for again. */
-  change(part: Partial<LayoutAnswer>) {
+  /** Writes the cart into the header's answer. Without an answer there is nothing to write into: it is asked for again. */
+  cartIs(cart: LayoutAnswer['cart']) {
     const { current } = this.layout;
-    if (current) this.layout.set({ ...current, ...part });
+    if (current) this.layout.set({ ...current, cart });
     else void this.layout.invalidate();
   }
 

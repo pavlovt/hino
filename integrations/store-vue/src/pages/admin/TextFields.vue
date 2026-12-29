@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Choices } from 'store-documents/admin';
-import { issueAt, type Refusal } from '../../client';
+import { issueAt, type Refusal } from 'store-client/client';
 import Field from '../../components/Field.vue';
 import type { Fields } from './product-form';
 

@@ -3,11 +3,11 @@ import { OrderView } from '../../components/OrderView';
 import { StateFilter } from '../../components/StateFilter';
 import { NotFound } from '../../components/Waiting';
 import { formatDateTime, stateNames } from '../../format';
-import { shipOrder } from '../../store/admin-actions';
-import { withParams } from '../../store/filters';
-import { shop } from '../../store/instance.rune';
-import { chosenStates } from '../../store/orders.rune';
-import { Submission } from '../../store/submission.rune';
+import { shipOrder } from 'store-client/admin-actions';
+import { withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { chosenStates } from 'store-client/orders.rune';
+import { Submission } from 'store-client/submission.rune';
 import { AdminPage, Refused } from './AdminPage';
 
 /** `/admin/orders`: without a choice, those that are to be shipped. */

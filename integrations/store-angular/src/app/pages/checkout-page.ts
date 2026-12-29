@@ -2,11 +2,11 @@ import { Component } from '@angular/core';
 import { $derived, $effect } from '@re-runes/angular';
 import { Title } from '../components/title';
 import { Waiting } from '../components/waiting';
-import { issueAt } from '../client';
+import { issueAt } from 'store-client/client';
 import { formatOptions } from '../format';
-import { noSession, placeOrder } from '../store/actions';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { noSession, placeOrder } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 
 const FIELDS = [
   ['name', 'Name', 'shipping name'],

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import Field from '../components/Field.vue';
-import { issueAt } from '../client';
-import { signUp } from '../store/actions';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { issueAt } from 'store-client/client';
+import { signUp } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import { useTitle } from '../title.rune';
 import { safeNext, typedIn } from './sign';
 

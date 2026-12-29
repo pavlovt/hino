@@ -3,9 +3,9 @@
 import { $derived } from '@re-runes/vue';
 import NotFound from '../../components/NotFound.vue';
 import OrderView from '../../components/OrderView.vue';
-import { shipOrder } from '../../store/admin-actions';
-import { shop } from '../../store/instance.rune';
-import { Submission } from '../../store/submission.rune';
+import { shipOrder } from 'store-client/admin-actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import { useTitle } from '../../title.rune';
 import AdminPage from './AdminPage.vue';
 import Refused from './Refused.vue';

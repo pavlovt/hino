@@ -1,12 +1,12 @@
 import type { FormEvent } from 'react';
 import { $effect, $state, useFactory } from '@re-runes/react';
 import type { EditedProduct } from 'store-documents/admin';
-import type { Refusal } from '../../client';
+import type { Refusal } from 'store-client/client';
 import { Field } from '../../components/Field';
 import { NotFound, Waiting } from '../../components/Waiting';
-import { addPhoto, changeStock, createProduct, removePhoto, saveProduct } from '../../store/admin-actions';
-import { shop } from '../../store/instance.rune';
-import { Submission } from '../../store/submission.rune';
+import { addPhoto, changeStock, createProduct, removePhoto, saveProduct } from 'store-client/admin-actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import { AdminPage, Refused } from './AdminPage';
 import { changedVariants, emptyRow, fieldsOf, readForm, rowsOf } from './product-form';
 import { ProductFields } from './ProductFields';

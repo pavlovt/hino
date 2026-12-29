@@ -1,6 +1,6 @@
 import { Component, input } from '@angular/core';
 import { $derived } from '@re-runes/angular';
-import type { Refusal } from '../client';
+import type { Refusal } from 'store-client/client';
 
 /** A field of the account's pages. A component forwards no attributes, so each one that is used is an input. */
 @Component({

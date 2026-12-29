@@ -5,11 +5,11 @@ import { StateFilter } from '../../components/state-filter';
 import { Title } from '../../components/title';
 import { NotFound } from '../../components/waiting';
 import { formatDateTime, stateNames } from '../../format';
-import { shipOrder } from '../../store/admin-actions';
-import { withParams } from '../../store/filters';
-import { shop } from '../../store/instance.rune';
-import { chosenStates } from '../../store/orders.rune';
-import { Submission } from '../../store/submission.rune';
+import { shipOrder } from 'store-client/admin-actions';
+import { withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { chosenStates } from 'store-client/orders.rune';
+import { Submission } from 'store-client/submission.rune';
 import { AdminPage, AdminRefused } from './admin-page';
 
 /** `/admin/orders`: without a choice, those that are to be shipped. */

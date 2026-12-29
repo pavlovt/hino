@@ -1,10 +1,10 @@
 import type { FormEvent } from 'react';
 import { useFactory } from '@re-runes/react';
 import { Field } from '../components/Field';
-import { issueAt } from '../client';
-import { signIn, signUp } from '../store/actions';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { issueAt } from 'store-client/client';
+import { signIn, signUp } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 
 /** Where to go after a sign-in: a path of this site only, so that a link cannot send the visitor elsewhere. */
 function safeNext(next: string | null) {

@@ -3,9 +3,9 @@
 import { $derived } from '@re-runes/vue';
 import StateFilter from '../../components/StateFilter.vue';
 import { formatDateTime, stateNames } from '../../format';
-import { withParams } from '../../store/filters';
-import { shop } from '../../store/instance.rune';
-import { chosenStates } from '../../store/orders.rune';
+import { withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { chosenStates } from 'store-client/orders.rune';
 import { useTitle } from '../../title.rune';
 import AdminPage from './AdminPage.vue';
 

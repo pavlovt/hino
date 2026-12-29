@@ -12,8 +12,8 @@ import { CategoryPage, ProductsPage, SearchPage } from './pages/ListPages';
 import { OrderPage } from './pages/OrderPage';
 import { ProductPage } from './pages/ProductPage';
 import { SignInPage, SignUpPage } from './pages/SignPages';
-import { shop } from './store/instance.rune';
-import type { Router } from './store/router.rune';
+import { shop } from 'store-client/shop.rune';
+import type { Router } from 'store-client/router.rune';
 
 const pages: Record<string, () => ReactNode> = {
   '/': HomePage,

@@ -1,7 +1,7 @@
 import { Component, input } from '@angular/core';
 import type { Card } from 'store-documents/catalogue';
 import { formatRating } from '../format';
-import { shop } from '../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 
 @Component({
   selector: 'app-cards',

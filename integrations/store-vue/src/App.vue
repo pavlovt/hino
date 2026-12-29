@@ -19,7 +19,7 @@ import ProductsPage from './pages/ProductsPage.vue';
 import SearchPage from './pages/SearchPage.vue';
 import SignInPage from './pages/SignInPage.vue';
 import SignUpPage from './pages/SignUpPage.vue';
-import { shop } from './store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 
 const pages: Record<string, Component> = {
   '/': HomePage,

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { issueAt } from '../client';
-import { addReview } from '../store/actions';
-import { whole } from '../store/filters';
-import type { Submission } from '../store/submission.rune';
+import { issueAt } from 'store-client/client';
+import { addReview } from 'store-client/actions';
+import { whole } from 'store-client/filters';
+import type { Submission } from 'store-client/submission.rune';
 
 const props = defineProps<{ slug: string; productId: string; sending: Submission }>();
 const problem = (name: string) => issueAt(props.sending.refusal, `input.${name}`);

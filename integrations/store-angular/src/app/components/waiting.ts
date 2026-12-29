@@ -1,7 +1,7 @@
 import { Component, input } from '@angular/core';
 import { $derived } from '@re-runes/angular';
 import type { Resource } from '@re-runes/angular/reactivity';
-import { refused } from '../client';
+import { refused } from 'store-client/client';
 
 /** In place of a page whose answer is not there: why, or that it is on its way. */
 @Component({

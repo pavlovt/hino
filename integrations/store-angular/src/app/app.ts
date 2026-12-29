@@ -13,8 +13,8 @@ import { CategoryPage, ProductsPage, SearchPage } from './pages/list-pages';
 import { OrderPage } from './pages/order-page';
 import { ProductPage } from './pages/product-page';
 import { SignInPage, SignUpPage } from './pages/sign-pages';
-import { shop } from './store/instance.rune';
-import type { Router } from './store/router.rune';
+import { shop } from 'store-client/shop.rune';
+import type { Router } from 'store-client/router.rune';
 
 const fixed = [
   '/',

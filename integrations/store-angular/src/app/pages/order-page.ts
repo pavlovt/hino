@@ -4,9 +4,9 @@ import { Field } from '../components/field';
 import { OrderView } from '../components/order-view';
 import { Title } from '../components/title';
 import { Waiting } from '../components/waiting';
-import { cancelOrder, noSession, paymentEnded, payOrder } from '../store/actions';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { cancelOrder, noSession, paymentEnded, payOrder } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 
 @Component({
   selector: 'app-order-page',

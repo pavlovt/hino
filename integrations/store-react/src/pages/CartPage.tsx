@@ -3,10 +3,10 @@ import { useFactory } from '@re-runes/react';
 import { Refused } from '../components/Field';
 import { Waiting } from '../components/Waiting';
 import { formatOptions } from '../format';
-import { applyVoucher, changeCart } from '../store/actions';
-import { whole } from '../store/filters';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { applyVoucher, changeCart } from 'store-client/actions';
+import { whole } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 
 export function CartPage() {
   const { cart, session } = shop;

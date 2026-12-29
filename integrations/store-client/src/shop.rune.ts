@@ -1,6 +1,6 @@
-import { $state } from '@re-runes/angular';
-import { resource } from '@re-runes/angular/reactivity';
-import { gql } from '../client';
+import { $state } from '@re-runes/core/runes';
+import { resource } from '@re-runes/core/runes/reactivity';
+import { gql } from './client';
 import { Account } from 'store-documents/account';
 import { CartDetails } from 'store-documents/cart';
 import { Home } from 'store-documents/catalogue';
@@ -14,53 +14,50 @@ import { Router } from './router.rune';
 import { Session } from './session.rune';
 
 /**
- * A resource that is made outside a component is followed for ever once it has been read, in Angular: leaving a page
- * does not drop it, so coming back does not ask again, and `clear()` asks for it although nothing shows it. So the
- * queries without variables have a source too, which is empty on other pages. Its change back asks again when the
- * answer is stale.
+ * A resource asks only while its page is open: `when` says so for the queries without variables, and in the classes
+ * below the source, which is `undefined` on other pages. Without that, a component of React that reads an instance would
+ * start every resource in its rune fields, and in Vue and Angular one that has been read once is followed for ever.
  */
 export class Shop {
   // One part that fails must not take the others with it, so the errors are a part of the answer here.
   home = $state.raw(
-    resource(
-      () => (this.router.url.pathname === '/' ? {} : undefined),
-      (_, { signal }) => gql.send(Home, {}, { signal, partial: true }),
-      { staleTime: 60_000, name: 'home', groups: [products] },
-    ),
+    resource(({ signal }) => gql.send(Home, {}, { signal, partial: true }), {
+      when: () => this.router.url.pathname === '/',
+      staleTime: 60_000,
+      name: 'home',
+      groups: [products],
+    }),
   );
   // What belongs to one visitor has `staleTime` 0: a page that is opened again shows what it had, and asks behind it.
   cart = $state.raw(
     resource(
-      () => (this.router.url.pathname === '/cart' ? {} : undefined),
-      async (_, { signal }) => {
+      async ({ signal }) => {
         const { viewer, cart } = await gql.send(CartDetails, {}, { signal });
         this.session.seen(signal, viewer, cart);
         // Without the viewer: a mutation answers with the cart alone, and is written here.
         return { cart };
       },
-      { name: 'cart', groups: [visitor] },
+      { when: () => this.router.url.pathname === '/cart', name: 'cart', groups: [visitor] },
     ),
   );
   checkout = $state.raw(
     resource(
-      () => (this.router.url.pathname === '/checkout' ? {} : undefined),
-      async (_, { signal }) => {
+      async ({ signal }) => {
         const answer = await gql.send(CheckoutDetails, {}, { signal });
         this.session.seen(signal, answer.viewer, answer.cart);
         return answer;
       },
-      { name: 'checkout', groups: [visitor] },
+      { when: () => this.router.url.pathname === '/checkout', name: 'checkout', groups: [visitor] },
     ),
   );
   account = $state.raw(
     resource(
-      () => (this.router.url.pathname === '/account' ? {} : undefined),
-      async (_, { signal }) => {
+      async ({ signal }) => {
         const answer = await gql.send(Account, {}, { signal });
         this.session.seen(signal, answer.viewer);
         return answer;
       },
-      { name: 'account', groups: [visitor] },
+      { when: () => this.router.url.pathname === '/account', name: 'account', groups: [visitor] },
     ),
   );
 
@@ -82,3 +79,7 @@ export class Shop {
     this.admin = $state.raw(new Admin(this.router, this.session));
   }
 }
+
+export const shop = new Shop();
+
+window.addEventListener('popstate', () => shop.router.sync());

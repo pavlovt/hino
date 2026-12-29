@@ -12,8 +12,15 @@ packages:
   - store-vue
   - store-angular
   - store-documents
+  - store-client
   - store-api
   - e2e
+
+# `store-client` is compiled by each store with the package of its framework, so its files then import
+# `@re-runes/angular` and so on, which it does not depend on itself. They are found at the root of the workspace.
+# Listed there as dependencies they could be other copies than the stores', with their own peers.
+publicHoistPattern:
+  - "@re-runes/*"
 
 allowBuilds:
   esbuild: true

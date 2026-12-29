@@ -4,12 +4,12 @@ import { Refused } from '../components/Field';
 import { Cards } from '../components/ProductCard';
 import { NotFound, Waiting } from '../components/Waiting';
 import { formatDate, formatOptions, formatRating } from '../format';
-import { issueAt } from '../client';
-import { addReview, addToCart, signInFirst } from '../store/actions';
-import { whole, withParams } from '../store/filters';
-import { shop } from '../store/instance.rune';
-import { STARS } from '../store/product.rune';
-import { Submission } from '../store/submission.rune';
+import { issueAt } from 'store-client/client';
+import { addReview, addToCart, signInFirst } from 'store-client/actions';
+import { whole, withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { STARS } from 'store-client/product.rune';
+import { Submission } from 'store-client/submission.rune';
 
 export function ProductPage({ slug }: { slug: string }) {
   const { product: store, session } = shop;

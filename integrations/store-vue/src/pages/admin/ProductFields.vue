@@ -4,7 +4,7 @@
 -->
 <script setup lang="ts">
 import type { Choices, EditedProduct } from 'store-documents/admin';
-import type { Refusal } from '../../client';
+import type { Refusal } from 'store-client/client';
 import type { Fields, Row } from './product-form';
 import TextFields from './TextFields.vue';
 import VariantFields from './VariantFields.vue';

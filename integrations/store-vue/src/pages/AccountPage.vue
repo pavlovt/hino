@@ -4,10 +4,10 @@ import AddressLines from '../components/AddressLines.vue';
 import StateFilter from '../components/StateFilter.vue';
 import Waiting from '../components/Waiting.vue';
 import { formatDateTime, stateNames } from '../format';
-import { noSession } from '../store/actions';
-import { withParams } from '../store/filters';
-import { shop } from '../store/instance.rune';
-import { chosenStates } from '../store/orders.rune';
+import { noSession } from 'store-client/actions';
+import { withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { chosenStates } from 'store-client/orders.rune';
 import { useTitle } from '../title.rune';
 
 const { account, router, session } = shop;

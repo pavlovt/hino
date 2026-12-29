@@ -3,8 +3,8 @@ import { Fragment } from 'react';
 import { Cards } from '../components/ProductCard';
 import { NotFound, Waiting } from '../components/Waiting';
 import type { CardPage } from 'store-documents/catalogue';
-import { readFilters, SORTS, withParams } from '../store/filters';
-import { shop } from '../store/instance.rune';
+import { readFilters, SORTS, withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
 
 export function ProductsPage() {
   const { list } = shop.catalogue;

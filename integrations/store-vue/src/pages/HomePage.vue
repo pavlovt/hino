@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Cards from '../components/Cards.vue';
 import Waiting from '../components/Waiting.vue';
-import { shop } from '../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 import { useTitle } from '../title.rune';
 
 const { home } = shop;

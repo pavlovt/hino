@@ -1,7 +1,7 @@
-import { $state } from '@re-runes/angular';
-import { resource, type Resource } from '@re-runes/angular/reactivity';
+import { $state } from '@re-runes/core/runes';
+import { resource, type Resource } from '@re-runes/core/runes/reactivity';
 import type { ResultOf } from 'gql.tada';
-import { gql } from '../client';
+import { gql } from './client';
 import { Catalogue as CatalogueQuery, Suggestions, type CardPage } from 'store-documents/catalogue';
 import { readFilters } from './filters';
 import { products } from './groups';

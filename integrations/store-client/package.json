@@ -1,0 +1,21 @@
+{
+  "name": "store-client",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@re-runes/core": "^0.16.0",
+    "gql.tada": "1.11.7",
+    "hinojs": "^0.64.0",
+    "store-documents": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  }
+}

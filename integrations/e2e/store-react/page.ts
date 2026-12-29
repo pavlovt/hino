@@ -31,6 +31,22 @@ export async function open(context: BrowserContext): Promise<Page> {
   return page;
 }
 
+/**
+ * A page whose changes of the session no other tab hears of, as when it ends on the server or another app of the same
+ * origin signs somebody in.
+ */
+export async function openUnheard(context: BrowserContext): Promise<Page> {
+  const page = await open(context);
+  await page.addInitScript(() => Reflect.deleteProperty(window, 'BroadcastChannel'));
+  return page;
+}
+
+/** For a test that has the store fail: the browser logs such an answer itself. */
+export function expectLogged(...parts: string[]) {
+  expect(errors).toEqual(parts.map((part) => expect.stringContaining(part)));
+  errors = [];
+}
+
 const sessionFile = (email: string) => join(test.info().project.outputDir, `sessions-${test.info().project.name}`, `${email}.json`);
 
 /** Sends the form. The store takes 20 a minute from one address, which the tests together can pass: then it waits. */

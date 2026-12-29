@@ -1,6 +1,6 @@
 import { formatRating } from '../format';
 import type { Card } from 'store-documents/catalogue';
-import { shop } from '../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 
 function ProductCard({ product, heading: Heading }: { product: Card; heading: 'h2' | 'h3' }) {
   const { session } = shop;

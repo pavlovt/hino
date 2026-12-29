@@ -1,10 +1,10 @@
 import { type FormEvent, Fragment } from 'react';
 import { useFactory } from '@re-runes/react';
 import { Field } from '../../components/Field';
-import { changeStock } from '../../store/admin-actions';
-import { withParams } from '../../store/filters';
-import { shop } from '../../store/instance.rune';
-import { Submission } from '../../store/submission.rune';
+import { changeStock } from 'store-client/admin-actions';
+import { withParams } from 'store-client/filters';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 import { AdminPage, Refused } from './AdminPage';
 import { readStock } from './stock-form';
 

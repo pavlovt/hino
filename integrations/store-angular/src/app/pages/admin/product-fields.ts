@@ -1,9 +1,9 @@
 import { Component, input } from '@angular/core';
 import { $derived } from '@re-runes/angular';
 import type { Choices, EditedProduct } from 'store-documents/admin';
-import { issueAt, type Refusal } from '../../client';
+import { issueAt, type Refusal } from 'store-client/client';
 import { Field } from '../../components/field';
-import { shop } from '../../store/instance.rune';
+import { shop } from 'store-client/shop.rune';
 import type { Fields, Row } from './product-form';
 
 @Component({

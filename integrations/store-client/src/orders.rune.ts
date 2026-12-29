@@ -1,7 +1,7 @@
-import { $state } from '@re-runes/react';
-import { resource, type Resource } from '@re-runes/react/reactivity';
+import { $state } from '@re-runes/core/runes';
+import { resource, type Resource } from '@re-runes/core/runes/reactivity';
 import type { ResultOf, VariablesOf } from 'gql.tada';
-import { gql } from '../client';
+import { gql } from './client';
 import { OrderDetails, Orders as OrdersQuery, type Order } from 'store-documents/orders';
 import { orderLists, visitor } from './groups';
 import type { Router } from './router.rune';

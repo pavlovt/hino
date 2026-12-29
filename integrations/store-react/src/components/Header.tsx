@@ -1,7 +1,7 @@
 import { $effect, useFactory } from '@re-runes/react';
-import { signOut } from '../store/actions';
-import { shop } from '../store/instance.rune';
-import { Submission } from '../store/submission.rune';
+import { signOut } from 'store-client/actions';
+import { shop } from 'store-client/shop.rune';
+import { Submission } from 'store-client/submission.rune';
 
 export function Header() {
   const { session } = shop;

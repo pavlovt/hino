@@ -30,6 +30,7 @@ explains both sides.
 | [`store-react`](store-react) | The same pages with React and [re-runes](https://pavlovt.github.io/projects/re-runes/), which fetches in the browser. One process serves the built app and `store-api`. |
 | [`store-vue`](store-vue) | The same pages with Vue and re-runes, built the same way. |
 | [`store-angular`](store-angular) | The same with Angular 22 and re-runes. |
+| [`store-client`](store-client) | What the three with re-runes share: the queries, the mutations and the address, in one set of rune files. |
 | [`store-documents`](store-documents) | The documents of the queries, typed by gql.tada, for the front ends other than `store`. |
 
 The SvelteKit one starts with `pnpm --filter store dev`, and [`store/README.md`](store/README.md) says more.

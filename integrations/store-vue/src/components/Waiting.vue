@@ -1,7 +1,7 @@
 <!-- In place of a page whose answer is not there: why, or that it is on its way. -->
 <script setup lang="ts">
 import type { Resource } from '@re-runes/vue/reactivity';
-import { refused } from '../client';
+import { refused } from 'store-client/client';
 
 defineProps<{ on: Resource<unknown> }>();
 </script>

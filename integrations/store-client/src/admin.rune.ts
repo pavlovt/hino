@@ -1,7 +1,7 @@
-import { $state } from '@re-runes/angular';
-import { resource, type Resource } from '@re-runes/angular/reactivity';
+import { $state } from '@re-runes/core/runes';
+import { resource, type Resource } from '@re-runes/core/runes/reactivity';
 import type { ResultOf, VariablesOf } from 'gql.tada';
-import { gql } from '../client';
+import { gql } from './client';
 import {
   AdminOrder,
   AdminOrders,
@@ -67,10 +67,8 @@ export class Admin {
     );
     this.choices = $state.raw(
       resource(
-        // It has no variables. The source keeps the other pages from asking for it.
-        () => (this.router.match('/admin/products/') === undefined ? undefined : {}),
-        (variables, { signal }) => gql.send(CategoryChoices, variables, { signal }).catch(session.wasRefused),
-        { staleTime: 60_000, name: 'category choices', groups: [visitor] },
+        ({ signal }) => gql.send(CategoryChoices, {}, { signal }).catch(session.wasRefused),
+        { when: () => this.router.match('/admin/products/') !== undefined, staleTime: 60_000, name: 'category choices', groups: [visitor] },
       ),
     );
     this.orders = $state.raw(
