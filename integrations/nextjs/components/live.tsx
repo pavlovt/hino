@@ -2,11 +2,11 @@
 
 import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
-import { watchProject } from 'tracker-api/client'
+import { followProject } from '@/lib/follow'
 
-/** Renders nothing. While it is on a page, the page follows what others do in the project. */
+/** Renders nothing. While it is on a page that the server draws, the page follows what others do in the project. */
 export function Live({ projectId }: { projectId: string }) {
   const router = useRouter()
-  useEffect(() => watchProject(projectId, () => router.refresh()), [projectId, router])
+  useEffect(() => followProject(projectId, () => router.refresh()), [projectId, router])
   return null
 }

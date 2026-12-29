@@ -2,6 +2,7 @@
 
 import { type ReactNode, useActionState, useEffect, useRef } from 'react'
 import type { FormState } from '@/lib/actions'
+import { api, CHANGING } from '@/lib/torioki'
 
 /** A form for a server action: it shows the action's message, and works before JavaScript has loaded. */
 export function ActionForm({
@@ -25,6 +26,11 @@ export function ActionForm({
   useEffect(() => {
     if (resets && state.done) form.current?.reset()
   }, [resets, state])
+  // The action wrote on the server, so the browser has to be told that its kept answers are old. When the
+  // action has ended, or has led to another page: then this form goes while it is still pending.
+  useEffect(() => {
+    if (pending) return () => void api.invalidate(CHANGING)
+  }, [pending])
 
   return (
     <form

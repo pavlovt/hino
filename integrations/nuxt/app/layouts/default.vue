@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import api from '~/torioki'
+
 const user = useUser()
+const client = useClient(api)
 
 async function signOut() {
   await authClient.signOut()
   user.value = null
   await navigateTo('/sign-in')
-  clearNuxtData()
+  // After the page has gone, which would ask again. Nothing stays for the next person.
+  await client.invalidate()
 }
 </script>
 

@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import type { TrackerClient } from 'tracker-api/client'
+import api, { calls, typed } from '~/torioki'
 
 const { id } = useRoute('tasks-id').params
-const loaded = await useApi(`task:${id}`, async (api) => {
-  const task = await api.tasks.get({ params: { id } })
-  return { task, project: await api.projects.get({ params: { id: task.projectId } }) }
-})
-const task = computed(() => loaded.value.task)
-const project = computed(() => loaded.value.project)
+const task = await useApi(() => calls.tasks.get.request({ params: { id } }))
+// A task stays in its project.
+const { projectId } = task.value
+const project = await useApi(() => calls.projects.get.request({ params: { id: projectId } }))
 
 useHead({ title: () => task.value.title })
-const stopLive = useLive(project.value.id)
+const stopLive = useLive(projectId)
+const client = useClient(api)
 
 const comment = (api: TrackerClient, form: FormData) =>
   api.tasks.comment({ params: { id }, body: { text: String(form.get('text')) } })
@@ -18,10 +18,12 @@ const attach = (api: TrackerClient, form: FormData) =>
   api.attachments.add({ params: { taskId: id }, body: { file: form.get('file') as File } })
 const detach = (fileId: string) => (api: TrackerClient) => api.attachments.remove({ params: { id: fileId } })
 
-async function remove(api: TrackerClient) {
+async function remove() {
   stopLive()
-  await api.tasks.remove({ params: { id } })
-  await navigateTo(`/projects/${project.value.id}`)
+  // Not the task itself, until this page has gone: it would ask for what is not there.
+  await typed(client, ['/api/projects']).tasks.remove({ params: { id } })
+  await navigateTo(`/projects/${projectId}`)
+  await client.invalidate('/api/tasks')
 }
 </script>
 

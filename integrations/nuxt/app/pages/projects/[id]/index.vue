@@ -1,21 +1,18 @@
 <script setup lang="ts">
 import { STATUSES, type Status, type Task, type TrackerClient } from 'tracker-api/client'
+import { calls } from '~/torioki'
 
 const route = useRoute('projects-id')
 const { id } = route.params
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 
-const project = await useApi(`project:${id}`, (api) => api.projects.get({ params: { id } }))
-// The filter is in the URL. The function reads it at each call, so loading again is all a new filter needs.
-const tasks = await useApi(`tasks:${id}`, (api) =>
-  api.projectTasks.list({
+const project = await useApi(() => calls.projects.get.request({ params: { id } }))
+// The filter is in the URL. Another one is another call, and one that was shown before is known.
+const tasks = await useApi(() =>
+  calls.projectTasks.list.request({
     params: { projectId: id },
     query: { search: text(route.query.search) || undefined, assignee: text(route.query.assignee) || undefined },
   }),
-)
-watch(
-  () => route.query,
-  () => refreshNuxtData(`tasks:${id}`),
 )
 
 useHead({ title: () => project.value.name })
