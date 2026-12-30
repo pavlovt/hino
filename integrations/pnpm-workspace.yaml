@@ -99,3 +99,9 @@ minimumReleaseAgeExclude:
   - "@re-runes/transform@0.16.0"
   - "@re-runes/vue@0.16.0"
   - "@re-runes/angular@0.16.0"
+  - torioki@0.30.0
+  - "@re-runes/core@0.17.1"
+  - "@re-runes/react@0.17.1"
+  - "@re-runes/transform@0.17.1"
+  - "@re-runes/vue@0.17.1"
+  - "@re-runes/angular@0.17.1"

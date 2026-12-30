@@ -70,3 +70,8 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
   Sonnet steps go to the `opus` and `sonnet` agents.
 - torioki's docs for re-runes: `docs/re-runes.md` in its repository. `bind(api)` gives `query`, `action`, `stream`
   and `resource`.
+- **The upgrade is done and committed**: all apps on torioki 0.30.0 and `@re-runes/*` 0.17.1; build, typecheck, the
+  API tests, `test:e2e:cache` (18) and `test:e2e:store` (130) pass. `test:e2e` had 33 passed and 1 failed: SvelteKit,
+  `session.spec.ts:99`, "a page that is not there", no renewed cookie in the answer. Alone it passed three times, and
+  SvelteKit uses neither library, so it is taken for a test that fails now and then under load. Not looked into: it
+  belongs to step 7 of M47 (tests that fail now and then). Run one project with `--project=sveltekit` (with `=`).
