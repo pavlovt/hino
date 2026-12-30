@@ -235,3 +235,20 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
   commits locally); R7 (writes `AUDIT-APPS.md` and `AUDIT-APPS-NOTES.md`, no commit); R8 (the guide in `docs/`,
   `integrations/README.md`, `integrations/react/README.md`, no commit; it proposes the sentences for the two
   libraries' docs, which the session then adds there). After R8: `pnpm website D:/work/pavlovt.github.io`.
+
+## torioki 0.31.0 and re-runes 0.19.0 are on npm (seen 2026-12-30, about 17:00): released by the owner or their session
+
+- re-runes `main` is at 4e8a2ec "Version 0.19.0" and pushed: it has the neutral form and the fix for a query in a
+  class field. torioki's c0d2be5 was rebased to 37bfb62, tagged `v0.31.0` and released.
+- **So the bridge and the two workaround effects can go.** To do, after R7 has measured (it runs on the built
+  apps): in `integrations/` set torioki `^0.31.0` and `@re-runes/*` `^0.19.0` everywhere, add them to
+  `minimumReleaseAgeExclude`, remove every `BRIDGE torioki/re-runes` place (search for it: tsconfig `paths`, Vite
+  aliases, `vitest.config.ts`, `tracker-angular/tsconfig.json` first entry only), remove the `WORKAROUND re-runes`
+  effects in `submission.rune.ts` and `member-page.rune.ts` and their README section, then install, build,
+  typecheck, the unit tests (90) and all three browser suites. Try `BoardPage.tsx` without its workaround too.
+- **The fault of torioki's `invalidate` is fixed there and not released**: commit 1903250 on `main` of
+  `D:\work\torioki`, one ahead of origin, with a "Fixed" line under `## Unreleased` (it would be 0.31.1). It was
+  the same hole in the interval, on focus and online, the first load, and a reload after a failed load. A change
+  to know: a source that differs on every run now sends no request. Until 0.31.1 the Angular case stays skipped.
+- The Sonnet agent in re-runes (a `$derived` in JSX under React Compiler) is still working: uncommitted changes in
+  two test files there are its own. R8's agent was told that both libraries are released.
