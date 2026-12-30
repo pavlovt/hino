@@ -203,3 +203,8 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
   with all apps `test:e2e` had 40 passed, 3 skipped and `test:e2e:cache` 24 passed, 4 skipped. `cache.spec.ts:142`,
   "a write loads what is shown once", is the count of a write. Next: A1's result, then R6 (the review of the whole
   app: all of `tracker-client/src`, `react/src`, the tests; and a unit test that reads `columns` as rendered).
+- **0.65.0 is released** (2026-12-30): commit 7427928, tag `v0.65.0`, GitHub release, which publishes `hinojs` and
+  `create-hinojs`. The rerun of the failed Windows job of aa3d17c passed. To check next: `npm view hinojs version`
+  shows 0.65.0, and CI of 7427928 (it is the first run with the React tracker, `tracker-vue` and the tests of
+  `tracker-client` in the job of the integrations). The website does not have `docs/orms.md` yet: step 5 of M48, or
+  `pnpm website D:/work/pavlovt.github.io` with a commit and a push there.
