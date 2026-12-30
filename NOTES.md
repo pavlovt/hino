@@ -82,3 +82,8 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
     `databaseErrors()` works without Drizzle. It was told not to bump the version; it reports whether one is needed.
   - To do for each: read its changes (`git status`, `git diff`), run the checks, have Opus review step 1 of M48 as
     the plan says, commit. M48 and M47 had nothing done before this run.
+- **R1 is done and committed** (2c0a2c1). The bridge is in four places: `tracker-client/src/api.ts`,
+  `tracker-client/tsconfig.json`, `react/tsconfig.json`, `react/vite.config.ts`. `react/vite.config.ts` also has
+  `resolve.dedupe: ['@re-runes/react']`: pnpm gave the app and torioki a copy each.
+- **R2 is running**, by an Opus agent (high) in `integrations/tracker-client`, not committing. After it: the session
+  reviews it (the Fable review of the plan), then R3, R4, V1 and A1 start at the same time.
