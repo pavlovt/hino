@@ -22,6 +22,11 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
     of another session; npm has 0.17.1.
   - `D:\work\torioki` (cloned by this session): the entry `torioki/re-runes`, types that all three meet and functions
     that throw, as 0.31.0.
+  - torioki's agent reported done: commit c0d2be5 on `main` of `D:\work\torioki`, 0.31.0, not pushed. Its report,
+    not yet checked by the session: the types of the three entries are equal; a new optional peer `@re-runes/core`
+    `>=0.17.0`; the rewrite was not run end to end, since re-runes 0.19 is not out; `docs/examples.md` links to the
+    tag `v0.31.0`, which does not exist yet; the website was not updated; release re-runes 0.19 before or with it.
+    The commit's trailer names Opus 5.6.
   - To do: look at `git log -3` and `git status` in both, review each diff (the Fable review), run their checks, then
     push both so that the owner can release. If an agent did not finish, finish or redo its work.
 - **Upgrade of the apps, half done and not committed.** In `integrations/`: torioki `^0.30.0` in `angular`, `nextjs`
