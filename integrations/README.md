@@ -11,12 +11,32 @@ inside the web framework's server, so there is one thing to start and to deploy.
 | [`sveltekit`](sveltekit) | The pages with SvelteKit: `load` functions and form actions. |
 | [`nuxt`](nuxt) | The pages with Nuxt: queries of torioki, and the typed client. |
 | [`angular`](angular) | The pages with Angular: signals, and [torioki](https://pavlovt.github.io/projects/torioki/) as the HTTP client with a cache. |
-| [`ui`](ui) | The style that the four share. |
-| [`e2e`](e2e) | One browser test, with two people who work on a project. All four apps pass it. Another one, without a browser, renews a session while a page is rendered. Angular has a few tests more, for its cache and its failures. |
+| [`ui`](ui) | The style that the trackers share. |
+| [`e2e`](e2e) | One browser test, with two people who work on a project. The four apps pass it, and so does the React one below. Another one, without a browser, renews a session while a page is rendered. Angular has a few tests more, for its cache and its failures. |
 
 The guides explain how it works and why:
 [Web frameworks](../docs/web-frameworks.md), [Next.js](../docs/nextjs.md),
 [SvelteKit](../docs/sveltekit.md), [Nuxt](../docs/nuxt.md) and [Angular](../docs/angular.md).
+
+## The tracker with re-runes
+
+The same tracker once more, as an app that fetches in the browser, with
+[torioki](https://pavlovt.github.io/projects/torioki/) and [re-runes](https://pavlovt.github.io/projects/re-runes/).
+[re-runes and torioki](../docs/re-runes.md) explains it, and when to take `query` or `resource`. One process serves
+the built app and `api`.
+
+| Folder | What it is |
+| --- | --- |
+| [`react`](react) | All pages with React, re-runes and React Compiler. |
+| [`tracker-client`](tracker-client) | What the three with re-runes share: the queries, the writes, the address and the session, in one set of rune files. Its tests run in React, Vue and Angular. |
+| [`tracker-vue`](tracker-vue) | A check of `tracker-client` in Vue: the sign-in and the board with its live changes. |
+| [`tracker-angular`](tracker-angular) | The same check in Angular. |
+
+The React one starts with `pnpm --filter tracker-react dev:api` (the API, on port 4000) and, in a second terminal,
+`pnpm --filter tracker-react dev` (`http://localhost:3000`). `pnpm --filter tracker-react start` serves the built app
+at the same address, after `pnpm build`. The same commands work with `tracker-vue` and `tracker-angular`. Each has its
+own README: [`react`](react/README.md), [`tracker-vue`](tracker-vue/README.md) and
+[`tracker-angular`](tracker-angular/README.md).
 
 ## The store
 
@@ -67,8 +87,8 @@ pnpm test
 pnpm test:e2e
 ```
 
-The first tests the two APIs. The second starts the four builds of the tracker, each with an empty database, and goes
-through them with a browser. It needs `pnpm build` before it, and a browser:
+The first tests the two APIs and `tracker-client`. The second starts the builds of the trackers and of the two checks,
+each with an empty database, on the ports 4101 to 4107, and goes through them with a browser. It needs `pnpm build` before it, and a browser:
 `pnpm --filter tracker-e2e exec playwright install chromium`, or `$env:BROWSER_CHANNEL = 'msedge'` for one
 that is installed.
 

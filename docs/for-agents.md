@@ -67,6 +67,7 @@ Where to go for common tasks:
 | A whole API project | [getting-started](getting-started.md) | `examples/shop` |
 | A whole project with pages | [views](views.md) | `examples/helpdesk` |
 | Pages with Next.js, SvelteKit, Nuxt or Angular | [web-frameworks](web-frameworks.md), then [nextjs](nextjs.md), [sveltekit](sveltekit.md), [nuxt](nuxt.md) or [angular](angular.md) | `integrations/`, in the repository only |
+| A React, Vue or Angular front end that fetches in the browser | [re-runes](re-runes.md) | `integrations/`, in the repository only |
 
 ## Import paths
 

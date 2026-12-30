@@ -268,3 +268,14 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
   `BoardPage.tsx` can go too (the upgrade agent tries it in the built app). Not checked there: torioki's real
   `query`. Still not followed, and documented in re-runes' `docs/limits.md:14`: a getter of a class that reads
   module `$state`.
+
+## The apps are on torioki 0.31.1 and re-runes 0.19.0, with no bridge and no workaround (2026-12-30, evening)
+
+- torioki 0.31.1 was released by the owner's other session ("Push and release"), with the fix of `invalidate`.
+- In `integrations/`: versions raised, every `BRIDGE` and `WORKAROUND` gone, also the one of `BoardPage.tsx` and the
+  Angular skip. `optimizeDeps.include` added in `react` and `tracker-vue` (a cold dev server reloaded once without
+  it). Results: `tracker-client` 90 passed of 90 (the session ran it once more); browser suites 41 passed and 3
+  skipped, cache 24 and 4, stores 130 and 4; React alone three times (the agent's runs).
+- R8, the guide `docs/re-runes.md`, is committed for this state; its "Open" section is gone.
+- Next: the website, the two links from the libraries' docs (local commits there), the README note of the PLAN
+  (mark 6b done), then M53 step 7 (Next.js asks `/api/me` 54 times through `proxy.ts:13`), M48 steps 2-5, M47.

@@ -260,7 +260,8 @@ await client.users.get({ params: { id: 7 } }, { signal, headers: { 'x-trace': id
 
 `request()` of a method gives the call as it would be sent, at once and without sending it: the URL,
 the method, the headers and the body. It is for a client that sends and keeps the answer itself, such as
-[torioki](https://pavlovt.github.io/projects/torioki/), whose `query` takes it as its source.
+[torioki](https://pavlovt.github.io/projects/torioki/), whose `query` takes it as its source. A front
+end in React, Vue or Angular does so in [re-runes and torioki](re-runes.md).
 
 ```ts
 const request = client.users.get.request({ params: { id: 7 } })

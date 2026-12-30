@@ -5,7 +5,8 @@ second part: controllers, guards, validation, the database, jobs and live update
 the pages.
 
 This page explains what is the same for all four. Then read the guide of yours:
-[Next.js](nextjs.md), [SvelteKit](sveltekit.md), [Nuxt](nuxt.md) or [Angular](angular.md).
+[Next.js](nextjs.md), [SvelteKit](sveltekit.md), [Nuxt](nuxt.md) or [Angular](angular.md). A front end that
+renders only in the browser needs none of this: see [re-runes and torioki](re-runes.md).
 
 The code in these guides comes from one example, built four times: a task tracker with sign-in,
 projects, members, a board, comments, files and live updates. It is in
