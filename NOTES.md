@@ -140,3 +140,21 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
     `subscribe()` itself; an object of a class without runes.
 - To release, for the owner, in this order: re-runes (0.18.0 is waiting; then the two changesets give 0.19.0),
   torioki 0.31.0 (its docs ask for re-runes 0.19), then the bridge and the workarounds leave `integrations/`.
+- **R3 and R4 are committed** (cf23f02): all pages of `integrations/react`, checked by their agent in Edge from the
+  production build. For **R5**, the assertions that assume a server that renders (the app is not wrong):
+  `tracker.spec.ts:55` (status 404 of the document) and `:68-69` ("Website" in the first HTML); `cache.spec.ts:85`
+  (no API request on load), `:245` (status 404) and `:258` (`private, no-store` on the document; it is `no-cache`
+  from `serveApp`, and lines 261-263 about `/api` were not reached). With those out, tracker, back, accounts and
+  five cache tests passed three times in a row. Also for R5: with a new `DATA_DIR` the server took 50 to 90 s to
+  start that day and `/sign-in` answered before the database was ready: let `webServer` wait for `/api/me` and give
+  it more than 60 s.
+- **A second place of the re-runes fault** (`react/src/pages/BoardPage.tsx:14`, marked): with React Compiler a
+  `$derived` of the page read in the JSX stayed one answer behind, since the compiler caches on `page`, which stays
+  the same object. The re-runes agent was resumed to test exactly this against its fix 7cdbe59 and fix it if needed.
+  `writes.test.ts:77` reads `columns` from the instance, so no unit test sees it: R6 adds one that reads what is
+  rendered.
+- Awkward points of R3 and R4 for `AUDIT-APPS-NOTES.md`: `new Submission(write)` keeps the `write` of the first
+  render, so `ActionForm` reads its input when the form is sent; `Frame` and `MemberPage` are made only for their
+  effects (an unused result of `useFactory`); `router.go` to the open address does not ask again after a failure;
+  a task saved by somebody else starts the task form again and unsaved text is lost, as in Angular and Nuxt.
+- Agents share the scratchpad and overwrote each other's `run.sh`: give each agent a folder of its own in it.
