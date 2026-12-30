@@ -424,3 +424,18 @@ the M48 tests timed out. Resume it (agent a2856328628f31032, or a new one from t
   - Then: `pnpm test` alone, `pnpm check:runtimes`, `pnpm build` (llms files), `test:workers`.
   - `examples/shop/servers.test.ts` is the other agent's and stays out of that commit.
 - M48 branch is unchanged at cc137e0; its container `hino-m48-pg` is gone with the restart (start a new one on 55449).
+
+## PAUSED again (2026-12-31), asked by the owner
+
+- The restart was a Windows crash: bugcheck 0x1A (memory management), dump `C:\WINDOWS\Minidump\123026-48843-01.dmp`.
+- Drive D: is a hard disk (ST6000DM003) with the repositories AND Docker's image on it; it was saturated (queue 58,
+  under 1 MB/s) with none of my work running, while another session's `mig-*` containers were up. A `pnpm test` there
+  took 58 minutes and failed 3 tests on timeouts: not usable as a result.
+- Way out, started and stopped at the pause: verify on a copy on the SSD,
+  `C:\Users\pavlo\AppData\Local\Temp\claude\s\581672069155\scratchpad\verify\m47` (clone of main + the uncommitted M47
+  diff without `examples/shop/servers.test.ts` + the two new files; `pnpm install` may be half-done: run it again).
+  For PostgreSQL use a container with `--tmpfs /var/lib/postgresql/data`, so that it does not write to D:.
+- Nothing of mine runs: no agent, no background task, no container.
+- Next, in order: (1) in the copy: install, `pnpm test`, `check:runtimes`; fix `docs/runtimes.md` to what passed; commit
+  M47 4/6 in D:\work\hino. (2) the same for the M48 branch cc137e0 (see above), review the diff, merge. (3) the shop test,
+  M47 step 1, release, website, final report.
