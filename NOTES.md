@@ -386,3 +386,13 @@ Three agents were resumed with their context: M48 steps 2 and 3 (worktree branch
 uncommitted), the extra request (scratch copy, torioki). **Held on purpose:** the rest of M47 step 7 (the shop test
 under four parallel loops with a CPU hog): it disturbs the timing of the others' database tests, and may be why
 the M48 tests timed out. Resume it (agent a2856328628f31032, or a new one from the notes above) when M48 is done.
+- **The extra request is explained and fixed in torioki, locally: 029327e on `main` of `D:\work\torioki`, not
+  pushed or released.** Cause, seen in traces: when the event of the change feed beats the answer of the PATCH, the
+  event drops `/api/projects/ID` and the queries reload; the answer then drops the wider `/api/projects`
+  (`CHANGING`) and those reloads were thrown away. Fix: a drop that knows what another drop of the same change
+  (`writeId`) already dropped spares what has one of those tags (`src/fetch.ts`, `Store.deleteTags(tags, except)`,
+  `memoryStore`). The session read the source diff: sound, since everything with those tags was stored after the
+  event. It rests on the documented rule that the server sends the event only once the change can be read. It
+  adds an optional argument to the public `Store` interface, and `docs/streams.md` had called the old loss
+  expected: the owner decides whether to release it. Flow with the local build: no extras in 4 of 4 runs of Nuxt
+  (42) and of React (39). `indexedDBStore` and Hino's stores ignore `except` and still ask once more.
