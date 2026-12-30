@@ -366,3 +366,16 @@ before going on. What each was doing, and where its work lies:
   numbers were not re-run; `test/m48/exp.ts` is in 5dc9b19). Docs there describe code that is not proved.
   Next: PostgreSQL 17 in Docker on 55449, run the test file one group at a time (`-t "kysely, in"`), watching
   `pg_stat_activity` and `pg_locks`, to find the first hang.
+- **The rest of M47 step 7 on Docker (paused, not finished).** The CI-only suites, run once locally, all passed:
+  redis job 144 tests, postgres job 788 passed and 16 skipped, `test/s3` on RustFS 132. Shop, concurrent orders:
+  cause shown (`lock_timeout: 5_000` in `examples/shop/database.ts:16` refuses orders queued on one product row on
+  a slow machine; forced to 20 ms gives 1 of 30). **Uncommitted and NOT to be trusted yet:**
+  `examples/shop/servers.test.ts` (setup orders one after another; one test accepts 503 and checks the stock).
+  Open: with 4 copies in parallel the second pass failed in all 4 ("each mail once" 109-120 s, 55P03 on an `orders`
+  row, then the 60 s `afterAll` timeout); not known whether the original file does the same, and it may be a real
+  fault in `AbandonedOrders.cancel()` (`orders.service.ts:51`). Next: logs `scratchpad\m47c\runs\shopB*-2.log`,
+  then 4 parallel loops with the original file and with the changed one, watching `pg_stat_activity`. Not
+  reproduced: storage hooks (40 runs), the sqlite "reads come through" test (50 runs). Not looked at: the
+  `test:workers` items. `examples/helpdesk` sets no Redis key prefix: no parallel copies on one Redis.
+- All four agents have reported and all containers are removed. Uncommitted in the root, none verified:
+  `examples/shop/servers.test.ts`, `package.json`, `scripts/check-lowest.mjs`.
