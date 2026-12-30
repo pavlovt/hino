@@ -309,3 +309,23 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
 - **Both libraries are pushed** by the owner's word (docs links and example rows; re-runes also tests), and the
   three websites are generated and pushed; live pages checked: torioki examples, re-runes frameworks, hino orms.
 - Next: M47 steps 4 and 6 (Sonnet), step 1 (the session), the plan's status lines, then the final report.
+
+## PAUSED by the owner (2026-12-30, late evening)
+
+Four Sonnet agents were told to stop cleanly; their reports come as hand-backs, so check them (and `git status`)
+before going on. What each was doing, and where its work lies:
+- **M47 steps 4 and 6** (peer ranges; claims of the guides): uncommitted in the root (`package.json`,
+  `pnpm-lock.yaml`, `CHANGELOG.md` `## Unreleased`, `docs/`). Not checked by the session. Then step 1, the
+  stability page `docs/stability.md` (the session; needs step 6's list of "not tried" entries; removes
+  `testDatabase` of `hinojs/drizzle`, which is a breaking change: a minor version).
+- **The rest of M47 step 7 on Docker** (containers `hino-m47-*`; shop servers, storage hooks, the sqlite test, and
+  the CI-only suites once): uncommitted test changes in the root, if any.
+- **Why Nuxt and React ask once more since torioki 0.31.1** ("clear the filter", "open a task"): compares torioki
+  0.30.0, 0.31.0, 0.31.1; a fix would be a local commit in `D:\work\torioki`, or uncommitted in `integrations/`.
+- **M48 steps 2 and 3** (the outbox over Kysely and Prisma), by the owner's word on Sonnet instead of Opus, in the
+  worktree `.claude/worktrees/agent-a5584db35ca35885f` on its branch, with PostgreSQL in Docker (`hino-m48-pg`):
+  WIP commits on that branch only. **The session reviews every line before anything reaches `main`.**
+- The owner allowed Docker for test services in general (memory `docker-for-service-tests`).
+- Check that no container `hino-m47-*` or `hino-m48-*` is left: `docker ps -a --filter name=hino-m4`.
+- Everything else is committed and pushed (Hino `main`, the site, torioki, re-runes). After the open steps: the
+  plan's status lines (M53 6b and 7, M48, M47), a version for what is unreleased, and the final report.
