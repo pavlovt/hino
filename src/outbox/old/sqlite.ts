@@ -1,8 +1,8 @@
 import { and, asc, eq, getTableName, inArray, lt, lte, notInArray, type SQL, sql } from 'drizzle-orm'
-import type { OutboxCounts } from '../backlog.js'
-import type { Db } from '../drizzle/sqlite.js'
+import type { OutboxCounts } from '../../backlog.js'
+import type { Db } from '../../drizzle/sqlite.js'
 import { COUNTED, KINDS, type OutboxKind, type OutboxRow, type OutboxSql } from './dialect.js'
-import { SQLITE_NOW as NOW } from './table.js'
+import { SQLITE_NOW as NOW } from '../table.js'
 
 /** The last date of JavaScript, for SQLite has no end of time. */
 const NEVER = sql`8640000000000000`

@@ -1,4 +1,6 @@
 // The relay by itself: what flush() says when the table cannot be read, and what is left after stop().
+import { onPostgres } from '../../src/outbox/sql.js'
+import { dialects, outboxStore } from '../../src/outbox/store.js'
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -37,7 +39,7 @@ const write = (kind: string, id: string) =>
     `insert into outbox_messages (message_id, kind, name, options) values ('${id}', '${kind}', 'x', '{}')`,
   )
 const relayOf = (deliver: ConstructorParameters<typeof Relay>[3]) =>
-  new Relay(drizzle({ client, relations }), outboxMessages, memoryLog().logger as Logger, deliver)
+  new Relay(outboxStore(dialects.PostgreSQL, 'outbox_messages', onPostgres(async (t, v) => (await client.query(t, [...v])).rows as any)), memoryLog().logger as Logger, deliver)
 const isDown = () => Promise.reject(new Error('the database is down'))
 
 test('flush() rejects when the table cannot be read, after the other kinds are done', async () => {

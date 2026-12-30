@@ -1,8 +1,8 @@
 import type { SQL } from 'drizzle-orm'
-import type { OutboxCounts } from '../backlog.js'
-import type { DatabaseName } from '../drizzle/enlist.js'
-import type { Db } from '../drizzle/index.js'
-import type { OutboxTable } from './table.js'
+import type { OutboxCounts } from '../../backlog.js'
+import type { DatabaseName } from '../../drizzle/enlist.js'
+import type { Db } from '../../drizzle/index.js'
+import type { OutboxTable } from '../table.js'
 
 export const KINDS = ['job', 'emit', 'broadcast'] as const
 export type OutboxKind = (typeof KINDS)[number]

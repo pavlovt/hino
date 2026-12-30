@@ -1,7 +1,8 @@
 // The transactional outbox: a job or an event is written to a table in the transaction that
 // writes the data, and sent once that has committed. For hinojs/drizzle and hinojs/drizzle/sqlite.
 import { randomUUID } from 'node:crypto'
-import { and, asc, getColumns, inArray, type SQL } from 'drizzle-orm'
+import { getTableName, is, sql as drizzleSql } from 'drizzle-orm'
+import { SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { App, Plugin } from '../app.js'
 import type { Backlog } from '../backlog.js'
 import type { ClassProvider } from '../di/container.js'
@@ -15,16 +16,10 @@ import type { Logger } from '../logger.js'
 import type { Class } from '../metadata.js'
 import { type AddOptions, type QueueDefinition, Queues, type StoreOptions } from '../queue/index.js'
 import type { AroundWork } from '../work.js'
-import type { OutboxSql } from './dialect.js'
-import {
-  dialectOf,
-  type GivenUp,
-  isGivenUp,
-  type OutboxKind,
-  type OutboxRow,
-  Relay,
-  sendAgain,
-} from './relay.js'
+import type { OutboxClient, OutboxConnection } from './connection.js'
+import { onPostgres, type Run, type Sql } from './sql.js'
+import { dialects, type NewMessage, type OutboxStore, outboxStore } from './store.js'
+import { type GivenUp, type OutboxKind, type OutboxRow, Relay } from './relay.js'
 import type { OutboxTable, SqliteOutboxTable } from './table.js'
 
 export type { OutboxKind } from './relay.js'
@@ -66,9 +61,18 @@ export interface OutboxMessage {
   failed?: { at: Date; error: string }
 }
 
-interface Link extends OutboxOptions {
-  service: DatabaseService<any>
-  dialect: OutboxSql
+/** For any other client of PostgreSQL. */
+export interface ClientOutboxOptions<Tx> extends Pick<OutboxOptions, 'maxAttempts'> {
+  client: OutboxClient<Tx>
+  table?: string
+}
+
+interface Link {
+  /** With hinojs/drizzle. */
+  service: DatabaseService<any> | undefined
+  /** With any other client. */
+  connection: OutboxConnection<any> | undefined
+  store: OutboxStore
   queues: Queues | undefined
   bus: EventBus | undefined
   around: AroundWork | undefined
@@ -78,7 +82,8 @@ interface Link extends OutboxOptions {
   /** Rejects with an {@link UnsafeTableError}, or because the table cannot be read. `undefined` once it is known. */
   safe: () => Promise<void> | undefined
   onDemand: boolean
-  enlist: Enlist
+  enlist: Enlist | undefined
+  runOn: (db: Db<any>) => Run
   /** Writes the messages of one transaction, right before it commits. */
   write: (tx: Db<any>, rows: NewMessage[]) => Promise<void>
   /** False in a process that does not serve: it writes and does not send. */
@@ -88,10 +93,24 @@ interface Link extends OutboxOptions {
   backlogs: Set<Backlog>
 }
 
-type NewMessage = OutboxTable['$inferInsert']
+/** The transactions that `Outbox.transaction()` has opened, by what the client gave for them. */
+interface Scope {
+  open: boolean
+  readonly pending: Promise<unknown>[]
+  readonly kinds: Set<OutboxKind>
+}
 
-/** Rows in one statement. PostgreSQL takes 65535 parameters, and SQLite 32766. */
-const BATCH = 1_000
+/** Runs a statement on Drizzle, also on that of a transaction. */
+const onDrizzle =
+  (db: Db<any>, sqlite: boolean): Run =>
+  async ({ parts, values }: Sql) => {
+    const built = drizzleSql.join(
+      parts.flatMap((part, n) => (n === 0 ? [drizzleSql.raw(part)] : [drizzleSql`${values[n - 1]}`, drizzleSql.raw(part)])),
+    )
+    if (sqlite) return (db as any).all(built)
+    const result = (await db.execute(built)) as any
+    return Array.isArray(result) ? result : result.rows
+  }
 
 /** The payload as the table and the queue hold it. `undefined` stays that, for an event without one. */
 function encode(payload: unknown, name: string): string | null {
@@ -122,6 +141,14 @@ export class Outbox {
    * the consumer gets it as `job.id`. The `delay` counts from the sending.
    */
   add<In>(queue: QueueDefinition<In, any>, payload: In, options: AddOptions = {}): Promise<{ id: string }> {
+    return this.#add(queue, payload, options)
+  }
+  #add<In>(
+    queue: QueueDefinition<In, any>,
+    payload: In,
+    options: AddOptions,
+    tx?: object,
+  ): Promise<{ id: string }> {
     return this.#enlist('job', async ({ queues }) => {
       if (!queues) throw new Error('hino: outbox.add() needs the queues() plugin.')
       const payloadText = encode(payload, queue.name)
@@ -140,7 +167,7 @@ export class Outbox {
         return { id }
       })
       return { result, row }
-    })
+    }, tx)
   }
 
   /**
@@ -171,13 +198,9 @@ export class Outbox {
    * those alone, `{ failed: false }` the ones that wait.
    */
   async messages(only: { failed?: boolean } = {}): Promise<OutboxMessage[]> {
-    const { service, table, dialect } = this.#linked()
-    const rows: (OutboxRow & { givenUp: boolean })[] = await service.db
-      .select({ ...getColumns(table), givenUp: isGivenUp(dialect, table) })
-      .from(table)
-      .where(only.failed === undefined ? undefined : isGivenUp(dialect, table, only.failed))
-      .orderBy(asc(table.id))
-      .limit(1000)
+    const { service, store, runOn } = this.#linked()
+    // In a transaction on its connection: another one may not be there.
+    const rows = await store.messages(only.failed, service && runOn(service.db))
     return rows.map((row) => {
       const failed = row.givenUp ? (JSON.parse(row.options) as GivenUp).failed : undefined
       return {
@@ -196,20 +219,17 @@ export class Outbox {
    * one. Resolves with how many there are, not when they are sent. Inside `transaction()` it is a part of it.
    */
   async retry(ids?: string | readonly string[]): Promise<number> {
-    const { service, table, dialect, relay, serving } = this.#linked()
-    const which: SQL | undefined =
-      ids === undefined ? undefined : inArray(table.messageId, typeof ids === 'string' ? [ids] : [...ids])
-    const rows: { kind: string }[] = await service.db
-      .update(table)
-      .set(sendAgain(dialect))
-      .where(and(isGivenUp(dialect, table), which))
-      .returning({ kind: table.kind })
+    const { service, store, relay, serving, runOn } = this.#linked()
+    const which = ids === undefined ? undefined : typeof ids === 'string' ? [ids] : [...ids]
+    const kinds = await store.retry(which, service && runOn(service.db))
     if (!this.held && serving) {
-      service.afterCommit(() => {
-        for (const kind of new Set(rows.map((row) => row.kind))) relay.wake(kind as OutboxKind)
-      })
+      const wake = () => {
+        for (const kind of new Set(kinds)) relay.wake(kind as OutboxKind)
+      }
+      if (service) service.afterCommit(wake)
+      else wake()
     }
-    return rows.length
+    return kinds.length
   }
 
   /**
@@ -220,7 +240,7 @@ export class Outbox {
    */
   async flush(): Promise<void> {
     const { service, relay } = this.#linked()
-    if (service.inTransaction) {
+    if (service?.inTransaction) {
       throw new Error(
         'hino: flush() inside transaction(): nothing of it is sent before the commit. Call it after.',
       )
@@ -231,7 +251,7 @@ export class Outbox {
     await (this.#link!.onDemand ? this.#link!.newRelay() : relay).flush()
   }
 
-  #event(kind: 'emit' | 'broadcast', event: string | EventType<any>, payload: unknown): Promise<void> {
+  #event(kind: 'emit' | 'broadcast', event: string | EventType<any>, payload: unknown, tx?: object): Promise<void> {
     const name = typeof event === 'string' ? event : event.name
     return this.#enlist(kind, async ({ bus, around, logger }) => {
       if (!bus) throw new Error(`hino: outbox.${kind}() needs the events() plugin.`)
@@ -255,13 +275,14 @@ export class Outbox {
         result: undefined,
         row: { messageId: randomUUID(), kind, name, payload: payloadText, options },
       }
-    })
+    }, tx)
   }
 
   /** Gives the message to the transaction, and wakes the relay when that has committed. */
   #enlist<T>(
     kind: OutboxKind,
     prepare: (link: Link) => Promise<{ result: T; row?: NewMessage | undefined }>,
+    tx?: object,
   ): Promise<T> {
     let link: Link
     try {
@@ -270,6 +291,10 @@ export class Outbox {
       return Promise.reject(error)
     }
     const { service, relay, enlist, write } = link
+    if (tx) return this.#writeIn(link, tx, kind, prepare)
+    if (!service || !enlist) {
+      return Promise.reject(new Error('hino: the outbox does not know the transaction: use outbox.in(tx).'))
+    }
     // The promise itself, and no other one made from it, which nobody would catch.
     return enlist(async () => {
       const { result, row } = await prepare(link)
@@ -279,15 +304,82 @@ export class Outbox {
     }, write)
   }
 
-  #linked(): Link {
-    if (!this.#link) throw new Error('hino: Outbox needs the outbox() plugin.')
-    return this.#link
+  /** The methods for a transaction of a client that Hino does not follow by itself. */
+  in(tx: object): Pick<Outbox, 'add' | 'emit' | 'broadcast'> {
+    return {
+      add: (queue, payload, options = {}) => this.#add(queue, payload, options, tx),
+      emit: (event: string | EventType<any>, payload?: unknown) => this.#event('emit', event, payload, tx),
+      broadcast: (event: string | EventType<any>, payload?: unknown) =>
+        this.#event('broadcast', event, payload, tx),
+    }
   }
 
-  /** @internal */
-  _link(app: App, { database, table, maxAttempts }: OutboxOptions): void {
-    const service = app.get(database)
-    const dialect = dialectOf(table)
+  readonly #scopes = new WeakMap<object, Scope>()
+  readonly #ids = new WeakMap<object, Promise<string>>()
+
+  /** The client's transaction. It waits for the messages, fails with them, and its commit sends at once. */
+  async transaction<T>(work: (tx: any) => Promise<T>, options?: unknown): Promise<T> {
+    const { connection, relay, serving } = this.#linked()
+    if (!connection) throw new Error('hino: use transaction() of the database.')
+    let scope!: Scope
+    const result = await connection.transaction(async (tx) => {
+      scope = { open: true, pending: [], kinds: new Set() }
+      this.#scopes.set(tx, scope)
+      try {
+        const result = await work(tx)
+        for (let seen = 0; seen < scope.pending.length; ) {
+          seen = scope.pending.length
+          await Promise.all(scope.pending)
+        }
+        return result
+      } finally {
+        scope.open = false
+        // What was started has to end on this connection before it is given back.
+        await Promise.allSettled(scope.pending)
+      }
+    }, options)
+    if (!this.held && serving) for (const kind of scope.kinds) relay.wake(kind)
+    return result
+  }
+
+  #writeIn<T>(
+    link: Link,
+    tx: object,
+    kind: OutboxKind,
+    prepare: (link: Link) => Promise<{ result: T; row?: NewMessage | undefined }>,
+  ): Promise<T> {
+    const { connection, store, relay } = link
+    if (!connection) return Promise.reject(new Error('hino: in() is for a client.'))
+    const scope = this.#scopes.get(tx)
+    const run = onPostgres((text, values) => connection.runIn(tx, text, values))
+    const over = () => new Error('hino: outbox.in(tx): this is no open transaction. Nothing was written.')
+    if (scope && !scope.open) return Promise.reject(over())
+    // Asked for at once, before anything is waited for: so it is the transaction that the caller is in.
+    let id = this.#ids.get(tx)
+    if (!id) {
+      id = store.transactionId(run)
+      this.#ids.set(tx, id)
+    }
+    id.catch(() => {})
+    const written = (async () => {
+      const { result, row } = await prepare(link)
+      if (!row) return result
+      if (!(await store.insertIn(run, await id, row))) {
+        this.#ids.delete(tx)
+        throw over()
+      }
+      scope?.kinds.add(kind)
+      if (!scope && !this.held && link.serving) relay.expect(kind)
+      return result
+    })()
+    if (scope) {
+      written.catch(() => {})
+      scope.pending.push(written)
+    }
+    return written
+  }
+
+  #enlistOf(service: object, { dialect }: OutboxStore): Enlist {
     const { enlist, on } = enlisting.get(service) ?? {}
     if (!enlist) {
       throw new Error('hino: outbox({ database }) takes the `Database` class that defineDatabase() returned.')
@@ -298,6 +390,35 @@ export class Outbox {
         `hino: outbox({ table }) is a table of ${dialect.name}, and the database is ${on}. Use ${make}.`,
       )
     }
+    return enlist
+  }
+
+  #linked(): Link {
+    if (!this.#link) throw new Error('hino: Outbox needs the outbox() plugin.')
+    return this.#link
+  }
+
+  /** @internal */
+  _link(app: App, options: OutboxOptions | ClientOutboxOptions<any>): void {
+    const { maxAttempts } = options
+    let service: DatabaseService<any> | undefined
+    let connection: OutboxConnection<any> | undefined
+    let store: OutboxStore
+    let enlist: Enlist | undefined
+    let runOn: Link['runOn'] = () => () => Promise.reject(new Error('no Drizzle'))
+    if ('client' in options) {
+      connection = options.client((provider) => app.get(provider))
+      store = outboxStore(dialects.PostgreSQL, options.table ?? 'outbox_messages', onPostgres(connection.run))
+    } else {
+      const { table } = options
+      const isSqlite = is(table, SQLiteTable)
+      service = app.get(options.database)
+      const { root } = service
+      runOn = (db) => onDrizzle(db, isSqlite)
+      store = outboxStore(dialects[isSqlite ? 'SQLite' : 'PostgreSQL'], getTableName(table), runOn(root))
+      enlist = this.#enlistOf(service, store)
+    }
+    const { dialect } = store
     const queues = app.container.has(Queues) ? app.get(Queues) : undefined
     const bus = app.container.has(EventBus) ? app.get(EventBus) : undefined
     const deliver = {
@@ -324,21 +445,19 @@ export class Outbox {
         },
       }),
     }
-    let isSafe = !dialect.unsafe
+    let isSafe = dialect.name === 'PostgreSQL'
     const safe = () =>
       isSafe
         ? undefined
-        : dialect.unsafe!(service.root, table).then((why) => {
+        : store.unsafe().then((why) => {
             if (why) throw new UnsafeTableError(`hino: outbox(): ${why}`)
             isSafe = true
           })
-    const newRelay = () => new Relay(service.root, table, app.logger, deliver, maxAttempts, safe)
+    const newRelay = () => new Relay(store, app.logger, deliver, maxAttempts, safe)
     const relay = newRelay()
     const write = async (tx: Db<any>, rows: NewMessage[]) => {
       try {
-        for (let at = 0; at < rows.length; at += BATCH) {
-          await tx.insert(table).values(rows.slice(at, at + BATCH))
-        }
+        await store.insert(runOn(tx), rows)
       } catch (error) {
         // Without the payloads, which Drizzle puts into the message.
         throw new Error('hino: the messages could not be written to the outbox', { cause: bare(error) })
@@ -350,10 +469,10 @@ export class Outbox {
     const serving = app.serving && !app.onDemand
     const backlog: Backlog = { kind: 'outbox', read: () => relay.counts() }
     this.#link = {
-      database,
-      table,
       service,
-      dialect,
+      connection,
+      store,
+      runOn,
       safe,
       queues,
       bus,
@@ -408,7 +527,7 @@ async function refuseUnsafe(checking: Promise<void> | undefined): Promise<void> 
  * table: outboxMessages })] })`. It sends what was committed: at once, and what a crash has left
  * within seconds. Needs `queues()` for jobs and `events()` for events.
  */
-export function outbox(options: OutboxOptions | SqliteOutboxOptions): Plugin {
+export function outbox(options: OutboxOptions | SqliteOutboxOptions | ClientOutboxOptions<any>): Plugin {
   const { maxAttempts } = options
   if (maxAttempts !== undefined && (!Number.isInteger(maxAttempts) || maxAttempts < 1)) {
     throw new Error('hino: outbox(): `maxAttempts` is a whole number from 1.')
@@ -420,7 +539,7 @@ export function outbox(options: OutboxOptions | SqliteOutboxOptions): Plugin {
     setup(app) {
       const instance = app.get(Outbox)
       outboxes.set(app, instance)
-      instance._link(app, options as OutboxOptions)
+      instance._link(app, options as OutboxOptions | ClientOutboxOptions<any>)
     },
     start: (app) => outboxes.get(app)?._start(),
     startOnDemand(app) {
