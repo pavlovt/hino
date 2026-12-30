@@ -194,3 +194,8 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
   with the four trackers. Vue does not have the re-runes fault. `tracker-client/src/api.ts` now sends every request
   with `cache: 'no-store'` (Back after a sign-out). Next: A1, on the same pattern (`mount-angular`, a third project
   in `vitest.config.ts`, `live.spec.ts` on port 4107, `checks` in `e2e/playwright.config.ts`).
+- **R5 is being done by the session** (Opus is out): `e2e/playwright.config.ts` has `react: 4105` (tracker, back and
+  accounts specs, no session spec) and waits for `/api/me` with 120 s; `playwright.cache.config.ts` has `react: 4115`;
+  `tracker.spec.ts` and `cache.spec.ts` have `inBrowser()` for the five assertions. Uncommitted until the runs pass
+  three times. **A1 is running** on a Sonnet agent (not to touch `e2e` or `tracker-client/src`); after it the session
+  adds `tracker-angular: 4107` to `apps` and `checks` in the Playwright config.
