@@ -212,6 +212,8 @@
     "prepack": "pnpm build",
     "llms": "node scripts/llms.mjs",
     "check:guides": "node scripts/check-guides.mjs",
+    "check:api": "tsc -p tsconfig.build.json && node scripts/check-api.mjs",
+    "api:update": "tsc -p tsconfig.build.json && node scripts/check-api.mjs --update",
     "check:migrations": "node scripts/check-migrations.mjs",
     "check:starter": "node scripts/check-starter.mjs",
     "check:pack": "node scripts/check-pack.mjs",

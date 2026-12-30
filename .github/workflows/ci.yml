@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          # `check:api` compares the changelog with the last release.
+          fetch-depth: 0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 12
@@ -38,6 +40,8 @@ jobs:
       - run: pnpm test
       - run: pnpm test:toolchains
       - run: pnpm test:declarations
+      # Fails on a change of the public types that api/ or CHANGELOG.md does not have.
+      - run: pnpm check:api
       - run: pnpm test:e2e
       - run: pnpm check:migrations
       - run: pnpm check:starter

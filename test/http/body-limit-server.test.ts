@@ -508,19 +508,25 @@ describe('a body without a length, over HTTP/1', () => {
   test('nothing over the limit is held in memory', async () => {
     setFlagsFromString('--expose-gc')
     const gc = runInNewContext('gc') as () => void
+    // Twice: one collection leaves the memory of buffers to be given back in the background, and until it
+    // is, `arrayBuffers` still counts them. On a busy machine that can be all that was sent.
+    const collect = () => {
+      gc()
+      gc()
+    }
     const port = await start(await build())
     const piece = chunk(Buffer.alloc(64 * 1024, 120))
     const count = 640 // 40 MiB
     for (const path of ['/default', '/wide', '/unread']) {
       const { socket, state } = await open(port)
-      gc()
+      collect()
       const before = process.memoryUsage().arrayBuffers
       let most = 0
       socket.write(head(path, 'Content-Type: text/plain', CHUNKED))
       for (let sent = 0; sent < count && !state.closed; sent++) {
         if (!socket.write(piece)) await Promise.race([once(socket, 'drain'), sleep(200)])
         if (sent % 64 !== 63) continue
-        gc()
+        collect()
         most = Math.max(most, process.memoryUsage().arrayBuffers - before)
       }
       await until(() => state.answer !== '')

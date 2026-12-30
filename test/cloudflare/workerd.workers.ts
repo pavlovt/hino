@@ -162,11 +162,24 @@ describe('streams', () => {
       const { body, headers } = new Response(form)
       return get('/upload', { method: 'POST', body, headers, duplex: 'half' } as RequestInit)
     }
+    // A refusal comes before the body is read to its end. The connection then closes under a client that
+    // is still writing, which now and then fails the write before the answer is read: ask again. With the
+    // length over `@BodyLimit` nothing at all is read, and it was seen about once in 60 requests.
+    const refused = async (size: number) => {
+      for (let tries = 1; ; tries++) {
+        try {
+          return (await send(size)).status
+        } catch (error) {
+          const code = (error as { cause?: { code?: string } }).cause?.code ?? ''
+          if (tries === 5 || !['ECANCELED', 'ECONNRESET', 'EPIPE'].includes(code)) throw error
+        }
+      }
+    }
     expect(await send(2_000_000).then((r) => r.json())).toEqual({
       parts: [{ name: 'file', size: 2_000_000 }],
     })
-    expect((await send(2_800_000)).status).toBe(413)
-    expect((await send(3_200_000)).status).toBe(413)
+    expect(await refused(2_800_000)).toBe(413)
+    expect(await refused(3_200_000)).toBe(413)
   })
 
   it('stops a body without a length at the limit', async () => {
