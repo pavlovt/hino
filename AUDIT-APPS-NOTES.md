@@ -89,3 +89,86 @@ found while building, as raw material. They are claims of the builders and revie
 - A command suggested to the owner without its folder added torioki to Hino's own dependencies; it was undone.
 - A message with review findings was sent to the reviewer in place of the builder; it was noticed and sent again.
 - Git merged two pnpm lockfiles without a conflict into a broken one; the lockfile had to be rebuilt.
+
+## What was awkward in 6b (the React tracker on tracker-client, and the Vue and Angular checks)
+
+Raw notes of 2026-12-30, mostly from `NOTES.md`. "Fixed, unreleased" is in the local `main` of the library and on
+neither npm nor its remote.
+
+### torioki
+
+- No framework-neutral entry: `bind`, `query`, `action` came only from `torioki/re-runes/react`, `/vue`,
+  `/angular`, so a shared rune file had to name its framework. Fixed, unreleased (`torioki/re-runes`, c0d2be5,
+  0.31.0; needs re-runes 0.19 and has `@re-runes/core` as an optional peer). Until then the apps have a marked
+  `BRIDGE` alias: `tracker-client/src/api.ts:3`, `tracker-client/tsconfig.json:8`, `react/tsconfig.json:8`,
+  `react/vite.config.ts:9`.
+- After `api.invalidate()` a query loads its old source although the source is off by then: `load()` without
+  `sync()` (`dist/reactive.js:678`). Seen in zoneless Angular after a new project (`projects.rune.ts:25-26`).
+  A test is skipped by `testNamePattern` in `tracker-client/vitest.config.ts`. Being fixed by another session when
+  this was written: check its commit.
+- `/api/me` needs `cache: false`, or torioki gives the answer from before `clear()` again
+  (`session.rune.ts:20,30`). Open.
+- The bound `resource` of `bind(api)` asks `/api/me` again on `api.invalidate()`, so the app takes re-runes' plain
+  `resource` for it (`session.rune.ts:19`). Open.
+- A page that deletes what it shows calls `stop()` before and `refetch()` after a refusal by hand
+  (`settings.rune.ts:40-46`, `task.rune.ts:59-65`). Open.
+- Creating a project needs `invalidates: false`, then the navigation, then `api.invalidate` by hand, or the list
+  is loaded for a page that goes (`projects.rune.ts:21-26`). Open.
+- `action.run()` gives `undefined` for a failure and for a write that returns nothing, so the app returns `true`
+  itself to tell them apart (`submission.rune.ts:45`). Open.
+- A bound `action` has no neutral type to import. Open.
+- A refused board tries its change stream 2 or 3 times. Open.
+- Back after a sign-out got `/api/me` from the browser's own cache: `tracker-client` sends every request with
+  `cache: 'no-store'` (`api.ts:10`). Found by V1. Not looked into whether torioki should do it.
+
+### re-runes
+
+- A value read through `createSubscriber` is never subscribed to when it sits in a `$state.raw` field of a rune
+  class (React only; torioki's `query` and `action` are made so). Fixed, unreleased (7cdbe59). Workarounds with
+  `WORKAROUND`: `submission.rune.ts:28`, `member-page.rune.ts:44`. The workaround renders only the component that
+  made the instance, so a `memo` child or a child that gets the instance stays old. Not followed after the fix: a
+  query in `$state` and not `$state.raw`, a class getter that calls `subscribe()` itself, an object of a class
+  without runes.
+- The same with React Compiler: a `$derived` of a page read in the JSX stays one answer behind, since the compiler
+  keeps what it computed for the same `page` object (`react/src/pages/BoardPage.tsx:14`). No unit test sees it:
+  `writes.test.ts` reads `columns` from the instance; the browser test "two people work on a project" caught it.
+  Being tested against 7cdbe59 by another session when this was written.
+- No Vite plugin for Angular, only builders of the Angular CLI, so vitest got a small one of its own
+  (`tracker-client/vitest.config.ts:8`). Open.
+- `Router` has no `render` hook, which `store-angular` needed. Open.
+
+### Build and tools
+
+- pnpm gave the app and torioki a copy of `@re-runes/*` each (their peers differ). React and Vue need
+  `resolve.dedupe` (`react/vite.config.ts:15`, `tracker-vue/vite.config.ts:13`); Angular's builder has no `dedupe`,
+  so `tracker-angular/tsconfig.json:6-13` pins torioki and `@re-runes/angular` with `paths`. Open.
+- Without `publicHoistPattern: "@re-runes/*"` a shared rune file with no import of `@re-runes/core/runes` does not
+  build with Vite and pnpm. Open.
+- A cold Vite dev server reloads once unless the app has
+  `optimizeDeps.include: ['<shared> > torioki/re-runes/<fw>']`. The plugin of re-runes could add it. Open.
+- Imports in a shared package are written `./api`, not `./api.ts`: Angular's builder refuses
+  `allowImportingTsExtensions`.
+- jsdom's `File` and `FormData` reach the API empty, so tests put Node's in; jsdom 29, since 31 failed.
+- Not run with the neutral entry: Angular's dev server, `stream` and `resource`, Next.js and Nuxt.
+
+### The apps and their tests
+
+- `new Submission(write)` keeps the `write` of the first render, so `ActionForm` reads its input when the form is
+  sent (`react/src/components/ActionForm.tsx:6,20`).
+- `Frame` and `MemberPage` are made only for their effects: an unused result of `useFactory`
+  (`react/src/App.tsx:41`).
+- `router.go` to the open address does not ask again after a failure.
+- A task saved by somebody else starts the task form again and unsaved text is lost, as in Angular and Nuxt.
+- Five assertions of the browser tests assume a server that renders (status 404 of a page, content in the first
+  HTML, no API call on load, `private, no-store` on the document); `inBrowser()` in `tracker.spec.ts` and
+  `cache.spec.ts` gives them the form of a single-page app. `serveApp` sends `no-cache` for the document.
+- With a new `DATA_DIR` the server took 50 to 90 s to start once, and `/sign-in` answered before the database was
+  ready: the tests wait for `/api/me`.
+
+### Noticed while measuring (R7)
+
+- Next.js: 54 of 111 API calls of the flow are `GET /api/me` of `nextjs/proxy.ts:13`, one for each request and
+  prefetch. Section 4 counted 72 in all. Not a fault of the two libraries; not looked into.
+- React's API cannot be counted by `count-api.mjs`: `react/server.js` calls `startTracker`, which does not keep the
+  app on `globalThis`. The browser's count stands for it.
+- React's sign-up and sign-out ask nothing about who is here: the answer of better-auth is written with `set()`.

@@ -252,3 +252,12 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
   to know: a source that differs on every run now sends no request. Until 0.31.1 the Angular case stays skipped.
 - The Sonnet agent in re-runes (a `$derived` in JSX under React Compiler) is still working: uncommitted changes in
   two test files there are its own. R8's agent was told that both libraries are released.
+- **R7 is done and committed**: new last sections in `AUDIT-APPS.md` and `AUDIT-APPS-NOTES.md`. Its scripts are kept
+  in `.claude/audit-apps-scripts/6b/` (not in git, as the audit's own). API answers in the flow of 22 steps, for
+  SvelteKit, Next.js, Nuxt, Angular, React: 58, 111, 43, 43, 40. JavaScript, gzip: 60, 226, 120, 118, 117 kB. Lines
+  of code: React 586 in the app and 377 in `tracker-client/src`. React's count is the browser's plus one, the other
+  four are counted on the server; one run for most. The numbers were not checked again by the session.
+- **Found by R7, open: Next.js went from 72 to 111 API answers.** 54 are `GET /api/me` from
+  `integrations/nextjs/proxy.ts:13`, one for each request the proxy sees, prefetches included; it came with the
+  renewed session of step 4c (commits bb6c678, aa45ae2). To decide in step 7: leave prefetches out of the proxy's
+  check, or keep it and say why.

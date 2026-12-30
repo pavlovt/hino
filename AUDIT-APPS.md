@@ -637,3 +637,112 @@ In `D:\work\hino\.claude\audit-apps-scripts\`, with their raw results; a folder 
 The results are beside them: `flows-*.json`, `table-tracker.txt`, `detail-tracker.txt`, `table-store.txt`,
 `detail-store.txt`, `bundle-sizes.json`. The scratchpad is temporary: copy the folder if the numbers are to be
 measured again later.
+
+## The React tracker with re-runes and torioki together (M53, 6b)
+
+Measured on 2026-12-30 on the builds of that day: the new single-page tracker (`integrations/react` on
+`integrations/tracker-client`: torioki 0.30.0 inside re-runes 0.17.1) beside the four trackers. The method is
+that of sections 3 and 4. The sections above are not rewritten.
+
+**Commands.** The scripts are those of section 9, copied into a scratch folder
+(`…/scratchpad/r7`, temporary) with these changes: `flows.mjs` knows `react` (`server.js` with `.env.example`,
+as `pnpm start`) and waits for `/api/me` in place of `/sign-in`; `bundle-sizes.mjs` knows `react/dist`.
+`parts.mjs` (the parts of the flow) and `loc.mjs` (lines) are new.
+
+```
+BROWSER_CHANNEL=msedge node flows.mjs <react|sveltekit|nextjs|nuxt|angular> <port>   # one at a time
+node flows-table.mjs sveltekit nextjs nuxt angular react      # requests by step; DETAIL=1 lists the calls
+node parts.mjs sveltekit nextjs nuxt angular react            # parts of the flow, me / other GETs / writes
+node bundle-sizes.mjs D:/work/hino/integrations               # all .js and .css of the client folder, gzip -9
+node assets.mjs sveltekit nextjs nuxt angular react           # scripts asked for by the first page, gzip -9
+node loc.mjs                                                  # lines
+```
+
+### Requests for the same flow
+
+Answers of the API without the event stream, the 22 steps of section 4. React is a single-page app and its API
+is not the instance that `count-api.mjs` wraps (`server.js` calls `startTracker`), so its number is what the
+browser sent to `/api`, as for the stores with re-runes, plus 1: the task "somebody else adds" is written by
+the test and not by the page, and the server's count of the others has it. The other four are counted on the
+server.
+
+| Part of the flow | SvelteKit | Next.js | Nuxt | Angular | React |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Six writes of the user | 24 | 61 | 19 | 19 | 19 |
+| Four changes of the filter | 8 | 1 | 1 | 1 | 1 |
+| Seven links between pages | 13 | 24 | 11 | 10 | 10 |
+| The rest: two cold pages, sign-up, a write from elsewhere, sign-out | 13 | 25 | 12 | 13 | 10 |
+| **All 22 steps** | **58** | **111** | **43** | **43** | **40** |
+| The same in section 4 (2026-12-29) | 58 | 72 | 44 | 65 | |
+
+| What the browser sent | SvelteKit | Next.js | Nuxt | Angular | React |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Requests without assets, prefetches and streams | 31 | 37 | 40 | 40 | 41 |
+| of them calls of `/api` | 2 | 17 | 38 | 38 | 39 |
+| of them data requests of the framework | 27 | 16 | 0 | 0 | 0 |
+| Prefetches of links | 0 | 30 | 0 | 0 | 0 |
+| Event streams opened | 18 | 2 | 2 | 2 | 2 |
+| Bytes of the answers on the wire, without assets | 22,667 | 56,856 | 13,716 | 18,671 | 7,527 |
+| HTML of the board, bytes / gzip | 6,015 / 1,775 | 12,049 / 3,077 | 4,936 / 1,713 | 8,201 / 2,963 | 403 / 262 |
+
+One run for each app; React and Next.js were run twice (40 and 40; 111 and 112).
+
+### The size of the built code
+
+| App | JS files | JS minified | JS gzip, total | JS gzip, first page | CSS gzip |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SvelteKit | 23 | 151,530 | 60,175 | 52,142 | 1,183 |
+| Next.js | 17 | 706,547 | 226,246 | 153,580 | 1,186 |
+| Nuxt | 13 | 318,750 | 119,867 | 111,921 | 1,190 |
+| Angular | 1 | 359,819 | 117,873 | 117,873 | 1,146 |
+| React | 1 | 369,609 | 116,751 | 116,751 | 1,183 |
+
+"Total" is every `.js` file of the client folder. "First page" is the script files that opening `/sign-up` asked
+for. Nuxt, Angular and React send them uncompressed with `pnpm start`. The share of each library in the React
+bundle was not measured.
+
+### Lines of the front ends
+
+Rule: files that git tracks under the app, `.ts .tsx .js .mjs .svelte .vue .html`, without tests, `*.d.ts`, the
+`*.config.*` files in the app's root, CSS, JSON and documents. "Code" leaves out blank lines and lines that are
+only a comment.
+
+| Folder | Files | Lines | Code |
+| --- | ---: | ---: | ---: |
+| `sveltekit` | 25 | 641 | 556 |
+| `nextjs` | 22 | 871 | 726 |
+| `nuxt` | 24 | 649 | 527 |
+| `angular` | 18 | 946 | 799 |
+| `react` (pages, components, `server.js`, `index.html`) | 13 | 636 | 586 |
+| `tracker-client/src` (shared with the Vue and Angular checks) | 13 | 539 | 377 |
+| `react` and `tracker-client/src` | 26 | 1,175 | 963 |
+
+### torioki's `query` beside `resource`
+
+| Form | In the app | Lines in the app | Requests in the flow |
+| --- | --- | --- | --- |
+| `query` of `bind(api)` | 6, all reads of data | about 40 for the six declarations; `shown()` 3 lines on each of 4 pages; `stop()` and `refetch()` around the delete of a project and of a task, about 8 lines each | 21 `GET` |
+| `resource` of re-runes | 1, who is here (`session.rune.ts:29`) | about 10: the declaration (3), `check()` with its one-second limit (7) | 10 `GET /api/me` |
+| `resource` of `bind(api)` | none | not measured | not measured |
+
+The other 8 requests that the browser sent are writes. The bound `resource` is not measured because the app has none: it
+asked `/api/me` again on `api.invalidate()`, which is called because of that answer (`session.rune.ts:19`), and
+none was put in for show. The first two rows are different reads, so their requests are not a comparison of the
+two forms. What a data read would cost as a plain `resource` was not built or measured.
+
+### What the numbers say
+
+- On this flow React asks the API the least, 40 times, close to Nuxt and Angular with 43.
+- Angular went from 65 to 43 and Nuxt from 44 to 43: a write no longer loads twice (29 to 19 on the six
+  writes), and Angular keeps its answers for longer.
+- A change of page asks `/api/me` once in Nuxt, Angular and React.
+- React is 3 below Angular because it does not ask who is here after a sign-up (1) or a sign-out (2).
+- **Next.js went from 72 to 111.** 54 of the 111 are `GET /api/me`: `nextjs/proxy.ts:13` asks it for every
+  request it sees, prefetches too, since the renewed session is passed to the browser (commits bb6c678 and
+  aa45ae2, after section 4 was measured). These calls stay in the server's process. This was not looked at
+  further.
+- SvelteKit, the control, is at 58 as before, so the flow and the count are the same as in section 4.
+- The React bundle is about as large as the Angular one; React and its DOM are most of it, as in the store.
+- The React front end with the shared package is 1,175 lines, more than each of the four trackers. The pages
+  alone are 636. The shared package is written once for three frameworks.
+- The counts do not say which app is faster. Nothing was timed.
