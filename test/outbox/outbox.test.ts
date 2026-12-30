@@ -315,6 +315,22 @@ test('messages that cannot be written fail the transaction, with an error that h
   expect(await count('orders')).toBe(0)
 })
 
+/**
+ * Makes the statement fail that deletes what was sent. The outbox runs its statements as SQL through
+ * Drizzle: with `execute()` on PostgreSQL, and with `all()` on SQLite.
+ */
+function failDeletes(db: object, message: string) {
+  const method = 'all' in db ? 'all' : 'execute'
+  const own = (db as any)[method].bind(db)
+  const broken = vi.fn(() => {
+    throw new Error(message)
+  })
+  const spy = vi.spyOn(db as any, method).mockImplementation((query: any) =>
+    JSON.stringify(query.queryChunks[0]).includes('delete from') ? broken() : own(query),
+  )
+  return { broken, restore: () => spy.mockRestore() }
+}
+
 test('a database that is not of defineDatabase() is refused at the start', async () => {
   class Double {}
   const own = outbox({ database: Double as never, table: outboxMessages })
@@ -646,9 +662,7 @@ describe('sending', () => {
     fakeTimers()
     const { shop, db, queue } = await start({ logger: log.logger })
     await pause(50)
-    const broken = vi.spyOn(db, 'delete').mockImplementation(() => {
-      throw new Error('connection lost')
-    })
+    const { broken, restore } = failDeletes(db, 'connection lost')
     await shop.place('tea')
     await until(() => broken.mock.calls.length === 1)
     await makeDue()
@@ -656,7 +670,7 @@ describe('sending', () => {
     await until(() => queue.added.length === 2 && broken.mock.calls.length === 2)
     expect(await rows()).toHaveLength(2)
     expect(log.of('cannot be deleted yet')).toHaveLength(1)
-    broken.mockRestore()
+    restore()
     await vi.advanceTimersByTimeAsync(5_000)
     await until(async () => (await rows()).length === 0)
     expect(queue.added.map(({ payload }) => payload.sku)).toEqual(['tea', 'milk'])
@@ -1094,10 +1108,7 @@ describe('closing', () => {
     const own = outbox({ database: Database, table: outboxMessages })
     const { app, shop, box } = await start({ plugins: first ? [own, events()] : [events(), own] })
     // The database is closed after the plugins: what comes then is too late.
-    closeDatabase = () =>
-      vi.spyOn(app.get(Database).root, 'delete').mockImplementation(() => {
-        throw new Error('closed')
-      })
+    closeDatabase = () => failDeletes(app.get(Database).root, 'closed')
     let runs = 0
     app.get(EventBus).on(Placed, () => {
       runs++
