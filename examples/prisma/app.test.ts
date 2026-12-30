@@ -3,9 +3,10 @@ import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket'
 import { signedInAs } from 'hinojs/auth'
+import { Outbox, testOutbox } from 'hinojs/outbox/prisma'
 import { createTestApp } from 'hinojs/testing'
 import { expect, test, vi } from 'vitest'
-import { options } from './app.js'
+import { options, WelcomeMail } from './app.js'
 import { Database, Env } from './database.js'
 import { prismaErrors } from './errors.js'
 
@@ -38,11 +39,12 @@ async function testDatabase() {
 // The tests are signed in as one user, unless they say otherwise.
 const asAda = signedInAs('ada@example.com')
 
-async function testApp() {
+// `testOutbox()` writes the messages and does not send them until `flush()`.
+async function testApp(overrides: ReturnType<typeof testOutbox>[] = [testOutbox()]) {
   const database = await testDatabase()
   const app = await createTestApp({
     ...options,
-    overrides: [asAda, { provide: Env, useValue: { DATABASE_URL: database.url } }],
+    overrides: [asAda, { provide: Env, useValue: { DATABASE_URL: database.url } }, ...overrides],
   })
   return {
     app,
@@ -123,6 +125,34 @@ test('a raw query that is refused is answered as a model query is', async () => 
     message: 'That email is already registered',
   })
   await close()
+})
+
+test('a new user gets a job, stored with the data and sent after the commit', async () => {
+  const { app, close } = await testApp()
+  const box = app.get(Outbox)
+
+  await app.request('/users', post(ada))
+  expect(await box.messages()).toMatchObject([{ kind: 'job', name: 'welcome', payload: { userId: 1 } }])
+  // A request that is refused leaves no message behind, for its transaction is rolled back.
+  expect((await app.request('/users', post(ada))).status).toBe(409)
+  expect(await box.messages()).toHaveLength(1)
+
+  await box.flush()
+  expect(await box.messages()).toEqual([])
+  await close()
+})
+
+test('without testOutbox() the job reaches its consumer by itself', async () => {
+  // The consumer is taken at boot, so the spy is there before it.
+  const mail = vi.spyOn(WelcomeMail.prototype, 'send')
+  const { app, close } = await testApp([])
+
+  await app.request('/users', post(ada))
+  await vi.waitFor(() => expect(mail).toHaveBeenCalledWith({ userId: 1 }, expect.anything()), {
+    timeout: 7_000,
+  })
+  await close()
+  mail.mockRestore()
 })
 
 test('without DATABASE_URL the app does not boot', async () => {

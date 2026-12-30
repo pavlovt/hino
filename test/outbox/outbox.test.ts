@@ -325,9 +325,11 @@ function failDeletes(db: object, message: string) {
   const broken = vi.fn(() => {
     throw new Error(message)
   })
-  const spy = vi.spyOn(db as any, method).mockImplementation((query: any) =>
-    JSON.stringify(query.queryChunks[0]).includes('delete from') ? broken() : own(query),
-  )
+  const spy = vi
+    .spyOn(db as any, method)
+    .mockImplementation((query: any) =>
+      JSON.stringify(query.queryChunks[0]).includes('delete from') ? broken() : own(query),
+    )
   return { broken, restore: () => spy.mockRestore() }
 }
 

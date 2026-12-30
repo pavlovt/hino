@@ -24,6 +24,9 @@
       "hinojs/storage/s3": ["./src/storage/s3.ts"],
       "hinojs/mail/smtp": ["./src/mail/smtp.ts"],
       "hinojs/auth/jwt": ["./src/auth/jwt.ts"],
+      "hinojs/outbox/kysely": ["./src/outbox/kysely.ts"],
+      "hinojs/outbox/prisma": ["./src/outbox/prisma.ts"],
+      "hinojs/outbox/sql": ["./src/outbox/sql.ts"],
       "hinojs/*": ["./src/*/index.ts"]
     }
   },

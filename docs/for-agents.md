@@ -106,6 +106,9 @@ beside it, which the guide names.
 | `hinojs/drizzle/factory` | `factory()` for rows of tests | [testing](testing.md) |
 | `hinojs/postgres` | `databaseErrors()` for PostgreSQL without Drizzle: Kysely, `pg` | [Kysely, Prisma and MongoDB](orms.md) |
 | `hinojs/outbox` | `outbox()`, jobs and events stored with the data | [outbox](outbox.md) |
+| `hinojs/outbox/kysely` | `kyselyOutbox()`, the outbox with Kysely | [outbox](outbox.md#kysely-and-prisma) |
+| `hinojs/outbox/prisma` | `prismaOutbox()`, the outbox with Prisma | [outbox](outbox.md#kysely-and-prisma) |
+| `hinojs/outbox/sql` | `sqlOutbox()`, for any client of PostgreSQL | [outbox](outbox.md#another-client) |
 | `hinojs/queue` | `queues()`, `createQueue()`, `@Consume()` | [queues](queues.md) |
 | `hinojs/queue/bullmq` | `bullmq()`, queues in Redis | [queues](queues.md) |
 | `hinojs/schedule` | `schedule()`, `@Cron()`, `@Interval()` | [jobs](jobs.md) |

@@ -3,6 +3,10 @@
 PostgreSQL through [Kysely](https://kysely.dev), with its own migrator. The guide is
 [docs/orms.md](../../docs/orms.md).
 
+A new user gets a job that is stored in the transaction of the user, with `kyselyOutbox()` and
+`outbox.in(trx)`: see [docs/outbox.md](../../docs/outbox.md#kysely-and-prisma). Its table is the
+second migration.
+
 | File            | What it is                                                                |
 | --------------- | ------------------------------------------------------------------------- |
 | `schema.ts`     | the types of the tables, for the queries                                  |

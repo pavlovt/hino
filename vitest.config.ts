@@ -20,6 +20,7 @@ export default defineConfig({
       { find: /^hinojs\/cloudflare\/objects$/, replacement: src('cloudflare/objects.ts') },
       { find: /^hinojs\/storage\/s3$/, replacement: src('storage/s3.ts') },
       { find: /^hinojs\/mail\/smtp$/, replacement: src('mail/smtp.ts') },
+      { find: /^hinojs\/outbox\/(kysely|prisma|sql)$/, replacement: src('outbox/$1.ts') },
       { find: /^hinojs\/([\w-]+)$/, replacement: src('$1/index.ts') },
     ],
   },

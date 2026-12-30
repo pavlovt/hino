@@ -2,6 +2,25 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## Unreleased
+
+Added:
+
+- The outbox without Drizzle in the application (experimental): `kyselyOutbox()` of `hinojs/outbox/kysely`,
+  `prismaOutbox()` of `hinojs/outbox/prisma`, and `sqlOutbox()` of `hinojs/outbox/sql` for any other client of
+  PostgreSQL. A message joins the application's own transaction with `outbox.in(tx)`, and `outbox.transaction()`
+  is the client's transaction that waits for its messages and sends them at once. None of the three entries imports
+  `drizzle-orm`. `kysely` and `@prisma/client` are new optional peers. The table is that of `outboxTable()`, with its
+  SQL in [`docs/outbox.md`](docs/outbox.md#without-drizzle). The examples of Kysely and Prisma use it.
+- `Outbox` has `in(tx)` and `transaction()`. With `hinojs/drizzle` both reject, for the outbox knows the transaction.
+
+Changed:
+
+- The outbox of `hinojs/drizzle` runs its statements as SQL text through Drizzle, the same statements as for every
+  client, and no longer with Drizzle's query builder. Claiming, retrying, giving up and sending are as they were, and
+  so is the table. A test that counts or fails the queries of an outbox with a spy on `db.delete()`, `db.update()`
+  or `db.select()` has to spy on `db.execute()` (PostgreSQL) or `db.all()` (SQLite) instead.
+
 ## 0.65.0
 
 2026-12-30
