@@ -22,11 +22,11 @@
     "db:seed": "tsx --env-file=.env.example --env-file-if-exists=.env scripts/seed.ts"
   },
   "dependencies": {
-    "@better-auth/drizzle-adapter": "1.7.31",
+    "@better-auth/drizzle-adapter": "1.7.32",
     "@electric-sql/pglite": "^0.6.4",
     "@fastify/busboy": "^3.2.7",
     "@hono/node-server": "^2.2.0",
-    "better-auth": "1.7.31",
+    "better-auth": "1.7.32",
     "drizzle-orm": "1.0.0-rc.6",
     "graphql": "^16.15.0",
     "hinojs": "^0.64.0",
