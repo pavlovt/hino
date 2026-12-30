@@ -300,3 +300,12 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
   task" ask once more in Nuxt (4 of 4 runs) and in React (2 of 4). Scripts: `.claude/audit-apps-scripts/7/`.
 - **M48 steps 4 and 5 are committed** (85f91c4). The site is still to be generated for both.
 - The scratchpad root has a stray `node_modules` (an agent's slip); harmless.
+- **Committed since:** the SvelteKit loader waits for both calls (5d115f5; its session test passed 3 times);
+  M47 steps 2 and 7 (b4a0df1): `pnpm check:api` with `api/*.d.ts` and `pnpm api:update`, in CI; four flaky tests
+  fixed (outbox later answer, workerd upload, two memory tests). `pnpm test`: 4,771 passed. Left with a written
+  cause only: storage hooks (hookTimeout), shop servers (lock_timeout), workers under load, libsql crash.
+  The changelog rule of check:api is stricter than the plan (a removed or changed declaration must be NAMED in a
+  line under Changed/Removed/Breaking): the owner should look at it. CLAUDE.md's list of CI checks lacks it.
+- **Both libraries are pushed** by the owner's word (docs links and example rows; re-runes also tests), and the
+  three websites are generated and pushed; live pages checked: torioki examples, re-runes frameworks, hino orms.
+- Next: M47 steps 4 and 6 (Sonnet), step 1 (the session), the plan's status lines, then the final report.
