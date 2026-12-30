@@ -4495,6 +4495,21 @@ signed in in another tab.
 
 **Pause after step 6**, asked for by the owner on 2026-12-29: 6b and 7 start when the owner says so.
 
+**Started on 2026-12-30**, with `/execute-plan plan`. Decided by the owner then:
+
+- The run takes everything open: 6b and 7, then M48, then the steps of M47 that need neither the owner, the owner's
+  cloud accounts nor Drizzle 1.0.
+- A fault of torioki or re-runes is fixed there, with a test first, and committed to `main`. The session publishes
+  nothing to npm: the owner or the session of those repositories releases. Until then an app has a marked,
+  temporary workaround. This replaces "released" in the rule below.
+- `tracker-client` takes `bind` from a neutral entry, `torioki/re-runes`, which the plugin of re-runes reads as
+  `torioki/re-runes/react`, `/vue` or `/angular`, as it reads `@re-runes/core/runes`. torioki had only the three
+  entries, so a rune file had to name its framework. It is torioki 0.31.0 and `@re-runes/*` 0.19.0, both unreleased.
+- Every app moves to torioki 0.30.0 and `@re-runes/*` 0.17.1 first, and its browser tests pass again. The stores
+  have to, since the workspace hoists one copy of `@re-runes/*`; the trackers do so that R7 compares one version.
+
+The state of the run is in `NOTES.md`.
+
 **The steps of 6b, the React tracker with re-runes and torioki.** It starts after step 5, on the published versions:
 the size work of step 2 changes how torioki's client is made, so an app written before it would be written twice.
 The pages and the texts are those of the other four trackers, since the same browser tests run on all of them.

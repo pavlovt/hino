@@ -1,0 +1,48 @@
+# Notes: executing the open plan (started 2026-12-30)
+
+## Goal
+
+`/execute-plan plan`, everything open in `PLAN.md`: M53 steps 6b and 7, then M48, then the steps of M47 that need
+neither the owner, the owner's cloud accounts nor Drizzle 1.0. The owner answered all questions up front: do not ask
+again, decide by the safer default and write it down.
+
+## Decided by the owner on 2026-12-30
+
+They are in `PLAN.md`, under "Started on 2026-12-30" in M53. In short: one React tracker on `tracker-client` with
+thin checks `tracker-vue` and `tracker-angular`; library faults are fixed and committed but **never published by this
+session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; all apps are upgraded first.
+
+## State when the session stopped (2026-12-30, the tokens ran out)
+
+- Baseline at c304f64: lint, typecheck and `pnpm test` pass (4,744 tests). CI of 6df761c passed.
+- **Neutral entry, in progress by two Opus agents, results not seen yet.** Each was told to commit to `main` locally
+  and not to tag, release, publish or push:
+  - `D:\work\small\re-runes`: a specifier `<package>/re-runes` is rewritten to `<package>/re-runes/<framework>` in
+    `ownImports` (`packages/core/src/vite.ts`), as 0.19.0. `main` there had an unreleased "Version 0.18.0" (724d5ff)
+    of another session; npm has 0.17.1.
+  - `D:\work\torioki` (cloned by this session): the entry `torioki/re-runes`, types that all three meet and functions
+    that throw, as 0.31.0.
+  - To do: look at `git log -3` and `git status` in both, review each diff (the Fable review), run their checks, then
+    push both so that the owner can release. If an agent did not finish, finish or redo its work.
+- **Upgrade of the apps, half done and not committed.** In `integrations/`: torioki `^0.30.0` in `angular`, `nextjs`
+  and `nuxt`; `@re-runes/*` `^0.17.1` in `store-react`, `store-vue`, `store-angular` and `store-client`; six lines
+  added to `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`. `pnpm install` was started and its result not seen.
+  To do: `pnpm install`, `pnpm build`, `pnpm typecheck`, `pnpm test`, then `pnpm test:e2e`, `test:e2e:cache` and
+  `test:e2e:store` (set `BROWSER_CHANNEL=msedge`), fix what 0.27 to 0.30 broke, commit with the lockfile.
+  torioki 0.29 and 0.30 changed behaviour: read their release notes (`gh release view v0.29.0 -R pavlovt/torioki`).
+
+## Next steps, in order
+
+1. Finish the two items above.
+2. R1 and R2 of 6b. Until torioki 0.31.0 and re-runes 0.19.0 are on npm, the apps need a marked, temporary bridge for
+   `torioki/re-runes` (an alias to the framework's entry in each app's build and tests), to be removed after the
+   release. Check first whether they are out: `npm view torioki version`, `npm view @re-runes/core version`.
+3. R3, R4, V1 and A1 at the same time, each in a worktree; then R5, R6, R7, R8.
+4. Step 7 of M53, then M48, then M47 (check which of their steps are already done).
+
+## Notes
+
+- The Fable reviews are done by the session itself: the general-purpose agent is denied in auto mode. Opus and
+  Sonnet steps go to the `opus` and `sonnet` agents.
+- torioki's docs for re-runes: `docs/re-runes.md` in its repository. `bind(api)` gives `query`, `action`, `stream`
+  and `resource`.
