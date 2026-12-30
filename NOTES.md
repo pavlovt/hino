@@ -410,3 +410,17 @@ the M48 tests timed out. Resume it (agent a2856328628f31032, or a new one from t
   `hino-m48-pg` (port 55449) is left up for the session. Next: when the disk is quiet, `pnpm generate`, the
   postgres job twice, `test/outbox`, then `api:update` and all checks; the plan's step 2 numbers with
   `scratchpad\m48-exp.ts` (never run); then the session's review of the whole diff against `main`.
+
+## After the restart of the computer (2026-12-30, late)
+
+- The computer restarted while `pnpm test` ran on the main checkout. Nothing was lost. Docker was not running after it.
+  Run one heavy thing at a time: before the restart a single test file took 545 s.
+- M47 steps 4 and 6 (agent `a84617efa684644c0`, finished, NOT committed, in the root): floors and ceilings of the peers in
+  `package.json`, `scripts/check-lowest.mjs`, a `lowest` job in CI, `scripts/check-runtimes.mjs` with PostgreSQL and
+  RustFS, `test/runtimes/services.ts`, docs. Proved floors: @hono/node-server 2.1.12, better-auth 1.7.3, bullmq 5.59.0,
+  croner 10.0.0, esbuild 0.21.5, zod 4.2.0.
+  - TO FIX before a commit: `docs/runtimes.md` says s3 "yes, on RustFS" on Bun, and "Last run on 2026-12-30": s3 passed
+    on Deno only, and `check:runtimes` never passed whole. Rerun it alone, or put Bun back to `loads`.
+  - Then: `pnpm test` alone, `pnpm check:runtimes`, `pnpm build` (llms files), `test:workers`.
+  - `examples/shop/servers.test.ts` is the other agent's and stays out of that commit.
+- M48 branch is unchanged at cc137e0; its container `hino-m48-pg` is gone with the restart (start a new one on 55449).
