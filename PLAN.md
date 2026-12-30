@@ -4476,7 +4476,7 @@ implement all reasonable suggestions." The numbers are those of section 2 of `AU
 | 4c | The trackers: does a session that is renewed while a server renders a page reach the browser? Fixed where it does not | Opus, medium | Fable, high |
 | 5 | The releases of the three | the session | |
 | 6 | The applications use what is new, and their own code for it goes. Angular keeps answers longer than a second, Next.js does not load torioki where no page uses it, and a test counts the requests of a write | Opus, medium | Fable, high |
-| 6b | A React app with re-runes and torioki together, asked for by the owner on 2026-12-29: the task tracker as a single-page app, in `integrations/react`. Its own steps and models are below | see below | see below |
+| 6b | A React app with re-runes and torioki together, asked for by the owner on 2026-12-29: the task tracker as a single-page app, in `integrations/react`, on a shared `integrations/tracker-client`, with a thin check of that package in Vue and in Angular. Its own steps and models are below | see below | see below |
 | 7 | The flows of the audit are counted again, and the guides and the sites say what is new | Sonnet, medium | Opus, medium |
 
 **Steps 1 to 5 are done** (2026-12-29): `hinojs` 0.64.0, `@re-runes/*` 0.16.0 and `torioki` 0.26.0 are on npm. The size of
@@ -4506,22 +4506,39 @@ once and writes `query`, `action` and `stream` without it. `torioki` 0.28.0, not
 both are out by then, R2 uses them where they fit, and R8 compares `query` with that `resource`, not with the plain
 one. A sample or a rule of this plan that the new versions make wrong is corrected in the plan first.
 
+**One full app and two thin checks** (decided with the owner on 2026-12-30, in place of three full apps). What is
+new in 6b is torioki inside re-runes, and that is in rune files, which no framework owns. re-runes in React, Vue and
+Angular is covered by the three stores, on one `store-client`. Two more full trackers would be the pages of R3 and
+R4 written twice more, on the same rune code. What one React app cannot show is where the life of a framework's
+component meets torioki's work: a `query` that stops when its component goes, a change of `followChanges` that
+arrives outside Angular's change detection, Vue's proxies around what torioki returns, and the build. So the data
+of R2 is a package of its own, `integrations/tracker-client`, as `store-client` is, and V1 and A1 check it in Vue and
+in Angular with one page each.
+
 | Step | What | Done when | Model | Review |
 |---|---|---|---|---|
-| R1 | The frame: `integrations/react` with Vite, the plugin of re-runes and React's compiler, as `store-react` has it. `server.js` gives the API of `tracker-api` and the built app with `serveApp`, and the headers and hidden files are checked. The CSS of the trackers, in the workspace, `pnpm build` and `typecheck` | the built app opens, `/api/me` answers, an unknown `/api` path is a 404 of the API | Sonnet, medium | with R2 |
-| R2 | The data, in rune files and without a page: torioki's client with the types of the API, the address as state, the session, a `query` each for the projects, a project, its tasks and a task, and an `action` for each write. The changes of a project come through `followChanges` with `writeId`. Nothing of one person is left after a sign-out, in another tab, or on Back | unit tests: a write is one request and one load, another person's change loads once, a stop aborts, a refusal is shown with its fields, and a second account sees nothing of the first | Opus, high | Fable, high |
+| R1 | The frame: `integrations/tracker-client`, a package of rune files as `store-client` is, and `integrations/react` with Vite, the plugin of re-runes and React's compiler, as `store-react` has it. `server.js` gives the API of `tracker-api` and the built app with `serveApp`, and the headers and hidden files are checked. The CSS of the trackers, in the workspace, `pnpm build` and `typecheck` | the built app opens, `/api/me` answers, an unknown `/api` path is a 404 of the API | Sonnet, medium | with R2 |
+| R2 | The data, in the rune files of `tracker-client` and without a page or an import of a framework: torioki's client with the types of the API, the address as state, the session, a `query` each for the projects, a project, its tasks and a task, and an `action` for each write. The changes of a project come through `followChanges` with `writeId`. Nothing of one person is left after a sign-out, in another tab, or on Back | unit tests: a write is one request and one load, another person's change loads once, a stop aborts, a refusal is shown with its fields, and a second account sees nothing of the first | Opus, high | Fable, high |
 | R3 | The pages for signing in and up, the list of projects, the header with the sign-out and its failure, "Not found" | each works in a browser, with labels and errors as the tests ask | Sonnet, medium | with R6 |
 | R4 | The board with its filters in the address, the task with its comments and files, the settings with members and the deletion. What somebody has typed stays when a change of another person arrives | the same | Opus, medium | with R6 |
 | R5 | The browser tests: `tracker.spec.ts`, `back.spec.ts` and `cache.spec.ts` run on this app too, with a fifth port, and in CI. The two checks that need a server that renders (the status 404 of a page, and the content in the first HTML) get the form of a single-page app: the page says "Not found". `session.spec.ts` is left out: the browser calls the API itself, so a renewed cookie reaches it. One test counts the requests of a write | all pass three times in a row, and the other four apps still pass | Opus, medium | with R6 |
-| R6 | The code review of the finished app, asked for by the owner: all of its code and tests, for faults, data of one person that another could see, requests that are not needed, wrong use of re-runes and torioki, and code that is harder than it has to be | each finding is fixed or answered with a reason, the tests pass again, and Fable has seen the fixes | Fable, high; the fixes Opus, medium | Fable, high, of the fixes |
+| V1 | The check in Vue: `integrations/tracker-vue`, with Vite and the plugin of re-runes as `store-vue` has it, on `tracker-client` unchanged. The sign-in and the board with its live changes, and no other page. The tests of R2 that are about the life of a component run again through a mounted Vue component | those tests pass: a component that goes aborts its request, another person's change loads once and is shown, and nothing of one person is left after a sign-out. One browser test, on a port of its own and in CI: the change of another person appears on the board | Opus, medium | with R6 |
+| A1 | The same check in Angular: `integrations/tracker-angular`, as `store-angular` is built, on `tracker-client` unchanged. A change that arrives through `followChanges` is shown without a click or another event | the same tests through a mounted Angular component, and the same browser test | Opus, medium | with R6 |
+| R6 | The code review of the finished app, of `tracker-client` and of the two checks, asked for by the owner: all of its code and tests, for faults, data of one person that another could see, requests that are not needed, wrong use of re-runes and torioki, and code that is harder than it has to be | each finding is fixed or answered with a reason, the tests pass again, and Fable has seen the fixes | Fable, high; the fixes Opus, medium | Fable, high, of the fixes |
 | R7 | The measurement: requests and loads of the audit's flows, the size of the bundle and the lines of code, beside the four trackers, and torioki's `query` beside `resource`. What was awkward goes to `AUDIT-APPS-NOTES.md` | a table in `AUDIT-APPS.md`, with the commands that give it | Sonnet, medium | the session checks the numbers |
 | R8 | The guide: when to take `query` of `torioki/re-runes` and when `resource`, with code from the app. A page in Hino's docs, the README of `integrations/`, and links from the re-runes pages of both libraries. The sites | the live pages have it | Sonnet, medium | Opus, medium |
 
 - R1 and R2 are one after the other. R3 and R4 run at the same time, each in a worktree of its own, because they
   touch different pages. R7 and R8 come after the review of R6 and its fixes, so what they measure and show is final.
+- V1 and A1 start after R2 and run beside R3 and R4, each in a worktree of its own: a fault of `tracker-client` that
+  only one framework shows is then found before the pages of React are built on it. Their browser test joins R5.
+  Neither changes `tracker-client` for its framework: what does not work unchanged is a fault of re-runes or torioki.
+- After R7 the owner decides on a second full tracker. It is built only if V1, A1 or the React app showed faults that
+  depend on the framework, and then in Angular first, which differs most from React. `integrations/angular`, the
+  tracker with torioki alone, stays as it is.
 - A fault found in torioki or re-runes is fixed there and released, and not worked around in the app. The session does
   that, with a test in that library first.
-- The app is not published to npm and needs no version of its own.
+- The app, `tracker-client` and the two checks are not published to npm and need no version of their own.
 
 6b is the tracker and not the store: the store speaks GraphQL, where every operation is a `POST` to one path, and
 torioki keeps and drops answers by path (see M52). The tracker's API is REST, which is what torioki is for.
