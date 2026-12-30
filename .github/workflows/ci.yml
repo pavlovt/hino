@@ -245,7 +245,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The two large examples: two processes on one database and one Redis.
-      - run: pnpm exec vitest run test/drizzle examples/shop/servers examples/helpdesk/servers
+      - run: pnpm exec vitest run test/drizzle test/postgres examples/shop/servers examples/helpdesk/servers
 
   # The tracker of integrations/ in Next.js, SvelteKit, Nuxt and Angular: built, and used with a browser.
   integrations:

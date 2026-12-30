@@ -12,15 +12,10 @@ import {
 import type { PgAsyncDatabase } from 'drizzle-orm/pg-core/async'
 import type { OnApplicationBootstrap } from '../app.js'
 import type { ClassProvider } from '../di/container.js'
-import {
-  BadRequestException,
-  ConflictException,
-  type ErrorMapper,
-  type HttpException,
-  ServiceUnavailableException,
-} from '../http/exceptions.js'
-import { suspicious } from '../http/suspicious.js'
+import { BadRequestException, ConflictException, type ErrorMapper } from '../http/exceptions.js'
 import type { Class } from '../metadata.js'
+import { driverError, REFUSED } from '../postgres/codes.js'
+import { type ConstraintErrors, databaseErrors as postgresDatabaseErrors } from '../postgres/index.js'
 import {
   connections,
   type Dialect,
@@ -33,6 +28,7 @@ import {
 } from './core.js'
 import type { ColumnOf, DatabaseServiceOf, Key, NumberColumnOf, RepositoryOf } from './types.js'
 
+export type { ConstraintErrors } from '../postgres/index.js'
 export { InvalidCursorError, type QueryLoggerOptions, queryLogger, StaleRowError } from './core.js'
 // An application that exports what `defineDatabase` returns, with `declaration: true`, has these in its own
 // declarations: without a name here, TypeScript refuses to write them (TS2883).
@@ -91,26 +87,6 @@ export interface DatabaseOptions<R extends AnyRelations> {
   /** Closes the connection at shutdown. Default: the client's `end()` or `close()`. */
   close?: (db: Db<R>) => unknown
 }
-
-/** PostgreSQL refused the transaction for a concurrent one: 40001 serialization_failure, 40P01 deadlock_detected. */
-const REFUSED = new Set(['40001', '40P01'])
-
-/**
- * A text that is not a value of the type: 22003 numeric_value_out_of_range, 22P02
- * invalid_text_representation, 22007 and 22008 for dates, 22009 for a time zone and 22015 for an
- * interval, 22021 (NUL) and 22P05 (NUL in JSON).
- */
-const UNREADABLE = new Set(['22003', '22P02', '22007', '22008', '22009', '22015', '22021', '22P05'])
-
-/**
- * Whether PostgreSQL refused a parameter while it read it, before the statement ran. The same codes
- * come from a calculation or a cast in the SQL, which no client wrote. The words of `where` are in
- * the server's language, but its last line names the parameter: "unnamed portal parameter $1 = '...'".
- */
-const inParameter = (error: { code: string; where?: unknown }) =>
-  UNREADABLE.has(error.code) &&
-  typeof error.where === 'string' &&
-  /\$\d+/.test(error.where.slice(error.where.lastIndexOf('\n') + 1))
 
 /** The cursor has the text of each type, and `::text` first, so that no driver reads the parameter in its own way. */
 const orderTypes = Object.fromEntries(
@@ -203,21 +179,6 @@ export function defineDatabase<R extends AnyRelations>(
   return define(postgres, relations, connect, options)
 }
 
-/** Finds the driver's error under Drizzle's wrapper: the first error in the chain with a `code`. */
-function driverError(error: unknown): { code: string; constraint?: string; where?: unknown } | undefined {
-  for (let current = error, depth = 0; current instanceof Error && depth < 5; depth++) {
-    if (typeof (current as { code?: unknown }).code === 'string') return current as never
-    current = current.cause
-  }
-  return undefined
-}
-
-/**
- * The error for one constraint, by its name in the database: the detail of a `409`, or a
- * function that returns the error.
- */
-export type ConstraintErrors = Record<string, string | ((error: unknown) => HttpException | Response)>
-
 /**
  * An error mapper for `createApp({ mapError })`. A unique, a foreign-key and an exclusion
  * violation become a `409` whose detail names no constraint and no SQL, and a cursor that
@@ -229,44 +190,13 @@ export type ConstraintErrors = Record<string, string | ((error: unknown) => Http
  * `databaseErrors({ users_email_unique: 'That email is already registered' })`.
  */
 export function databaseErrors(constraints: ConstraintErrors = {}): ErrorMapper {
-  return (error) => {
+  const postgresErrors = postgresDatabaseErrors(constraints)
+  return (error, c) => {
     if (error instanceof InvalidCursorError) return new BadRequestException(error.message)
     if (error instanceof StaleRowError) {
       return new ConflictException('Someone else changed this since you read it. Read it again.')
     }
-    const cause = driverError(error)
-    // A transaction that lost to a concurrent one, after the retries that were asked for.
-    if (cause && REFUSED.has(cause.code)) {
-      return new ConflictException('Another request changed the same data at the same time. Try again.')
-    }
-    // 57014 query_canceled (a statement timeout), 55P03 lock_not_available (a lock timeout, NOWAIT).
-    if (cause?.code === '57014' || cause?.code === '55P03') {
-      return new ServiceUnavailableException('The database is busy. Try again.')
-    }
-    if (cause && inParameter(cause)) {
-      const refused = new BadRequestException('A value is too large, or not of the form that is needed')
-      suspicious.add(refused)
-      return refused
-    }
-    // PostgreSQL: 23505 unique_violation, 23503 foreign_key_violation, 23514 check_violation,
-    // 23P01 exclusion_violation.
-    if (!cause || !['23505', '23503', '23514', '23P01'].includes(cause.code)) return undefined
-    // Its own entries: a constraint may be named `constructor`.
-    const own =
-      cause.constraint !== undefined && Object.hasOwn(constraints, cause.constraint)
-        ? constraints[cause.constraint]
-        : undefined
-    if (typeof own === 'function') return own(error)
-    if (typeof own === 'string') return new ConflictException(own)
-    // A check that nobody named here is one that the application should have made itself.
-    if (cause.code === '23514') return undefined
-    return new ConflictException(
-      cause.code === '23505'
-        ? 'A row with these values already exists'
-        : cause.code === '23P01'
-          ? 'These values conflict with those of another row'
-          : 'The row refers to a row that does not exist, or other rows still refer to it',
-    )
+    return postgresErrors(error, c)
   }
 }
 

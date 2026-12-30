@@ -3914,6 +3914,17 @@ not import `drizzle-orm`, and that is a minor version. The examples are `example
 `examples/kysely`, in the shape and the CI of M20. Prisma generates its client before the build; if that
 does not fit the job of the examples, it gets a job of its own.
 
+*Step 1, done on 2026-12-30.* `databaseErrors()` works without Drizzle: it reads only the codes of PostgreSQL
+along the causes of an error. It is now `hinojs/postgres`, which imports no `drizzle-orm`, and `hinojs/drizzle`
+wraps it and adds the two errors of the repository. Prisma is 7: `prisma@latest` is 8.0.1, but
+`@prisma/client@latest` is still 7.10.1, and the guide says to install `@7`. Its client is generated before
+`typecheck` and `test`, into a folder that git, Biome and the package leave out, and the examples run in the job
+that has them. `mysql2` and `effect`, which `prisma` brings as a development dependency, are overridden to the
+versions without their advisories; an application that installs `prisma` 7.10.1 gets them as they are. The review
+found that the mapper of Prisma missed raw queries, whose errors are all `P2010` with PostgreSQL's code inside,
+and that no test proved a rollback: both are fixed, the second in the example of Drizzle too. Not run: Linux,
+Node 22 and 24, and the `postgres` job, which CI has.
+
 *Step 2, to find out.* The outbox has two sides. `publish()` writes one row in the transaction of the
 change. The relay claims, sends and marks rows on a connection of its own, in 523 lines of Drizzle with
 PostgreSQL's `for update skip locked`, arrays and timestamps. Three ways, tried in this order:

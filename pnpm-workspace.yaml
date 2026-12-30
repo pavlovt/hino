@@ -7,7 +7,18 @@ packages:
 allowBuilds:
   esbuild: false
   "@swc/core": false
+  "@prisma/engines": false
+  prisma: false
   msgpackr-extract: false
   protobufjs: false
   sharp: false
   workerd: false
+
+# `prisma`, a development dependency for the Prisma example, requires these two by their exact
+# version, and each has a high advisory there. `pnpm audit` then fails. Each line can go when the
+# `prisma` that the repository pins requires a fixed version itself.
+overrides:
+  # mysql2 3.24.4: SQL injection with NO_BACKSLASH_ESCAPES (GHSA-f763-mv98-7rv9). `prisma` 7.10.1.
+  "mysql2@<3.25.0": ^3.25.0
+  # effect 3.20.0, through `@prisma/config` 7.10.1 (GHSA-7589-6fvf-x4pw).
+  "effect@<3.22.1": ^3.22.1

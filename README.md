@@ -154,7 +154,8 @@ const response = await app.request('/users/1') // no server needed
   that is yours too: providers, controllers, an error mapper, and `setup`, `start`, `stop`.
 - **Repositories over Drizzle.** `class UserService extends Repository('users')` has
   `findMany`, `getById`, `insert` and `paginate` for its table, and one transaction
-  reaches every service without a `tx` argument. Optional, for PostgreSQL and SQLite.
+  reaches every service without a `tx` argument. Optional, for PostgreSQL and SQLite. On
+  [Kysely or Prisma](docs/orms.md) the database is a provider of your own.
 - **Testing.** `createTestApp` replaces any provider with a fake.
 - **Ready for coding agents.** An agent knows Nest and writes `@Body()`, constructor
   injection and `@Module`. Each of those fails with an error that says what to write, and

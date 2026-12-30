@@ -30,7 +30,8 @@
     "docs/*.txt",
     "docs/benchmarks/*.svg",
     "docs/banner.png",
-    "examples"
+    "examples",
+    "!examples/prisma/generated"
   ],
   "exports": {
     ".": {
@@ -165,6 +166,10 @@
       "types": "./dist/drizzle/node-sqlite.d.ts",
       "import": "./dist/drizzle/node-sqlite.js"
     },
+    "./postgres": {
+      "types": "./dist/postgres/index.d.ts",
+      "import": "./dist/postgres/index.js"
+    },
     "./outbox": {
       "types": "./dist/outbox/index.d.ts",
       "import": "./dist/outbox/index.js"
@@ -212,10 +217,11 @@
     "check:pack": "node scripts/check-pack.mjs",
     "check:image": "node scripts/check-image.mjs",
     "check:runtimes": "node scripts/check-runtimes.mjs",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage",
+    "generate": "prisma generate --config examples/prisma/prisma.config.ts",
+    "typecheck": "pnpm generate && tsc --noEmit",
+    "test": "pnpm generate && vitest run",
+    "test:watch": "pnpm generate && vitest",
+    "test:coverage": "pnpm generate && vitest run --coverage",
     "test:toolchains": "node test/toolchains/run.mjs",
     "test:declarations": "pnpm build && node test/declarations/run.mjs",
     "lint": "biome check .",
@@ -257,6 +263,7 @@
     "@biomejs/biome": "^2.6.11",
     "@braceml/html": "^0.8.1",
     "@electric-sql/pglite": "^0.6.4",
+    "@electric-sql/pglite-socket": "0.3.5",
     "@fastify/busboy": "^3.2.7",
     "@hono/aws-lambda": "1.0.3",
     "@hono/graphql-server": "^0.7.4",
@@ -271,6 +278,8 @@
     "@opentelemetry/sdk-metrics": "^3.2.0",
     "@opentelemetry/sdk-node": "^0.303.0",
     "@opentelemetry/sdk-trace": "^3.2.0",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@seriousme/openapi-schema-validator": "^2.12.0",
     "@swc/core": "^1.16.32",
     "@types/node": "^26.6.12",
@@ -288,9 +297,11 @@
     "graphql": "^16.15.0",
     "hono": "^5.0.0",
     "ioredis": "^6.2.0",
+    "kysely": "0.29.10",
     "marked": "^18.4.2",
     "nodemailer": "~11.1.0",
     "pg": "^8.23.1",
+    "prisma": "7.10.1",
     "shiki": "^4.7.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",

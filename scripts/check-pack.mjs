@@ -63,6 +63,7 @@ const unwanted = [
       /^(src|test|scripts|bench|eval|packages|coverage|node_modules|\.github|\.tmp)\//.test(path) ||
       /(^|\/)\.env/.test(path) ||
       /\.tsbuildinfo$/.test(path) ||
+      /^examples\/prisma\/generated\//.test(path) ||
       /\.test\.(js|d\.ts)$/.test(path.replace(/^examples\//, 'kept/')),
   ),
   ...[...starterFiles]

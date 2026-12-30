@@ -103,6 +103,7 @@ beside it, which the guide names.
 | `hinojs/drizzle/node-sqlite` | `nodeSqlite()`, the SQLite of Node | [database](database.md) |
 | `hinojs/drizzle/zod` | `pageQuery()`, `pageOf()` | [repositories](repositories.md) |
 | `hinojs/drizzle/factory` | `factory()` for rows of tests | [testing](testing.md) |
+| `hinojs/postgres` | `databaseErrors()` for PostgreSQL without Drizzle: Kysely, `pg` | [Kysely and Prisma](orms.md) |
 | `hinojs/outbox` | `outbox()`, jobs and events stored with the data | [outbox](outbox.md) |
 | `hinojs/queue` | `queues()`, `createQueue()`, `@Consume()` | [queues](queues.md) |
 | `hinojs/queue/bullmq` | `bullmq()`, queues in Redis | [queues](queues.md) |

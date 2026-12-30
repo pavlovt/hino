@@ -65,13 +65,30 @@ test('what the database refuses becomes an HTTP error in mapError', async () => 
   expect(again.status).toBe(409)
   expect(await again.json()).toMatchObject({ title: 'Conflict', detail: 'That email is already registered' })
 
-  // The transaction of the refused insert left nothing behind: user 1 has one note.
+  // The refused request added no note: user 1 has one.
   const read = (await (await app.request('/users/1')).json()) as { notes: unknown[] }
   expect(read.notes).toHaveLength(1)
 
   expect((await app.request('/users/99/notes', post({ text: 'Hello' }))).status).toBe(404)
   expect((await app.request('/users/1/notes', post({ text: 'Hello' }))).status).toBe(201)
   expect((await app.request('/users/1/notes', post({ text: 7 }))).status).toBe(400)
+  await app.close()
+})
+
+test('a refused second write takes the first one with it', async () => {
+  const app = await testApp()
+  await app.request('/users', post(ada))
+  // No two notes with one text: a second Ada gets past the insert of the user, not of the note.
+  const database = app.get(Database) as unknown as TestDatabase
+  await database.client.exec('create unique index on notes (text)')
+
+  const bob = { ...ada, email: 'bob@example.com' }
+  expect((await app.request('/users', post(bob))).status).toBe(409)
+
+  // The email is free again. The id 2 went to the row that was rolled back.
+  const retry = await app.request('/users', post({ ...bob, name: 'Bob' }))
+  expect(retry.status).toBe(201)
+  expect(await retry.json()).toMatchObject({ id: 3 })
   await app.close()
 })
 

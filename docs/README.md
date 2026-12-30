@@ -75,6 +75,7 @@ for a coding agent.
 ### Database
 
 - [Drizzle and Drizzle Kit](database.md): tables, migrations and transactions.
+- [Kysely and Prisma](orms.md): the same without Drizzle.
 - [Repositories](repositories.md): a layer over Drizzle for the reads and writes of a table.
 - [Concurrency](concurrency.md): two requests that change the same row.
 - [Batching](batching.md): turn many reads of one request into one.

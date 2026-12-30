@@ -17,6 +17,7 @@
       "!bench/results",
       "!!**/.claude",
       "!examples/*/migrations",
+      "!examples/prisma/generated",
       "!examples/better-auth/auth-schema.ts",
       "!examples/graphql/web/graphql-schema.ts",
       "!test/client/graphql-schema.ts"

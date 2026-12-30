@@ -322,6 +322,10 @@ error mapper for the codes above. It is optional, for PostgreSQL and, with
 [Repositories](repositories.md). Row locks, a version column and a transaction that is run
 again are in [Concurrency](concurrency.md).
 
+## Other ORMs
+
+Kysely and Prisma are in [Kysely and Prisma](orms.md).
+
 ## Other databases
 
 On Cloudflare Workers, PostgreSQL goes through Hyperdrive and D1 is used with Drizzle itself: see

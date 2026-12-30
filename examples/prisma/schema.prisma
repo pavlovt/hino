@@ -1,0 +1,32 @@
+// The tables. `prisma generate` writes the client from this file into generated/, and
+// `prisma migrate dev` writes the migrations.
+generator client {
+  provider            = "prisma-client"
+  output              = "./generated"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           Int    @id @default(autoincrement())
+  email        String @unique
+  name         String
+  passwordHash String @map("password_hash")
+  notes        Note[]
+
+  @@map("users")
+}
+
+model Note {
+  id     Int    @id @default(autoincrement())
+  userId Int    @map("user_id")
+  text   String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notes")
+}
