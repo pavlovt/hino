@@ -94,3 +94,20 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
   read-only. After the review and its fixes: commit without `integrations/`, then **0.65.0** (minor, a new subpath)
   in `package.json` and `packages/create-hinojs/package.json` with its line in `CHANGELOG.md`, the tag and the
   release. A release publishes to npm at once: push first and see CI green on Node 22 and 24 before the tag.
+- **R2 is built** (an Opus agent; committed before the session's review). 30 unit tests in `tracker-client`, real API
+  in memory; `test/mount.tsx` is the one file that names the framework. Design: `tracker` (address and session) once
+  per app; each page a class that its component makes; projects, project, tasks, task are each a `query`; only
+  `session.me` is a `resource`, re-runes' plain one. **The app has no bound `resource`**: the one of `bind(api)` asked
+  `/api/me` again on `api.invalidate()`. R7 and R8 were to compare `query` with the bound one: decide at the review
+  whether one read truly fits it, else R8 says so and shows it without code of the app.
+- **A fault of re-runes 0.17.1 in React, found by R2**: a value read through `createSubscriber` is never subscribed
+  to when it is in a field of a rune class (`class A { work = $state.raw(own()) }`, read in a component through
+  `useFactory(() => new A())`), and torioki's `query` and `action` are made that way. Believed place: `collectHeld`
+  in `packages/core/src/proxy.ts`, about line 602. Workarounds, marked `WORKAROUND`: `submission.rune.ts:28` and
+  `member-page.rune.ts:44`. To do: a failing test and the fix in re-runes, committed there, then the workarounds go.
+- Awkward points of R2 for `AUDIT-APPS-NOTES.md` (R7): `cache: false` needed for `/api/me` so `clear()` does not get
+  the old answer back; `stop()` before a delete and `refetch()` after a refusal by hand; `create` of a project needs
+  `invalidates: false`, the navigation, then a drop by hand; `action.run()` gives `undefined` for a failure and for a
+  write that returns nothing; a bound `action` has no neutral type to import; a refused board tries its stream 2 or
+  3 times; jsdom's `File` and `FormData` reach the API empty (tests put Node's in; jsdom 29, since 31 failed).
+  `Router` has no `render` hook, which `store-angular` needed: A1 may need one.

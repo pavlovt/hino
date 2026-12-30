@@ -1,4 +1,4 @@
-// torioki's client for the API of the tracker, and its three framework-neutral forms for the rune files.
+// torioki's client for the API of the tracker, and its forms for the rune files, which name no framework.
 import { createClient, ToriokiError } from 'torioki';
 // BRIDGE torioki/re-runes: remove when torioki 0.31.0 and @re-runes/* 0.19.0 are on npm (PLAN.md, M53 6b).
 import { bind } from 'torioki/re-runes';
@@ -19,7 +19,7 @@ export const api = createClient({
   },
 });
 
-export const { query, action, stream, resource } = bind(api);
+export const { query, action } = bind(api);
 
 /**
  * Makes the calls, typed by the controllers, and sends nothing: `calls.tasks.get.request(…)`. A `query` takes such

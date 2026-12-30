@@ -1,6 +1,6 @@
 // The typed client. It is the only file that reaches a browser, and it takes types from the server
 // and nothing else.
-import { type ClientOptions, ClientError, createClient, refusalOf } from 'hinojs/client'
+import { type ClientOptions, ClientError, createClient, type Refusal, refusalOf } from 'hinojs/client'
 import type { Api } from './api.js'
 import manifest from './manifest.json' with { type: 'json' }
 
@@ -21,7 +21,7 @@ export const STATUSES: { value: Status; label: string }[] = [
   { value: 'done', label: 'Done' },
 ]
 
-export { ClientError }
+export { ClientError, type Refusal, refusalOf }
 
 /** A sentence for the user about what went wrong. Anything that is not an answer of the API is thrown on. */
 export function messageOf(error: unknown): string {

@@ -1,15 +1,15 @@
-import { me } from 'tracker-client/session.rune';
+import { tracker } from 'tracker-client/tracker.rune';
 
 export function App() {
-  const answer = me.current;
+  const { user } = tracker.session;
   return (
     <header className="top">
       <div>
         <a href="/" className="brand">
           Tracker
         </a>
-        {answer && <span className="muted">{answer.user?.name ?? 'Signed out'}</span>}
-        {answer && !answer.user && <a href="/sign-in">Sign in</a>}
+        {user !== undefined && <span className="muted">{user?.name ?? 'Signed out'}</span>}
+        {user === null && <a href="/sign-in">Sign in</a>}
       </div>
     </header>
   );
