@@ -379,3 +379,10 @@ before going on. What each was doing, and where its work lies:
   `test:workers` items. `examples/helpdesk` sets no Redis key prefix: no parallel copies on one Redis.
 - All four agents have reported and all containers are removed. Uncommitted in the root, none verified:
   `examples/shop/servers.test.ts`, `package.json`, `scripts/check-lowest.mjs`.
+
+## Resumed (2026-12-30, night)
+
+Three agents were resumed with their context: M48 steps 2 and 3 (worktree branch), M47 steps 4 and 6 (root,
+uncommitted), the extra request (scratch copy, torioki). **Held on purpose:** the rest of M47 step 7 (the shop test
+under four parallel loops with a CPU hog): it disturbs the timing of the others' database tests, and may be why
+the M48 tests timed out. Resume it (agent a2856328628f31032, or a new one from the notes above) when M48 is done.
