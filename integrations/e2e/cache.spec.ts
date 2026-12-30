@@ -1,5 +1,8 @@
 import { type Browser, expect, type Page, test } from '@playwright/test'
 
+/** The app is drawn in the browser alone: no server renders a page, so a document has no status and no content of its own. */
+const inBrowser = () => test.info().project.name === 'react'
+
 /**
  * Writes down what a page asks the server for: calls of the API, and in Next.js the pages that the
  * server draws again. Not the stream of changes, and not what Next.js fetches ahead for a link.
@@ -81,8 +84,10 @@ async function filter(page: Page, search: string, shown: string, hidden?: string
 test('a filter that was shown before is not asked for again', async ({ browser }) => {
   const page = await openBoard(browser)
   const during = watch(page)
-  // The answers came with the page.
-  expect(await during(() => load(page))).toEqual([])
+  // The answers came with the page. Where the browser draws it, it asks for them, each once.
+  const loaded = await during(() => load(page))
+  if (inBrowser()) expect(loaded.toSorted()).toEqual([...new Set(loaded)].toSorted())
+  else expect(loaded).toEqual([])
 
   const texts = 'GET /api/projects/ID/tasks?search=texts'
   expect(await during(() => filter(page, 'texts', 'Write the texts', 'Draw the logo'))).toEqual([texts])
@@ -242,7 +247,7 @@ test('the next person on the same tab sees nothing of the one before', async ({ 
     await page.waitForTimeout(300)
     await expect(page.locator('body')).not.toContainText(hers)
   }
-  expect((await page.goto(board))?.status()).toBe(404)
+  expect((await page.goto(board))?.status()).toBe(inBrowser() ? 200 : 404)
   await expect(page.getByRole('heading', { name: 'Not found' })).toBeVisible()
   await expect(page.locator('body')).not.toContainText(hers)
 })
@@ -255,7 +260,8 @@ test('nothing on the way keeps what is for one person', async ({ browser }) => {
   const { pathname } = new URL(page.url())
   // A page, one that is not there, and one that leads on to another.
   for (const path of [pathname, `/projects/${crypto.randomUUID()}`, '/']) {
-    expect(await cacheControl(path), path).toMatch(/private.*no-store/)
+    // The one document of an app that is drawn in the browser has nothing of a person in it: it is asked for anew.
+    expect(await cacheControl(path), path).toMatch(inBrowser() ? /no-cache/ : /private.*no-store/)
   }
   // Not `no-store`, which torioki would follow.
   for (const path of ['/api/projects', `/api${pathname}`, '/api/me']) {

@@ -1,4 +1,4 @@
-// The same test for the four web apps, and a short one for the check of `tracker-client` in Vue. Each runs as it
+// The same test for the five web apps, and a short one for the check of `tracker-client` in Vue. Each runs as it
 // would in production, from its build, with an empty database of its own: run `pnpm build` first.
 //
 //   pnpm test:e2e                       all of them
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineConfig } from '@playwright/test'
 
-const apps = { nextjs: 4101, sveltekit: 4102, nuxt: 4103, angular: 4104, 'tracker-vue': 4106 }
+const apps = { nextjs: 4101, sveltekit: 4102, nuxt: 4103, angular: 4104, react: 4105, 'tracker-vue': 4106 }
 /** The thin checks: the sign-in and the board, and no other page. */
 const checks = ['tracker-vue']
 const wanted = process.argv.flatMap((arg, i, all) => (arg === '--project' ? (all[i + 1] ?? []) : (/^--project=(.+)/.exec(arg)?.[1] ?? [])))
@@ -26,10 +26,11 @@ export default defineConfig({
     testMatch: checks.includes(name) ? ['live.spec.ts'] : [
       'tracker.spec.ts',
       'back.spec.ts',
-      'session.spec.ts',
-      // These two keep who is signed in. Angular has tests of its own besides: whose answer its client keeps, and
+      // Not React: its browser calls the API itself, so a renewed cookie reaches it with no server between.
+      ...(name === 'react' ? [] : ['session.spec.ts']),
+      // These keep who is signed in. Angular has tests of its own besides: whose answer its client keeps, and
       // what a failure does.
-      ...(name === 'nuxt' || name === 'angular' ? ['accounts.spec.ts'] : []),
+      ...(['nuxt', 'angular', 'react'].includes(name) ? ['accounts.spec.ts'] : []),
       ...(name === 'angular' ? ['angular.spec.ts', 'failing.spec.ts'] : []),
     ],
     use: { baseURL: `http://localhost:${port}` },
@@ -37,8 +38,9 @@ export default defineConfig({
   webServer: chosen.map(([name, port]) => ({
     command: 'pnpm start',
     cwd: `../${name}`,
-    url: `http://localhost:${port}/sign-in`,
-    timeout: 60_000,
+    // Where one process has the API and only files beside it, the files answer before the database is ready.
+    url: `http://localhost:${port}${name === 'react' || checks.includes(name) ? '/api/me' : '/sign-in'}`,
+    timeout: 120_000,
     env: {
       PORT: String(port),
       // SvelteKit's adapter-node: the address for its check of form submissions, and its body limit.

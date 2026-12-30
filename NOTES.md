@@ -199,3 +199,7 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
   `tracker.spec.ts` and `cache.spec.ts` have `inBrowser()` for the five assertions. Uncommitted until the runs pass
   three times. **A1 is running** on a Sonnet agent (not to touch `e2e` or `tracker-client/src`); after it the session
   adds `tracker-angular: 4107` to `apps` and `checks` in the Playwright config.
+- **R5 is done and committed**: on React the main suite (5) and the cache suite (6, one skipped) passed three times;
+  with all apps `test:e2e` had 40 passed, 3 skipped and `test:e2e:cache` 24 passed, 4 skipped. `cache.spec.ts:142`,
+  "a write loads what is shown once", is the count of a write. Next: A1's result, then R6 (the review of the whole
+  app: all of `tracker-client/src`, `react/src`, the tests; and a unit test that reads `columns` as rendered).
