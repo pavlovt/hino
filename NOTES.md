@@ -293,3 +293,10 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
   (`docs/orms.md`, `comparison.md`, indexes); M47 steps 2 and 7 (`scripts/`, `.github/`, `test/`, `package.json`).
   After them: M47 step 1 (the stability contract, by the session), steps 4 and 6 (Sonnet), then the final report.
   Not for this run: M47 step 8 (Drizzle 1.0 is not out) and 9 (the owner).
+- **M53 step 7 is committed** (see `git log`): stores unchanged since the audit; trackers now 58, 89, 45, 43, 40-42
+  (SvelteKit, Next.js, Nuxt, Angular, React). The Next.js proxy skips `next-router-prefetch` requests (111 to 89);
+  it rests on there being no `loading.js` and no Partial Prefetching, and `session.spec.ts` was changed to expect
+  the renewal on the next page. **Open, cause not found:** since torioki 0.31.1, "clear the filter" and "open a
+  task" ask once more in Nuxt (4 of 4 runs) and in React (2 of 4). Scripts: `.claude/audit-apps-scripts/7/`.
+- **M48 steps 4 and 5 are committed** (85f91c4). The site is still to be generated for both.
+- The scratchpad root has a stray `node_modules` (an agent's slip); harmless.
