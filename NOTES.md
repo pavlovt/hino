@@ -261,3 +261,10 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
   `integrations/nextjs/proxy.ts:13`, one for each request the proxy sees, prefetches included; it came with the
   renewed session of step 4c (commits bb6c678, aa45ae2). To decide in step 7: leave prefetches out of the proxy's
   check, or keep it and say why.
+- **The React Compiler case is settled** (a Sonnet agent, re-runes commit 7f23900, tests only, local, not pushed):
+  on 0.19.0 a `$derived` of a page class over a query in a `$state.raw` field, read inside the JSX, is followed
+  with the compiler on and off; on 0.17.1 it needed both the effect and the read outside the JSX. `useFactory`
+  returns a new view per version of the instance, and the fix raises the version. So the workaround of
+  `BoardPage.tsx` can go too (the upgrade agent tries it in the built app). Not checked there: torioki's real
+  `query`. Still not followed, and documented in re-runes' `docs/limits.md:14`: a getter of a class that reads
+  module `$state`.
