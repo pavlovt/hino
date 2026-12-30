@@ -396,3 +396,17 @@ the M48 tests timed out. Resume it (agent a2856328628f31032, or a new one from t
   adds an optional argument to the public `Store` interface, and `docs/streams.md` had called the old loss
   expected: the owner decides whether to release it. Flow with the local build: no extras in 4 of 4 runs of Nuxt
   (42) and of React (39). `indexedDBStore` and Hino's stores ignore `except` and still ask once more.
+- **M48 steps 2 and 3: built on the branch, head cc137e0, NOT finished, nothing on `main`** (the agent's second
+  report). Alone on a quiet disk: `test/postgres/outbox-clients.test.ts` 84 of 84 (kysely, prisma, raw `pg`, each
+  with `in(tx)` and `transaction()`: commit, rollbacks, write after the end refused, savepoints, two relays plus a
+  Drizzle one with 600 messages, a killed process, boot errors); the CI postgres job 862 passed and 26 skipped
+  once, but no green run since the tests moved to a schema; `test/outbox` 267; examples 17. The earlier hangs: a
+  saturated disk (an INSERT took 11 s; drive D: at 300% disk time, writer unknown, other agents' containers were
+  up), and its own create/drop database under a 10 s hook (now a schema). **Not run:** full `pnpm test`,
+  `check:pack`, `check:api` (`pnpm api:update` needed), `test/outbox/imports.test.ts` (never run). **Not proved:**
+  the fix for nested `transaction()` in `client.ts` and the stricter nested Prisma test. Choices to review: one
+  store of SQL text for all clients, so Drizzle no longer uses its query builder (a "Changed" line); three plugins
+  of their own; `pg_current_xact_id` asked per write outside `transaction()`; PostgreSQL 13+. Container
+  `hino-m48-pg` (port 55449) is left up for the session. Next: when the disk is quiet, `pnpm generate`, the
+  postgres job twice, `test/outbox`, then `api:update` and all checks; the plan's step 2 numbers with
+  `scratchpad\m48-exp.ts` (never run); then the session's review of the whole diff against `main`.
