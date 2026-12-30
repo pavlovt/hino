@@ -87,3 +87,10 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
   `resolve.dedupe: ['@re-runes/react']`: pnpm gave the app and torioki a copy each.
 - **R2 is running**, by an Opus agent (high) in `integrations/tracker-client`, not committing. After it: the session
   reviews it (the Fable review of the plan), then R3, R4, V1 and A1 start at the same time.
+- **Step 1 of M48 is built and not committed** (a Sonnet agent; its report): `docs/orms.md`, `examples/kysely`,
+  `examples/prisma`, and a new subpath `hinojs/postgres` with `databaseErrors()` without Drizzle, which
+  `hinojs/drizzle` now wraps. Lint, typecheck, 4,757 tests, `check:guides` and `check:pack` passed for it. Prisma is
+  7.10.1, since `@prisma/client@latest` is still 7 while `prisma@latest` is 8.0.1. An Opus agent is reviewing it,
+  read-only. After the review and its fixes: commit without `integrations/`, then **0.65.0** (minor, a new subpath)
+  in `package.json` and `packages/create-hinojs/package.json` with its line in `CHANGELOG.md`, the tag and the
+  release. A release publishes to npm at once: push first and see CI green on Node 22 and 24 before the tag.
