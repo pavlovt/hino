@@ -104,7 +104,7 @@ beside it, which the guide names.
 | `hinojs/drizzle/node-sqlite` | `nodeSqlite()`, the SQLite of Node | [database](database.md) |
 | `hinojs/drizzle/zod` | `pageQuery()`, `pageOf()` | [repositories](repositories.md) |
 | `hinojs/drizzle/factory` | `factory()` for rows of tests | [testing](testing.md) |
-| `hinojs/postgres` | `databaseErrors()` for PostgreSQL without Drizzle: Kysely, `pg` | [Kysely and Prisma](orms.md) |
+| `hinojs/postgres` | `databaseErrors()` for PostgreSQL without Drizzle: Kysely, `pg` | [Kysely, Prisma and MongoDB](orms.md) |
 | `hinojs/outbox` | `outbox()`, jobs and events stored with the data | [outbox](outbox.md) |
 | `hinojs/queue` | `queues()`, `createQueue()`, `@Consume()` | [queues](queues.md) |
 | `hinojs/queue/bullmq` | `bullmq()`, queues in Redis | [queues](queues.md) |
@@ -512,7 +512,8 @@ class UserService {
 
 `Database`, the tables in `schema.ts`, route schemas made from the tables, migrations with
 Drizzle Kit and tests on an in-memory PostgreSQL are in [Database](database.md) and
-`examples/drizzle`.
+`examples/drizzle`. An application on Kysely, Prisma or MongoDB has the same provider:
+[Kysely, Prisma and MongoDB](orms.md).
 
 For the methods a Nest repository has, a service extends a base class for its table. It
 comes from `defineDatabase()` in the application's own `database.ts`, not from a
@@ -639,7 +640,7 @@ does not get the arguments. In a mutation it runs again for each field of `Mutat
 | `createApplicationContext()`, `nest-commander`, `@Command()`, the Nest REPL | `runTask()`, `runCommands()`, `command()` and `consoleCommand` from `hinojs/tasks`; do not call `createApp` and `process.exit` in a script of your own ([Tasks](tasks.md)) |
 | `queue.add()` after `dataSource.transaction()`, an outbox entity with a cron job | `outbox.add(queue, payload)`, `outbox.emit(event, payload)` inside `this.transaction()`, with `private outbox = inject(Outbox)` and the plugin `outbox({ database: Database, table })` from `hinojs/outbox`. Outside a transaction it rejects. A message may come twice, with the same `job.id` ([Outbox](outbox.md)) |
 | a Redis lock around a `@Cron()` method, `@nestjs/microservices` with the Redis transport for events | `@Cron(expression, { lock: true })` with `redisLock(redis)`, or `lock: 'exclusive'` with the `locks()` plugin too when a run may take longer than the period, and `EventBus.broadcast()` with `redisTransport(redis)` ([More than one instance](instances.md)) |
-| `@nestjs/typeorm`, `@nestjs/mongoose`, a Prisma module | one provider that holds the connection ([Database](database.md)) |
+| `@nestjs/typeorm`, `@nestjs/mongoose`, a Prisma module | one provider that holds the connection ([Database](database.md); [Kysely, Prisma and MongoDB](orms.md)). No TypeORM entities in the Hino package: they need `experimentalDecorators` ([Coming from Nest](coming-from-nest.md#typeorm-while-both-apps-run)) |
 | `@nestjs/swagger` | the `openapi()` plugin from `hinojs/openapi` ([OpenAPI](openapi.md)) |
 | `@nestjs/terminus` | a `checkHealth()` method on a provider, and `health: { live, ready }` ([Lifecycle](lifecycle.md)) |
 | `new Logger(MyService.name)`, `nestjs-pino` | `inject(Logger).child({ part: 'my-service' })`, `logger.forRequest(c)`, `createApp({ accessLog: true })` ([Lifecycle](lifecycle.md#logging)) |

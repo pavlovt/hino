@@ -177,7 +177,7 @@ An example that uses GraphQL, its guards, subscriptions and typed queries togeth
 | Outbox, locks, idempotency keys | yes; the outbox for PostgreSQL and SQLite (experimental) | `@nestjs/outbox`, `@nestjs/locks`, `@nestjs/idempotency` | library | library | library |
 | Retries, timeouts, circuit breakers | [yes](resilience.md) | `@nestjs/resilience` | `@fastify/circuit-breaker` | library | library |
 | Mail, file storage, translations | yes | `@nestjs/mail`, `@nestjs/storage`, `@nestjs/i18n` | library | library | library |
-| Database | Drizzle, a [repository layer](repositories.md) for PostgreSQL and SQLite (experimental) | Drizzle, TypeORM, Sequelize, Mongoose | plugins for PostgreSQL, MySQL, MongoDB, Redis | library | library |
+| Database | Drizzle, a [repository layer](repositories.md) for PostgreSQL and SQLite (experimental); guides for [Kysely, Prisma, Mongoose and the MongoDB driver](orms.md) | Drizzle, TypeORM, Sequelize, Mongoose | plugins for PostgreSQL, MySQL, MongoDB, Redis | library | library |
 | Kafka, RabbitMQ, NATS, gRPC | library | `@nestjs/microservices` | `@fastify/kafka` | library | library |
 | Durable workflows | library | `@nestjs/workflows` | library | library | library |
 | Tools for AI agents (MCP) | yes | `@nestjs/mcp` | library | library | `@hono/mcp` |

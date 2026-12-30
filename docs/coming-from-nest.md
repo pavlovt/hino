@@ -192,6 +192,71 @@ export async function startOldApp() {
 That is for the Express adapter. With the Fastify adapter, use `getInstance().routing`. A Nest gateway listens
 on a server of its own making, so a gateway needs a port of its own until it has moved.
 
+### TypeORM while both apps run
+
+TypeORM's entity classes need `experimentalDecorators` and `emitDecoratorMetadata`, and Hino needs both off.
+TypeORM in the Hino package is not supported. The entities stay in `apps/old`, and nothing of `apps/api` or
+`packages/*` imports their source. Compiled with Hino's settings they give `TS1240`, and `TypeError: Cannot read
+properties of undefined (reading 'constructor')` at the start. `apps/old` is built with `tsc`, or another
+compiler that writes the decorator metadata. `tsx` does not write it: an entity whose column has no `type` then
+fails with `ColumnTypeUndefinedError`.
+
+The new routes read the same database through a second, small client, here [Drizzle](database.md). Declare
+only the tables and the columns that the moved routes use:
+
+```ts
+// apps/api/src/database.ts
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import {
+  createConfig,
+  type HealthIndicator,
+  Injectable,
+  inject,
+  Logger,
+  type OnApplicationShutdown,
+} from 'hinojs'
+import { Pool } from 'pg'
+import { z } from 'zod'
+
+// The names that TypeORM gave: the table of `class User` is "user", a column has the property's name.
+export const users = pgTable('user', {
+  id: integer().primaryKey(),
+  email: text().notNull(),
+  displayName: text().notNull(),
+  deletedAt: timestamp(), // @DeleteDateColumn()
+})
+
+export const Env = createConfig(z.object({ DATABASE_URL: z.url() }), { name: 'environment' })
+
+@Injectable()
+export class Database implements HealthIndicator, OnApplicationShutdown {
+  private pool = new Pool({ connectionString: inject(Env).DATABASE_URL, max: 5 })
+  readonly db = drizzle({ client: this.pool })
+
+  constructor() {
+    const logger = inject(Logger)
+    this.pool.on('error', ({ message }) => logger.warn('Database connection lost', { message }))
+  }
+
+  async checkHealth() {
+    await this.pool.query('select 1')
+  }
+
+  async onApplicationShutdown() {
+    await this.pool.end()
+  }
+}
+```
+
+- **TypeORM keeps the schema** until the last table has moved: run no migration of Drizzle Kit before that.
+- **What TypeORM does in the application does not happen here.** A row that `softDelete()` marked is still
+  returned, so filter with `isNull(users.deletedAt)`. A write of the new client runs no subscriber, listener or
+  transformer of TypeORM, and does not raise a `@VersionColumn()` or set an `@UpdateDateColumn()`. Move the
+  writes of a table after you have found all of these.
+- **It is a second pool**, so count its connections: see [Plan a migration](migrating.md#the-database). A
+  transaction cannot cross the two clients.
+
 ### In which order
 
 1. **Shared code first.** Replace DTO classes of `class-validator` by zod schemas in a shared package. Nest 12
