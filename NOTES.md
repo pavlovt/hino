@@ -123,3 +123,8 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
   - Sonnet in the root: the six fixes of the review of M48 step 1 (the audit of Prisma's dev dependencies, raw
     queries with `P2010`, a rollback that is proved, three sentences of the guide).
   - A1 (`integrations/tracker-angular`, port 4107) starts when V1 is done: both need the lockfile.
+- **Step 1 of M48 is committed** (aa3d17c) with its review fixes, and `main` is pushed (2026-12-30). No version yet:
+  see CI on Node 22 and 24 first (`gh run list --workflow CI --branch main --limit 1`), then 0.65.0 with the
+  changelog line, the tag and the release. If M48 step 3 lands soon after, they can share the bump.
+- **Step 2 of M48 is running**: an Opus agent (high) in a worktree of its own; only its report is kept. Step 3 is
+  built from that report, by Opus (high), and reviewed by the session.
