@@ -36,6 +36,14 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
   - The session read both source diffs (`packages/core/src/vite.ts`, `packages/react/src/follow.ts`,
     `src/re-runes/index.ts`, `package.json`) and found no fault. Not done: the two together, end to end. Pack both
     locally and compile one shared rune file in a small Vite app of each framework before R2 relies on it.
+  - **Tried together by a Sonnet agent, and it works** (its report; scratch folder `neutral-trial`, not kept): one
+    unchanged `shared` package in React, Vue and Angular, each with type check, production build and a run in Edge.
+    For `tracker-client` and the apps: it depends on `torioki` and `@re-runes/core` itself; with
+    `publicHoistPattern: "@re-runes/*"`, as `integrations/` has, nothing else is needed; imports are written `./api`
+    and not `./api.ts` (Angular's builder refuses `allowImportingTsExtensions`); a cold Vite dev server reloads once
+    unless the app has `optimizeDeps.include: ['<shared> > torioki/re-runes/<fw>']`. For `AUDIT-APPS-NOTES.md`: the
+    plugin of re-runes could add that itself. Not run: Angular's dev server, `stream` and `resource`, Next and Nuxt.
+  - Before the release: torioki's message and docs say re-runes "0.19 or later"; re-runes must come out as 0.19.
   - Neither is pushed. Careful in re-runes: 0.18.0 is not released yet, and a release made from that folder now
     would carry this commit with its changeset still pending. The owner is told.
   - Old to-do, partly done: look at `git log -3` and `git status` in both, review each diff (the Fable review), run their checks, then
