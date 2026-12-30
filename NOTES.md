@@ -329,3 +329,26 @@ before going on. What each was doing, and where its work lies:
 - Check that no container `hino-m47-*` or `hino-m48-*` is left: `docker ps -a --filter name=hino-m4`.
 - Everything else is committed and pushed (Hino `main`, the site, torioki, re-runes). After the open steps: the
   plan's status lines (M53 6b and 7, M48, M47), a version for what is unreleased, and the final report.
+
+### What the stopped agents reported (2026-12-30)
+
+- **The extra request (Nuxt, React): not torioki 0.31.1.** It also happens on 0.31.0, whose core is 0.30.0's, and
+  not in every run: all extras of a run come together ("clear the filter" asks the tasks again, "open a task" and
+  "back to the board" ask the project again). Unproven cause, from reading: on "move a task", when the event of
+  the change feed arrives before the PATCH answers, the event drops and the queries reload, then the write's own
+  broader drop (`/api/projects`, torioki `src/fetch.ts:1034-1046`) removes those newer answers again and marks
+  running requests as old (`:1003-1026`); the queries do not reload (`reactive.ts` about 935-943), so the next
+  visit asks. May be deliberate caution of torioki. Next: log `drop`/`dropOnce` in the scratch copy
+  (`scratchpad\once-more\copy`, restore `ws.orig` and `lock.orig` first), catch a run with the extras, then a
+  torioki test where `invalidate(target, { writeId })` comes before the write's answer. Nothing was changed.
+- **M47 step 4 is half-done and NOT verified** (uncommitted: `package.json` with an upper bound on every peer and
+  a script `check:lowest`; new `scripts/check-lowest.mjs`). No install, no CI job, no changelog, no docs yet.
+  Lower bounds found false: esbuild must be >=0.21.5 (the tree says 0.21.3), croner >=10.0.0, zod >=4.2.0 (4.0.0
+  has no Standard JSON Schema; `docs/openapi.md:117` says "Zod 4"), `@hono/node-server` 2.1.4 fails six tests and
+  the lowest that passes is not found. Brace CMS, torioki and qa-gard fit the new ranges; a raised node-server
+  floor could touch Brace CMS (^2.1.11). Helper: `scratchpad\m47b\trial.sh`.
+- **M47 step 6: read only.** To reword: `docs/comparison.md:42` and `:189` ("tested on AWS Lambda" was the
+  emulator), `docs/storage.md:335` ("by AWS"). To run for real: outbox and storage/s3 on Bun and Deno,
+  `test:workers`, perhaps the Azure Functions host in Docker.
+- **M48 steps 2 and 3:** the agent hit its turn limit with no report. Its branch has "WIP: the trial as found",
+  a merge of `main`, and a WIP commit of the rest made by the session. State unknown: read the diff first.
