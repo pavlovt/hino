@@ -50,6 +50,7 @@ const highlighter = await createHighlighter({
     'tsx',
     'vue',
     'svelte',
+    'prisma',
   ],
 })
 
@@ -74,7 +75,7 @@ const anchor = (title) =>
     .replaceAll(' ', '-')
 
 /** A link from a guide to a file of an example, as it is written in docs/. */
-const EXAMPLE_FILE = /^\.\.\/examples\/([\w-]+)\/(?:app(?:\.test)?\.ts|README\.md)$/
+const EXAMPLE_FILE = /^\.\.\/examples\/([\w-]+)\/(?:[\w.-]+\.ts|README\.md)$/
 
 /** A link to another file of an example, which is published as it is. */
 const EXAMPLE_OTHER = /^\.\.\/(examples\/[\w-]+\/[\w.-]+\.jsonc?)$/
@@ -391,10 +392,7 @@ const markdownOf = (name) =>
   name === 'changelog'
     ? changelogMarkdown()
     : read(`docs/${name}.md`)
-        .replace(
-          /\]\(\.\.\/examples\/([\w-]+)\/(?:app(?:\.test)?\.ts|README\.md)\)/g,
-          `](${SITE_EXAMPLES}$1.md)`,
-        )
+        .replace(/\]\(\.\.\/examples\/([\w-]+)\/(?:[\w.-]+\.ts|README\.md)\)/g, `](${SITE_EXAMPLES}$1.md)`)
         .replace(/\]\(\.\.\/examples\/([\w-]+\/[\w.-]+\.jsonc?)\)/g, `](${SITE_EXAMPLES}$1)`)
 // A link to the index of the examples stays relative: docs/ and examples/ are side by side on the site too.
 write('docs/README.md', markdownOf('README'))
