@@ -11,10 +11,7 @@ export function BoardPage() {
   const project = page.project.current;
   if (page.failure) return <Failure status={page.failure} />;
   if (!project) return <Loading />;
-  // WORKAROUND re-runes: `columns` is read here and not in the JSX. React Compiler keeps what the JSX computes for as
-  // long as `page` is the same object, and it stays the same when only a value of `createSubscriber` changes: an answer
-  // of torioki's `query`. See README.md of tracker-client.
-  const { search, assignee, columns } = page;
+  const { search, assignee } = page;
   return (
     <>
       <title>{`${project.name} · Tracker`}</title>
@@ -34,7 +31,7 @@ export function BoardPage() {
       />
 
       <div className="board">
-        {columns.map((column) => (
+        {page.columns.map((column) => (
           <section key={column.value} data-status={column.value} aria-label={column.label}>
             <h2>
               {column.label} <span className="muted">{column.tasks.length}</span>

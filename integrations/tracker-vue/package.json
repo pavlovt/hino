@@ -12,8 +12,8 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
-    "@re-runes/core": "^0.17.1",
-    "@re-runes/vue": "^0.17.1",
+    "@re-runes/core": "^0.19.0",
+    "@re-runes/vue": "^0.19.0",
     "hinojs": "^0.64.0",
     "hono": "^5.0.6",
     "tracker-api": "workspace:*",

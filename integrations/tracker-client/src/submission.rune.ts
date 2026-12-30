@@ -1,4 +1,4 @@
-import { $derived, $effect, $state } from '@re-runes/core/runes';
+import { $derived, $state } from '@re-runes/core/runes';
 import { ClientError, messageOf, type Refusal, refusalOf } from 'tracker-api/client';
 import { action } from './api';
 
@@ -25,9 +25,6 @@ export class Submission<Input = void> {
         return true as const;
       }),
     );
-    // WORKAROUND re-runes: in React, what `createSubscriber` tells is not heard through a field of a class, unless an
-    // effect reads it. torioki's `action` and `query` are made with it. See README.md.
-    $effect(() => void this.#work.pending);
   }
 
   get pending() {

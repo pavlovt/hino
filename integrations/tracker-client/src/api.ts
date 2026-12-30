@@ -1,6 +1,5 @@
 // torioki's client for the API of the tracker, and its forms for the rune files, which name no framework.
 import { createClient, ToriokiError } from 'torioki';
-// BRIDGE torioki/re-runes: remove when torioki 0.31.0 and @re-runes/* 0.19.0 are on npm (PLAN.md, M53 6b).
 import { bind } from 'torioki/re-runes';
 import { CHANGING, ClientError, trackerClient } from 'tracker-api/client';
 

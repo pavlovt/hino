@@ -64,16 +64,3 @@ React, Vue and Angular: `pnpm test --project=vue` is one of them. [`test/mount.t
 [`test/mount-vue.ts`](test/mount-vue.ts) and [`test/mount-angular.ts`](test/mount-angular.ts) are the only files that
 know the framework: each renders a component that makes an instance and shows what is read of it. For another framework,
 write that one file and its entry in `vitest.config.ts`.
-
-## Angular
-
-One case does not run in Angular, "a new project leads to its board". Angular renders in a later task, and React and Vue
-before it. So when `ProjectsPage.create` drops the list right after the address has changed, the query of the list has
-not read the new address, and torioki asks for it once more. Nothing wrong is shown.
-
-## A workaround
-
-In React, a value that is read through `createSubscriber` is not followed when it is reached through a field of a rune
-class (`page.tasks.current`), unless an `$effect` reads it. torioki's `query` and `action` are made that way. So
-`Submission` has an effect that reads its action, and an effect of `MemberPage` reads its queries, by `failure`. Both are
-marked `WORKAROUND re-runes`. Vue does not need them: it follows such a value without an effect.
