@@ -646,14 +646,9 @@ describe('sending', () => {
     fakeTimers()
     const { shop, db, queue } = await start({ logger: log.logger })
     await pause(50)
-    const method = 'all' in db ? 'all' : 'execute'
-    const own = (db as any)[method].bind(db)
-    const broken = vi.fn(() => {
+    const broken = vi.spyOn(db, 'delete').mockImplementation(() => {
       throw new Error('connection lost')
     })
-    const spy = vi.spyOn(db as any, method).mockImplementation((query: any) =>
-      JSON.stringify(query.queryChunks[0]).includes('delete from') ? broken() : own(query),
-    )
     await shop.place('tea')
     await until(() => broken.mock.calls.length === 1)
     await makeDue()
@@ -661,7 +656,7 @@ describe('sending', () => {
     await until(() => queue.added.length === 2 && broken.mock.calls.length === 2)
     expect(await rows()).toHaveLength(2)
     expect(log.of('cannot be deleted yet')).toHaveLength(1)
-    spy.mockRestore()
+    broken.mockRestore()
     await vi.advanceTimersByTimeAsync(5_000)
     await until(async () => (await rows()).length === 0)
     expect(queue.added.map(({ payload }) => payload.sku)).toEqual(['tea', 'milk'])

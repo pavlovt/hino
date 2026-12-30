@@ -146,15 +146,11 @@ export class Relay {
     lane.soon = setTimeout(() => {
       lane.soon = undefined
       if (this.#stopped) return
-      this.looks++
       this.#pump(lane)
       lane.step *= 2
       if (lane.step < POLL) this.#lookSoon(lane)
     }, lane.step)
   }
-  /** For the trial's measurement. */
-  looks = 0
-
   /** Sends what is due, and resolves when each message has been tried. Rejects when the table cannot be read. */
   flush(): Promise<void> {
     // With nothing on its way it would be idle, and resolve as if the table had been looked at.

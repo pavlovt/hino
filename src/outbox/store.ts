@@ -1,6 +1,8 @@
-// What the outbox asks of its table, for PostgreSQL and SQLite, over a function that runs one statement.
+// What the outbox asks of its table, for PostgreSQL and SQLite, over a function that runs one statement. The
+// statements of the relay take one row or a batch with `for update skip locked`, so that several relays share a
+// table with no transaction open while a message is sent.
 import type { OutboxCounts } from '../backlog.js'
-import { join, quoted, raw, type Run, type Sql, sql } from './sql.js'
+import { join, type Run, raw, type Sql, sql } from './statement.js'
 
 export const KINDS = ['job', 'emit', 'broadcast'] as const
 export type OutboxKind = (typeof KINDS)[number]
@@ -17,8 +19,22 @@ export interface OutboxRow {
 }
 export type NewMessage = Pick<OutboxRow, 'messageId' | 'kind' | 'name' | 'payload' | 'options'>
 
+/** Where the counting for the metrics stops, so that it costs the same however many wait. */
 const COUNTED = 10_000
+/** Rows in one statement. PostgreSQL takes 65535 parameters, and SQLite 32766. */
 const BATCH = 1_000
+const COLUMNS = [
+  'id',
+  'message_id',
+  'kind',
+  'name',
+  'payload',
+  'options',
+  'attempts',
+  'tried',
+  'created_at',
+  'due_at',
+]
 
 export interface Look {
   kind: OutboxKind
@@ -36,7 +52,9 @@ interface Dialect {
   readonly never: Sql
   readonly no: Sql
   readonly yes: Sql
-  int(value: number | string): Sql
+  int(value: number): Sql
+  /** `wait` of {@link OutboxStore.waiting} in whole seconds. */
+  whole(seconds: number): number
   big(value: number): Sql
   fromNow(seconds: Sql): Sql
   seconds(value: number): Sql
@@ -65,6 +83,7 @@ export const dialects: Record<'PostgreSQL' | 'SQLite', Dialect> = {
     yes: sql`true`,
     int: (value) => sql`${value}::integer`,
     big: (value) => sql`${value}::bigint`,
+    whole: Math.round,
     seconds: (value) => sql`${value}::float8`,
     fromNow: (seconds) => sql`clock_timestamp() + ${seconds} * interval '1 second'`,
     wait: (longest) =>
@@ -88,6 +107,7 @@ export const dialects: Record<'PostgreSQL' | 'SQLite', Dialect> = {
     yes: sql`1`,
     int: (value) => sql`cast(${value} as integer)`,
     big: (value) => sql`cast(${value} as integer)`,
+    whole: Math.trunc,
     seconds: (value) => sql`cast(${value} as real)`,
     fromNow: (seconds) => sql`${NOW} + cast(${seconds} * 1000 as integer)`,
     wait: (longest) =>
@@ -118,15 +138,26 @@ const toRow = (row: Record<string, unknown>): OutboxRow =>
 
 export type OutboxStore = ReturnType<typeof outboxStore>
 
-/** The questions about one table. `run` is for those outside of a transaction. */
-export function outboxStore(dialect: Dialect, name: string, run: Run) {
-  const table = quoted(name)
-  const isGivenUp = (yes: boolean) => (yes ? sql`"due_at" = ${dialect.never}` : sql`"due_at" < ${dialect.never}`)
+/** The table: its name, and how a statement writes it, with a schema when it has one. */
+export interface TableName {
+  name: string
+  sql: Sql
+}
+
+/**
+ * The questions about one table, the same for every database client: only {@link Run} differs. `run` is for
+ * those outside of a transaction.
+ */
+export function outboxStore(dialect: Dialect, { name, sql: table }: TableName, run: Run) {
+  const isGivenUp = (yes: boolean) =>
+    yes ? sql`"due_at" = ${dialect.never}` : sql`"due_at" < ${dialect.never}`
   const texts = (list: readonly string[]) =>
-    list.length === 0 ? sql`null` : join(
-      list.map((text) => sql`${text}`),
-      ', ',
-    )
+    list.length === 0
+      ? sql`null`
+      : join(
+          list.map((text) => sql`${text}`),
+          ', ',
+        )
   return {
     dialect,
     async claim({ kind, taken, room, half, claim }: Look): Promise<OutboxRow[]> {
@@ -156,18 +187,25 @@ export function outboxStore(dialect: Dialect, name: string, run: Run) {
       await run(sql`delete from ${table} where ${dialect.sent(rows)}`)
     },
     async giveUp(row: OutboxRow, options: string): Promise<void> {
-      await run(sql`update ${table} set "due_at" = ${dialect.never}, "options" = ${options} where ${dialect.ours([row])}`)
+      await run(
+        sql`update ${table} set "due_at" = ${dialect.never}, "options" = ${options} where ${dialect.ours([row])}`,
+      )
     },
     async failed(rows: OutboxRow[], longest: number): Promise<void> {
-      await run(sql`update ${table} set "due_at" = ${dialect.fromNow(dialect.wait(longest))} where ${dialect.ours(rows)}`)
+      await run(
+        sql`update ${table} set "due_at" = ${dialect.fromNow(dialect.wait(longest))} where ${dialect.ours(rows)}`,
+      )
     },
     async keep(rows: OutboxRow[], claim: number): Promise<void> {
-      await run(sql`update ${table} set "due_at" = ${dialect.fromNow(dialect.seconds(claim))} where ${dialect.ours(rows)}`)
+      await run(
+        sql`update ${table} set "due_at" = ${dialect.fromNow(dialect.seconds(claim))} where ${dialect.ours(rows)}`,
+      )
     },
     async waiting(seconds: number): Promise<{ waiting: number; oldest: number }> {
-      const [found] = await run(sql`select count(*) as "waiting", ${dialect.since(sql`min("created_at")`)} as "oldest"
+      const [found] =
+        await run(sql`select count(*) as "waiting", ${dialect.since(sql`min("created_at")`)} as "oldest"
         from ${table} where "created_at" <= ${dialect.fromNow(dialect.seconds(-seconds))} and ${isGivenUp(false)}`)
-      return { waiting: Number(found?.waiting), oldest: Math.round(Number(found?.oldest)) }
+      return { waiting: Number(found?.waiting), oldest: dialect.whole(Number(found?.oldest)) }
     },
     async counts(): Promise<OutboxCounts[]> {
       const first = (kind: OutboxKind, again: boolean) =>
@@ -175,7 +213,8 @@ export function outboxStore(dialect: Dialect, name: string, run: Run) {
           where "kind" = ${kind} and "tried" = ${again ? dialect.yes : dialect.no} and "due_at" < ${dialect.never}
           order by "due_at" limit ${dialect.int(COUNTED)}`)
       const parts = KINDS.flatMap((kind) => [first(kind, false), first(kind, true)])
-      const found = await run(sql`select "kind", ${dialect.least(sql`count(*)`, dialect.int(COUNTED))} as "waiting",
+      const found =
+        await run(sql`select "kind", ${dialect.least(sql`count(*)`, dialect.int(COUNTED))} as "waiting",
         ${dialect.atLeast0(dialect.since(sql`min("since")`))} as "age" from (${join(parts, ' union all ')}) "waiting" group by "kind"`)
       return found.map((row) => ({
         kind: row.kind as OutboxKind,
@@ -183,7 +222,10 @@ export function outboxStore(dialect: Dialect, name: string, run: Run) {
         age: Number(row.age),
       }))
     },
-    async messages(failed: boolean | undefined, within: Run = run): Promise<(OutboxRow & { givenUp: boolean })[]> {
+    async messages(
+      failed: boolean | undefined,
+      within: Run = run,
+    ): Promise<(OutboxRow & { givenUp: boolean })[]> {
       const where = failed === undefined ? raw('') : sql` where ${isGivenUp(failed)}`
       const found = await within(
         sql`select ${MESSAGE}, ${isGivenUp(true)} as "givenUp" from ${table}${where} order by "id" limit 1000`,
@@ -214,17 +256,20 @@ export function outboxStore(dialect: Dialect, name: string, run: Run) {
     },
     /** False when `within` is not in the transaction `id` any more, or never was in one: then nothing is written. */
     async insertIn(within: Run, id: string, row: NewMessage): Promise<boolean> {
-      const written = await within(sql`insert into ${table} ("message_id", "kind", "name", "payload", "options")
+      const written =
+        await within(sql`insert into ${table} ("message_id", "kind", "name", "payload", "options")
         select ${row.messageId}::text, ${row.kind}::text, ${row.name}::text, ${row.payload}::text, ${row.options}::text
         where pg_current_xact_id_if_assigned() = ${id}::xid8 returning "id"`)
       return written.length === 1
     },
+    /** Why a message could be lost with the table of SQLite that is there, if it could. */
     async unsafe(): Promise<string | undefined> {
-      if (dialect.name === 'PostgreSQL') return undefined
       const [found] = await run(
         sql`select sql from sqlite_master where type = 'table' and name = ${name} collate nocase`,
       )
+      // As with a table that cannot be read: the look for messages says so, and the next one tries again.
       if (!found) throw new Error(`no such table: ${name}`)
+      // Outside of names, texts and comments the word can only be that of the primary key.
       const words = String(found.sql).replace(
         /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^']*'|"[^"]*"|`[^`]*`|\[[^\]]*\]/g,
         ' ',
@@ -234,6 +279,39 @@ export function outboxStore(dialect: Dialect, name: string, run: Run) {
         `the id of ${name} is not \`autoincrement\` in the database. SQLite then gives the id of a deleted row to ` +
         'the next one, and a message could be deleted that was never sent. Make the table with a migration from ' +
         'sqliteOutboxTable().'
+      )
+    },
+    /**
+     * For a client that Hino knows nothing about: why it cannot work, when its database is not a PostgreSQL
+     * of version 13 or later, or has no table with the outbox's columns. Rejects when the database cannot be asked.
+     */
+    async missing(): Promise<string | undefined> {
+      let version: unknown
+      try {
+        const [found] = await run(sql`select current_setting('server_version_num') as "version"`)
+        version = found?.version
+      } catch (error) {
+        // SQLite and MySQL name the function that they do not have. Any other error is the database's.
+        if (
+          !/no such function: current_setting|FUNCTION [\w.`]*current_setting does not exist/i.test(
+            String(error),
+          )
+        ) {
+          throw error
+        }
+        return 'the outbox over a client is for PostgreSQL, and this database is another one.'
+      }
+      if (Number(version) < 130_000) return 'the outbox needs PostgreSQL 13 or later.'
+      // Of the table that a name without a schema means: the first one on the search path.
+      const found =
+        await run(sql`select a.attname::text as "name" from pg_attribute a join pg_class c on c.oid = a.attrelid
+        where c.relname = ${name} and pg_table_is_visible(c.oid) and a.attnum > 0 and not a.attisdropped`)
+      const has = new Set(found.map((column) => column.name))
+      const without = COLUMNS.filter((column) => !has.has(column))
+      if (without.length === 0) return undefined
+      return (
+        `${has.size === 0 ? `there is no table ${name}` : `the table ${name} has no column ${without.join(', ')}`} ` +
+        'in the database. Make it with the SQL under "Without Drizzle" in docs/outbox.md.'
       )
     },
   }
