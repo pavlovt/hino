@@ -1,4 +1,4 @@
-// The one file of the tests that knows the framework. For another one, write `mount` for it, with the same type.
+// The one file of the tests that knows React; mount-vue.ts is the same for Vue. For another one, write `mount` with this type.
 import { useFactory } from '@re-runes/react';
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';

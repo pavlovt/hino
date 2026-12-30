@@ -188,3 +188,9 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
   that comes later still counts when it is good, and only then", "Never came true". The outbox was not touched by
   that commit and every other job passed, so it is taken for a test that fails now and then (M47, step 7); the job
   was started again. **0.65.0 waits** until that run is green.
+- **V1 is finished by the session and committed.** With it: `integrations/` installs, builds and type-checks; the 30
+  cases of `tracker-client` pass under React and under Vue (60), three times; `live.spec.ts` on `tracker-vue`
+  (port 4106) passed three times. It is a project of the main Playwright config, so `pnpm test:e2e` and CI run it
+  with the four trackers. Vue does not have the re-runes fault. `tracker-client/src/api.ts` now sends every request
+  with `cache: 'no-store'` (Back after a sign-out). Next: A1, on the same pattern (`mount-angular`, a third project
+  in `vitest.config.ts`, `live.spec.ts` on port 4107, `checks` in `e2e/playwright.config.ts`).

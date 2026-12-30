@@ -813,6 +813,9 @@ importers:
       '@re-runes/react':
         specifier: ^0.17.1
         version: 0.17.1(esbuild@0.28.2)(next@16.5.3(@babel/core@8.1.0)(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(react@19.3.1)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
+      '@re-runes/vue':
+        specifier: ^0.17.1
+        version: 0.17.1(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@5.9.3))
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -840,6 +843,55 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.5.1))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))
+      vue:
+        specifier: ^3.5.48
+        version: 3.5.48(typescript@5.9.3)
+
+  tracker-vue:
+    dependencies:
+      '@hono/node-server':
+        specifier: ^2.2.0
+        version: 2.2.0(hono@5.0.6)
+      '@re-runes/core':
+        specifier: ^0.17.1
+        version: 0.17.1
+      '@re-runes/vue':
+        specifier: ^0.17.1
+        version: 0.17.1(@vue/reactivity@3.5.48)(supports-color@10.2.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@5.9.3))
+      hinojs:
+        specifier: ^0.64.0
+        version: 0.64.0(@braceml/html@0.8.1)(@electric-sql/pglite@0.6.4)(@fastify/busboy@3.2.7)(@hono/node-server@2.2.0(hono@5.0.6))(better-auth@1.7.31(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(oxc-parser@0.158.0))(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(next@16.5.3(@babel/core@8.1.0)(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.108.2))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.63.0)(vitest@5.1.2(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.5.1))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)))(vue@3.5.48(typescript@5.9.3)))(croner@11.2.1)(drizzle-orm@1.0.0-rc.6(@electric-sql/pglite@0.6.4)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(esbuild@0.28.2)(graphql@16.15.0)(hono@5.0.6)(zod@4.6.7)
+      hono:
+        specifier: ^5.0.6
+        version: 5.0.6
+      tracker-api:
+        specifier: workspace:*
+        version: link:../api
+      tracker-client:
+        specifier: workspace:*
+        version: link:../tracker-client
+      tracker-ui:
+        specifier: workspace:*
+        version: link:../ui
+      vue:
+        specifier: ^3.5.48
+        version: 3.5.48(typescript@5.9.3)
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      '@vitejs/plugin-vue':
+        specifier: ^6.1.2
+        version: 6.1.2(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16))(vue@3.5.48(typescript@5.9.3))
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^8.4.6
+        version: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.16)
+      vue-tsc:
+        specifier: ^3.4.5
+        version: 3.4.5(typescript@5.9.3)
 
   ui: {}
 

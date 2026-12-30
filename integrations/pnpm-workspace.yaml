@@ -9,6 +9,7 @@ packages:
   - angular
   - react
   - tracker-client
+  - tracker-vue
   - store
   - store-react
   - store-vue

@@ -5,6 +5,9 @@ import { bind } from 'torioki/re-runes';
 import { CHANGING, ClientError, trackerClient } from 'tracker-api/client';
 
 export const api = createClient({
+  // torioki keeps the answers, and the browser none. It would give its copy of `/api/me` when Back loads a page anew,
+  // without asking: after a sign-out that is the one who has gone.
+  fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }),
   // Kept for as long as this because the pages of a project follow its changes.
   cache: { staleTime: 60_000 },
   invalidates: CHANGING,
