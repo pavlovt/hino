@@ -128,3 +128,15 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
   changelog line, the tag and the release. If M48 step 3 lands soon after, they can share the bump.
 - **Step 2 of M48 is running**: an Opus agent (high) in a worktree of its own; only its report is kept. Step 3 is
   built from that report, by Opus (high), and reviewed by the session.
+- **The re-runes fault is confirmed and fixed there**: commit 7cdbe59 on `main` of `D:\work\small\re-runes` (on top of
+  39cec12), with a changeset (patch for core and react); not pushed, not released. Cause: `collectHeld` and
+  `HoldingSignal` in `packages/core/src/proxy.ts` passed on only held instances, not a plain object with getters in
+  a `$state.raw` field. Vue and Angular do not have the fault. Core is at 38,072 B of 39,000 B.
+  - On 0.17.1 the `$effect` workaround is only partly sound: it renders only the component that made the instance
+    (a `memo` child or a child that gets the instance as a prop stays old; with React Compiler a cached method call
+    too), and it starts the query at mount. The agent of R3 and R4 was told: read page classes in the component that
+    made them and pass plain values down. R6 checks the pages for this. After the release the two workarounds go.
+  - Still not followed in React after the fix: a query in `$state` and not `$state.raw`; a class getter that calls
+    `subscribe()` itself; an object of a class without runes.
+- To release, for the owner, in this order: re-runes (0.18.0 is waiting; then the two changesets give 0.19.0),
+  torioki 0.31.0 (its docs ask for re-runes 0.19), then the bridge and the workarounds leave `integrations/`.
