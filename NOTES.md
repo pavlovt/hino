@@ -27,6 +27,12 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
     `>=0.17.0`; the rewrite was not run end to end, since re-runes 0.19 is not out; `docs/examples.md` links to the
     tag `v0.31.0`, which does not exist yet; the website was not updated; release re-runes 0.19 before or with it.
     The commit's trailer names Opus 5.6.
+  - re-runes' agent reported done: commit 39cec12 on `main` of `D:\work\small\re-runes`, not pushed. No version bump:
+    that repository uses changesets (`.changeset/package-entry.md`, minor), and `npx changeset version` makes it
+    0.19.0 at the release. Its report, not yet checked: `follow.ts` of React had to apply the same rewrite, since
+    most bundlers scan the raw source; `tracker-client` needs torioki as a dependency of its own (pnpm); an alias
+    shaped like a package (`src/re-runes`) is rewritten too; Angular was tested through `transformed()` and not
+    with `ng build`; Vite's dev scan may need `optimizeDeps.include` for `torioki/re-runes/<framework>`.
   - To do: look at `git log -3` and `git status` in both, review each diff (the Fable review), run their checks, then
     push both so that the owner can release. If an agent did not finish, finish or redo its work.
 - **Upgrade of the apps, half done and not committed.** In `integrations/`: torioki `^0.30.0` in `angular`, `nextjs`
