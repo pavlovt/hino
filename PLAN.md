@@ -3827,6 +3827,9 @@ of a public type is seen in the diff of its commit. A removed or narrowed export
 "Changed" or "Removed" in the changelog fails too. This comes before the other steps, since they change
 exports.
 
+*Step 2, done on 2026-12-30* (b4a0df1): `scripts/check-api.mjs` writes `api/*.d.ts`, one report for each of the 43
+entries, and `pnpm check:api` runs in CI. `pnpm api:update` writes them again after a change that is meant.
+
 *Step 3.* TC39 moved Decorators and Decorator Metadata from Stage 3 back to Stage 2.7 in May 2026, and no
 engine runs them. Hino's own use of the metadata is in `src/metadata.ts` and `src/polyfill.ts`. To do:
 
@@ -3955,6 +3958,10 @@ package of its own; the section says how the new routes read the same database t
 client while the entities move, and that TypeORM in the Hino package is not supported. Mongoose and the
 driver of MongoDB work as a provider: one section in `docs/orms.md` with the shutdown and the health check,
 and that the repository and the outbox are for SQL.
+
+*Steps 4 and 5, done on 2026-12-30* (85f91c4): "TypeORM while both apps run" in `docs/coming-from-nest.md`, the
+section for Mongoose and the driver of MongoDB in `docs/orms.md`, and the ORMs under "Database" in
+`docs/comparison.md`.
 
 Not planned: a repository layer for any ORM but Drizzle; adapters or guides for Sequelize and MikroORM,
 which are small here, and MikroORM brings a unit of work and a request context of its own; MySQL, for the
@@ -4520,6 +4527,17 @@ signed in in another tab.
   have to, since the workspace hoists one copy of `@re-runes/*`; the trackers do so that R7 compares one version.
 
 The state of the run is in `NOTES.md`.
+
+**Steps 6b and 7 are done** (2026-12-30). 6b: `integrations/react`, `tracker-client`, `tracker-vue` and
+`tracker-angular` run on torioki 0.31.1 and `@re-runes/*` 0.19.0, both released by the owner, with no bridge and no
+workaround left; the guide is `docs/re-runes.md`, and the measurement is in `AUDIT-APPS.md`. 7: the flows were counted
+again (`AUDIT-APPS.md`), the proxy of Next.js leaves a prefetch alone, so that it does not renew a session that the
+browser then loses, and the board of SvelteKit waits for both of its calls. Open after it:
+
+- A write on the board of Nuxt and of React asked once more than needed: the event of the change feed came before the
+  answer of the write and dropped what was asked for after it. Fixed on `main` of torioki (029327e), in no release yet;
+  the apps get it with the next version of torioki.
+- A write on the board of Next.js still loads the project and its tasks twice.
 
 **The steps of 6b, the React tracker with re-runes and torioki.** It starts after step 5, on the published versions:
 the size work of step 2 changes how torioki's client is made, so an app written before it would be written twice.
