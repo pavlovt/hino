@@ -1,0 +1,20 @@
+{
+  "name": "tracker-client",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "pnpm --filter tracker-api build && tsc --noEmit"
+  },
+  "dependencies": {
+    "@re-runes/core": "^0.17.1",
+    "torioki": "^0.30.0",
+    "tracker-api": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  }
+}

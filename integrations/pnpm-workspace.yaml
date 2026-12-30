@@ -7,6 +7,8 @@ packages:
   - sveltekit
   - nuxt
   - angular
+  - react
+  - tracker-client
   - store
   - store-react
   - store-vue
