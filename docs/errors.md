@@ -76,7 +76,7 @@ const app = await createApp({ controllers, mapError: [billingErrors, databaseErr
 ```
 
 The errors of Hino's own functions have mappers too: `databaseErrors()` for
-[the database](repositories.md), also without Drizzle from [`hinojs/postgres`](orms.md#errors), and
+[the database](repositories.md), also without Drizzle from [`hinojs/postgres`](orms.md#errors-with-kysely), and
 `resilienceErrors()` for
 [a timeout and an open circuit](resilience.md#in-a-request).
 

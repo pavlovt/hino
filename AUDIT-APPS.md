@@ -637,3 +637,228 @@ In `D:\work\hino\.claude\audit-apps-scripts\`, with their raw results; a folder 
 The results are beside them: `flows-*.json`, `table-tracker.txt`, `detail-tracker.txt`, `table-store.txt`,
 `detail-store.txt`, `bundle-sizes.json`. The scratchpad is temporary: copy the folder if the numbers are to be
 measured again later.
+
+## The React tracker with re-runes and torioki together (M53, 6b)
+
+Measured on 2026-12-30 on the builds of that day: the new single-page tracker (`integrations/react` on
+`integrations/tracker-client`: torioki 0.30.0 inside re-runes 0.17.1) beside the four trackers. The method is
+that of sections 3 and 4. The sections above are not rewritten.
+
+**Commands.** The scripts are those of section 9, copied into a scratch folder
+(`…/scratchpad/r7`, temporary) with these changes: `flows.mjs` knows `react` (`server.js` with `.env.example`,
+as `pnpm start`) and waits for `/api/me` in place of `/sign-in`; `bundle-sizes.mjs` knows `react/dist`.
+`parts.mjs` (the parts of the flow) and `loc.mjs` (lines) are new.
+
+```
+BROWSER_CHANNEL=msedge node flows.mjs <react|sveltekit|nextjs|nuxt|angular> <port>   # one at a time
+node flows-table.mjs sveltekit nextjs nuxt angular react      # requests by step; DETAIL=1 lists the calls
+node parts.mjs sveltekit nextjs nuxt angular react            # parts of the flow, me / other GETs / writes
+node bundle-sizes.mjs D:/work/hino/integrations               # all .js and .css of the client folder, gzip -9
+node assets.mjs sveltekit nextjs nuxt angular react           # scripts asked for by the first page, gzip -9
+node loc.mjs                                                  # lines
+```
+
+### Requests for the same flow
+
+Answers of the API without the event stream, the 22 steps of section 4. React is a single-page app and its API
+is not the instance that `count-api.mjs` wraps (`server.js` calls `startTracker`), so its number is what the
+browser sent to `/api`, as for the stores with re-runes, plus 1: the task "somebody else adds" is written by
+the test and not by the page, and the server's count of the others has it. The other four are counted on the
+server.
+
+| Part of the flow | SvelteKit | Next.js | Nuxt | Angular | React |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Six writes of the user | 24 | 61 | 19 | 19 | 19 |
+| Four changes of the filter | 8 | 1 | 1 | 1 | 1 |
+| Seven links between pages | 13 | 24 | 11 | 10 | 10 |
+| The rest: two cold pages, sign-up, a write from elsewhere, sign-out | 13 | 25 | 12 | 13 | 10 |
+| **All 22 steps** | **58** | **111** | **43** | **43** | **40** |
+| The same in section 4 (2026-12-29) | 58 | 72 | 44 | 65 | |
+
+| What the browser sent | SvelteKit | Next.js | Nuxt | Angular | React |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Requests without assets, prefetches and streams | 31 | 37 | 40 | 40 | 41 |
+| of them calls of `/api` | 2 | 17 | 38 | 38 | 39 |
+| of them data requests of the framework | 27 | 16 | 0 | 0 | 0 |
+| Prefetches of links | 0 | 30 | 0 | 0 | 0 |
+| Event streams opened | 18 | 2 | 2 | 2 | 2 |
+| Bytes of the answers on the wire, without assets | 22,667 | 56,856 | 13,716 | 18,671 | 7,527 |
+| HTML of the board, bytes / gzip | 6,015 / 1,775 | 12,049 / 3,077 | 4,936 / 1,713 | 8,201 / 2,963 | 403 / 262 |
+
+One run for each app; React and Next.js were run twice (40 and 40; 111 and 112).
+
+### The size of the built code
+
+| App | JS files | JS minified | JS gzip, total | JS gzip, first page | CSS gzip |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SvelteKit | 23 | 151,530 | 60,175 | 52,142 | 1,183 |
+| Next.js | 17 | 706,547 | 226,246 | 153,580 | 1,186 |
+| Nuxt | 13 | 318,750 | 119,867 | 111,921 | 1,190 |
+| Angular | 1 | 359,819 | 117,873 | 117,873 | 1,146 |
+| React | 1 | 369,609 | 116,751 | 116,751 | 1,183 |
+
+"Total" is every `.js` file of the client folder. "First page" is the script files that opening `/sign-up` asked
+for. Nuxt, Angular and React send them uncompressed with `pnpm start`. The share of each library in the React
+bundle was not measured.
+
+### Lines of the front ends
+
+Rule: files that git tracks under the app, `.ts .tsx .js .mjs .svelte .vue .html`, without tests, `*.d.ts`, the
+`*.config.*` files in the app's root, CSS, JSON and documents. "Code" leaves out blank lines and lines that are
+only a comment.
+
+| Folder | Files | Lines | Code |
+| --- | ---: | ---: | ---: |
+| `sveltekit` | 25 | 641 | 556 |
+| `nextjs` | 22 | 871 | 726 |
+| `nuxt` | 24 | 649 | 527 |
+| `angular` | 18 | 946 | 799 |
+| `react` (pages, components, `server.js`, `index.html`) | 13 | 636 | 586 |
+| `tracker-client/src` (shared with the Vue and Angular checks) | 13 | 539 | 377 |
+| `react` and `tracker-client/src` | 26 | 1,175 | 963 |
+
+### torioki's `query` beside `resource`
+
+| Form | In the app | Lines in the app | Requests in the flow |
+| --- | --- | --- | --- |
+| `query` of `bind(api)` | 6, all reads of data | about 40 for the six declarations; `shown()` 3 lines on each of 4 pages; `stop()` and `refetch()` around the delete of a project and of a task, about 8 lines each | 21 `GET` |
+| `resource` of re-runes | 1, who is here (`session.rune.ts:29`) | about 10: the declaration (3), `check()` with its one-second limit (7) | 10 `GET /api/me` |
+| `resource` of `bind(api)` | none | not measured | not measured |
+
+The other 8 requests that the browser sent are writes. The bound `resource` is not measured because the app has none: it
+asked `/api/me` again on `api.invalidate()`, which is called because of that answer (`session.rune.ts:19`), and
+none was put in for show. The first two rows are different reads, so their requests are not a comparison of the
+two forms. What a data read would cost as a plain `resource` was not built or measured.
+
+### What the numbers say
+
+- On this flow React asks the API the least, 40 times, close to Nuxt and Angular with 43.
+- Angular went from 65 to 43 and Nuxt from 44 to 43: a write no longer loads twice (29 to 19 on the six
+  writes), and Angular keeps its answers for longer.
+- A change of page asks `/api/me` once in Nuxt, Angular and React.
+- React is 3 below Angular because it does not ask who is here after a sign-up (1) or a sign-out (2).
+- **Next.js went from 72 to 111.** 54 of the 111 are `GET /api/me`: `nextjs/proxy.ts:13` asks it for every
+  request it sees, prefetches too, since the renewed session is passed to the browser (commits bb6c678 and
+  aa45ae2, after section 4 was measured). These calls stay in the server's process. This was not looked at
+  further.
+- SvelteKit, the control, is at 58 as before, so the flow and the count are the same as in section 4.
+- The React bundle is about as large as the Angular one; React and its DOM are most of it, as in the store.
+- The React front end with the shared package is 1,175 lines, more than each of the four trackers. The pages
+  alone are 636. The shared package is written once for three frameworks.
+- The counts do not say which app is faster. Nothing was timed.
+
+## Counted again after step 6 (M53, step 7)
+
+Measured on 2026-12-30 on `integrations/` with torioki 0.31.1 and `@re-runes/*` 0.19.0 (commit 583e822, and the
+change of `nextjs/proxy.ts` described below). The method is that of section 4. "Audit" is section 4, on torioki
+0.24.1 and `@re-runes/*` 0.15.0. The sections above are not rewritten.
+
+**Commands.** The scripts of 6b, unchanged, run from a scratch folder; `store-parts.mjs` (the store table) is new.
+They are kept in `.claude/audit-apps-scripts/7/` with the results.
+
+```
+pnpm build                                                  # in integrations/
+BROWSER_CHANNEL=msedge node flows.mjs <app> <port>          # one at a time; all nine apps
+node store-parts.mjs store store-react store-vue store-angular
+node flows-table.mjs sveltekit nextjs nuxt angular react    # requests by step; DETAIL=1 lists the calls
+node parts.mjs sveltekit nextjs nuxt angular react          # parts of the flow
+```
+
+### The store
+
+Each cell is audit, then now. One run for each app.
+
+| | SvelteKit (control) | React | Vue | Angular |
+| --- | ---: | ---: | ---: | ---: |
+| Operations that the API answered, without subscriptions | 43, 43 | 29, 29 | 29, 29 | 29, 29 |
+| of them in the seven steps with a mutation | 22, 22 | 11, 11 | 11, 11 | 11, 11 |
+| of them for Back and "home again" | 3, 3 | 0, 0 | 0, 0 | 0, 0 |
+| Subscriptions opened | 0, 0 | 3, 3 | 3, 3 | 3, 3 |
+| Requests of the browser without assets | 30, 30 | 34, 34 | 34, 34 | 34, 34 |
+| Bytes of the answers on the wire, without assets | 153,747, 153,328 | 81,503, 81,755 | 81,517, 81,552 | 82,457, 82,448 |
+| HTML of the home page, bytes / gzip | 35,451 / 3,711, 35,383 / 3,717 | 403 / 265, 403 / 264 | 403 / 266, 403 / 264 | 846 / 504, 846 / 503 |
+
+Nothing changed. The three ports send the same number of operations at every step.
+
+### The trackers
+
+API answers without the event stream. Next.js has two columns: as step 6 left it, and with the change of its
+proxy. React is not in the audit; its "before" is the count of 6b, and its number is counted from the browser, as
+there.
+
+| Part of the flow | SvelteKit | Next.js audit | Next.js step 6 | Next.js now | Nuxt audit, now | Angular audit, now | React 6b, now |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Six writes of the user | 24, 24 | 46 | 61 | 53 | 29, 19 | 29, 19 | 19, 19 |
+| Four changes of the filter | 8, 8 | 1 | 1 | 1 | 1, 2 | 4, 1 | 1, 1 to 2 |
+| Seven links between pages | 13, 13 | 13 | 24 | 21 | 3, 12 | 19, 10 | 10, 10 to 11 |
+| The rest | 13, 13 | 12 | 25 | 14 | 11, 12 | 13, 13 | 10, 10 |
+| **All 22 steps** | **58, 58** | **72** | **111** | **89** | **44, 45** | **65, 43** | **40, 40 to 42** |
+
+| What the browser sent | SvelteKit | Next.js audit, now | Nuxt audit, now | Angular audit, now | React 6b, now |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Requests without assets, prefetches and streams | 31, 31 | 39, 37 | 41, 42 | 62, 40 | 41, 41 to 43 |
+| of them calls of `/api` | 2, 2 | 19, 17 | 39, 40 | 60, 38 | 39, 39 to 41 |
+| of them data requests of the framework | 27, 27 | 16, 16 | 0, 0 | 0, 0 | 0, 0 |
+| Prefetches of links | 0, 0 | 30, 30 | 0, 0 | 0, 0 | 0, 0 |
+| Event streams opened | 18, 18 | 2, 2 | 2, 2 | 8, 2 | 2, 2 |
+| Bytes of the answers on the wire, without assets | 22,648, 22,671 | 58,623, 56,733 | 15,116, 14,349 | 24,929, 18,671 | 7,527, 8,137 |
+
+One run for SvelteKit and Angular, two for Next.js now (89 and 89), four for Nuxt (45 each time) and for React
+(42, 40, 40, 42).
+
+**What got worse.**
+
+- **Nuxt: links between pages 3 to 12, all 22 steps 44 to 45.** A change of page now asks `/api/me` (step 6, so
+  that a tab notices who signed in in another one). The writes that no longer load twice (29 to 19) hide it in the
+  total.
+- **Nuxt, and React in two runs of four, ask twice more than on the day of 6b** (43 to 45, 40 to 42): "clear the
+  filter" asks for the list again, and "open a task" for the project. Between the two counts the apps moved from
+  torioki 0.30.0 to 0.31.1, and React varies from run to run on the same build. The cause was not found.
+- **Next.js: 72 to 89**, after the change below. See the next part.
+- The JavaScript of the first page (`/sign-up`, gzip) grew in Nuxt from 108.8 to 113.2 kB and in Angular from
+  113.6 to 119.1 kB. Versions of the frameworks and of the libraries both moved; the shares were not measured.
+
+### Next.js: the proxy and what a link loads ahead
+
+In step 6 the tracker went from 72 to 111, and 54 of the 111 were `GET /api/me`, which `nextjs/proxy.ts` makes in
+the server's process for every request with a session cookie, the 30 prefetches included (22 of them with a
+cookie).
+
+**Changed:** the proxy's matcher leaves out a request with `next-router-prefetch: 1`. Now 89, and 32 of them are
+`GET /api/me`; the other 57 calls are the same as before, and so is what the browser sends.
+
+**Why it is safe.** A new cookie in the answer to a prefetch would reach the browser like any other. What matters
+is that a renewal which nobody can pass on must not happen: a server component cannot set a cookie. With no
+`loading.js` and without Partial Prefetching, Next.js renders nothing of a dynamic page for such a prefetch
+(`docs/app/guides/prefetching.md` of the installed Next.js), so it does not ask the API and nothing renews. The
+count agrees: the 22 prefetches took away 22 calls of `/api/me` and no other call. The next page renews.
+
+**What it rests on.** A `loading.js` would have the layout rendered ahead, which asks who is signed in: the session
+would be renewed and the cookie lost. So would Partial Prefetching if it renders with the value `1`; other values
+and a full prefetch (`prefetch={true}`, which sends no such header) still pass through the proxy. The test of
+`e2e/session.spec.ts` that expected the prefetch itself to renew now expects no cookie from it, and the renewal on
+the page that is opened after it. It prefetches `/projects` only, so a `loading.js` further down would not fail it.
+
+What is left over 72 was not traced call by call. The proxy still asks once for each page, data request and server
+action of a signed-in visitor, beside the call of the layout. That is the price of a session that reaches the
+browser, and those calls stay in the server's process.
+
+### What step 6 did to the audit's suggestions
+
+| No. | Suggestion | Seen in the numbers |
+| --- | --- | --- |
+| 1 | No second load after one's own write | Yes in Nuxt and Angular: six writes 29 to 19. **No in Next.js**: a task added on the board still has project and tasks asked twice by the browser |
+| 2 | `set()` knows its order and its visitor (`begin()`) | No: it corrects which answer is kept; the stores send 29 as before |
+| 3 | The status of a page that a server renders | Not in requests of this flow, which opens no missing page. `angular/src/app/loading.ts` is 28 lines, from 85 |
+| 4 | One rune file for three frameworks | Not in requests: the three stores share `store-client` and count the same |
+| 5 | A group cleared on Back and in other tabs | No: the flow has one tab |
+| 6 | `followChanges` for several pages | Yes: Angular opens 2 event streams, from 8 |
+| 7 | `api.send(call)` | No: code, not requests |
+| 8 | A resource asked only while `on` | Not seen: no use of `on` was found in `store-client` |
+| 9 | `query.stop()` | Not measured: the flow deletes nothing |
+| 10 | The drops of a Next.js server action | Not used: the apps keep a `<Drops>` of their own (`nextjs/components/change-form.tsx` says why); see 1 |
+| 11 | `refusalOf`, `serveApp` | No: code, not requests |
+| 12 | Angular's `staleTime`; torioki on the sign-in page of Next.js | Yes: Angular's filter 4 to 1 and links 19 to 10; the first page of Next.js loads 154.8 kB of JavaScript (gzip), from 176.0 |
+
+Not measured again: the sizes of section 3 (6b has them for the trackers, before 0.31.1), the cost at run time of
+section 5, and the time of any flow.

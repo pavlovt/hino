@@ -35,6 +35,8 @@ Everything is a `query` but one: who is here (`session.me`) is a `resource` of r
 - `visitor.clear()`, at each sign-in and sign-out, makes it unknown in every tab, and so does a page that Back restores.
 - The session can also change where no tab hears of it. Each page that is opened asks again who is here, unless one did a
   second ago, and so does a page that is refused with a 401.
+- The browser keeps no answer in its own cache (`fetch` in `src/api.ts`): Back can load a page anew, and `/api/me` would then
+  come from there, as before the sign-out.
 - When the person changes, `Frame` drops all that is kept, and the stream of the project is opened again.
 - A write that leads to another page asks first whether its person is still here: `visitor.begin()` and `cleared`.
 
@@ -57,13 +59,8 @@ screen is asked for once, and the rest when it is shown next. The event of the w
 
 ## The tests
 
-`pnpm test`, with the real API in the same process, and every request counted. They run through a mounted component.
-[`test/mount.tsx`](test/mount.tsx) is the only file that knows the framework: it renders a component that makes an instance
-and shows what is read of it. For another framework, write that one file and its `vitest.config.ts`.
-
-## A workaround
-
-In React, a value that is read through `createSubscriber` is not followed when it is reached through a field of a rune
-class (`page.tasks.current`), unless an `$effect` reads it. torioki's `query` and `action` are made that way. So
-`Submission` has an effect that reads its action, and an effect of `MemberPage` reads its queries, by `failure`. Both are
-marked `WORKAROUND re-runes`.
+`pnpm test`, with the real API in the same process, and every request counted. They run through a mounted component, in
+React, Vue and Angular: `pnpm test --project=vue` is one of them. [`test/mount.tsx`](test/mount.tsx),
+[`test/mount-vue.ts`](test/mount-vue.ts) and [`test/mount-angular.ts`](test/mount-angular.ts) are the only files that
+know the framework: each renders a component that makes an instance and shows what is read of it. For another framework,
+write that one file and its entry in `vitest.config.ts`.

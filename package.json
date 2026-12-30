@@ -1,6 +1,6 @@
 {
   "name": "hinojs",
-  "version": "0.64.0",
+  "version": "0.65.0",
   "description": "An application layer for Hono: controllers, dependency injection, lifecycle and jobs, with Nest-style decorators on standard TC39 decorators.",
   "type": "module",
   "license": "MIT",
@@ -212,6 +212,8 @@
     "prepack": "pnpm build",
     "llms": "node scripts/llms.mjs",
     "check:guides": "node scripts/check-guides.mjs",
+    "check:api": "tsc -p tsconfig.build.json && node scripts/check-api.mjs",
+    "api:update": "tsc -p tsconfig.build.json && node scripts/check-api.mjs --update",
     "check:migrations": "node scripts/check-migrations.mjs",
     "check:starter": "node scripts/check-starter.mjs",
     "check:pack": "node scripts/check-pack.mjs",

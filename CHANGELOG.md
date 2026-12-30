@@ -2,6 +2,19 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.65.0
+
+2026-12-30
+
+Added:
+
+- `hinojs/postgres`: `databaseErrors()` for PostgreSQL without Drizzle. It reads the codes of PostgreSQL along the
+  causes of an error, so it works with Kysely and with `pg` alone, and the entry imports no `drizzle-orm`.
+  `databaseErrors()` of `hinojs/drizzle` is as before: it wraps this one and adds the two errors of the repository.
+- A guide for other ORMs, [`docs/orms.md`](docs/orms.md): the client as a provider, a transaction that services
+  share, the errors and the tests, for Kysely and for Prisma 7, with `examples/kysely` and `examples/prisma`. It
+  says what is there only with Drizzle: `Repository`, `paginate`, the factory, `memoryDatabase` and the outbox.
+
 ## 0.64.0
 
 2026-12-29

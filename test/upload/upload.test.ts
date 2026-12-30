@@ -1,5 +1,7 @@
 import { connect } from 'node:net'
 import type { Readable } from 'node:stream'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import { BodyLimit, Controller, createApp, type Input, Post, UseGuards } from 'hinojs'
 import { listen } from 'hinojs/node'
@@ -613,6 +615,15 @@ describe('over HTTP', () => {
     fetch(url, { method: 'POST', body, headers: FORM, duplex: 'half' } as RequestInit)
 
   test('memory stays flat while a large file goes through', async () => {
+    setFlagsFromString('--expose-gc')
+    const gc = runInNewContext('gc') as () => void
+    // What is held, not what waits for the garbage collector, which a busy machine may leave for long. Twice,
+    // for one collection leaves the memory of buffers to be given back in the background.
+    const held = () => {
+      gc()
+      gc()
+      return process.memoryUsage().arrayBuffers
+    }
     const size = 256 * MiB
     let peak = 0
     const { url } = await start(
@@ -624,7 +635,7 @@ describe('over HTTP', () => {
             // A destination that is slower than the network now and then.
             if (length % (8 * MiB) < chunk.length) {
               await new Promise((resolve) => setTimeout(resolve, 1))
-              peak = Math.max(peak, process.memoryUsage().arrayBuffers)
+              peak = Math.max(peak, held())
             }
             length += chunk.length
           }
@@ -645,10 +656,9 @@ describe('over HTTP', () => {
         sent += chunk.length
       },
     })
-    const before = process.memoryUsage().arrayBuffers
+    const before = held()
     expect(await (await post(url, body)).json()).toEqual({ length: size })
-    // Buffers that wait for the garbage collector count too, so this is far from tight; a file
-    // that is collected would be all of its 256 MiB.
+    // Far from tight; a file that is collected would be all of its 256 MiB.
     expect(peak - before).toBeLessThan(100 * MiB)
   })
 

@@ -19,5 +19,17 @@ export async function proxy(request: NextRequest) {
   return response
 }
 
-// Every page, and what a link loads ahead: that is rendered too. The API renews by itself.
-export const config = { matcher: '/((?!api/|_next/static/|_next/image).*)' }
+// Every page and every file. The API renews by itself.
+//
+// Not what a link loads ahead: with no `loading.js`, and without Partial Prefetching, Next.js draws nothing of a
+// dynamic page for it, so it asks the API nothing and renews nothing. The page that is opened next renews. With
+// either of the two, a layout would be drawn ahead and its renewal lost: take this condition away then.
+// e2e/session.spec.ts fails on that.
+export const config = {
+  matcher: [
+    {
+      source: '/((?!api/|_next/static/|_next/image).*)',
+      missing: [{ type: 'header', key: 'next-router-prefetch', value: '1' }],
+    },
+  ],
+}

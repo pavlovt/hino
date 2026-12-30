@@ -5,7 +5,8 @@ second part: controllers, guards, validation, the database, jobs and live update
 the pages.
 
 This page explains what is the same for all four. Then read the guide of yours:
-[Next.js](nextjs.md), [SvelteKit](sveltekit.md), [Nuxt](nuxt.md) or [Angular](angular.md).
+[Next.js](nextjs.md), [SvelteKit](sveltekit.md), [Nuxt](nuxt.md) or [Angular](angular.md). A front end that
+renders only in the browser needs none of this: see [re-runes and torioki](re-runes.md).
 
 The code in these guides comes from one example, built four times: a task tracker with sign-in,
 projects, members, a board, comments, files and live updates. It is in
@@ -107,6 +108,10 @@ an HTTP client with a cache: an answer that is kept is shown at once, a write dr
 asked goes to the browser with the page, so it does not ask again. The typed client takes `api.fetch` of torioki as its
 `fetch`, and its `request()` gives a call that torioki's `query` takes as it is (Hino 0.62.0 or newer). The tracker with
 SvelteKit uses SvelteKit's own `fetch`.
+
+With `writeId`, a write of a page loads what the page shows once: the event of the change stream has the id of that write,
+and drops nothing a second time. A write of a Next.js server action is the server's and has no such id, so there the
+browser asks twice.
 
 Two rules keep one user's answer away from another. On the server, use only the client of the present request, which
 `requestClient` of `torioki/next`, the module `torioki/nuxt` and `provideTorioki` of `torioki/angular` make. A client that

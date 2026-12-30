@@ -11,20 +11,29 @@
     "test": "pnpm --filter tracker-api build && vitest run"
   },
   "dependencies": {
-    "@re-runes/core": "^0.17.1",
-    "torioki": "^0.30.0",
+    "@re-runes/core": "^0.19.0",
+    "torioki": "^0.31.1",
     "tracker-api": "workspace:*"
   },
   "devDependencies": {
-    "@re-runes/react": "^0.17.1",
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
+    "@re-runes/angular": "^0.19.0",
+    "@re-runes/transform": "^0.19.0",
+    "@re-runes/react": "^0.19.0",
+    "@re-runes/vue": "^0.19.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "jsdom": "^29.1.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "rxjs": "^7.8.2",
     "typescript": "~5.9.3",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "vue": "^3.5.48"
   }
 }

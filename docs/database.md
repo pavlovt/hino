@@ -324,7 +324,8 @@ again are in [Concurrency](concurrency.md).
 
 ## Other ORMs
 
-Kysely and Prisma are in [Kysely and Prisma](orms.md).
+Kysely, Prisma, Mongoose and the MongoDB driver are in [Kysely, Prisma and MongoDB](orms.md). For TypeORM
+entities of an application that is moving, see [Coming from Nest](coming-from-nest.md#typeorm-while-both-apps-run).
 
 ## Other databases
 

@@ -6,12 +6,12 @@ same process. In the browser, the same typed client sends requests over HTTP.
 
 Read [Web frameworks](web-frameworks.md) first: it explains the parts and why the API is a package of its own.
 The code here is from the
-[example app](https://github.com/pavlovt/hino/tree/main/integrations/nuxt), which was made with Nuxt 4 and torioki 0.26.0.
+[example app](https://github.com/pavlovt/hino/tree/main/integrations/nuxt), which was made with Nuxt 4 and torioki 0.31.1.
 The `README` one folder up says how to start it.
 
 ## Set up
 
-Add the package with the API as `"tracker-api": "workspace:*"`, and `"torioki": "^0.26.0"`. The configuration needs
+Add the package with the API as `"tracker-api": "workspace:*"`, and `"torioki": "^0.31.1"`. The configuration needs
 nothing for Hino, and the module of torioki:
 
 ```ts no-check

@@ -41,9 +41,6 @@ export class MemberPage {
     $effect(() => {
       if (this.failure === 401) untrack(() => void session.check({ now: true }));
     });
-    // WORKAROUND re-runes: in React, what `createSubscriber` tells is not heard through a field of a class, unless an
-    // effect reads it, and torioki's `query` is made with it. This effect reads all of `shown()`, by `failure`. See
-    // README.md.
     $effect(() => {
       const project = this.#followed;
       if (project) return followChanges(api, ...changesOf(project));

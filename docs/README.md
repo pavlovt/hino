@@ -61,6 +61,7 @@ for a coding agent.
 - [SvelteKit](sveltekit.md): `load` functions, form actions and one route for the API.
 - [Nuxt](nuxt.md): the typed client in pages, on the server and in the browser.
 - [Angular](angular.md): Hino in Angular's server, and pages that call it through torioki.
+- [re-runes and torioki](re-runes.md): the data of a React, Vue or Angular front end, written once, and when to take `query` or `resource`.
 
 ## Access and data
 
@@ -75,7 +76,7 @@ for a coding agent.
 ### Database
 
 - [Drizzle and Drizzle Kit](database.md): tables, migrations and transactions.
-- [Kysely and Prisma](orms.md): the same without Drizzle.
+- [Kysely, Prisma and MongoDB](orms.md): the same without Drizzle.
 - [Repositories](repositories.md): a layer over Drizzle for the reads and writes of a table.
 - [Concurrency](concurrency.md): two requests that change the same row.
 - [Batching](batching.md): turn many reads of one request into one.

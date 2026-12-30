@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@re-runes/core": "^0.17.1",
+    "@re-runes/core": "^0.19.0",
     "gql.tada": "1.11.7",
     "hinojs": "^0.64.0",
     "store-documents": "workspace:*"

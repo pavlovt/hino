@@ -1,6 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { type Browser, expect, type Page, test } from '@playwright/test'
 
+/** The app is drawn in the browser alone: no server renders a page, so a document has no status and no content of its own. */
+const inBrowser = () => test.info().project.name === 'react'
+
 /**
  * An address of its own in each repetition of `--repeat-each`: the server, with its users, stays
  * between them. Next.js runs in production mode, where Better Auth also limits how often one can sign up.
@@ -51,8 +54,9 @@ test('two people work on a project', async ({ browser, request }) => {
   await expect(ana.getByRole('heading', { name: 'Website' })).toBeVisible()
   const board = ana.url()
 
-  // Ben is not a member yet: the page says "not found", with that status.
-  expect((await ben.goto(board))?.status()).toBe(404)
+  // Ben is not a member yet: the page says "not found", with that status. An app that is drawn in the browser has
+  // one document for every address, so there it only says so.
+  expect((await ben.goto(board))?.status()).toBe(inBrowser() ? 200 : 404)
   await expect(ben.getByRole('heading', { name: 'Not found' })).toBeVisible()
 
   await ana.getByRole('link', { name: 'Members and settings' }).click()
@@ -65,8 +69,10 @@ test('two people work on a project', async ({ browser, request }) => {
   await ana.getByRole('link', { name: 'Website' }).click()
 
   // The first answer already has the content: it is rendered on the server, with Ben's session.
-  const html = await (await ben.request.get(board)).text()
-  expect(html).toContain('Website')
+  if (!inBrowser()) {
+    const html = await (await ben.request.get(board)).text()
+    expect(html).toContain('Website')
+  }
 
   // Ben has the board open, and sees Ana's task without loading the page again.
   await openBoard(ben, board)

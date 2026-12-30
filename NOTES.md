@@ -123,3 +123,189 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
   - Sonnet in the root: the six fixes of the review of M48 step 1 (the audit of Prisma's dev dependencies, raw
     queries with `P2010`, a rollback that is proved, three sentences of the guide).
   - A1 (`integrations/tracker-angular`, port 4107) starts when V1 is done: both need the lockfile.
+- **Step 1 of M48 is committed** (aa3d17c) with its review fixes, and `main` is pushed (2026-12-30). No version yet:
+  see CI on Node 22 and 24 first (`gh run list --workflow CI --branch main --limit 1`), then 0.65.0 with the
+  changelog line, the tag and the release. If M48 step 3 lands soon after, they can share the bump.
+- **Step 2 of M48 is running**: an Opus agent (high) in a worktree of its own; only its report is kept. Step 3 is
+  built from that report, by Opus (high), and reviewed by the session.
+- **The re-runes fault is confirmed and fixed there**: commit 7cdbe59 on `main` of `D:\work\small\re-runes` (on top of
+  39cec12), with a changeset (patch for core and react); not pushed, not released. Cause: `collectHeld` and
+  `HoldingSignal` in `packages/core/src/proxy.ts` passed on only held instances, not a plain object with getters in
+  a `$state.raw` field. Vue and Angular do not have the fault. Core is at 38,072 B of 39,000 B.
+  - On 0.17.1 the `$effect` workaround is only partly sound: it renders only the component that made the instance
+    (a `memo` child or a child that gets the instance as a prop stays old; with React Compiler a cached method call
+    too), and it starts the query at mount. The agent of R3 and R4 was told: read page classes in the component that
+    made them and pass plain values down. R6 checks the pages for this. After the release the two workarounds go.
+  - Still not followed in React after the fix: a query in `$state` and not `$state.raw`; a class getter that calls
+    `subscribe()` itself; an object of a class without runes.
+- To release, for the owner, in this order: re-runes (0.18.0 is waiting; then the two changesets give 0.19.0),
+  torioki 0.31.0 (its docs ask for re-runes 0.19), then the bridge and the workarounds leave `integrations/`.
+- **R3 and R4 are committed** (cf23f02): all pages of `integrations/react`, checked by their agent in Edge from the
+  production build. For **R5**, the assertions that assume a server that renders (the app is not wrong):
+  `tracker.spec.ts:55` (status 404 of the document) and `:68-69` ("Website" in the first HTML); `cache.spec.ts:85`
+  (no API request on load), `:245` (status 404) and `:258` (`private, no-store` on the document; it is `no-cache`
+  from `serveApp`, and lines 261-263 about `/api` were not reached). With those out, tracker, back, accounts and
+  five cache tests passed three times in a row. Also for R5: with a new `DATA_DIR` the server took 50 to 90 s to
+  start that day and `/sign-in` answered before the database was ready: let `webServer` wait for `/api/me` and give
+  it more than 60 s.
+- **A second place of the re-runes fault** (`react/src/pages/BoardPage.tsx:14`, marked): with React Compiler a
+  `$derived` of the page read in the JSX stayed one answer behind, since the compiler caches on `page`, which stays
+  the same object. The re-runes agent was resumed to test exactly this against its fix 7cdbe59 and fix it if needed.
+  `writes.test.ts:77` reads `columns` from the instance, so no unit test sees it: R6 adds one that reads what is
+  rendered.
+- Awkward points of R3 and R4 for `AUDIT-APPS-NOTES.md`: `new Submission(write)` keeps the `write` of the first
+  render, so `ActionForm` reads its input when the form is sent; `Frame` and `MemberPage` are made only for their
+  effects (an unused result of `useFactory`); `router.go` to the open address does not ask again after a failure;
+  a task saved by somebody else starts the task form again and unsaved text is lost, as in Angular and Nuxt.
+- Agents share the scratchpad and overwrote each other's `run.sh`: give each agent a folder of its own in it.
+
+## The Opus limit was hit (2026-12-30, about 16:00): it resets on 2027-01-02, 15:00 Sofia time
+
+Three Opus agents stopped in the middle. Their work is saved where they left it, none of it committed:
+
+- **V1, the Vue check** (uncommitted in `integrations/`): `tracker-vue/`, `e2e/live.spec.ts`, a change of
+  `e2e/playwright.config.ts`, `tracker-client/test/mount-vue.ts`, `vitest.config.ts` with a Vue project, the
+  lockfile and the workspace file. Its last words: the browser test passes three times after a fix; the unit runs
+  were before that fix and have to be repeated, with the checks of the whole workspace. **It changed
+  `tracker-client/src/api.ts`**: `fetch` with `cache: 'no-store'`, so that Back does not get `/api/me` from the
+  browser's own cache after a sign-out. That is neutral and looks right, but the session has not verified it, nor
+  whether React's browser tests need it too. Not done by it: the step in `.github/workflows/ci.yml`, its report.
+  To finish: `pnpm install`, `build`, `typecheck`, `test` in `integrations/`, the unit tests under Vue and React
+  three times, `live.spec.ts` three times, read the diff, commit.
+- **The re-runes agent** was resumed for one more case (a `$derived` of a page over a query, read in the JSX with
+  React Compiler, stays one answer behind: `react/src/pages/BoardPage.tsx:14`) and stopped before it did anything
+  that shows: `D:\work\small\re-runes` is clean at 7cdbe59. To do: that test against the fix, and a fix if it fails.
+- **Step 2 of M48, the outbox trial**: worktree `D:\work\hino\.claude\worktrees\agent-a5584db35ca35885f`, branch
+  `worktree-agent-a5584db35ca35885f`, uncommitted. Its last words: way 1 (only the write over an interface) runs with
+  Kysely and Prisma; it was starting way 2 (the relay in plain SQL: `src/outbox/sql.ts`, `store.ts`,
+  `connection.ts`, `kysely.ts`, `prisma.ts`, tests in `test/m48/`). No report was written. Do not delete the
+  worktree before its findings are written down.
+
+Each can be continued with a message to its agent after the reset, or its step done anew by another model.
+A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
+
+- **CI of aa3d17c failed in one job**, `test (windows-latest, 22)`: `test/outbox/on-libsql.test.ts`, "an answer
+  that comes later still counts when it is good, and only then", "Never came true". The outbox was not touched by
+  that commit and every other job passed, so it is taken for a test that fails now and then (M47, step 7); the job
+  was started again. **0.65.0 waits** until that run is green.
+- **V1 is finished by the session and committed.** With it: `integrations/` installs, builds and type-checks; the 30
+  cases of `tracker-client` pass under React and under Vue (60), three times; `live.spec.ts` on `tracker-vue`
+  (port 4106) passed three times. It is a project of the main Playwright config, so `pnpm test:e2e` and CI run it
+  with the four trackers. Vue does not have the re-runes fault. `tracker-client/src/api.ts` now sends every request
+  with `cache: 'no-store'` (Back after a sign-out). Next: A1, on the same pattern (`mount-angular`, a third project
+  in `vitest.config.ts`, `live.spec.ts` on port 4107, `checks` in `e2e/playwright.config.ts`).
+- **R5 is being done by the session** (Opus is out): `e2e/playwright.config.ts` has `react: 4105` (tracker, back and
+  accounts specs, no session spec) and waits for `/api/me` with 120 s; `playwright.cache.config.ts` has `react: 4115`;
+  `tracker.spec.ts` and `cache.spec.ts` have `inBrowser()` for the five assertions. Uncommitted until the runs pass
+  three times. **A1 is running** on a Sonnet agent (not to touch `e2e` or `tracker-client/src`); after it the session
+  adds `tracker-angular: 4107` to `apps` and `checks` in the Playwright config.
+- **R5 is done and committed**: on React the main suite (5) and the cache suite (6, one skipped) passed three times;
+  with all apps `test:e2e` had 40 passed, 3 skipped and `test:e2e:cache` 24 passed, 4 skipped. `cache.spec.ts:142`,
+  "a write loads what is shown once", is the count of a write. Next: A1's result, then R6 (the review of the whole
+  app: all of `tracker-client/src`, `react/src`, the tests; and a unit test that reads `columns` as rendered).
+- **0.65.0 is released** (2026-12-30): commit 7427928, tag `v0.65.0`, GitHub release, which publishes `hinojs` and
+  `create-hinojs`. The rerun of the failed Windows job of aa3d17c passed. To check next: `npm view hinojs version`
+  shows 0.65.0, and CI of 7427928 (it is the first run with the React tracker, `tracker-vue` and the tests of
+  `tracker-client` in the job of the integrations). The website does not have `docs/orms.md` yet: step 5 of M48, or
+  `pnpm website D:/work/pavlovt.github.io` with a commit and a push there.
+- The website has `docs/orms.md` and the two examples (site commit d5f1463, pushed), after two fixes of
+  `scripts/website.mjs` (e590c4d). Not looked at in a browser. The site repository has uncommitted changes under
+  `projects/torioki/` that are not this session's: left alone.
+- **A1 is built** (a Sonnet agent): `integrations/tracker-angular`, `test/mount-angular.ts`, a third project in
+  `vitest.config.ts`: 89 passed and 1 skipped of 90. Angular does not have the re-runes fault, and another person's
+  change shows with no event (zoneless; `createSubscriber` is a signal the template reads). Its `paths` pin torioki
+  and `@re-runes/angular` to one copy, since Angular's builder has no `dedupe`; only the first entry is the bridge.
+- **A fault of torioki 0.30.0, found by A1** (the skipped case, `writes.test.ts:87`, "a new project leads to its
+  board"): on `api.invalidate()` a query calls `load()` without `sync()` first (`dist/reactive.js:678-681`), so it
+  loads its old source although the source is off by then. It shows in zoneless Angular, which renders in a later
+  task: `projects.rune.ts:25-26` does `router.go` and then `api.invalidate`. Reproduction without the app:
+  `page.on = false; await api.invalidate()` still fetches. To do: a failing test and the fix in `D:\work\torioki`,
+  committed there; then the `testNamePattern` of the angular project in `vitest.config.ts` goes.
+- For `AUDIT-APPS-NOTES.md`: re-runes has no Vite plugin for Angular, so vitest got a small one of its own.
+- **A1 is committed** (d603f88): the Angular check, on port 4107 in the Playwright config; its browser test passed
+  three times; `tracker-client` has 89 passed, 1 skipped of 90 under the three frameworks.
+- **R6, the review, was done by the session in part** (Opus is out, and the session's tokens are short). Read: all of
+  `tracker-client/src`, and of the React app `App.tsx`, `ActionForm.tsx`, the top of `BoardPage.tsx` and of
+  `TaskPage.tsx`. No fault found: people are kept apart by the key, the group and the drop; no query is made in a
+  component body; children get plain values. Not read: `SettingsPage`, `ProjectsPage`, `EntryPages`, `Header`,
+  `Failure`, and the tests of `tracker-client`. No unit test was added for `columns` as rendered: the browser test
+  "two people work on a project" is what caught it. A full review by Fable or Opus is still owed.
+- **Running, four Sonnet agents, none pushes:** the fault of torioki's `invalidate` (in `D:\work\torioki`, commits
+  locally); the test of a `$derived` in JSX under React Compiler against re-runes' fix (in `D:\work\small\re-runes`,
+  commits locally); R7 (writes `AUDIT-APPS.md` and `AUDIT-APPS-NOTES.md`, no commit); R8 (the guide in `docs/`,
+  `integrations/README.md`, `integrations/react/README.md`, no commit; it proposes the sentences for the two
+  libraries' docs, which the session then adds there). After R8: `pnpm website D:/work/pavlovt.github.io`.
+
+## torioki 0.31.0 and re-runes 0.19.0 are on npm (seen 2026-12-30, about 17:00): released by the owner or their session
+
+- re-runes `main` is at 4e8a2ec "Version 0.19.0" and pushed: it has the neutral form and the fix for a query in a
+  class field. torioki's c0d2be5 was rebased to 37bfb62, tagged `v0.31.0` and released.
+- **So the bridge and the two workaround effects can go.** To do, after R7 has measured (it runs on the built
+  apps): in `integrations/` set torioki `^0.31.0` and `@re-runes/*` `^0.19.0` everywhere, add them to
+  `minimumReleaseAgeExclude`, remove every `BRIDGE torioki/re-runes` place (search for it: tsconfig `paths`, Vite
+  aliases, `vitest.config.ts`, `tracker-angular/tsconfig.json` first entry only), remove the `WORKAROUND re-runes`
+  effects in `submission.rune.ts` and `member-page.rune.ts` and their README section, then install, build,
+  typecheck, the unit tests (90) and all three browser suites. Try `BoardPage.tsx` without its workaround too.
+- **The fault of torioki's `invalidate` is fixed there and not released**: commit 1903250 on `main` of
+  `D:\work\torioki`, one ahead of origin, with a "Fixed" line under `## Unreleased` (it would be 0.31.1). It was
+  the same hole in the interval, on focus and online, the first load, and a reload after a failed load. A change
+  to know: a source that differs on every run now sends no request. Until 0.31.1 the Angular case stays skipped.
+- The Sonnet agent in re-runes (a `$derived` in JSX under React Compiler) is still working: uncommitted changes in
+  two test files there are its own. R8's agent was told that both libraries are released.
+- **R7 is done and committed**: new last sections in `AUDIT-APPS.md` and `AUDIT-APPS-NOTES.md`. Its scripts are kept
+  in `.claude/audit-apps-scripts/6b/` (not in git, as the audit's own). API answers in the flow of 22 steps, for
+  SvelteKit, Next.js, Nuxt, Angular, React: 58, 111, 43, 43, 40. JavaScript, gzip: 60, 226, 120, 118, 117 kB. Lines
+  of code: React 586 in the app and 377 in `tracker-client/src`. React's count is the browser's plus one, the other
+  four are counted on the server; one run for most. The numbers were not checked again by the session.
+- **Found by R7, open: Next.js went from 72 to 111 API answers.** 54 are `GET /api/me` from
+  `integrations/nextjs/proxy.ts:13`, one for each request the proxy sees, prefetches included; it came with the
+  renewed session of step 4c (commits bb6c678, aa45ae2). To decide in step 7: leave prefetches out of the proxy's
+  check, or keep it and say why.
+- **The React Compiler case is settled** (a Sonnet agent, re-runes commit 7f23900, tests only, local, not pushed):
+  on 0.19.0 a `$derived` of a page class over a query in a `$state.raw` field, read inside the JSX, is followed
+  with the compiler on and off; on 0.17.1 it needed both the effect and the read outside the JSX. `useFactory`
+  returns a new view per version of the instance, and the fix raises the version. So the workaround of
+  `BoardPage.tsx` can go too (the upgrade agent tries it in the built app). Not checked there: torioki's real
+  `query`. Still not followed, and documented in re-runes' `docs/limits.md:14`: a getter of a class that reads
+  module `$state`.
+
+## The apps are on torioki 0.31.1 and re-runes 0.19.0, with no bridge and no workaround (2026-12-30, evening)
+
+- torioki 0.31.1 was released by the owner's other session ("Push and release"), with the fix of `invalidate`.
+- In `integrations/`: versions raised, every `BRIDGE` and `WORKAROUND` gone, also the one of `BoardPage.tsx` and the
+  Angular skip. `optimizeDeps.include` added in `react` and `tracker-vue` (a cold dev server reloaded once without
+  it). Results: `tracker-client` 90 passed of 90 (the session ran it once more); browser suites 41 passed and 3
+  skipped, cache 24 and 4, stores 130 and 4; React alone three times (the agent's runs).
+- R8, the guide `docs/re-runes.md`, is committed for this state; its "Open" section is gone.
+- Next: the website, the two links from the libraries' docs (local commits there), the README note of the PLAN
+  (mark 6b done), then M53 step 7 (Next.js asks `/api/me` 54 times through `proxy.ts:13`), M48 steps 2-5, M47.
+- Pushed: Hino `main` up to 14be4cb, and the site with the guide `docs/re-runes` (the live page gave 404 right after
+  the push; check again). The link to the guide is committed locally in both libraries (torioki 00465ad, re-runes
+  759b045, neither pushed; re-runes also has 7f23900, tests only).
+- **R6 finished by the session**: the rest of the React app read (`SettingsPage`, `ProjectsPage`, `Header`, and
+  `member-page.rune.ts` after the upgrade). No fault found. The unit tests of `tracker-client` were not read line
+  by line.
+- **Opus is out until 2027-01-02 15:00**, so the steps the plan gives to Opus are blocked, not given to Sonnet:
+  M48 steps 2 and 3 (the outbox without Drizzle: "a mistake loses or repeats messages"), M47 steps 3 and 5. The
+  Opus reviews of Sonnet's steps are done by the session instead.
+- **Running, three Sonnet agents, none commits:** M53 step 7 (store flows and React counted again, the Next.js
+  proxy, guides; writes `AUDIT-APPS.md`, framework guides, maybe `integrations/nextjs`); M48 steps 4 and 5
+  (`docs/orms.md`, `comparison.md`, indexes); M47 steps 2 and 7 (`scripts/`, `.github/`, `test/`, `package.json`).
+  After them: M47 step 1 (the stability contract, by the session), steps 4 and 6 (Sonnet), then the final report.
+  Not for this run: M47 step 8 (Drizzle 1.0 is not out) and 9 (the owner).
+- **M53 step 7 is committed** (see `git log`): stores unchanged since the audit; trackers now 58, 89, 45, 43, 40-42
+  (SvelteKit, Next.js, Nuxt, Angular, React). The Next.js proxy skips `next-router-prefetch` requests (111 to 89);
+  it rests on there being no `loading.js` and no Partial Prefetching, and `session.spec.ts` was changed to expect
+  the renewal on the next page. **Open, cause not found:** since torioki 0.31.1, "clear the filter" and "open a
+  task" ask once more in Nuxt (4 of 4 runs) and in React (2 of 4). Scripts: `.claude/audit-apps-scripts/7/`.
+- **M48 steps 4 and 5 are committed** (85f91c4). The site is still to be generated for both.
+- The scratchpad root has a stray `node_modules` (an agent's slip); harmless.
+- **Committed since:** the SvelteKit loader waits for both calls (5d115f5; its session test passed 3 times);
+  M47 steps 2 and 7 (b4a0df1): `pnpm check:api` with `api/*.d.ts` and `pnpm api:update`, in CI; four flaky tests
+  fixed (outbox later answer, workerd upload, two memory tests). `pnpm test`: 4,771 passed. Left with a written
+  cause only: storage hooks (hookTimeout), shop servers (lock_timeout), workers under load, libsql crash.
+  The changelog rule of check:api is stricter than the plan (a removed or changed declaration must be NAMED in a
+  line under Changed/Removed/Breaking): the owner should look at it. CLAUDE.md's list of CI checks lacks it.
+- **Both libraries are pushed** by the owner's word (docs links and example rows; re-runes also tests), and the
+  three websites are generated and pushed; live pages checked: torioki examples, re-runes frameworks, hino orms.
+- Next: M47 steps 4 and 6 (Sonnet), step 1 (the session), the plan's status lines, then the final report.

@@ -1,0 +1,31 @@
+{
+  "name": "tracker-vue",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 3000 --strictPort",
+    "dev:api": "pnpm --filter tracker-api build && node --env-file=.env.example --env-file-if-exists=.env server.js 4000",
+    "build": "pnpm --filter tracker-api build && vite build",
+    "start": "node --env-file=.env.example --env-file-if-exists=.env server.js",
+    "typecheck": "pnpm --filter tracker-api build && vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.2.0",
+    "@re-runes/core": "^0.19.0",
+    "@re-runes/vue": "^0.19.0",
+    "hinojs": "^0.64.0",
+    "hono": "^5.0.6",
+    "tracker-api": "workspace:*",
+    "tracker-client": "workspace:*",
+    "tracker-ui": "workspace:*",
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.6",
+    "vue-tsc": "^3.4.5"
+  }
+}

@@ -1,10 +1,10 @@
-# Database: Kysely and Prisma
+# Database: Kysely, Prisma and MongoDB
 
 Hino has no database module, and it needs none: a database is one provider. So an application
 on any ORM works. This guide shows where [Kysely](https://kysely.dev) and
 [Prisma](https://www.prisma.io/orm) go, on PostgreSQL. Each has a tested app:
 [kysely](../examples/kysely/README.md) and [prisma](../examples/prisma/README.md). For Drizzle
-see [Database](database.md).
+see [Database](database.md). For MongoDB see [Mongoose and the MongoDB driver](#mongoose-and-the-mongodb-driver).
 
 ## What is not there
 
@@ -41,7 +41,7 @@ export interface Tables {
 }
 ```
 
-### The `Database` provider
+### The `Database` provider with Kysely
 
 ```ts
 // database.ts
@@ -89,7 +89,7 @@ export class Database implements HealthIndicator, OnApplicationShutdown {
 - `onApplicationShutdown()` ends the pool on `app.close()`, after the requests in flight have
   finished.
 
-### Transactions
+### Transactions with Kysely
 
 A method that must be able to take part in a caller's transaction takes the database as an
 argument. A `Transaction` of Kysely is a `Kysely`, so one type is enough.
@@ -118,7 +118,7 @@ class UserService {
 The tables give no schemas for the routes. Write them with zod, and leave `password_hash` out of
 the response schema.
 
-### Errors
+### Errors with Kysely
 
 Kysely passes the errors of `pg` on, with PostgreSQL's codes. `databaseErrors()` of
 `hinojs/postgres` reads them. It imports no ORM and no driver.
@@ -152,7 +152,7 @@ Kysely has a migrator of its own, in `kysely/migration`. The example keeps the
 Do not migrate in `onApplicationBootstrap` of the real provider: several instances that start
 together would each try.
 
-### Testing
+### Testing with Kysely
 
 A test replaces `Database` with one on PGlite, PostgreSQL in memory, and applies the same
 migrations. No server is needed, also not in CI.
@@ -265,7 +265,7 @@ before the type check, the tests and the build, in CI and in the image:
 `prisma migrate dev --name add_notes` writes a migration, and `prisma migrate deploy` applies
 the committed ones, in a step that runs before the new version starts.
 
-### The `Database` provider
+### The `Database` provider with Prisma
 
 ```ts
 // database.ts
@@ -309,7 +309,7 @@ export class Database implements HealthIndicator, OnApplicationShutdown {
 It is created at boot and connects on the first query. `$disconnect()` ends the pool on
 `app.close()`. It is a class for the two hooks, and so that a test can replace it.
 
-### Transactions
+### Transactions with Prisma
 
 A method that must be able to take part in a caller's transaction takes a
 `Prisma.TransactionClient`. The client itself is one too.
@@ -335,7 +335,7 @@ class UserService {
 }
 ```
 
-### Errors
+### Errors with Prisma
 
 Prisma has error codes of its own, so `databaseErrors()` does not answer them. Write the mapper.
 With `@prisma/adapter-pg`, the name of the constraint and PostgreSQL's code are in
@@ -402,7 +402,7 @@ the mapper does not know stays a `500` without detail. The example has the mappe
 `{ increment: 1 }` on a full integer column, where the client is not at fault. The mapper does not
 tell the two apart, as `databaseErrors()` does.
 
-### Testing
+### Testing with Prisma
 
 `@prisma/adapter-pg` connects only to a server. PGlite is PostgreSQL in memory, and `PGLiteSocketServer` gives
 it a port. So a test runs the real `Database` with another `DATABASE_URL`, and needs no
@@ -436,3 +436,134 @@ await client.close()
 
 PGlite has one connection, and the server runs the queries of all others through it in turn. A
 test of locks or of transactions that run at once needs a PostgreSQL server.
+
+## Mongoose and the MongoDB driver
+
+A connection to MongoDB is a provider too. This part is written for [Mongoose](https://mongoosejs.com) 9 and
+the [MongoDB driver](https://www.mongodb.com/docs/drivers/node/current/). Hino has no example app and no tests
+of its own for them. `Repository`, `paginate` and the [outbox](outbox.md) are for SQL databases.
+
+```powershell
+pnpm add mongoose
+```
+
+### The `Database` provider with Mongoose
+
+```ts no-check
+// database.ts
+import {
+  createConfig,
+  type HealthIndicator,
+  Injectable,
+  inject,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+} from 'hinojs'
+import { createConnection, type InferSchemaType, Schema } from 'mongoose'
+import { z } from 'zod'
+
+export const Env = createConfig(z.object({ MONGODB_URL: z.url() }), { name: 'environment' })
+
+const userSchema = new Schema({
+  email: { type: String, required: true, unique: true },
+  name: { type: String, required: true },
+})
+
+@Injectable()
+export class Database implements HealthIndicator, OnApplicationBootstrap, OnApplicationShutdown {
+  private url = inject(Env).MONGODB_URL
+  private logger = inject(Logger)
+  readonly connection = createConnection()
+  readonly users = this.connection.model<InferSchemaType<typeof userSchema>>('User', userSchema)
+
+  async onApplicationBootstrap() {
+    this.connection.on('disconnected', () => this.logger.warn('Database connection lost'))
+    await this.connection.openUri(this.url, { serverSelectionTimeoutMS: 5000 })
+  }
+
+  async checkHealth() {
+    await this.connection.getClient().db().command({ ping: 1 })
+  }
+
+  async onApplicationShutdown() {
+    await this.connection.close()
+  }
+}
+```
+
+- The connection is opened at boot, so a database that cannot be reached stops the boot. Without this,
+  Mongoose holds back the queries of a model until there is a connection.
+- A connection of its own, and models made on it, keep a test apart from the global `mongoose.connect()`.
+- `onApplicationShutdown()` closes the connection on `app.close()`, after the requests in flight have finished.
+- `@Schema()` and `@Prop()` of `@nestjs/mongoose` are decorators for Nest's settings. Write the schema with
+  `new Schema()`.
+
+### The MongoDB driver
+
+Without Mongoose the provider holds a `MongoClient`. Mongoose 9 brings version 7 of the driver. Version 8,
+installed by itself, needs Node 22.24 or later.
+
+```ts no-check
+import { MongoClient } from 'mongodb'
+
+@Injectable()
+export class Database implements HealthIndicator, OnApplicationBootstrap, OnApplicationShutdown {
+  readonly client = new MongoClient(inject(Env).MONGODB_URL, { serverSelectionTimeoutMS: 5000 })
+  readonly db = this.client.db() // the database that the URL names
+
+  async onApplicationBootstrap() {
+    await this.client.connect()
+  }
+
+  async checkHealth() {
+    await this.db.command({ ping: 1 })
+  }
+
+  async onApplicationShutdown() {
+    await this.client.close()
+  }
+}
+```
+
+### Errors with MongoDB
+
+`databaseErrors()` reads PostgreSQL's codes, not MongoDB's. A duplicate of a unique index is the code `11000`,
+and a [mapper](errors.md#errors-of-your-own) of your own answers it:
+
+```ts no-check
+import { ConflictException, type ErrorMapper } from 'hinojs'
+import { mongo } from 'mongoose' // with the driver alone: MongoServerError from 'mongodb'
+
+const mongoErrors: ErrorMapper = (error) =>
+  error instanceof mongo.MongoServerError && error.code === 11000
+    ? new ConflictException('That email is already registered')
+    : undefined
+
+const app = await createApp({ controllers: [UserController], mapError: mongoErrors })
+```
+
+An id that is not an `ObjectId` makes a query of Mongoose throw, which is a `500`. Check it in the route's
+schema: `z.string().regex(/^[0-9a-f]{24}$/)`.
+
+### Testing with MongoDB
+
+[`mongodb-memory-server`](https://github.com/typegoose/mongodb-memory-server) starts a real `mongod` for a
+test. It downloads the program the first time. The test runs the real `Database` with another URL:
+
+```ts no-check
+import { createTestApp } from 'hinojs/testing'
+import { MongoMemoryServer } from 'mongodb-memory-server'
+
+const mongo = await MongoMemoryServer.create()
+const app = await createTestApp({
+  controllers: [UserController],
+  overrides: [{ provide: Env, useValue: { MONGODB_URL: mongo.getUri('app') } }],
+})
+
+// after the test
+await app.close()
+await mongo.stop()
+```
+
+A transaction needs a replica set: `MongoMemoryReplSet` of the same package.

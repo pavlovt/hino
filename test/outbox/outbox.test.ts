@@ -583,9 +583,11 @@ describe('sending', () => {
     await shop.place('bad')
     await until(() => answers.length === 2)
     await client.exec(`update outbox_messages set due_at = ${at(-1)}`)
+    const claimed = (await rows()).map((row) => row.due_at)
     await vi.advanceTimersByTimeAsync(60_000)
-    // Given up: it is due again after a wait.
-    await until(async () => (await rows()).every((row) => row.due_at > new Date()))
+    // Given up: it is due again after a wait. That wait is half a second to a second of the database's time,
+    // which may be over before a busy machine reads the row, so what counts is that `due_at` has moved on.
+    await until(async () => (await rows()).every((row, i) => row.due_at > claimed[i]!))
     const [, before] = await rows()
     answers[0]!.resolve()
     answers[1]!.reject(new Error('late'))

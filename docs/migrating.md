@@ -146,8 +146,9 @@ route whose check was in a middleware that you did not move. See [Guards](guards
 - **Count the connections.** Two apps are two pools. Together they must stay below the limit of the
   database. If both use the same driver, give both the same pool.
 - **A transaction cannot cross the two apps.** Move together what is written together.
-- **Keep your data layer if you like it.** A database is one provider in Hino, and Prisma, TypeORM, Kysely
-  or plain `pg` can be behind it. See [Database](database.md#other-databases).
+- **Keep your data layer if you like it.** A database is one provider in Hino, and Prisma, Kysely, Mongoose
+  or plain `pg` can be behind it. See [Kysely, Prisma and MongoDB](orms.md). TypeORM's entities with decorators
+  cannot be compiled with Hino: see [Coming from Nest](coming-from-nest.md#typeorm-while-both-apps-run).
 
 ## Background work
 
