@@ -166,7 +166,7 @@ test('a session that has ended is taken from the browser', async () => {
   expect(page.headers.get('cache-control')).toMatch(/private.*no-store/)
 })
 
-test('Next.js: what a link loads ahead and a public file renew a session too', async () => {
+test('Next.js: what a link loads ahead leaves a session to be renewed, and a public file renews it', async () => {
   test.skip(test.info().project.name !== 'nextjs', 'the proxy of Next.js answers for these')
   const session = await enter('donald')
 
@@ -178,7 +178,9 @@ test('Next.js: what a link loads ahead and a public file renew a session too', a
     const answer = await open(headers.get('location')!, session, ahead)
     expect(answer.status).toBe(200)
     expect(answer.headers.get('content-type')).toContain('text/x-component')
-    expectRenewed(answer, session)
+    expect(answer.headers.getSetCookie()).toEqual([])
+    // Nothing was drawn for it that renewed the session, so the cookie of the renewal is still to come.
+    expectRenewed(await open('/projects', session), session)
   })
 
   await test.step('a file that any cache may keep', async () => {

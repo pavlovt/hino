@@ -1502,7 +1502,7 @@ provider is a fake.
 The same shop has a front end in [React](https://github.com/pavlovt/hino/tree/main/integrations/store-react),
 [Vue](https://github.com/pavlovt/hino/tree/main/integrations/store-vue) and
 [Angular](https://github.com/pavlovt/hino/tree/main/integrations/store-angular), on the same `store-api`, with
-[re-runes](https://pavlovt.github.io/projects/re-runes/) (0.16.0). The documents of the queries are one package,
+[re-runes](https://pavlovt.github.io/projects/re-runes/) (0.19.0). The documents of the queries are one package,
 [`store-documents`](https://github.com/pavlovt/hino/tree/main/integrations/store-documents), with gql.tada. These front
 ends fetch in the browser, and one process serves the built app and the API. The SvelteKit one does its calls on the
 server, so it also works without JavaScript, which these do not.

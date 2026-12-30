@@ -8,7 +8,7 @@ cache, makes them in both places.
 Read [Web frameworks](web-frameworks.md) first: it explains the parts and why the API is a package of its own.
 The code here is from the
 [example app](https://github.com/pavlovt/hino/tree/main/integrations/angular), which was made with Angular 22,
-`@angular/ssr` and torioki 0.26.0. The `README` one folder up says how to start it.
+`@angular/ssr` and torioki 0.31.1. The `README` one folder up says how to start it.
 
 ## Set up
 
@@ -23,7 +23,7 @@ Add the package with the API, torioki and Hono's server for Node to the web app:
     "@hono/node-server": "^2.2.0",
     "@electric-sql/pglite": "^0.6.4",
     "@angular/ssr": "^22.3.2",
-    "torioki": "^0.26.0"
+    "torioki": "^0.31.1"
   }
 }
 ```

@@ -7,7 +7,7 @@ actions call it in the same process, and client components call it over HTTP, al
 Read [Web frameworks](web-frameworks.md) first: it explains the parts and why the API is a package of its own.
 The code here is from the
 [example app](https://github.com/pavlovt/hino/tree/main/integrations/nextjs), which was made with Next.js 16
-and the App Router and torioki 0.26.0. Its `README` one folder up says how to start it.
+and the App Router and torioki 0.31.1. Its `README` one folder up says how to start it.
 
 ## Set up
 
@@ -21,7 +21,7 @@ Add the package with the API to the web app:
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
-    "torioki": "^0.26.0"
+    "torioki": "^0.31.1"
   }
 }
 ```
@@ -285,7 +285,8 @@ export function ActionForm({ action, submit, resets = false, children }) {
 
 **A server action writes on the server, so the client of the browser does not know.** So a form of a page that
 keeps answers drops them when its action has ended, also when the action led to another page. The live stream would tell
-it too, but not when it is down. The form has this inside:
+it too, but not when it is down. And it does: the write was the server's, so the event has no id of the browser, and
+drops the answers once more. The form has this inside:
 
 ```tsx no-check
 import { useFormStatus } from 'react-dom'
@@ -364,12 +365,23 @@ export async function proxy(request: NextRequest) {
   return response
 }
 
-export const config = { matcher: '/((?!api/|_next/static/|_next/image).*)' }
+export const config = {
+  matcher: [
+    {
+      source: '/((?!api/|_next/static/|_next/image).*)',
+      missing: [{ type: 'header', key: 'next-router-prefetch', value: '1' }],
+    },
+  ],
+}
 ```
 
 - **The price is one more read of the session for each page** of somebody who is signed in. Any route of yours that reads
   the session will do in place of `/api/me`.
-- **Leave the prefetches in the `matcher`.** Next.js can render for one too, and that would renew the session unseen.
+- **The `missing` condition leaves out what a link loads ahead.** For a page that reads cookies, with no `loading.js`
+  and without Partial Prefetching, Next.js renders nothing for such a request, so nothing renews there, and the proxy
+  would only read the session once for each link on the screen. With a `loading.js` or Partial Prefetching, remove the
+  condition: the layout is then rendered ahead, and that would renew the session unseen. A full prefetch
+  (`prefetch={true}`) does not have the header, and passes through the proxy.
 - **Keep the `cache-control` line.** The `matcher` also takes static pages, the files of `public/` and the icons, whose
   answers any cache may keep. With a cookie in it, such an answer would hand one person's session to others.
 - **A host may run the proxy apart from the pages.** The API then starts a second time there, so it needs a database that

@@ -109,6 +109,10 @@ asked goes to the browser with the page, so it does not ask again. The typed cli
 `fetch`, and its `request()` gives a call that torioki's `query` takes as it is (Hino 0.62.0 or newer). The tracker with
 SvelteKit uses SvelteKit's own `fetch`.
 
+With `writeId`, a write of a page loads what the page shows once: the event of the change stream has the id of that write,
+and drops nothing a second time. A write of a Next.js server action is the server's and has no such id, so there the
+browser asks twice.
+
 Two rules keep one user's answer away from another. On the server, use only the client of the present request, which
 `requestClient` of `torioki/next`, the module `torioki/nuxt` and `provideTorioki` of `torioki/angular` make. A client that
 a module exports serves every visitor, so give it no cookie there. And drop the kept answers when somebody signs in or out.
