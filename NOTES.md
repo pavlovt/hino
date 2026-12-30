@@ -75,3 +75,10 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
   `session.spec.ts:99`, "a page that is not there", no renewed cookie in the answer. Alone it passed three times, and
   SvelteKit uses neither library, so it is taken for a test that fails now and then under load. Not looked into: it
   belongs to step 7 of M47 (tests that fail now and then). Run one project with `--project=sveltekit` (with `=`).
+- **Running when last saved** (results are not in the tree as commits; agents were told not to commit):
+  - R1 by a Sonnet agent in `integrations/`: `tracker-client` and `integrations/react` (package `tracker-react`), with
+    the bridge for `torioki/re-runes`. Every place of the bridge has the comment `BRIDGE torioki/re-runes`.
+  - M48 step 1 by a Sonnet agent in the root: `docs/orms.md`, `examples/kysely`, `examples/prisma`, and whether
+    `databaseErrors()` works without Drizzle. It was told not to bump the version; it reports whether one is needed.
+  - To do for each: read its changes (`git status`, `git diff`), run the checks, have Opus review step 1 of M48 as
+    the plan says, commit. M48 and M47 had nothing done before this run.
