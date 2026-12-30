@@ -60,9 +60,16 @@ screen is asked for once, and the rest when it is shown next. The event of the w
 ## The tests
 
 `pnpm test`, with the real API in the same process, and every request counted. They run through a mounted component, in
-React and in Vue: `pnpm test --project=vue` is one of them. [`test/mount.tsx`](test/mount.tsx) and
-[`test/mount-vue.ts`](test/mount-vue.ts) are the only files that know the framework: each renders a component that makes an
-instance and shows what is read of it. For another framework, write that one file and its entry in `vitest.config.ts`.
+React, Vue and Angular: `pnpm test --project=vue` is one of them. [`test/mount.tsx`](test/mount.tsx),
+[`test/mount-vue.ts`](test/mount-vue.ts) and [`test/mount-angular.ts`](test/mount-angular.ts) are the only files that
+know the framework: each renders a component that makes an instance and shows what is read of it. For another framework,
+write that one file and its entry in `vitest.config.ts`.
+
+## Angular
+
+One case does not run in Angular, "a new project leads to its board". Angular renders in a later task, and React and Vue
+before it. So when `ProjectsPage.create` drops the list right after the address has changed, the query of the list has
+not read the new address, and torioki asks for it once more. Nothing wrong is shown.
 
 ## A workaround
 

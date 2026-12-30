@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "preserve",
+    // One copy of torioki and of re-runes in the bundle. The files of tracker-client would take those beside them, which
+    // pnpm installs apart from the app's (their peers differ). A builder of Angular has no `dedupe`: it has these.
+    "paths": {
+      // BRIDGE torioki/re-runes: remove when torioki 0.31.0 and @re-runes/* 0.19.0 are on npm (PLAN.md, M53 6b).
+      // Angular's builder has no aliases, and reads this: the types are angular.d.ts and the module is angular.js.
+      "torioki/re-runes": ["./node_modules/torioki/dist/re-runes/angular"],
+      "torioki": ["./node_modules/torioki/dist/index"],
+      "torioki/browser": ["./node_modules/torioki/dist/browser"],
+      "@re-runes/angular": ["./node_modules/@re-runes/angular/dist/index"],
+      "@re-runes/angular/internal": ["./node_modules/@re-runes/angular/dist/internal"],
+      "@re-runes/angular/reactivity": ["./node_modules/@re-runes/angular/dist/reactivity"]
+    },
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": [],
+    "strict": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "experimentalDecorators": true
+  },
+  "angularCompilerOptions": {
+    "strictTemplates": true,
+    "strictInjectionParameters": true
+  },
+  // The rune files of the client are .ts files of another package, with imports without extensions.
+  "include": ["src/**/*.ts", "../tracker-client/src/**/*.ts"]
+}

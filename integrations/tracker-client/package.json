@@ -16,6 +16,12 @@
     "tracker-api": "workspace:*"
   },
   "devDependencies": {
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
+    "@re-runes/angular": "^0.17.1",
+    "@re-runes/transform": "^0.17.1",
     "@re-runes/react": "^0.17.1",
     "@re-runes/vue": "^0.17.1",
     "@types/node": "^26.6.12",
@@ -24,6 +30,7 @@
     "jsdom": "^29.1.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "rxjs": "^7.8.2",
     "typescript": "~5.9.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2",

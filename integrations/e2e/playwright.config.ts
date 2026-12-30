@@ -1,4 +1,4 @@
-// The same test for the five web apps, and a short one for the check of `tracker-client` in Vue. Each runs as it
+// The same test for the five web apps, and a short one for the checks of `tracker-client` in Vue and in Angular. Each runs as it
 // would in production, from its build, with an empty database of its own: run `pnpm build` first.
 //
 //   pnpm test:e2e                       all of them
@@ -9,9 +9,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineConfig } from '@playwright/test'
 
-const apps = { nextjs: 4101, sveltekit: 4102, nuxt: 4103, angular: 4104, react: 4105, 'tracker-vue': 4106 }
+const apps = { nextjs: 4101, sveltekit: 4102, nuxt: 4103, angular: 4104, react: 4105, 'tracker-vue': 4106, 'tracker-angular': 4107 }
 /** The thin checks: the sign-in and the board, and no other page. */
-const checks = ['tracker-vue']
+const checks = ['tracker-vue', 'tracker-angular']
 const wanted = process.argv.flatMap((arg, i, all) => (arg === '--project' ? (all[i + 1] ?? []) : (/^--project=(.+)/.exec(arg)?.[1] ?? [])))
 const chosen = Object.entries(apps).filter(([name]) => wanted.length === 0 || wanted.includes(name))
 

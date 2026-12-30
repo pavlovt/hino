@@ -208,3 +208,17 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
   shows 0.65.0, and CI of 7427928 (it is the first run with the React tracker, `tracker-vue` and the tests of
   `tracker-client` in the job of the integrations). The website does not have `docs/orms.md` yet: step 5 of M48, or
   `pnpm website D:/work/pavlovt.github.io` with a commit and a push there.
+- The website has `docs/orms.md` and the two examples (site commit d5f1463, pushed), after two fixes of
+  `scripts/website.mjs` (e590c4d). Not looked at in a browser. The site repository has uncommitted changes under
+  `projects/torioki/` that are not this session's: left alone.
+- **A1 is built** (a Sonnet agent): `integrations/tracker-angular`, `test/mount-angular.ts`, a third project in
+  `vitest.config.ts`: 89 passed and 1 skipped of 90. Angular does not have the re-runes fault, and another person's
+  change shows with no event (zoneless; `createSubscriber` is a signal the template reads). Its `paths` pin torioki
+  and `@re-runes/angular` to one copy, since Angular's builder has no `dedupe`; only the first entry is the bridge.
+- **A fault of torioki 0.30.0, found by A1** (the skipped case, `writes.test.ts:87`, "a new project leads to its
+  board"): on `api.invalidate()` a query calls `load()` without `sync()` first (`dist/reactive.js:678-681`), so it
+  loads its old source although the source is off by then. It shows in zoneless Angular, which renders in a later
+  task: `projects.rune.ts:25-26` does `router.go` and then `api.invalidate`. Reproduction without the app:
+  `page.on = false; await api.invalidate()` still fetches. To do: a failing test and the fix in `D:\work\torioki`,
+  committed there; then the `testNamePattern` of the angular project in `vitest.config.ts` goes.
+- For `AUDIT-APPS-NOTES.md`: re-runes has no Vite plugin for Angular, so vitest got a small one of its own.
