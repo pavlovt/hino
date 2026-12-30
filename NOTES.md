@@ -222,3 +222,16 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
   `page.on = false; await api.invalidate()` still fetches. To do: a failing test and the fix in `D:\work\torioki`,
   committed there; then the `testNamePattern` of the angular project in `vitest.config.ts` goes.
 - For `AUDIT-APPS-NOTES.md`: re-runes has no Vite plugin for Angular, so vitest got a small one of its own.
+- **A1 is committed** (d603f88): the Angular check, on port 4107 in the Playwright config; its browser test passed
+  three times; `tracker-client` has 89 passed, 1 skipped of 90 under the three frameworks.
+- **R6, the review, was done by the session in part** (Opus is out, and the session's tokens are short). Read: all of
+  `tracker-client/src`, and of the React app `App.tsx`, `ActionForm.tsx`, the top of `BoardPage.tsx` and of
+  `TaskPage.tsx`. No fault found: people are kept apart by the key, the group and the drop; no query is made in a
+  component body; children get plain values. Not read: `SettingsPage`, `ProjectsPage`, `EntryPages`, `Header`,
+  `Failure`, and the tests of `tracker-client`. No unit test was added for `columns` as rendered: the browser test
+  "two people work on a project" is what caught it. A full review by Fable or Opus is still owed.
+- **Running, four Sonnet agents, none pushes:** the fault of torioki's `invalidate` (in `D:\work\torioki`, commits
+  locally); the test of a `$derived` in JSX under React Compiler against re-runes' fix (in `D:\work\small\re-runes`,
+  commits locally); R7 (writes `AUDIT-APPS.md` and `AUDIT-APPS-NOTES.md`, no commit); R8 (the guide in `docs/`,
+  `integrations/README.md`, `integrations/react/README.md`, no commit; it proposes the sentences for the two
+  libraries' docs, which the session then adds there). After R8: `pnpm website D:/work/pavlovt.github.io`.
