@@ -271,6 +271,8 @@ jobs:
       - run: pnpm --filter '!store' --filter '!store-api' build
       - run: pnpm --filter '!store' --filter '!store-api' typecheck
       - run: pnpm --filter tracker-api test
+      # The data of the React tracker, through a mounted component of React and of Vue.
+      - run: pnpm --filter tracker-client test
       - run: pnpm --filter tracker-e2e exec playwright install --with-deps chromium
       # With the Google Chrome of the runner: Playwright's headless shell keeps no page for Back.
       - run: pnpm test:e2e
