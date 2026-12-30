@@ -158,3 +158,33 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
   effects (an unused result of `useFactory`); `router.go` to the open address does not ask again after a failure;
   a task saved by somebody else starts the task form again and unsaved text is lost, as in Angular and Nuxt.
 - Agents share the scratchpad and overwrote each other's `run.sh`: give each agent a folder of its own in it.
+
+## The Opus limit was hit (2026-12-30, about 16:00): it resets on 2027-01-02, 15:00 Sofia time
+
+Three Opus agents stopped in the middle. Their work is saved where they left it, none of it committed:
+
+- **V1, the Vue check** (uncommitted in `integrations/`): `tracker-vue/`, `e2e/live.spec.ts`, a change of
+  `e2e/playwright.config.ts`, `tracker-client/test/mount-vue.ts`, `vitest.config.ts` with a Vue project, the
+  lockfile and the workspace file. Its last words: the browser test passes three times after a fix; the unit runs
+  were before that fix and have to be repeated, with the checks of the whole workspace. **It changed
+  `tracker-client/src/api.ts`**: `fetch` with `cache: 'no-store'`, so that Back does not get `/api/me` from the
+  browser's own cache after a sign-out. That is neutral and looks right, but the session has not verified it, nor
+  whether React's browser tests need it too. Not done by it: the step in `.github/workflows/ci.yml`, its report.
+  To finish: `pnpm install`, `build`, `typecheck`, `test` in `integrations/`, the unit tests under Vue and React
+  three times, `live.spec.ts` three times, read the diff, commit.
+- **The re-runes agent** was resumed for one more case (a `$derived` of a page over a query, read in the JSX with
+  React Compiler, stays one answer behind: `react/src/pages/BoardPage.tsx:14`) and stopped before it did anything
+  that shows: `D:\work\small\re-runes` is clean at 7cdbe59. To do: that test against the fix, and a fix if it fails.
+- **Step 2 of M48, the outbox trial**: worktree `D:\work\hino\.claude\worktrees\agent-a5584db35ca35885f`, branch
+  `worktree-agent-a5584db35ca35885f`, uncommitted. Its last words: way 1 (only the write over an interface) runs with
+  Kysely and Prisma; it was starting way 2 (the relay in plain SQL: `src/outbox/sql.ts`, `store.ts`,
+  `connection.ts`, `kysely.ts`, `prisma.ts`, tests in `test/m48/`). No report was written. Do not delete the
+  worktree before its findings are written down.
+
+Each can be continued with a message to its agent after the reset, or its step done anew by another model.
+A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
+
+- **CI of aa3d17c failed in one job**, `test (windows-latest, 22)`: `test/outbox/on-libsql.test.ts`, "an answer
+  that comes later still counts when it is good, and only then", "Never came true". The outbox was not touched by
+  that commit and every other job passed, so it is taken for a test that fails now and then (M47, step 7); the job
+  was started again. **0.65.0 waits** until that run is green.
