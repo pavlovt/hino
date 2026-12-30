@@ -279,3 +279,17 @@ A1, R5, R6, M48 step 3 and several steps of M47 are Opus's by the plan.
 - R8, the guide `docs/re-runes.md`, is committed for this state; its "Open" section is gone.
 - Next: the website, the two links from the libraries' docs (local commits there), the README note of the PLAN
   (mark 6b done), then M53 step 7 (Next.js asks `/api/me` 54 times through `proxy.ts:13`), M48 steps 2-5, M47.
+- Pushed: Hino `main` up to 14be4cb, and the site with the guide `docs/re-runes` (the live page gave 404 right after
+  the push; check again). The link to the guide is committed locally in both libraries (torioki 00465ad, re-runes
+  759b045, neither pushed; re-runes also has 7f23900, tests only).
+- **R6 finished by the session**: the rest of the React app read (`SettingsPage`, `ProjectsPage`, `Header`, and
+  `member-page.rune.ts` after the upgrade). No fault found. The unit tests of `tracker-client` were not read line
+  by line.
+- **Opus is out until 2027-01-02 15:00**, so the steps the plan gives to Opus are blocked, not given to Sonnet:
+  M48 steps 2 and 3 (the outbox without Drizzle: "a mistake loses or repeats messages"), M47 steps 3 and 5. The
+  Opus reviews of Sonnet's steps are done by the session instead.
+- **Running, three Sonnet agents, none commits:** M53 step 7 (store flows and React counted again, the Next.js
+  proxy, guides; writes `AUDIT-APPS.md`, framework guides, maybe `integrations/nextjs`); M48 steps 4 and 5
+  (`docs/orms.md`, `comparison.md`, indexes); M47 steps 2 and 7 (`scripts/`, `.github/`, `test/`, `package.json`).
+  After them: M47 step 1 (the stability contract, by the session), steps 4 and 6 (Sonnet), then the final report.
+  Not for this run: M47 step 8 (Drizzle 1.0 is not out) and 9 (the owner).
