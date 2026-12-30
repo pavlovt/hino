@@ -134,8 +134,12 @@ function clientSource<Tx>(name: string, connection: OutboxConnection<Tx>, table:
           own.open = false
           // What was started has to end on this connection before it is given back.
           await Promise.allSettled(own.pending)
-          // A nested one that the client gives the same object for: the outer one goes on.
-          if (outer?.open) scopes.set(tx as object, outer)
+          // A nested one that the client gives the same object for: the outer one goes on, and its commit
+          // is the one that sends what was written here.
+          if (outer?.open) {
+            for (const kind of own.kinds) outer.kinds.add(kind)
+            scopes.set(tx as object, outer)
+          }
         }
       }, options)
       for (const kind of kinds) wake(kind)

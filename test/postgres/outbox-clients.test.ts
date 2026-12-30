@@ -27,9 +27,17 @@ import {
 } from './outbox-clients.js'
 
 const server = process.env.POSTGRES_URL
-/** A database of its own: the other tests have tables of the same names. */
-const DATABASE = 'hino_outbox_clients'
-const url = server ? Object.assign(new URL(server), { pathname: `/${DATABASE}` }).toString() : ''
+/**
+ * A schema of its own, for the other tests have tables of the same names. Not a database of its own: to make
+ * and drop one, the server writes all to disk first, which can take longer than a hook may.
+ */
+const SCHEMA = 'hino_outbox_clients'
+function withSearchPath(address: string) {
+  const url = new URL(address)
+  url.searchParams.set('options', `-c search_path=${SCHEMA}`)
+  return url.toString()
+}
+const url = server ? withSearchPath(server) : ''
 
 /** The SQL of the guide, for an application without Drizzle Kit: the tests make their table with it. */
 const tableSql = () => {
@@ -50,19 +58,13 @@ describe.skipIf(!server)('the outbox over a client, on a server of PostgreSQL', 
   const messages = async () => (await left()).map((row) => JSON.parse(row.payload).sku as string)
 
   beforeAll(async () => {
-    const admin = new Pg({ connectionString: server })
-    await admin.connect()
-    await admin.query(`drop database if exists ${DATABASE} with (force)`)
-    await admin.query(`create database ${DATABASE}`)
-    await admin.end()
     await pg.connect()
+    await pg.query(`drop schema if exists ${SCHEMA} cascade`)
+    await pg.query(`create schema ${SCHEMA}`)
   })
   afterAll(async () => {
+    await pg.query(`drop schema if exists ${SCHEMA} cascade`)
     await pg.end()
-    const admin = new Pg({ connectionString: server })
-    await admin.connect()
-    await admin.query(`drop database if exists ${DATABASE} with (force)`)
-    await admin.end()
   })
   beforeEach(async () => {
     await pg.query('drop table if exists orders, outbox_messages')
@@ -491,26 +493,21 @@ describe.skipIf(!server)('the outbox over a client, on a server of PostgreSQL', 
       expect([await orders(), await left(), s.skus()]).toEqual([[], [], []])
     })
 
-    test('prisma: a $transaction inside of one, as this version of Prisma has it', async () => {
+    test('prisma: a $transaction inside of one is a savepoint, and its messages roll back with it', async () => {
       const client = prismaClient(url)
       const s = await start('prisma', { client })
-      let nested = false
       await client.db.$transaction(async (tx) => {
         await s.box.in(tx).add(Mails, { sku: 'outer' })
-        const inside = (tx as any).$transaction
-        if (typeof inside !== 'function') return
-        nested = true
-        await inside
-          .call(tx, async (inner: object) => {
+        // Prisma 7 has it on the client of a transaction, though its types do not say so.
+        await (tx as any)
+          .$transaction(async (inner: object) => {
             await s.box.in(inner).add(Mails, { sku: 'inner' })
             throw new Error('no')
           })
           .catch(() => {})
       })
       await s.box.flush()
-      // A nested one is a savepoint: its message goes with its rollback.
       expect(s.skus()).toEqual(['outer'])
-      expect(typeof nested).toBe('boolean')
     })
 
     test('a connection written by hand: a nested transaction() with the same object', async () => {
@@ -622,11 +619,12 @@ describe.skipIf(!server)('the outbox over a client, on a server of PostgreSQL', 
     const describeTable = async () => ({
       columns: (
         await pg.query(`select column_name, data_type, is_nullable, column_default, identity_generation
-          from information_schema.columns where table_name = 'outbox_messages' order by ordinal_position`)
+          from information_schema.columns where table_schema = current_schema() and table_name = 'outbox_messages'
+          order by ordinal_position`)
       ).rows,
       indexes: (
         await pg.query(
-          `select indexdef from pg_indexes where tablename = 'outbox_messages' order by indexname`,
+          `select indexdef from pg_indexes where schemaname = current_schema() and tablename = 'outbox_messages'`,
         )
       ).rows,
     })

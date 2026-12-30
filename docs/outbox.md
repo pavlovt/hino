@@ -253,7 +253,9 @@ transaction: the `trx` of Kysely's `db.transaction().execute()`, or the `tx` of 
 ```ts
 import { inject, Injectable } from 'hinojs'
 import { Outbox } from 'hinojs/outbox/kysely'
+import type { Transaction } from 'kysely'
 import { Database } from './database.js'
+import type { Tables } from './schema.js'
 
 @Injectable()
 export class UserService {
@@ -261,7 +263,7 @@ export class UserService {
   private outbox = inject(Outbox)
 
   register(input: { email: string; name: string }) {
-    return this.db.transaction().execute(async (trx) => {
+    return this.db.transaction().execute(async (trx: Transaction<Tables>) => {
       const user = await trx.insertInto('users').values(input).returning('id').executeTakeFirstOrThrow()
       await this.outbox.in(trx).add(Welcome, { userId: user.id })
       return user
@@ -276,7 +278,8 @@ export class UserService {
 - **`await` each call.** A call that nobody awaits may come after the commit. It is then refused, so
   the data is stored without its message. [`transaction()`](#transaction) waits for it.
 - **Savepoints count**, also those that you open in SQL: a rolled back one takes its messages with it.
-  With Kysely's controlled transaction, pass the object that `savepoint()` gives.
+  With Kysely's controlled transaction, and with a `$transaction()` inside one of Prisma's, pass the
+  object that they give. Also within `transaction()`, `await` a call with such an object.
 - **It is sent right after the commit**, though the outbox is not told of it: it looks after 5 ms,
   10 ms and so on. A transaction that runs on for seconds after the call is found at the next look
   of every five seconds.
@@ -291,11 +294,23 @@ and it sends at the commit at once. The `tx` it gives is that of the client, for
 for `outbox.in(tx)`.
 
 ```ts
-return this.outbox.transaction(async (trx: Transaction<Tables>) => {
-  const user = await trx.insertInto('users').values(input).returning('id').executeTakeFirstOrThrow()
-  await this.outbox.in(trx).add(Welcome, { userId: user.id })
-  return user
-})
+import { inject, Injectable } from 'hinojs'
+import { Outbox } from 'hinojs/outbox/kysely'
+import type { Transaction } from 'kysely'
+import type { Tables } from './schema.js'
+
+@Injectable()
+export class RegistrationService {
+  private outbox = inject(Outbox)
+
+  register(input: { email: string; name: string }) {
+    return this.outbox.transaction(async (trx: Transaction<Tables>) => {
+      const user = await trx.insertInto('users').values(input).returning('id').executeTakeFirstOrThrow()
+      await this.outbox.in(trx).add(Welcome, { userId: user.id })
+      return user
+    })
+  }
+}
 ```
 
 `options` are `{ isolationLevel }` for Kysely, and what `$transaction()` takes for Prisma
