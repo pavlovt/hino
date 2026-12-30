@@ -33,7 +33,12 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
     most bundlers scan the raw source; `tracker-client` needs torioki as a dependency of its own (pnpm); an alias
     shaped like a package (`src/re-runes`) is rewritten too; Angular was tested through `transformed()` and not
     with `ng build`; Vite's dev scan may need `optimizeDeps.include` for `torioki/re-runes/<framework>`.
-  - To do: look at `git log -3` and `git status` in both, review each diff (the Fable review), run their checks, then
+  - The session read both source diffs (`packages/core/src/vite.ts`, `packages/react/src/follow.ts`,
+    `src/re-runes/index.ts`, `package.json`) and found no fault. Not done: the two together, end to end. Pack both
+    locally and compile one shared rune file in a small Vite app of each framework before R2 relies on it.
+  - Neither is pushed. Careful in re-runes: 0.18.0 is not released yet, and a release made from that folder now
+    would carry this commit with its changeset still pending. The owner is told.
+  - Old to-do, partly done: look at `git log -3` and `git status` in both, review each diff (the Fable review), run their checks, then
     push both so that the owner can release. If an agent did not finish, finish or redo its work.
 - **Upgrade of the apps, half done and not committed.** In `integrations/`: torioki `^0.30.0` in `angular`, `nextjs`
   and `nuxt`; `@re-runes/*` `^0.17.1` in `store-react`, `store-vue`, `store-angular` and `store-client`; six lines
