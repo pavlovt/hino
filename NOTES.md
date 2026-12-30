@@ -352,3 +352,17 @@ before going on. What each was doing, and where its work lies:
   `test:workers`, perhaps the Azure Functions host in Docker.
 - **M48 steps 2 and 3:** the agent hit its turn limit with no report. Its branch has "WIP: the trial as found",
   a merge of `main`, and a WIP commit of the rest made by the session. State unknown: read the diff first.
+- **M48 steps 2 and 3, the agent's report (paused, NOT done, branch NOT green, nothing on `main`).** Branch
+  `worktree-agent-a5584db35ca35885f`: 5dc9b19 (trial), 94a1dec (merge of main), b13660c (the build), d2e3b02 (empty,
+  states the condition). Design taken: "way 2", the relay in plain SQL over one "run a statement" function; one
+  store for Drizzle, Kysely, Prisma and raw `pg` (`src/outbox/{core,drizzle,client,store,statement,sql,kysely,
+  prisma}.ts`); `kyselyOutbox()`, `prismaOutbox()`, `sqlOutbox()` as plugins of their own. A write through
+  `in(tx)` inserts only `where pg_current_xact_id_if_assigned()` equals the id asked before, so it cannot land
+  outside the transaction. `pnpm typecheck` passes. `test/postgres/outbox-clients.test.ts`: first run 76 passed and
+  8 failed; after fixes 22 passed, 62 failed with 10 s timeouts and "Connection terminated unexpectedly", cause
+  unknown (guess: a timeout leaves a transaction open and the next `drop table` waits). Not run: `test/outbox`,
+  `test/drizzle`, lint, build, the checks. Two `db.delete` spies in `test/outbox/outbox.test.ts` (about 647 and
+  1103) guard nothing now. Not started: changelog, examples, CI, `api:update`, the plan's step 2 notes (the trial's
+  numbers were not re-run; `test/m48/exp.ts` is in 5dc9b19). Docs there describe code that is not proved.
+  Next: PostgreSQL 17 in Docker on 55449, run the test file one group at a time (`-t "kysely, in"`), watching
+  `pg_stat_activity` and `pg_locks`, to find the first hang.
