@@ -111,3 +111,15 @@ session**; `tracker-client` imports `bind` from the neutral `torioki/re-runes`; 
   write that returns nothing; a bound `action` has no neutral type to import; a refused board tries its stream 2 or
   3 times; jsdom's `File` and `FormData` reach the API empty (tests put Node's in; jsdom 29, since 31 failed).
   `Router` has no `render` hook, which `store-angular` needed: A1 may need one.
+- **R2 is committed** (7c50fc0). The session read `session`, `frame`, `member-page`, `submission` and `board` (how
+  people are kept apart, the base of the pages) and found no fault; the other rune files are left to R6. Decided: no
+  bound `resource` is put in for show. R8 says with the app's code why the reads are `query` and why the session is
+  re-runes' plain `resource`, and shows the bound one from torioki's docs.
+- **Running, four agents, none commits:**
+  - Opus in `D:\work\small\re-runes`: the fault with `createSubscriber` in a class field, test first, commit there.
+  - Opus in `integrations/react`: R3 and R4, all pages. May not run `pnpm install`.
+  - Opus in `integrations/tracker-vue`: V1, with the lockfile of `integrations/`, the tests of `tracker-client`
+    under Vue, and one browser test on port 4106. React's browser tests take 4105 (R5).
+  - Sonnet in the root: the six fixes of the review of M48 step 1 (the audit of Prisma's dev dependencies, raw
+    queries with `P2010`, a rollback that is proved, three sentences of the guide).
+  - A1 (`integrations/tracker-angular`, port 4107) starts when V1 is done: both need the lockfile.
