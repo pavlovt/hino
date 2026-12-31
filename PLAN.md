@@ -3852,6 +3852,10 @@ has. A new major version of a peer is then a minor version of Hino, after its te
 job that installs the lowest version of each range and runs the tests of that entry, so that the lower
 bound is true too.
 
+*Step 4, done on 2026-12-31* (a23f4fb, in 0.66.0): every peer has a floor that the tests pass on and a ceiling at
+the major that was tested. Raised: `@hono/node-server` 2.1.12, `better-auth` 1.7.3, `bullmq` 5.59.0, `croner` 10.0.0,
+`esbuild` 0.21.5, `zod` 4.2.0. `pnpm check:lowest` and the job `lowest` of CI test a copy with every peer at its floor.
+
 *Step 5.* Known now, from "Open items from finished milestones": `reply(200, null)` on a route with a
 schema for 200 sends an empty 200, and a `not_null_violation` stays a 500 in `databaseErrors()`. Each is
 either changed before 1.0 or written into its guide as intended. Then one pass over `AUDIT.md`,
@@ -3863,6 +3867,10 @@ called on Node, not on an Azure host. In `docs/runtimes.md` most rows of Lambda 
 `hinojs/outbox` and `hinojs/storage/s3` only load on Bun and Deno. For each: a run on the real thing,
 with the date and the version in the guide, or the entry is experimental on that runtime in step 1. The
 runs on Cloudflare, AWS and Azure need the owner's accounts and are named as open until then.
+
+*Step 6, in part, on 2026-12-31* (a23f4fb): `pnpm check:runtimes` runs the outbox on PostgreSQL 17 and `s3Storage()` on
+RustFS on Node, Bun and Deno, and passed whole. Open, for the owner's accounts: a deployed Worker, an Azure host,
+Lambda on AWS, S3 on AWS and R2. The rows of Lambda that say "not tried" in `docs/runtimes.md` stay so.
 
 *Step 7.* The list is under "Open items from finished milestones": the upload test of `test:workers`,
 two tests of `examples/shop/servers.test.ts`, and the hooks that run out of time under load. A test that
@@ -3958,6 +3966,11 @@ package of its own; the section says how the new routes read the same database t
 client while the entities move, and that TypeORM in the Hino package is not supported. Mongoose and the
 driver of MongoDB work as a provider: one section in `docs/orms.md` with the shutdown and the health check,
 and that the repository and the outbox are for SQL.
+
+*Steps 2 and 3, done on 2026-12-31* (in 0.66.0), by way 2: the store is SQL text for every client, and
+`kyselyOutbox()`, `prismaOutbox()` and `sqlOutbox()` are plugins of their own, experimental. A write through
+`outbox.in(tx)` goes in only while the connection is in the transaction whose id was asked first. PostgreSQL 13 or
+later. Not measured: the numbers that step 2 asked for (the cost of the extra question for the id).
 
 *Steps 4 and 5, done on 2026-12-30* (85f91c4): "TypeORM while both apps run" in `docs/coming-from-nest.md`, the
 section for Mongoose and the driver of MongoDB in `docs/orms.md`, and the ORMs under "Database" in
