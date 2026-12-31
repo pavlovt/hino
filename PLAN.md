@@ -4641,6 +4641,40 @@ that proves not worth its cost while it is built is left out too, and the reason
   twice (libsql-js#247, see the guide on repositories). Also seen in CI: `test/drizzle/sqlite.test.ts`
   on Windows with Node 22, at 0.56.0. It goes when a fixed `libsql` is out.
 
+Left open by the run of 2026-12-30 and 2026-12-31 (0.65.0 and 0.66.0):
+
+- M47 step 7, the shop test: under four parallel copies `examples/shop/servers.test.ts` fails on the second pass
+  with `55P03` (lock timeout, `lock_timeout: 5_000` in `examples/shop/database.ts`) on a row of `orders`, and its
+  `afterAll` runs out of 60 seconds. It may be a real fault of `AbandonedOrders.cancel()`
+  (`examples/shop/orders/abandoned.ts`), not only load. A change that made the test accept a `503` was not
+  committed, since it would hide a lock timeout; it is kept outside the repository, in
+  `D:\work\ai\hino-notes\shop-servers-test.diff`. The items of `test:workers` of that step were not looked at.
+- "nothing over the limit is held in memory" (`test/http/body-limit-server.test.ts`) still fails under load after
+  b4a0df1: in three full runs of 2026-12-31 with `read ECONNRESET`, and it passes alone. The same run once had a
+  20 second timeout in "the entries: neither driver is loaded" (`test/drizzle/sqlite.test.ts`) and a failure of
+  "one that cannot be sent does not hold up the others" (`test/outbox/on-libsql.test.ts`); both pass alone.
+- M47 step 1: `testDatabase` and `TestDatabaseOptions` of `hinojs/drizzle` are deprecated and still there. Removing
+  them breaks an application that uses them, so it is a minor version of its own, before 1.0.
+- M47 steps 3 and 5 were assigned to Opus, which was out of quota, and are not started.
+- M47 step 6: nothing ran on a deployed Cloudflare Worker, on an Azure host, on Lambda in AWS, or against S3 of
+  AWS or R2. These need the owner's accounts. `pnpm check:lowest` leaves out `create-hinojs.test`, the server test
+  of `otel`, `examples/prisma` and three single tests, for reasons that its script names.
+- M48 step 2: the numbers that the step asked for were not measured, among them what the question for the id of
+  the transaction costs for each write through `outbox.in(tx)`. Of the new outbox, `src/outbox/relay.ts` and the
+  new tests were run and not read line by line in review; the review was the session's, not Opus's.
+- The guide for Prisma does not say that 7.10.1 has two open advisories.
+- M53: the fix of torioki for the request that a write on the board of Nuxt and of React asked too many (029327e)
+  is on its `main` and in no release. `indexedDBStore` of torioki and Hino's stores ignore `except` of
+  `deleteTags`. A write on the board of Next.js loads the project and its tasks twice.
+- `CLAUDE.md` does not name `check:api` and `check:lowest` among the checks of CI. `check:api` asks for a
+  changelog line that names the changed export in backticks, also when the change only adds: the owner may want
+  that rule looser.
+- The merge commit 8dfe5a2 has a folder of the developer's machine in its message. It is pushed and was not
+  rewritten.
+- The developer's machine: drive D: is a hard disk that holds the repositories and Docker's image, and under load
+  the tests time out there. A run that counts is made on a copy on the SSD, with PostgreSQL in memory
+  (`--tmpfs /var/lib/postgresql/data`).
+
 ### Order of the open milestones
 
 The move to Hono 5 came before all of them and is done, so everything below is built and
