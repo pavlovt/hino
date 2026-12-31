@@ -53,7 +53,7 @@ until it is sent, and lost with the process after that: use [BullMQ](queues.md#b
 
 ### Without Drizzle
 
-An application on [Kysely](#kysely) or [Prisma](#prisma) makes the table with a migration of its own,
+An application on [Kysely or Prisma](#kysely-and-prisma) makes the table with a migration of its own,
 with this SQL. It is what Drizzle Kit writes for `outboxTable()`:
 
 ```sql

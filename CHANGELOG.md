@@ -2,7 +2,9 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
-## Unreleased
+## 0.66.0
+
+2026-12-31
 
 Added:
 
