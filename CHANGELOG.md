@@ -2,14 +2,30 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
-## Unreleased
+## 0.66.0
+
+2026-12-31
+
+Added:
+
+- The outbox without Drizzle in the application (experimental): `kyselyOutbox()` of `hinojs/outbox/kysely`,
+  `prismaOutbox()` of `hinojs/outbox/prisma`, and `sqlOutbox()` of `hinojs/outbox/sql` for any other client of
+  PostgreSQL. A message joins the application's own transaction with `outbox.in(tx)`, and `outbox.transaction()`
+  is the client's transaction that waits for its messages and sends them at once. None of the three entries imports
+  `drizzle-orm`. `kysely` and `@prisma/client` are new optional peers. The table is that of `outboxTable()`, with its
+  SQL in [`docs/outbox.md`](docs/outbox.md#without-drizzle). The examples of Kysely and Prisma use it.
+- `Outbox` has `in(tx)` and `transaction()`. With `hinojs/drizzle` both reject, for the outbox knows the transaction.
 
 Changed:
 
+- `Outbox` of `hinojs/outbox`, and so the `Mailer` that sends through it, runs its statements as SQL text through Drizzle, the same statements as for every
+  client, and no longer with Drizzle's query builder. Claiming, retrying, giving up and sending are as they were, and
+  so is the table. A test that counts or fails the queries of an outbox with a spy on `db.delete()`, `db.update()`
+  or `db.select()` has to spy on `db.execute()` (PostgreSQL) or `db.all()` (SQLite) instead.
 - Every peer range has an upper bound, at the newest major version that the tests install: `@braceml/html`
   `<1.0.0`, `@electric-sql/pglite` `<1.0.0`, `@hono/node-server` `<3.0.0`, `@hono/swagger-ui` `<1.0.0`,
   `@libsql/client` `<1.0.0`, `@modelcontextprotocol/sdk` `<2.0.0`, `bullmq` `<7.0.0`, `croner` `<12.0.0`,
-  `drizzle-orm` `<2.0.0`, `esbuild` `<1.0.0`, `nodemailer` `<12.0.0`, `ws` `<9.0.0` and `zod` `<5.0.0`.
+  `drizzle-orm` `<2.0.0`, `esbuild` `<1.0.0`, `kysely` `<1.0.0`, `@prisma/client` `<8.0.0`, `nodemailer` `<12.0.0`, `ws` `<9.0.0` and `zod` `<5.0.0`.
   A new major version of a peer comes with a minor version of Hino, after its tests pass.
 - Some lowest versions were too low and are raised. An application below one of them has to update it:
   `@hono/node-server` `>=2.1.12` (`serveApp()` and sockets), `better-auth` `>=1.7.3` (a sign-in after a sign-up),

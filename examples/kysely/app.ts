@@ -1,8 +1,9 @@
 /**
  * Database: Kysely on PostgreSQL: a provider for the connection, a transaction that methods
- * share, and the database's errors as HTTP errors with `databaseErrors()` of `hinojs/postgres`.
+ * share, a job that is stored in that transaction with `kyselyOutbox()`, and the database's errors as
+ * HTTP errors with `databaseErrors()` of `hinojs/postgres`.
  *
- * Guide: docs/orms.md
+ * Guides: docs/orms.md, and docs/outbox.md for the outbox.
  *
  * Not like Nest: no database module and no `@InjectRepository()`. `Database` in database.ts is
  * an ordinary provider, and a service takes `inject(Database).db`. There is no `Repository` and
@@ -18,12 +19,15 @@ import {
   Injectable,
   type Input,
   inject,
+  Logger,
   NotFoundException,
   Post,
   Public,
 } from 'hinojs'
 import { auth, callerKey, SignedIn } from 'hinojs/auth'
+import { kyselyOutbox, Outbox } from 'hinojs/outbox/kysely'
 import { databaseErrors } from 'hinojs/postgres'
+import { Consume, createQueue, type JobContext, queues } from 'hinojs/queue'
 import type { Context } from 'hono'
 import type { Kysely } from 'kysely'
 import { jsonArrayFrom } from 'kysely/helpers/postgres'
@@ -49,11 +53,26 @@ function hash(password: string) {
   return `${salt}:${scryptSync(password, salt, 32).toString('hex')}`
 }
 
+// Sent after the commit, by the outbox. In memory here: with BullMQ it outlasts the process.
+export const Welcome = createQueue('welcome', z.object({ userId: z.number() }), { attempts: 5 })
+
+@Injectable()
+export class WelcomeMail {
+  private logger = inject(Logger)
+
+  // In place of a mail: see the example mail.
+  @Consume(Welcome)
+  send({ userId }: { userId: number }, { id }: JobContext) {
+    this.logger.info('Welcome', { userId, id })
+  }
+}
+
 @Injectable()
 export class UserService {
   private db = inject(Database).db
+  private outbox = inject(Outbox)
 
-  // A transaction: the user and the first note are stored together, or neither is.
+  // A transaction: the user, the first note and the job that welcomes them are stored together, or none is.
   create({ password, ...input }: { email: string; name: string; password: string }) {
     return this.db.transaction().execute(async (trx) => {
       const user = await trx
@@ -62,6 +81,8 @@ export class UserService {
         .returningAll()
         .executeTakeFirstOrThrow()
       await this.addNote(user.id, `Welcome, ${user.name}`, trx)
+      // Not `queues.add()`: the job is a row of the same transaction, and sent once that has committed.
+      await this.outbox.in(trx).add(Welcome, { userId: user.id })
       return user
     })
   }
@@ -140,7 +161,8 @@ export class UserController {
 
 export const options = {
   controllers: [UserController],
-  plugins: [signIn()],
+  providers: [WelcomeMail],
+  plugins: [signIn(), queues(), kyselyOutbox({ db: (get) => get(Database).db })],
   guards: [SignedIn],
   requireGuards: true,
   health: true,

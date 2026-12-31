@@ -7,7 +7,7 @@ out of date, please [open an issue](https://github.com/pavlovt/hino/issues).
 
 | | Version compared | First on npm | Downloads in a week | Runtime dependencies |
 |---|---|---|---:|---:|
-| Hino | 0.65.0 | 2026 | new | 1, and Hono as a peer |
+| Hino | 0.66.0 | 2026 | new | 1, and Hono as a peer |
 | NestJS (`@nestjs/core`) | 12.7.6 | 2017 | 23.9 million | 6, and its peers |
 | Fastify | 5.12.10 | 2016 | 24.7 million | 15 |
 | Express | 5.3.0 | 2010 | 204.7 million | 28 |
@@ -174,7 +174,7 @@ An example that uses GraphQL, its guards, subscriptions and typed queries togeth
 | Schedules | yes | `@nestjs/schedule` | `@fastify/schedule` | library | library |
 | Events in the process | yes | `@nestjs/event-emitter` | library | library | `@hono/event-emitter` |
 | Cache for services | yes | `@nestjs/cache-manager` | `@fastify/caching` | library | library |
-| Outbox, locks, idempotency keys | yes; the outbox for PostgreSQL and SQLite (experimental) | `@nestjs/outbox`, `@nestjs/locks`, `@nestjs/idempotency` | library | library | library |
+| Outbox, locks, idempotency keys | yes; the outbox for PostgreSQL and SQLite with Drizzle, for PostgreSQL also with Kysely or Prisma (experimental) | `@nestjs/outbox`, `@nestjs/locks`, `@nestjs/idempotency` | library | library | library |
 | Retries, timeouts, circuit breakers | [yes](resilience.md) | `@nestjs/resilience` | `@fastify/circuit-breaker` | library | library |
 | Mail, file storage, translations | yes | `@nestjs/mail`, `@nestjs/storage`, `@nestjs/i18n` | library | library | library |
 | Database | Drizzle, a [repository layer](repositories.md) for PostgreSQL and SQLite (experimental); guides for [Kysely, Prisma, Mongoose and the MongoDB driver](orms.md) | Drizzle, TypeORM, Sequelize, Mongoose | plugins for PostgreSQL, MySQL, MongoDB, Redis | library | library |

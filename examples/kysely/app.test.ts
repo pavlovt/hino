@@ -1,10 +1,11 @@
 import { PGlite } from '@electric-sql/pglite'
 import type { HealthIndicator, OnApplicationBootstrap, OnApplicationShutdown } from 'hinojs'
 import { signedInAs } from 'hinojs/auth'
+import { Outbox, testOutbox } from 'hinojs/outbox/kysely'
 import { createTestApp } from 'hinojs/testing'
 import { Kysely, PGliteDialect, sql } from 'kysely'
 import { expect, test, vi } from 'vitest'
-import { options } from './app.js'
+import { options, WelcomeMail } from './app.js'
 import { Database } from './database.js'
 import { migrate } from './migrations.js'
 import type { Tables } from './schema.js'
@@ -32,8 +33,9 @@ class TestDatabase implements HealthIndicator, OnApplicationBootstrap, OnApplica
 // The tests are signed in as one user, unless they say otherwise.
 const asAda = signedInAs('ada@example.com')
 
-const testApp = () =>
-  createTestApp({ ...options, overrides: [asAda, { provide: Database, useClass: TestDatabase }] })
+const database = { provide: Database, useClass: TestDatabase }
+// `testOutbox()` writes the messages and does not send them until `flush()`.
+const testApp = () => createTestApp({ ...options, overrides: [asAda, database, testOutbox()] })
 
 const post = (body: unknown) => ({
   method: 'POST',
@@ -87,6 +89,32 @@ test('a refused second write takes the first one with it', async () => {
   expect(retry.status).toBe(201)
   expect(await retry.json()).toMatchObject({ id: 3 })
   await app.close()
+})
+
+test('a new user gets a job, stored with the data and sent after the commit', async () => {
+  const app = await testApp()
+  const box = app.get(Outbox)
+
+  await app.request('/users', post(ada))
+  expect(await box.messages()).toMatchObject([{ kind: 'job', name: 'welcome', payload: { userId: 1 } }])
+  // A request that is refused leaves no message behind, for its transaction is rolled back.
+  expect((await app.request('/users', post(ada))).status).toBe(409)
+  expect(await box.messages()).toHaveLength(1)
+
+  await box.flush()
+  expect(await box.messages()).toEqual([])
+  await app.close()
+})
+
+test('without testOutbox() the job reaches its consumer by itself', async () => {
+  // The consumer is taken at boot, so the spy is there before it.
+  const mail = vi.spyOn(WelcomeMail.prototype, 'send')
+  const app = await createTestApp({ ...options, overrides: [asAda, database] })
+
+  await app.request('/users', post(ada))
+  await vi.waitFor(() => expect(mail).toHaveBeenCalledWith({ userId: 1 }, expect.anything()))
+  await app.close()
+  mail.mockRestore()
 })
 
 test('without DATABASE_URL the real provider stops the boot', async () => {

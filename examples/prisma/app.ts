@@ -1,8 +1,9 @@
 /**
  * Database: Prisma on PostgreSQL: a provider for the client, a transaction that methods share,
- * and the database's errors as HTTP errors, by Prisma's own codes.
+ * a job that is stored in that transaction with `prismaOutbox()`, and the database's errors as
+ * HTTP errors, by Prisma's own codes.
  *
- * Guide: docs/orms.md
+ * Guides: docs/orms.md, and docs/outbox.md for the outbox.
  *
  * Not like Nest: no `PrismaModule`. `Database` in database.ts is an ordinary provider, and a
  * service takes `inject(Database).db`. There is no `Repository` and no `paginate`: those are of
@@ -18,11 +19,14 @@ import {
   Injectable,
   type Input,
   inject,
+  Logger,
   NotFoundException,
   Post,
   Public,
 } from 'hinojs'
 import { auth, callerKey, SignedIn } from 'hinojs/auth'
+import { Outbox, prismaOutbox } from 'hinojs/outbox/prisma'
+import { Consume, createQueue, type JobContext, queues } from 'hinojs/queue'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { Database } from './database.js'
@@ -47,15 +51,33 @@ function hash(password: string) {
   return `${salt}:${scryptSync(password, salt, 32).toString('hex')}`
 }
 
+// Sent after the commit, by the outbox. In memory here: with BullMQ it outlasts the process.
+export const Welcome = createQueue('welcome', z.object({ userId: z.number() }), { attempts: 5 })
+
+@Injectable()
+export class WelcomeMail {
+  private logger = inject(Logger)
+
+  // In place of a mail: see the example mail.
+  @Consume(Welcome)
+  send({ userId }: { userId: number }, { id }: JobContext) {
+    this.logger.info('Welcome', { userId, id })
+  }
+}
+
 @Injectable()
 export class UserService {
   private db = inject(Database).db
+  private outbox = inject(Outbox)
 
-  // A transaction: the user and the first note are stored together, or neither is.
+  // A transaction: the user, the first note and the job that welcomes them are stored together, or none is.
+  // `outbox.transaction()` is the client's own `$transaction()`, which also sends the job at its commit.
   create({ password, ...input }: { email: string; name: string; password: string }) {
-    return this.db.$transaction(async (tx) => {
+    return this.outbox.transaction(async (tx: Prisma.TransactionClient) => {
       const user = await tx.user.create({ data: { ...input, passwordHash: hash(password) } })
       await this.addNote(user.id, `Welcome, ${user.name}`, tx)
+      // Not `queues.add()`: the job is a row of the same transaction.
+      await this.outbox.in(tx).add(Welcome, { userId: user.id })
       return user
     })
   }
@@ -117,7 +139,8 @@ export class UserController {
 
 export const options = {
   controllers: [UserController],
-  plugins: [signIn()],
+  providers: [WelcomeMail],
+  plugins: [signIn(), queues(), prismaOutbox({ db: (get) => get(Database).db })],
   guards: [SignedIn],
   requireGuards: true,
   health: true,

@@ -3,6 +3,10 @@
 PostgreSQL through [Prisma](https://www.prisma.io/orm) 7, with migrations by Prisma Migrate. The
 guide is [docs/orms.md](../../docs/orms.md).
 
+A new user gets a job that is stored in the transaction of the user, with `prismaOutbox()` and
+`outbox.transaction()`: see [docs/outbox.md](../../docs/outbox.md#kysely-and-prisma). Its table is
+the model `OutboxMessage` and the second migration, so that Prisma Migrate knows it.
+
 | File               | What it is                                                                       |
 | ------------------ | -------------------------------------------------------------------------------- |
 | `schema.prisma`    | the tables                                                                       |

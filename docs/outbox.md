@@ -7,8 +7,12 @@ order that was rolled back.
 With `this.afterCommit(() => this.queues.add(...))` one gap is left: when the process dies after
 the commit and before the job has reached Redis, or when Redis is down at that moment, the order is
 there and the job is lost. `hinojs/outbox` closes the gap. It works with the transactions of
-[`hinojs/drizzle`](repositories.md), so it is for PostgreSQL and for [SQLite](#on-sqlite), and
-experimental as that is.
+[`hinojs/drizzle`](repositories.md), so it is for PostgreSQL and for [SQLite](#on-sqlite), and over
+[Kysely, Prisma](#kysely-and-prisma) or [another client](#another-client) of PostgreSQL. It is
+experimental, as `hinojs/drizzle` is.
+
+What this part says up to [Kysely and Prisma](#kysely-and-prisma) is for Drizzle. The messages, the
+sending, the failures and the table are the same everywhere.
 
 ## Setting it up
 
@@ -46,6 +50,27 @@ const app = await createApp({
 
 `queues()` is needed for jobs and `events()` for events. With the queue in memory a job is safe
 until it is sent, and lost with the process after that: use [BullMQ](queues.md#bullmq).
+
+### Without Drizzle
+
+An application on [Kysely or Prisma](#kysely-and-prisma) makes the table with a migration of its own,
+with this SQL. It is what Drizzle Kit writes for `outboxTable()`:
+
+```sql
+create table outbox_messages (
+  id bigint primary key generated always as identity,
+  message_id text not null,
+  kind text not null,
+  name text not null,
+  payload text,
+  options text not null,
+  attempts integer not null default 0,
+  tried boolean not null default false,
+  created_at timestamptz not null default now(),
+  due_at timestamptz not null default now()
+);
+create index outbox_messages_kind_tried_due_at_id_index on outbox_messages (kind, tried, due_at, id);
+```
 
 ## Writing a message
 
@@ -190,6 +215,134 @@ for the one before. Two transactions are sent as they commit, which is not the o
 
 When order matters, do not rely on the message. Let it carry the id, and let the consumer read the row
 as it is now; or let it carry a version, and refuse an older one than the row has.
+
+## Kysely and Prisma
+
+Without Drizzle the application tells the outbox which transaction a message belongs to, for no
+client of those says it by itself. The entries are `hinojs/outbox/kysely` and
+`hinojs/outbox/prisma`, and they import no Drizzle. PostgreSQL 13 or later only. The table is made
+with [the SQL above](#without-drizzle), and the start of the app fails when it is not there.
+
+```ts
+import { createApp } from 'hinojs'
+import { events } from 'hinojs/events'
+import { kyselyOutbox } from 'hinojs/outbox/kysely'
+import { queues } from 'hinojs/queue'
+import { bullmq } from 'hinojs/queue/bullmq'
+
+const app = await createApp({
+  controllers,
+  plugins: [
+    queues({ adapter: bullmq({ connection: { host: 'localhost', port: 6379 } }) }),
+    events(),
+    kyselyOutbox({ db: (get) => get(Database).db }),
+  ],
+})
+```
+
+`prismaOutbox({ db: (get) => get(Database).db })` of `hinojs/outbox/prisma` is the same, with the
+application's `PrismaClient`. Both take `table` (default `outbox_messages`) and `maxAttempts`.
+`Outbox` and `testOutbox` come from the same entry, not from `hinojs/outbox`, which needs Drizzle.
+
+### In your own transaction
+
+`outbox.in(tx)` has `add`, `emit` and `broadcast`. `tx` is what the client hands to the code of its
+transaction: the `trx` of Kysely's `db.transaction().execute()`, or the `tx` of Prisma's interactive
+`$transaction()`.
+
+```ts
+import { inject, Injectable } from 'hinojs'
+import { Outbox } from 'hinojs/outbox/kysely'
+import type { Transaction } from 'kysely'
+import { Database } from './database.js'
+import type { Tables } from './schema.js'
+
+@Injectable()
+export class UserService {
+  private db = inject(Database).db
+  private outbox = inject(Outbox)
+
+  register(input: { email: string; name: string }) {
+    return this.db.transaction().execute(async (trx: Transaction<Tables>) => {
+      const user = await trx.insertInto('users').values(input).returning('id').executeTakeFirstOrThrow()
+      await this.outbox.in(trx).add(Welcome, { userId: user.id })
+      return user
+    })
+  }
+}
+```
+
+- **The message is written when you call it**, on the connection of `tx`, and it is there after the
+  commit and not at all after a rollback. A call for a transaction that is over, or that is none,
+  is refused, and writes nothing.
+- **`await` each call.** A call that nobody awaits may come after the commit. It is then refused, so
+  the data is stored without its message. [`transaction()`](#transaction) waits for it.
+- **Savepoints count**, also those that you open in SQL: a rolled back one takes its messages with it.
+  With Kysely's controlled transaction, and with a `$transaction()` inside one of Prisma's, pass the
+  object that they give. Also within `transaction()`, `await` a call with such an object.
+- **It is sent right after the commit**, though the outbox is not told of it: it looks after 5 ms,
+  10 ms and so on. A transaction that runs on for seconds after the call is found at the next look
+  of every five seconds.
+- **It costs one query more**, `select pg_current_xact_id()`, which makes sure that the message goes
+  into the transaction that you are in.
+
+### `transaction()`
+
+`outbox.transaction(work, options)` is the client's own transaction, with what Drizzle's outbox does:
+it waits for every message, also one that was not awaited, it fails when one could not be written,
+and it sends at the commit at once. The `tx` it gives is that of the client, for your queries and
+for `outbox.in(tx)`.
+
+```ts
+import { inject, Injectable } from 'hinojs'
+import { Outbox } from 'hinojs/outbox/kysely'
+import type { Transaction } from 'kysely'
+import type { Tables } from './schema.js'
+
+@Injectable()
+export class RegistrationService {
+  private outbox = inject(Outbox)
+
+  register(input: { email: string; name: string }) {
+    return this.outbox.transaction(async (trx: Transaction<Tables>) => {
+      const user = await trx.insertInto('users').values(input).returning('id').executeTakeFirstOrThrow()
+      await this.outbox.in(trx).add(Welcome, { userId: user.id })
+      return user
+    })
+  }
+}
+```
+
+`options` are `{ isolationLevel }` for Kysely, and what `$transaction()` takes for Prisma
+(`timeout`, `maxWait`, `isolationLevel`). A `transaction()` inside another is a transaction of its
+own, and not a part of the first: it commits by itself.
+
+`add()`, `emit()` and `broadcast()` without `in()` reject. `messages()` and `retry()` run by
+themselves and not in your transaction, and `flush()` has to be called outside of one.
+
+## Another client
+
+For any other ORM or driver of PostgreSQL, `sqlOutbox()` of `hinojs/outbox/sql` takes three
+functions:
+
+```ts
+import { sqlOutbox } from 'hinojs/outbox/sql'
+
+sqlOutbox({
+  connect: (get) => ({
+    // One statement with `$1`, `$2`, on any connection of the pool, committed by itself.
+    run: (text, values) => get(Database).query(text, values),
+    // One statement in the transaction `tx`. It has to reject once `tx` is over.
+    runIn: (tx: Tx, text, values) => tx.query(text, values),
+    // A transaction: resolves after the commit, and rejects after a rollback.
+    transaction: (work) => get(Database).transaction(work),
+  }),
+})
+```
+
+`tx` has to be an object of its own for each transaction (a nested one may give the same one again),
+and `runIn` must not run a statement after the transaction is over. A connection that goes back to
+the pool and serves the next transaction as the same object would let a late call join that one.
 
 ## On SQLite
 

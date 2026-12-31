@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { defineDatabase } from '../../src/drizzle/index.js'
 import { events } from '../../src/events/index.js'
 import { createApp, type Logger } from '../../src/index.js'
+import { drizzleStore } from '../../src/outbox/drizzle.js'
 import { Outbox, outbox } from '../../src/outbox/index.js'
 import { Relay } from '../../src/outbox/relay.js'
 import { queues } from '../../src/queue/index.js'
@@ -36,8 +37,12 @@ const write = (kind: string, id: string) =>
   client.exec(
     `insert into outbox_messages (message_id, kind, name, options) values ('${id}', '${kind}', 'x', '{}')`,
   )
-const relayOf = (deliver: ConstructorParameters<typeof Relay>[3]) =>
-  new Relay(drizzle({ client, relations }), outboxMessages, memoryLog().logger as Logger, deliver)
+const relayOf = (deliver: ConstructorParameters<typeof Relay>[2]) =>
+  new Relay(
+    drizzleStore(drizzle({ client, relations }), outboxMessages),
+    memoryLog().logger as Logger,
+    deliver,
+  )
 const isDown = () => Promise.reject(new Error('the database is down'))
 
 test('flush() rejects when the table cannot be read, after the other kinds are done', async () => {

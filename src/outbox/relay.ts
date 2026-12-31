@@ -1,19 +1,14 @@
 import { AsyncResource } from 'node:async_hooks'
-import { and, is, lt, lte, sql } from 'drizzle-orm'
-import { SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { OutboxCounts } from '../backlog.js'
-import type { Db } from '../drizzle/index.js'
 import { bare } from '../error-for-log.js'
 import type { LogFields, Logger } from '../logger.js'
-import { KINDS, type OutboxKind, type OutboxRow, type OutboxSql } from './dialect.js'
-import { postgres } from './postgres.js'
-import { sqlite } from './sqlite.js'
-import type { OutboxTable } from './table.js'
+import { KINDS, type OutboxKind, type OutboxRow, type OutboxStore } from './store.js'
 
-export type { OutboxKind, OutboxRow } from './dialect.js'
+export type { OutboxKind, OutboxRow } from './store.js'
 
 /** How often the table is read for what no commit here announced, in milliseconds. */
 const POLL = 5_000
+const FIRST_LOOK = 5
 /** How long a taken message is this relay's alone, in seconds. After that its process counts as dead. */
 const CLAIM = 60
 /** How many messages of one kind are on their way at once. */
@@ -46,6 +41,10 @@ interface Lane {
   again: boolean
   /** The last look did not take all there was. */
   more: boolean
+  /** The next look for a message whose commit nobody tells of. */
+  soon: ReturnType<typeof setTimeout> | undefined
+  step: number
+  soonIn: number
 }
 
 interface Outcome {
@@ -61,22 +60,13 @@ export interface GivenUp {
   failed?: { at: string; error: string }
 }
 
-export const dialectOf = (table: OutboxTable): OutboxSql => (is(table, SQLiteTable) ? sqlite : postgres)
-
-export const isGivenUp = (dialect: OutboxSql, { dueAt }: OutboxTable, yes = true) =>
-  // SQLite answers with 1 or 0.
-  (yes ? sql`${dueAt} = ${dialect.never}` : sql`${dueAt} < ${dialect.never}`).mapWith(Boolean)
-export const sendAgain = ({ now }: OutboxSql) => ({ attempts: 0, dueAt: now })
-
 /**
  * Sends the messages of the table. A message is taken with one statement, which moves its
  * `dueAt` on, sent with no transaction open, and then deleted. So several relays share a table,
  * and what a dead one had taken becomes due by itself. All times are the database's.
  */
 export class Relay {
-  readonly #db: Db<any>
-  readonly #dialect: OutboxSql
-  readonly #table: OutboxTable
+  readonly #store: OutboxStore
   readonly #logger: Logger
   readonly #lanes: Lane[]
   readonly #maxAttempts: number
@@ -98,8 +88,7 @@ export class Relay {
   #idle: Waiter[] = []
 
   constructor(
-    db: Db<any>,
-    table: OutboxTable,
+    store: OutboxStore,
     logger: Logger,
     deliver: Partial<Record<OutboxKind, (row: OutboxRow) => Promise<void>>>,
     maxAttempts = Number.POSITIVE_INFINITY,
@@ -107,10 +96,8 @@ export class Relay {
     safe: () => Promise<void> | undefined = () => undefined,
   ) {
     this.#safe = safe
-    this.#dialect = dialectOf(table)
     this.#maxAttempts = maxAttempts
-    this.#db = db
-    this.#table = table
+    this.#store = store
     this.#logger = logger
     this.#lanes = Object.entries(deliver).map(([kind, send]) => ({
       kind: kind as OutboxKind,
@@ -120,6 +107,9 @@ export class Relay {
       pumping: undefined,
       again: false,
       more: false,
+      soon: undefined,
+      step: 0,
+      soonIn: 0,
     }))
   }
 
@@ -137,6 +127,30 @@ export class Relay {
     }
   }
 
+  /**
+   * Something of this kind was written in a transaction that is still open, and nobody will tell of its
+   * commit. Looks after 5 ms, 10 ms and so on, until the looks of every 5 seconds are as good.
+   */
+  expect(kind: OutboxKind): void {
+    const lane = this.#lanes.find((lane) => lane.kind === kind)
+    if (!lane || this.#stopped) return
+    lane.step = FIRST_LOOK
+    // One that is due sooner stays: a stream of messages must not put the look off for ever.
+    if (lane.soon && lane.soonIn <= FIRST_LOOK) return
+    clearTimeout(lane.soon)
+    this.#scope.runInAsyncScope(() => this.#lookSoon(lane))
+  }
+
+  #lookSoon(lane: Lane): void {
+    lane.soonIn = lane.step
+    lane.soon = setTimeout(() => {
+      lane.soon = undefined
+      if (this.#stopped) return
+      this.#pump(lane)
+      lane.step *= 2
+      if (lane.step < POLL) this.#lookSoon(lane)
+    }, lane.step)
+  }
   /** Sends what is due, and resolves when each message has been tried. Rejects when the table cannot be read. */
   flush(): Promise<void> {
     // With nothing on its way it would be idle, and resolve as if the table had been looked at.
@@ -156,6 +170,7 @@ export class Relay {
   async drain(): Promise<void> {
     this.#closing = true
     clearTimeout(this.#timer)
+    for (const lane of this.#lanes) clearTimeout(lane.soon)
     // A table that cannot be read is in the log, and the app closes all the same.
     if (this.#started)
       await atMost(
@@ -170,6 +185,7 @@ export class Relay {
     // `drain()` has not run when the start of the app failed.
     this.#closing = true
     clearTimeout(this.#timer)
+    for (const lane of this.#lanes) clearTimeout(lane.soon)
     this.#stopped = true
     await Promise.all(this.#lanes.flatMap((lane) => (lane.kind === 'emit' ? [...lane.running] : [])))
     // Queries that run, so that the database is not closed under them.
@@ -256,7 +272,7 @@ export class Relay {
     const safe = this.#safe()
     if (safe) await safe
     const taken = [...lane.taken.keys()]
-    const rows = await this.#dialect.claim(this.#db, this.#table, {
+    const rows = await this.#store.claim({
       kind: lane.kind,
       taken,
       room,
@@ -363,24 +379,16 @@ export class Relay {
   }
 
   async #note(outcomes: Outcome[]): Promise<void> {
-    const table = this.#table
     const sent = outcomes.filter((outcome) => outcome.sent).map(({ entry }) => entry.row)
     const failed = outcomes.filter(({ sent, givenUp }) => !sent && !givenUp).map(({ entry }) => entry.row)
     // Whoever has it now: it is sent.
-    if (sent.length > 0) await this.#db.delete(table).where(this.#dialect.sent(table, sent))
+    if (sent.length > 0) await this.#store.sent(sent)
     for (const { entry, givenUp } of outcomes) {
       if (!givenUp) continue
       const options = JSON.stringify({ ...JSON.parse(entry.row.options), failed: givenUp })
-      await this.#db
-        .update(table)
-        .set({ dueAt: this.#dialect.never, options })
-        .where(this.#dialect.ours(table, [entry.row]))
+      await this.#store.giveUp(entry.row, options)
     }
-    if (failed.length === 0) return
-    await this.#db
-      .update(table)
-      .set({ dueAt: this.#dialect.fromNow(this.#dialect.wait(table, LONGEST_WAIT)) })
-      .where(this.#dialect.ours(table, failed))
+    if (failed.length > 0) await this.#store.failed(failed, LONGEST_WAIT)
   }
 
   /** A listener may take longer than a claim lasts, and its process is alive: the claim goes on. */
@@ -389,23 +397,16 @@ export class Relay {
       lane.kind === 'emit' ? [...lane.taken.values()].map(({ row }) => row) : [],
     )
     if (rows.length === 0) return
-    await this.#db
-      .update(this.#table)
-      .set({ dueAt: this.#dialect.fromNow(CLAIM) })
-      .where(this.#dialect.ours(this.#table, rows))
+    await this.#store.keep(rows, CLAIM)
   }
 
   /** Says so when messages stay, whatever the reason is: also one that no error has told. */
   async #report(): Promise<void> {
     if (performance.now() - this.#reported < QUIET) return
     this.#reported = performance.now()
-    const { createdAt, dueAt } = this.#table
-    const [found] = await this.#db
-      .select(this.#dialect.waiting(this.#table))
-      .from(this.#table)
-      // Those that were given up wait for a person, and the log said so then.
-      .where(and(lte(createdAt, this.#dialect.fromNow(-QUIET / 1000)), lt(dueAt, this.#dialect.never)))
-    if (!found?.waiting) return
+    // Those that were given up wait for a person, and the log said so then.
+    const found = await this.#store.waiting(QUIET / 1000)
+    if (!found.waiting) return
     this.#logger.warn('Outbox: messages are waiting to be sent', {
       waiting: found.waiting,
       oldestSeconds: found.oldest,
@@ -419,7 +420,7 @@ export class Relay {
    * older still.
    */
   async counts(): Promise<OutboxCounts[]> {
-    const counting = this.#dialect.counts(this.#db, this.#table)
+    const counting = this.#store.counts()
     // Closing waits for it, and only the caller hears of an error.
     this.#counting = counting.catch(() => {})
     const found = await counting
