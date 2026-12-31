@@ -15,6 +15,8 @@ Added:
   `drizzle-orm`. `kysely` and `@prisma/client` are new optional peers. The table is that of `outboxTable()`, with its
   SQL in [`docs/outbox.md`](docs/outbox.md#without-drizzle). The examples of Kysely and Prisma use it.
 - `Outbox` has `in(tx)` and `transaction()`. With `hinojs/drizzle` both reject, for the outbox knows the transaction.
+- [`docs/stability.md`](docs/stability.md): which entries are stable and which experimental, how a name is retired,
+  and which versions get fixes.
 
 Changed:
 
