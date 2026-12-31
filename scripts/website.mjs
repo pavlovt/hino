@@ -166,6 +166,15 @@ function summary(markdown, title, name) {
   return `Hino ${title}: ${sentence}`
 }
 
+// A docs page names its markdown copy and llms.txt, for AI tools. The index page's copy is README.md.
+function aiLinks(path) {
+  const page = /^projects\/hino\/docs\/(?:([\w-]+)\/)?$/.exec(path)
+  if (!page) return ''
+  return `
+<link rel="alternate" type="text/markdown" href="${ORIGIN}projects/hino/docs/${page[1] ?? 'README'}.md">
+<link rel="describedby" type="text/plain" href="${ORIGIN}projects/hino/llms.txt" title="llms.txt">`
+}
+
 function document_(depth, title, description, body, path) {
   const up = '../'.repeat(depth)
   const style = /href="(style\.css[^"]*)"/.exec(home)?.[1] ?? 'style.css'
@@ -178,7 +187,7 @@ function document_(depth, title, description, body, path) {
 <script>try { document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('color-scheme') ?? 'light dark'; } catch {}</script>
 <title>${escapeHtml(title)} · pavlovt</title>
 <meta name="description" content="${escapeHtml(description)}">
-<link rel="canonical" href="${ORIGIN}${path}">
+<link rel="canonical" href="${ORIGIN}${path}">${aiLinks(path)}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="pavlovt">
 <meta property="og:title" content="${escapeHtml(title)} · pavlovt">
@@ -408,16 +417,6 @@ write(
 )
 
 const changelogEntry = { ...changelog, blurb: 'What changed in each release, newest first.' }
-write(
-  'llms.txt',
-  llmsTxt({
-    guide: (name) => `${SITE_DOCS}${name}.md`,
-    example: (name) => `${SITE_EXAMPLES}${name}.md`,
-    examplesIndex: `${SITE_EXAMPLES}README.md`,
-    markdownOf,
-    extra: [changelogEntry],
-  }),
-)
 // Links to other pages become absolute, so a page makes sense on its own in one long file.
 // A link with an anchor goes to the page on the site, where the anchor works; one without goes to the .md.
 const absolute = (markdown, name) =>
@@ -434,13 +433,27 @@ const absolute = (markdown, name) =>
             .replace(/\]\(([\w-]+\/[\w-]+\.svg)\)/g, `](${SITE_DOCS}$1)`),
     )
     .join('')
+const full = llmsFull({
+  guideText: (name) =>
+    absolute(markdownOf(name), name).replace(/^(# .+)\n/, `$1\n\nURL: ${SITE_DOCS}${name}.md\n`),
+  extra: [changelog],
+})
+const index = llmsTxt({
+  guide: (name) => `${SITE_DOCS}${name}.md`,
+  example: (name) => `${SITE_EXAMPLES}${name}.md`,
+  examplesIndex: `${SITE_EXAMPLES}README.md`,
+  markdownOf,
+  extra: [changelogEntry],
+})
+// The site's llms.txt says how large llms-full.txt is, as some tools cannot load all of it.
+const size = (Buffer.byteLength(full) / 1e6).toFixed(2)
+write('llms-full.txt', full)
 write(
-  'llms-full.txt',
-  llmsFull({
-    guideText: (name) =>
-      absolute(markdownOf(name), name).replace(/^(# .+)\n/, `$1\n\nURL: ${SITE_DOCS}${name}.md\n`),
-    extra: [changelog],
-  }),
+  'llms.txt',
+  index.replace(
+    '\n## ',
+    `\nEverything in one file: ${ORIGIN}projects/hino/llms-full.txt (${size} MB)\n\n## `,
+  ),
 )
 
 // Every link and image that stays on the site must lead somewhere.
