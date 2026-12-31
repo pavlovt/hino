@@ -39,8 +39,8 @@ in a small service, less to read.
 the answer for Hino is probably no today: there is no 1.0, no support policy, and little to find when you
 search for an error.
 
-**Where does it run?** Hino is tested on Node, Bun, Deno and AWS Lambda, not all of it on each:
-see [runtimes](runtimes.md). It also runs on [Cloudflare Workers](cloudflare.md), which was tried
+**Where does it run?** Hino is tested on Node, Bun and Deno, not all of it on each, and its Lambda
+handler in AWS's runtime interface emulator, not on AWS: see [runtimes](runtimes.md). It also runs on [Cloudflare Workers](cloudflare.md), which was tried
 on `workerd`, Cloudflare's runtime, and not deployed to a real account. Plain Hono is still the
 better choice there when the size of the bundle or the start time counts, or when the Worker is one
 route: Hino adds code that is loaded and an app that is made at the first request.
@@ -186,7 +186,7 @@ An example that uses GraphQL, its guards, subscriptions and typed queries togeth
 
 | | Hino | NestJS | Fastify | Express | Hono |
 |---|---|---|---|---|---|
-| Runtimes | Node 22.12 and newer; also tested on [Bun, Deno and AWS Lambda](runtimes.md) and [Cloudflare Workers](cloudflare.md) | Node; it [can run on a Worker](https://docs.nestjs.com/faq/cloudflare-workers), not officially supported | Node, and [serverless platforms](https://fastify.dev/docs/latest/Guides/Serverless/) | Node | [every JavaScript runtime](https://hono.dev/docs/) |
+| Runtimes | Node 22.12 and newer; also tried on [Bun, Deno and Lambda's emulator](runtimes.md), and on [Cloudflare's `workerd`](cloudflare.md), not deployed | Node; it [can run on a Worker](https://docs.nestjs.com/faq/cloudflare-workers), not officially supported | Node, and [serverless platforms](https://fastify.dev/docs/latest/Guides/Serverless/) | Node | [every JavaScript runtime](https://hono.dev/docs/) |
 | Test without a port | `app.request()` | `app.inject()` on the Node and Fastify adapters; Supertest on Express | `inject()` | library | `app.request()` |
 | Replace a service in a test | yes | `@nestjs/testing` | by hand | by hand | by hand |
 | OpenTelemetry | yes | [general instrumentation](https://docs.nestjs.com/observability/opentelemetry), or its own service Observe | `@fastify/otel` | library | `@hono/otel` |

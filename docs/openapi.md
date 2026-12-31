@@ -114,8 +114,8 @@ class UserController {
 
 ## Schema libraries
 
-The JSON Schema comes from the schema library itself, through Standard JSON Schema. Zod 4
-supports it. For a library that does not, pass a converter:
+The JSON Schema comes from the schema library itself, through Standard JSON Schema. Zod 4.2
+and later support it. For a library that does not, pass a converter:
 
 ```ts
 import { toJsonSchema } from '@valibot/to-json-schema'

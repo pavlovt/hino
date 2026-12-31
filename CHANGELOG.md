@@ -2,6 +2,22 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## Unreleased
+
+Changed:
+
+- Every peer range has an upper bound, at the newest major version that the tests install: `@braceml/html`
+  `<1.0.0`, `@electric-sql/pglite` `<1.0.0`, `@hono/node-server` `<3.0.0`, `@hono/swagger-ui` `<1.0.0`,
+  `@libsql/client` `<1.0.0`, `@modelcontextprotocol/sdk` `<2.0.0`, `bullmq` `<7.0.0`, `croner` `<12.0.0`,
+  `drizzle-orm` `<2.0.0`, `esbuild` `<1.0.0`, `nodemailer` `<12.0.0`, `ws` `<9.0.0` and `zod` `<5.0.0`.
+  A new major version of a peer comes with a minor version of Hino, after its tests pass.
+- Some lowest versions were too low and are raised. An application below one of them has to update it:
+  `@hono/node-server` `>=2.1.12` (`serveApp()` and sockets), `better-auth` `>=1.7.3` (a sign-in after a sign-up),
+  `bullmq` `>=5.59.0` (the headers of a job, and the rule of a job id), `croner` `>=10.0.0` (`W` in a cron
+  expression), `esbuild` `>=0.21.5` (the metadata of inherited decorators) and `zod` `>=4.2.0` (JSON Schema for
+  OpenAPI and MCP).
+- `pnpm check:lowest` and a job of CI run the tests with every peer at its lowest version.
+
 ## 0.65.0
 
 2026-12-30

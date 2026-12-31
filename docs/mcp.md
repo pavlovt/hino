@@ -391,7 +391,7 @@ const message = await client.beta.messages.toolRunner({
 - two tools with the same name,
 - a name used in two of `params`, `query` and `body`,
 - a `params`, `query` or `body` schema that is not an object with named fields,
-- a schema that cannot be turned into JSON Schema, with the library's reason (Zod 4 makes
+- a schema that cannot be turned into JSON Schema, with the library's reason (Zod 4.2 makes
   JSON Schema, though not for a date or a transform; for a library that makes none, pass
   `toJsonSchema`),
 - `@Tool()` on a stream (`@Sse()`), on a page (`@Render()`), on `@All()` or on a path with `*`.

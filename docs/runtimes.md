@@ -27,7 +27,7 @@ Workers has its own page: [Cloudflare Workers](cloudflare.md).
 | `hinojs/events` | yes | yes | yes | limit: in the request |
 | `hinojs/queue`, in memory | yes | yes | yes | no consumers |
 | `hinojs/queue/bullmq` | yes | yes | yes | no consumers |
-| `hinojs/outbox` | yes | loads | loads | no relay |
+| `hinojs/outbox` | yes | yes, on PostgreSQL | yes, on PostgreSQL | no relay |
 | `hinojs/cache` | yes | yes | yes | not tried; memory is per instance |
 | `hinojs/lock` | yes | yes | yes | not tried; memory is per instance |
 | `hinojs/resilience` | yes | yes | yes | not tried |
@@ -35,7 +35,7 @@ Workers has its own page: [Cloudflare Workers](cloudflare.md).
 | `hinojs/rate-limit` | yes | yes, in memory | yes, in memory | not tried; memory is per instance |
 | `hinojs/idempotency` | yes | yes, in memory | yes, in memory | not tried; memory is per instance |
 | `hinojs/storage`: memory and disk | yes | yes | yes | not tried |
-| `hinojs/storage/s3` | yes | loads | loads | not tried |
+| `hinojs/storage/s3` | yes | yes, on RustFS | yes, on RustFS | not tried |
 | `hinojs/upload` and forms | yes | yes | yes | not tried |
 | `hinojs/openapi` | yes | yes | yes | not tried |
 | `hinojs/mcp` | yes | yes | yes | not tried |
@@ -57,7 +57,8 @@ Workers has its own page: [Cloudflare Workers](cloudflare.md).
 | `hinojs/vite` | yes | loads | loads | not tried |
 
 With Redis, the check used the BullMQ adapter and the Redis stores of `cache`, `lock` and
-`events` on Node, Bun and Deno.
+`events` on Node, Bun and Deno. The outbox ran there on PostgreSQL 17, and `s3Storage()` against
+RustFS 1.1.0, not against AWS S3. Last run on 2026-12-31, with Hino 0.65.0.
 
 The examples on this page import `options` from the file of your app, a function that
 returns what `createApp()` takes.

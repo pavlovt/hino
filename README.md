@@ -201,7 +201,7 @@ decorated class under each tool:
 | Tool | Works | Notes |
 |---|---|---|
 | `tsc` (TypeScript 5.2+, 7.x) | yes | `target` below `ESNext`, `lib` includes `ESNext.Decorators` |
-| esbuild 0.21+ | yes | `target` below `esnext` |
+| esbuild 0.21.5+ | yes | `target` below `esnext` |
 | tsx | yes | no configuration |
 | SWC | yes | `jsc.transform.decoratorVersion: "2023-11"` |
 | Vitest 5 / Vite 8 | with a plugin | add `decorators()` from `hinojs/vite` |

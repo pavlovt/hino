@@ -9,7 +9,7 @@ compile it. The repository runs one decorated class under each of these on every
 | Tool | Works | What to set |
 |---|---|---|
 | `tsc`, TypeScript 5.2 and later, including 7 | yes | `target` below `ESNext`; `lib` with `ESNext.Decorators` |
-| esbuild 0.21 and later | yes | `target` below `esnext` |
+| esbuild 0.21.5 and later | yes | `target` below `esnext` |
 | tsx | yes | nothing |
 | SWC | yes | `jsc.transform.decoratorVersion: "2023-11"` |
 | Vitest 5, Vite 8 | with a plugin | `decorators()` from `hinojs/vite` |

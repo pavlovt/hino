@@ -1,7 +1,7 @@
 // Checks hinojs on the other runtimes, as docs/runtimes.md describes it. The files of test/runtimes
 // run against the packed library, with its compiled JavaScript, as a user gets it:
 //   - on Bun, Deno and Node: an app over `app.fetch` and a socket, every entry of the package, the
-//     repository layer on `node:sqlite`, and the entries that need a Redis,
+//     repository layer on `node:sqlite`, and the entries that need a Redis, a PostgreSQL or an S3 server,
 //   - the start files that the guide shows: a quiet stream, and SIGTERM during a request,
 //   - the handlers of AWS Lambda and Azure Functions, and Lambda's runtime interface emulator.
 // Run with `pnpm check:runtimes`. It needs Docker and the network, and takes a few minutes.
@@ -28,8 +28,10 @@ const DENO =
   'denoland/deno:debian-2.9.10@sha256:1a0ab94dea00a082299e85063c19ffb821ab797f3c5f7539212a866bb1ebe34c'
 const LAMBDA =
   'public.ecr.aws/lambda/nodejs:24@sha256:7614fb6a59bdd56e29b23f0fc05cf6a260e5553f7359ca38961e267d8aa01525'
-// The same image as in .github/workflows/ci.yml.
+// The same images as in .github/workflows/ci.yml.
 const REDIS = 'redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe'
+const POSTGRES = 'postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325'
+const RUSTFS = 'rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620'
 
 /** What the files of test/runtimes import, at the versions of this repository. */
 const PACKAGES = [
@@ -53,6 +55,7 @@ const PACKAGES = [
   'hono',
   'ioredis',
   'nodemailer',
+  'pg',
   'ws',
   'zod',
 ]
@@ -67,7 +70,9 @@ const runtimes = {
   node: { image: NODE, start: (file) => ['node', `out/${file}.js`] },
 }
 
-const containers = ['install', 'run', 'redis', 'serve', 'lambda'].map((part) => `${name}-${part}`)
+const containers = ['install', 'run', 'redis', 'postgres', 's3', 'serve', 'lambda'].map(
+  (part) => `${name}-${part}`,
+)
 // What a container writes into the folder belongs to the user who runs the check.
 const user = process.getuid ? ['--user', `${process.getuid()}:${process.getgid()}`] : []
 
@@ -82,6 +87,9 @@ function docker(...args) {
 const mounted = (part) => [
   ...['--name', `${name}-${part}`, '--network', name, ...user],
   ...['--env', 'HOME=/tmp', '--env', `REDIS_URL=redis://${name}-redis:6379`],
+  ...['--env', `POSTGRES_URL=postgres://postgres:hino@${name}-postgres:5432/postgres`],
+  ...['--env', `S3_ENDPOINT=http://${name}-s3:9000`],
+  ...['--env', 'S3_ACCESS_KEY_ID=hinotest', '--env', 'S3_SECRET_ACCESS_KEY=hinotest-secret'],
   ...['--volume', `${work}:/work`, '--workdir', '/work'],
 ]
 
@@ -159,12 +167,12 @@ const textOf = (url, init) =>
     (error) => ({ status: 0, text: error.message }),
   )
 
-async function until(what, check) {
-  const end = Date.now() + 60_000
+async function until(what, check, seconds = 60) {
+  const end = Date.now() + seconds * 1000
   for (;;) {
     const result = await check()
     if (result) return result
-    if (Date.now() > end) throw new Error(`${what}: not after 60 seconds.`)
+    if (Date.now() > end) throw new Error(`${what}: not after ${seconds} seconds.`)
     await sleep(200)
   }
 }
@@ -260,9 +268,20 @@ try {
   await prepare()
   ok('pack hinojs and install it with its peers')
   docker('run', '--detach', '--name', `${name}-redis`, '--network', name, REDIS)
+  const part = (service) => ['run', '--detach', '--name', `${name}-${service}`, '--network', name]
+  docker(...part('postgres'), '--env', 'POSTGRES_PASSWORD=hino', POSTGRES)
+  docker(
+    ...part('s3'),
+    ...['--env', 'RUSTFS_ACCESS_KEY=hinotest', '--env', 'RUSTFS_SECRET_KEY=hinotest-secret'],
+    RUSTFS,
+  )
+  // Over TCP: the first start of the image answers on its socket before it is ready.
+  const ready = ['exec', `${name}-postgres`, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']
+  // A new cluster takes minutes on a busy disk.
+  await until('PostgreSQL is ready', () => spawnSync('docker', ready).status === 0, 300)
 
   for (const runtime of Object.keys(runtimes)) {
-    for (const file of ['smoke', 'features', 'sqlite', 'redis']) runFile(runtime, file)
+    for (const file of ['smoke', 'features', 'sqlite', 'redis', 'services']) runFile(runtime, file)
   }
   runFile('node', 'cloud')
 

@@ -332,7 +332,8 @@ the exact size in bytes and the content type.
   key. Sign a new key for each upload, and keep `expiresIn` short.
 - The headers that the signature does not name. A client can add `Content-Encoding` (`get` then
   refuses the file) or `Cache-Control`, which the store keeps. Headers that begin with `x-amz-`
-  are refused unless they are signed, by AWS and by the servers that this is tested with.
+  are refused unless they are signed: by AWS, as its documentation says, and by the servers that this
+  is tested with. It was not tried on AWS S3 or on the S3 endpoint of Cloudflare R2.
 - That an upload happened at all. Ask before you rely on it:
 
 ```ts

@@ -17,7 +17,7 @@ every option, every plugin of better-auth and every inferred type stays.
 pnpm add better-auth @better-auth/drizzle-adapter
 ```
 
-`better-auth` is an optional peer dependency of Hino, `>=1.7.0 <2.0.0`. This was written and
+`better-auth` is an optional peer dependency of Hino, `>=1.7.3 <2.0.0`. This was written and
 tested with better-auth 1.7.31. Read [Authentication](auth.md) first: this page is about
 what better-auth adds to it.
 
