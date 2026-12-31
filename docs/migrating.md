@@ -18,6 +18,7 @@ the database usually takes most of the time of a request. [Benchmarks](benchmark
 Two things to know before you start:
 
 - Hino is before 1.0. A minor version may break something, and the changelog says what.
+  [Stability](stability.md) says which entries are experimental, and how a name is retired.
 - [What Hino does not have](comparison.md#what-hino-does-not-have) lists what is missing. Look there for
   what your app needs, such as microservice transports or Socket.IO, before you move the first route.
 

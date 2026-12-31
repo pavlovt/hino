@@ -18,6 +18,10 @@ would rather not be named.
 
 Hino is before 1.0. Fixes go into a new version on npm; older versions are not patched.
 
+After 1.0: the last minor version of the current major version gets fixes, and the last minor version of
+the major version before it gets security fixes for six months after the new one came out.
+[`docs/stability.md`](docs/stability.md) has this beside what is stable and what is experimental.
+
 ## What counts
 
 A problem in Hino itself: in `src/`, in the starter that `create-hinojs` writes, or in

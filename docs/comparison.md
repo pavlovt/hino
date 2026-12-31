@@ -37,7 +37,8 @@ in a small service, less to read.
 
 **Can you depend on a young project?** For something that many people will maintain for years,
 the answer for Hino is probably no today: there is no 1.0, no support policy, and little to find when you
-search for an error.
+search for an error. [Stability](stability.md) says which entries are experimental and what is
+promised from 1.0 on.
 
 **Where does it run?** Hino is tested on Node, Bun and Deno, not all of it on each, and its Lambda
 handler in AWS's runtime interface emulator, not on AWS: see [runtimes](runtimes.md). It also runs on [Cloudflare Workers](cloudflare.md), which was tried

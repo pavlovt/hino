@@ -8,7 +8,7 @@ decorators. No `reflect-metadata`, no `experimentalDecorators`, and the result i
 plain Hono app.
 
 > Status: before 1.0, so a minor version may break something; the changelog says what. Everything on this
-> page is implemented and tested.
+> page is implemented and tested. [Stability](docs/stability.md) says which entries are experimental.
 
 ```ts file=users.controller.ts
 import { Controller, Get, Injectable, type Input, inject, NotFoundException, Post } from 'hinojs'

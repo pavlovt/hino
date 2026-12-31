@@ -113,6 +113,7 @@ for a coding agent.
 - [More than one instance](instances.md): what copies of the app must share.
 - [Other runtimes](runtimes.md): Bun, Deno, AWS Lambda and Azure Functions.
 - [Cloudflare Workers](cloudflare.md): run on Workers, and what is different there.
+- [Stability](stability.md): which entries are stable or experimental, how a name is retired, which versions get fixes.
 
 ## Reference
 
