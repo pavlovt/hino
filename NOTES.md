@@ -439,3 +439,13 @@ the M48 tests timed out. Resume it (agent a2856328628f31032, or a new one from t
 - Next, in order: (1) in the copy: install, `pnpm test`, `check:runtimes`; fix `docs/runtimes.md` to what passed; commit
   M47 4/6 in D:\work\hino. (2) the same for the M48 branch cc137e0 (see above), review the diff, merge. (3) the shop test,
   M47 step 1, release, website, final report.
+
+## PAUSED a third time (2026-12-31), asked by the owner
+
+- The SSD copy `...\scratchpad\verify\m47` was being made again when the pause came: it may be incomplete. Check that
+  it has `package.json` before any `pnpm` in it; otherwise delete it and clone again (a pnpm run in a folder without
+  one walks up to the scratch root and tests unrelated files: that gave a false "50 failed").
+- No result yet from a full `pnpm test` with the M47 changes. Everything else stands as in the section above.
+- Read by the session, no fault found: `src/outbox/client.ts` and `src/outbox/store.ts` of the M48 branch (the guard of
+  a write by the transaction's id, the store as SQL text). Not read yet: core.ts, drizzle.ts, relay.ts, statement.ts,
+  kysely.ts, prisma.ts, sql.ts, and the tests.
