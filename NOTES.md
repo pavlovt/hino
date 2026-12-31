@@ -411,59 +411,26 @@ the M48 tests timed out. Resume it (agent a2856328628f31032, or a new one from t
   postgres job twice, `test/outbox`, then `api:update` and all checks; the plan's step 2 numbers with
   `scratchpad\m48-exp.ts` (never run); then the session's review of the whole diff against `main`.
 
-## After the restart of the computer (2026-12-30, late)
+## State on 2026-12-31, after the run of /execute-plan
 
-- The computer restarted while `pnpm test` ran on the main checkout. Nothing was lost. Docker was not running after it.
-  Run one heavy thing at a time: before the restart a single test file took 545 s.
-- M47 steps 4 and 6 (agent `a84617efa684644c0`, finished, NOT committed, in the root): floors and ceilings of the peers in
-  `package.json`, `scripts/check-lowest.mjs`, a `lowest` job in CI, `scripts/check-runtimes.mjs` with PostgreSQL and
-  RustFS, `test/runtimes/services.ts`, docs. Proved floors: @hono/node-server 2.1.12, better-auth 1.7.3, bullmq 5.59.0,
-  croner 10.0.0, esbuild 0.21.5, zod 4.2.0.
-  - TO FIX before a commit: `docs/runtimes.md` says s3 "yes, on RustFS" on Bun, and "Last run on 2026-12-30": s3 passed
-    on Deno only, and `check:runtimes` never passed whole. Rerun it alone, or put Bun back to `loads`.
-  - Then: `pnpm test` alone, `pnpm check:runtimes`, `pnpm build` (llms files), `test:workers`.
-  - `examples/shop/servers.test.ts` is the other agent's and stays out of that commit.
-- M48 branch is unchanged at cc137e0; its container `hino-m48-pg` is gone with the restart (start a new one on 55449).
+- Released: 0.66.0 (tag on 87fac6e; GitHub release; publish workflow green). CI of 8dfe5a2 was green on all jobs,
+  with `lowest` and `runtimes`. The website has it (stability, outbox, runtimes pages live).
+- Done: M53 6b and 7; M48 steps 1 to 5; M47 steps 1 (page, without removing `testDatabase`), 2, 4, 6 (what Docker
+  allows), 7 (four tests).
+- Open:
+  - M47 step 7: `examples/shop/servers.test.ts` under parallel load (55P03 on an `orders` row, maybe a fault of
+    `AbandonedOrders.cancel()`), and the items of `test:workers`. An unproven change of the test, which accepted 503,
+    is kept as `D:\work\ai\hino-notes\shop-servers-test.diff` and is not in the repository.
+  - "nothing over the limit is held in memory" (`test/http/body-limit-server.test.ts`) failed in three full runs
+    with ECONNRESET and passes alone: still load-sensitive after b4a0df1.
+  - M47 step 1: remove `testDatabase` and `TestDatabaseOptions` before 1.0 (a breaking change, a minor version).
+  - M47 steps 3 and 5 wait for Opus (back 2027-01-02 15:00). Steps 8 (Drizzle 1.0) and 9 (owner) are not for a run.
+  - M48 step 2's numbers (the cost of asking for the transaction's id) were never measured; relay.ts's diff and
+    the new tests were not read line by line by the session, only run.
+  - torioki: 029327e (the extra request) is on main, unreleased; `indexedDBStore` and Hino's stores ignore `except`.
+  - A write on the board of Next.js loads the project and its tasks twice.
+- This machine: drive D: is a hard disk with the repositories and Docker's image; under load tests time out. Verify
+  on a copy on C: (scratch) and give PostgreSQL `--tmpfs /var/lib/postgresql/data`. A Windows crash (bugcheck 0x1A)
+  restarted it on 2026-12-30 22:14.
+- The merge commit 8dfe5a2 has a local path in its message (pushed; not rewritten).
 
-## PAUSED again (2026-12-31), asked by the owner
-
-- The restart was a Windows crash: bugcheck 0x1A (memory management), dump `C:\WINDOWS\Minidump\123026-48843-01.dmp`.
-- Drive D: is a hard disk (ST6000DM003) with the repositories AND Docker's image on it; it was saturated (queue 58,
-  under 1 MB/s) with none of my work running, while another session's `mig-*` containers were up. A `pnpm test` there
-  took 58 minutes and failed 3 tests on timeouts: not usable as a result.
-- Way out, started and stopped at the pause: verify on a copy on the SSD,
-  `C:\Users\pavlo\AppData\Local\Temp\claude\s\581672069155\scratchpad\verify\m47` (clone of main + the uncommitted M47
-  diff without `examples/shop/servers.test.ts` + the two new files; `pnpm install` may be half-done: run it again).
-  For PostgreSQL use a container with `--tmpfs /var/lib/postgresql/data`, so that it does not write to D:.
-- Nothing of mine runs: no agent, no background task, no container.
-- Next, in order: (1) in the copy: install, `pnpm test`, `check:runtimes`; fix `docs/runtimes.md` to what passed; commit
-  M47 4/6 in D:\work\hino. (2) the same for the M48 branch cc137e0 (see above), review the diff, merge. (3) the shop test,
-  M47 step 1, release, website, final report.
-
-## PAUSED a third time (2026-12-31), asked by the owner
-
-- The SSD copy `...\scratchpad\verify\m47` was being made again when the pause came: it may be incomplete. Check that
-  it has `package.json` before any `pnpm` in it; otherwise delete it and clone again (a pnpm run in a folder without
-  one walks up to the scratch root and tests unrelated files: that gave a false "50 failed").
-- No result yet from a full `pnpm test` with the M47 changes. Everything else stands as in the section above.
-- Read by the session, no fault found: `src/outbox/client.ts` and `src/outbox/store.ts` of the M48 branch (the guard of
-  a write by the transaction's id, the store as SQL text). Not read yet: core.ts, drizzle.ts, relay.ts, statement.ts,
-  kysely.ts, prisma.ts, sql.ts, and the tests.
-
-## PAUSED a fourth time (2026-12-31), asked by the owner
-
-- M47 steps 4 and 6 are DONE and committed (a23f4fb): on the SSD copy `pnpm test` 4,769 passed, 2 failed that pass alone
-  (a 20 s timeout in test/drizzle/sqlite.test.ts, the known memory test); lint, typecheck, build, check:api, check:pack,
-  check:guides, check:starter exit 0; `pnpm check:runtimes` "all passed" (outbox and s3 on Node, Bun, Deno).
-  Not run: `check:lowest` by me (the agent: 285 s, one load failure), and the new `lowest` job on CI.
-- M48: branch `m48-merged` in D:\work\hino = main (a23f4fb) + the M48 branch, conflicts resolved (changelog; peers
-  `kysely <1.0.0`, `@prisma/client <8.0.0`), `api/` updated to 46 entries, a "Changed" line names `Outbox`.
-  Passed on it (SSD copy, PostgreSQL in memory): lint, typecheck, build, check:api, check:pack, check:guides, and
-  `vitest run test/postgres examples/kysely examples/prisma test/outbox` twice: 376 passed, 1 skipped.
-  STOPPED at the pause, so still to run: full `pnpm test` with POSTGRES_URL, `test/outbox/imports.test.ts`,
-  examples-cover, docs tests, lint once more. Then `git merge --ff-only m48-merged` on main.
-  Read by the session without a finding: client.ts, store.ts, core.ts, statement.ts, kysely.ts, prisma.ts, sql.ts.
-  Not read: relay.ts's diff, drizzle.ts, the tests. The step 2 numbers (`m48-exp.ts`) were never measured.
-- After the merge: version 0.66.0 (new entries; the raised floors of the peers break below them), tag, release,
-  website. Then the shop test, M47 step 1, PLAN.md lines for M47 4/6 and M48 2/3, the final report.
-- Nothing of mine runs; the container hino-m48-pg is removed. The copies are in ...\scratchpad\verify\ (m47, m48).
