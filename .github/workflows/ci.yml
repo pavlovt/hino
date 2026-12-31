@@ -280,6 +280,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The tests of the outbox with Prisma use the client of examples/prisma.
+      - run: pnpm generate
       # The two large examples: two processes on one database and one Redis.
       - run: pnpm exec vitest run test/drizzle test/postgres examples/shop/servers examples/helpdesk/servers
 

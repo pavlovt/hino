@@ -9,6 +9,7 @@ import { index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 import pg from 'pg'
 import { defineDatabase } from '../../src/drizzle/index.js'
 import { createApp, Injectable } from '../../src/index.js'
+import { drizzleStore } from '../../src/outbox/drizzle.js'
 import { outboxTable } from '../../src/outbox/index.js'
 import { Relay } from '../../src/outbox/relay.js'
 import { own } from './measure.js'
@@ -130,7 +131,8 @@ await plan('exists({ customerId })', () => repository.exists({ customerId: 1 }))
 
 // The statement that a relay takes messages with, while nothing waits, and with every one waiting.
 const quiet = { debug() {}, info() {}, warn() {}, error() {} }
-const relay = () => new Relay(app.get(Database).root, messages, quiet as never, { job: async () => {} })
+const relay = () =>
+  new Relay(drizzleStore(app.get(Database).root, messages), quiet as never, { job: async () => {} })
 const claim = async (name: string) => {
   caught.length = 0
   const taking = relay()
@@ -146,7 +148,7 @@ const fill = (tried: boolean, due: string) =>
     from generate_series(1, ${rows}) n`)
 /** One look and not a flush, which would send them all. */
 const look = async (name: string) => {
-  const held = new Relay(app.get(Database).root, messages, quiet as never, {
+  const held = new Relay(drizzleStore(app.get(Database).root, messages), quiet as never, {
     job: () => new Promise(() => {}),
   })
   caught.length = 0

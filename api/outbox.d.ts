@@ -10,12 +10,14 @@ declare class Outbox {
     emit(event: string, payload?: unknown): Promise<void>;
     broadcast<T>(event: EventType<T>, ...payload: T extends void ? [] : [payload: T]): Promise<void>;
     broadcast(event: string, payload?: unknown): Promise<void>;
+    in(tx: object): Pick<Outbox, 'add' | 'emit' | 'broadcast'>;
+    transaction<T, Tx = any>(work: (tx: Tx) => Promise<T>, options?: unknown): Promise<T>;
     messages(only?: {
         failed?: boolean;
     }): Promise<OutboxMessage[]>;
     retry(ids?: string | readonly string[]): Promise<number>;
     flush(): Promise<void>;
-    _link(app: App, { database, table, maxAttempts }: OutboxOptions): void;
+    _link(app: App, source: Source, maxAttempts: number | undefined): void;
     _start(): Promise<void>;
     _stop(): Promise<void>;
 }
@@ -421,6 +423,30 @@ type Db<R extends AnyRelations> = PgAsyncDatabase<PgQueryResultHKT, R>;
 // internal Db 2
 type Db<R extends AnyRelations> = SQLiteAsyncDatabase<'async', unknown, R>;
 
+// internal Dialect
+interface Dialect {
+    readonly name: 'PostgreSQL' | 'SQLite';
+    readonly now: Sql;
+    readonly soFar: Sql;
+    readonly never: Sql;
+    readonly no: Sql;
+    readonly yes: Sql;
+    int(value: number): Sql;
+    whole(seconds: number): number;
+    big(value: number): Sql;
+    fromNow(seconds: Sql): Sql;
+    seconds(value: number): Sql;
+    wait(longest: number): Sql;
+    readonly locked: Sql;
+    among(ids: Sql, room: Sql): Sql;
+    sent(rows: OutboxRow[]): Sql;
+    ours(rows: OutboxRow[]): Sql;
+    since(what: Sql): Sql;
+    least(a: Sql, b: Sql): Sql;
+    atLeast0(a: Sql): Sql;
+    oneRow(select: Sql): Sql;
+}
+
 // internal EventType
 declare class EventType<T = unknown> {
     readonly name: string;
@@ -430,6 +456,48 @@ declare class EventType<T = unknown> {
 
 // internal KINDS
 declare const KINDS: readonly ['job', 'emit', 'broadcast'];
+
+// internal Look
+interface Look {
+    kind: OutboxKind;
+    taken: number[];
+    room: number;
+    half: number;
+    claim: number;
+}
+
+// internal NewMessage
+type NewMessage = Pick<OutboxRow, 'messageId' | 'kind' | 'name' | 'payload' | 'options'>;
+
+// internal OutboxCounts
+interface OutboxCounts {
+    kind: string;
+    waiting: number;
+    age: number;
+}
+
+// internal OutboxRow
+interface OutboxRow {
+    id: number;
+    messageId: string;
+    kind: string;
+    name: string;
+    payload: string | null;
+    options: string;
+    attempts: number;
+}
+
+// internal OutboxStore
+type OutboxStore = ReturnType<typeof outboxStore>;
+
+// internal Prepare
+type Prepare<T> = () => Promise<Prepared<T>>;
+
+// internal Prepared
+interface Prepared<T> {
+    result: T;
+    row?: NewMessage | undefined;
+}
 
 // internal QueueDefaults
 interface QueueDefaults {
@@ -446,6 +514,39 @@ declare class QueueDefinition<In = unknown, Out = In> {
     constructor(name: string, schema: StandardSchemaV1 | undefined, defaults: QueueDefaults);
 }
 
+// internal Run
+type Run = (statement: Sql) => Promise<Record<string, unknown>[]>;
+
+// internal Source
+interface Source {
+    readonly name: string;
+    readonly store: OutboxStore;
+    readonly check: (() => Promise<string | undefined>) | undefined;
+    write<T>(prepare: Prepare<T>, wake: () => void): Promise<T>;
+    writeIn<T>(tx: object, prepare: Prepare<T>, kind: OutboxKind, expect: () => void): Promise<T>;
+    transaction<T>(work: (tx: any) => Promise<T>, options: unknown, wake: (kind: OutboxKind) => void): Promise<T>;
+    within(): Run | undefined;
+    afterCommit(work: () => void): void;
+    inTransaction(): boolean;
+}
+
+// internal Sql
+declare class Sql {
+    readonly parts: readonly string[];
+    readonly values: readonly SqlValue[];
+    constructor(parts: readonly string[], values?: readonly SqlValue[]);
+    text(mark: (n: number) => string): string;
+}
+
+// internal SqlValue
+type SqlValue = string | null;
+
+// internal TableName
+interface TableName {
+    name: string;
+    sql: Sql;
+}
+
 // internal TransactionOptions
 type TransactionOptions = PgTransactionConfig & {
     retry?: number;
@@ -455,6 +556,30 @@ type TransactionOptions = PgTransactionConfig & {
 interface TransactionOptions {
     retry?: number;
 }
+
+// internal outboxStore
+declare function outboxStore(dialect: Dialect, { name, sql: table }: TableName, run: Run): {
+    dialect: Dialect;
+    claim({ kind, taken, room, half, claim }: Look): Promise<OutboxRow[]>;
+    sent(rows: OutboxRow[]): Promise<void>;
+    giveUp(row: OutboxRow, options: string): Promise<void>;
+    failed(rows: OutboxRow[], longest: number): Promise<void>;
+    keep(rows: OutboxRow[], claim: number): Promise<void>;
+    waiting(seconds: number): Promise<{
+        waiting: number;
+        oldest: number;
+    }>;
+    counts(): Promise<OutboxCounts[]>;
+    messages(failed: boolean | undefined, within?: Run): Promise<(OutboxRow & {
+        givenUp: boolean;
+    })[]>;
+    retry(ids: readonly string[] | undefined, within?: Run): Promise<string[]>;
+    insert(within: Run, rows: NewMessage[]): Promise<void>;
+    transactionId(within: Run): Promise<string>;
+    insertIn(within: Run, id: string, row: NewMessage): Promise<boolean>;
+    unsafe(): Promise<string | undefined>;
+    missing(): Promise<string | undefined>;
+};
 
 // external * from 'drizzle-orm/sqlite-core'
 

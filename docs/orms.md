@@ -12,8 +12,11 @@ see [Database](database.md). For MongoDB see [Mongoose and the MongoDB driver](#
 
 - no `Repository` base class, and no transaction that services find without an argument,
 - no `paginate`: write the cursor or the page in your query,
-- no factory for test rows, and no `memoryDatabase`,
-- no [outbox](outbox.md): `hinojs/outbox` works with Drizzle only.
+- no factory for test rows, and no `memoryDatabase`.
+
+The [outbox](outbox.md#kysely-and-prisma), which stores a job or an event with the data it is about,
+is there for both: `kyselyOutbox()` of `hinojs/outbox/kysely` and `prismaOutbox()` of
+`hinojs/outbox/prisma`.
 
 The rest of Hino does not know which ORM you use. The [cache](cache.md), the
 [locks](locks.md), the [rate limits](rate-limiting.md) and the [idempotency keys](idempotency.md)

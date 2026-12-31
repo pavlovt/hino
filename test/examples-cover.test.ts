@@ -44,6 +44,11 @@ const NOT_SHOWN: Record<string, string> = {
   'hinojs/brace-auth BraceAuth': 'braceAuthToken() is the typed way to the same token',
   'hinojs/graphql signalOf': 'for a method that polls: feed() of the example ends by itself',
   'hinojs/graphql depthLimit': 'for another GraphQL server: graphql() has the option maxDepth',
+  'hinojs/outbox/sql sqlOutbox':
+    'for a client Hino does not name: kyselyOutbox() and prismaOutbox() are shown, docs/outbox.md shows it',
+  'hinojs/outbox/sql Outbox':
+    'the Outbox of the entry that sqlOutbox() is from, as the examples use the others',
+  'hinojs/outbox/sql testOutbox': 'the testOutbox of that entry, the same function as that of the others',
 }
 
 const root = fileURLToPath(new URL('..', import.meta.url))

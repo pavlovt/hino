@@ -30,3 +30,21 @@ model Note {
 
   @@map("notes")
 }
+
+// The table of the outbox. Only `prismaOutbox()` reads and writes it; it is here so that Prisma Migrate
+// makes it, and does not drop it as a table that it does not know.
+model OutboxMessage {
+  id        BigInt   @id @default(autoincrement())
+  messageId String   @map("message_id")
+  kind      String
+  name      String
+  payload   String?
+  options   String
+  attempts  Int      @default(0)
+  tried     Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  dueAt     DateTime @default(now()) @map("due_at") @db.Timestamptz(6)
+
+  @@index([kind, tried, dueAt, id], map: "outbox_messages_kind_tried_due_at_id_index")
+  @@map("outbox_messages")
+}
