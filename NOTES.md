@@ -449,3 +449,21 @@ the M48 tests timed out. Resume it (agent a2856328628f31032, or a new one from t
 - Read by the session, no fault found: `src/outbox/client.ts` and `src/outbox/store.ts` of the M48 branch (the guard of
   a write by the transaction's id, the store as SQL text). Not read yet: core.ts, drizzle.ts, relay.ts, statement.ts,
   kysely.ts, prisma.ts, sql.ts, and the tests.
+
+## PAUSED a fourth time (2026-12-31), asked by the owner
+
+- M47 steps 4 and 6 are DONE and committed (a23f4fb): on the SSD copy `pnpm test` 4,769 passed, 2 failed that pass alone
+  (a 20 s timeout in test/drizzle/sqlite.test.ts, the known memory test); lint, typecheck, build, check:api, check:pack,
+  check:guides, check:starter exit 0; `pnpm check:runtimes` "all passed" (outbox and s3 on Node, Bun, Deno).
+  Not run: `check:lowest` by me (the agent: 285 s, one load failure), and the new `lowest` job on CI.
+- M48: branch `m48-merged` in D:\work\hino = main (a23f4fb) + the M48 branch, conflicts resolved (changelog; peers
+  `kysely <1.0.0`, `@prisma/client <8.0.0`), `api/` updated to 46 entries, a "Changed" line names `Outbox`.
+  Passed on it (SSD copy, PostgreSQL in memory): lint, typecheck, build, check:api, check:pack, check:guides, and
+  `vitest run test/postgres examples/kysely examples/prisma test/outbox` twice: 376 passed, 1 skipped.
+  STOPPED at the pause, so still to run: full `pnpm test` with POSTGRES_URL, `test/outbox/imports.test.ts`,
+  examples-cover, docs tests, lint once more. Then `git merge --ff-only m48-merged` on main.
+  Read by the session without a finding: client.ts, store.ts, core.ts, statement.ts, kysely.ts, prisma.ts, sql.ts.
+  Not read: relay.ts's diff, drizzle.ts, the tests. The step 2 numbers (`m48-exp.ts`) were never measured.
+- After the merge: version 0.66.0 (new entries; the raised floors of the peers break below them), tag, release,
+  website. Then the shop test, M47 step 1, PLAN.md lines for M47 4/6 and M48 2/3, the final report.
+- Nothing of mine runs; the container hino-m48-pg is removed. The copies are in ...\scratchpad\verify\ (m47, m48).
