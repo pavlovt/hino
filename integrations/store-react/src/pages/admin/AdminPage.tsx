@@ -14,7 +14,7 @@ const links = [
 
 type Props = {
   /** What the page shows. The store says with it who may see the page: a guest is sent to sign in, a customer sees 403. */
-  on: Resource<unknown>;
+  on: Pick<Resource<unknown>, 'current' | 'loading' | 'error' | 'refetch'>;
   children: ReactNode;
 };
 

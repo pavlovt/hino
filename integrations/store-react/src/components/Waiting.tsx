@@ -2,7 +2,7 @@ import type { Resource } from '@re-runes/react/reactivity';
 import { refused } from 'store-client/client';
 
 /** In place of a page whose answer is not there: why, or that it is on its way. */
-export function Waiting({ on }: { on: Resource<unknown> }) {
+export function Waiting({ on }: { on: Pick<Resource<unknown>, 'current' | 'loading' | 'error' | 'refetch'> }) {
   if (!on.error) return <p className="quiet">Loading…</p>;
   const refusal = refused(on.error);
   return (

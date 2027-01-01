@@ -13,7 +13,7 @@ const links = [
 ];
 
 /** `on` is what the page shows. The store says with it who may see the page: a guest is sent to sign in, a customer sees 403. */
-const props = defineProps<{ on: Resource<unknown> }>();
+const props = defineProps<{ on: Pick<Resource<unknown>, 'current' | 'loading' | 'error' | 'refetch'> }>();
 const { router } = shop;
 const status = $derived(refused(props.on.error)?.status);
 const isGuest = $derived(status === 401 && !props.on.loading);

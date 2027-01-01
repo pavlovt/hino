@@ -18,7 +18,7 @@ import { refused } from 'store-client/client';
   `,
 })
 export class Waiting {
-  on = input.required<Resource<unknown>>();
+  on = input.required<Pick<Resource<unknown>, 'current' | 'loading' | 'error' | 'refetch'>>();
   refusal = $derived.by(() => refused(this.on().error));
 
   again() {

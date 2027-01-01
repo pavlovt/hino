@@ -57,7 +57,7 @@ const links = [
 })
 export class AdminPage {
   /** What the page shows. The store says with it who may see the page: a guest is sent to sign in, a customer sees 403. */
-  on = input.required<Resource<unknown>>();
+  on = input.required<Pick<Resource<unknown>, 'current' | 'loading' | 'error' | 'refetch'>>();
   content = contentChild.required(TemplateRef);
   router = shop.router;
   links = links;

@@ -3,7 +3,7 @@
 import type { Resource } from '@re-runes/vue/reactivity';
 import { refused } from 'store-client/client';
 
-defineProps<{ on: Resource<unknown> }>();
+defineProps<{ on: Pick<Resource<unknown>, 'current' | 'loading' | 'error' | 'refetch'> }>();
 </script>
 
 <template>
