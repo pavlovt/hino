@@ -19,7 +19,7 @@
     "check:graphql": "svelte-kit sync && gql-tada check"
   },
   "dependencies": {
-    "graphql": "^16.15.0",
+    "graphql": "^17.2.0",
     "hinojs": "^0.64.0",
     "hono": "^5.0.6",
     "store-api": "workspace:*"
