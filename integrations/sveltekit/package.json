@@ -13,7 +13,7 @@
     "typecheck": "svelte-kit sync && svelte-check"
   },
   "dependencies": {
-    "better-auth": "1.7.31",
+    "better-auth": "1.7.32",
     "tracker-api": "workspace:*",
     "tracker-ui": "workspace:*"
   },
