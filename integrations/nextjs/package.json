@@ -15,7 +15,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
-    "torioki": "^0.31.1",
+    "getby.js": "^0.32.0",
     "tracker-api": "workspace:*",
     "tracker-ui": "workspace:*"
   },

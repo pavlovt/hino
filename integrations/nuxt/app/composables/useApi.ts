@@ -1,5 +1,5 @@
-import { type ReadyCall, ToriokiError } from 'torioki'
-import api from '~/torioki'
+import { type ReadyCall, GetbyError } from 'getby.js'
+import api from '~/getby'
 
 /**
  * Loads something for a page, and loads it again when it changes. The server's answer comes to the browser
@@ -14,7 +14,7 @@ export async function useApi<T>(call: () => ReadyCall<T>, options: { staleTime?:
 
   /** On the server a query has no error for what may pass, such as a 500. */
   const fail = (cause: unknown) => {
-    if (cause !== undefined && !(cause instanceof ToriokiError)) return cause
+    if (cause !== undefined && !(cause instanceof GetbyError)) return cause
     // 400 is an id in the URL that is none.
     const status = cause?.status === 400 ? 404 : (cause?.status ?? 503)
     return createError({ status, message: cause?.message, fatal: true })
@@ -26,7 +26,7 @@ export async function useApi<T>(call: () => ReadyCall<T>, options: { staleTime?:
   watch(
     () => answer.error,
     (cause) => {
-      if (shown && cause instanceof ToriokiError && cause.status) showError(fail(cause) as Error)
+      if (shown && cause instanceof GetbyError && cause.status) showError(fail(cause) as Error)
     },
   )
 

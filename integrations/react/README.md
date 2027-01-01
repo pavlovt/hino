@@ -1,10 +1,10 @@
 # The tracker with React
 
 The task tracker in React 19 with Vite, React Compiler,
-[re-runes](https://pavlovt.github.io/projects/re-runes/) and [torioki](https://pavlovt.github.io/projects/torioki/):
+[re-runes](https://pavlovt.github.io/projects/re-runes/) and [getby](https://pavlovt.github.io/projects/getby/):
 sign-in, the list of the projects, a board with its filters in the address, a task with its comments and files, and
 the settings with the members. It fetches in the browser, from the API of [`api`](../api). The guide is
-[re-runes and torioki](../../docs/re-runes.md).
+[re-runes and getby](../../docs/re-runes.md).
 
 - The queries, the writes, the address and the session are in [`tracker-client`](../tracker-client), which the checks
   with Vue and Angular use too. The components here only read it and call its methods.

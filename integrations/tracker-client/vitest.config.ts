@@ -40,7 +40,7 @@ export default defineConfig({
           environment: 'jsdom',
           environmentOptions: { jsdom: { url: 'http://localhost:3000/' } },
           // Through Vite, for the alias and for one copy of re-runes, and so that each tab of a test has its own.
-          server: { deps: { inline: [/torioki/, /@re-runes/] } },
+          server: { deps: { inline: [/getby\.js/, /@re-runes/] } },
           testTimeout: 30_000,
           hookTimeout: 60_000,
         },

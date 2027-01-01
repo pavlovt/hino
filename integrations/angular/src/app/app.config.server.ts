@@ -1,6 +1,6 @@
 import { type ApplicationConfig, mergeApplicationConfig } from '@angular/core'
 import { provideServerRendering, RenderMode, withRoutes } from '@angular/ssr'
-import { provideTorioki } from 'torioki/angular'
+import { provideGetby } from 'getby.js/angular'
 import { tracker } from 'tracker-api'
 import { api } from './api'
 import { appConfig } from './app.config'
@@ -11,7 +11,7 @@ const headers = { 'cache-control': 'private, no-store' }
 export const serverConfig: ApplicationConfig = mergeApplicationConfig(appConfig, {
   providers: [
     provideServerRendering(withRoutes([{ path: '**', renderMode: RenderMode.Server, headers }])),
-    provideTorioki({
+    provideGetby({
       client: api,
       // Each request has a client of its own, with the visitor's cookie. Its calls go straight to Hino in this
       // process, without a network request. A session that the API renews meanwhile goes to the visitor with the page.

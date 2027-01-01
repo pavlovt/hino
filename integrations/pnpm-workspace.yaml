@@ -91,8 +91,6 @@ minimumReleaseAgeExclude:
   - hinojs@0.62.0
   - hinojs@0.63.0
   - hinojs@0.64.0
-  - torioki@0.24.1
-  - torioki@0.26.0
   - "@re-runes/core@0.15.0"
   - "@re-runes/react@0.15.0"
   - "@re-runes/transform@0.15.0"
@@ -103,15 +101,19 @@ minimumReleaseAgeExclude:
   - "@re-runes/transform@0.16.0"
   - "@re-runes/vue@0.16.0"
   - "@re-runes/angular@0.16.0"
-  - torioki@0.30.0
   - "@re-runes/core@0.17.1"
   - "@re-runes/react@0.17.1"
   - "@re-runes/transform@0.17.1"
   - "@re-runes/vue@0.17.1"
   - "@re-runes/angular@0.17.1"
-  - torioki@0.31.1
+  - getby.js@0.32.0
   - "@re-runes/core@0.19.0"
   - "@re-runes/react@0.19.0"
   - "@re-runes/transform@0.19.0"
   - "@re-runes/vue@0.19.0"
   - "@re-runes/angular@0.19.0"
+  - "@re-runes/core@0.20.1"
+  - "@re-runes/react@0.20.1"
+  - "@re-runes/transform@0.20.1"
+  - "@re-runes/vue@0.20.1"
+  - "@re-runes/angular@0.20.1"

@@ -3,7 +3,7 @@ import { ClientError, messageOf, type Refusal, refusalOf } from 'tracker-api/cli
 import { action } from './api';
 
 /**
- * A form, or a button that writes: torioki's `action`, and what the API said when it refused. Made for the component
+ * A form, or a button that writes: getby's `action`, and what the API said when it refused. Made for the component
  * that has it: `useFactory(() => new Submission(board.add))` in React, and `new Submission(board.add)` in the setup of a
  * component of Vue and in a field of one of Angular.
  */

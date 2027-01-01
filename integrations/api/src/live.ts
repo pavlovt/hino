@@ -13,14 +13,14 @@ const Change = z.object({
   by: z.string(),
   /**
    * The id that the client gave its write, so that its page knows the event of its own change and does not load
-   * again what it has loaded after the write. torioki sends one. It says nothing of the user.
+   * again what it has loaded after the write. getby sends one. It says nothing of the user.
    */
   write: z.string().optional(),
 })
 export type Change = z.infer<typeof Change>
 
-/** torioki gives 24 characters. Everybody who follows the project gets it, so not whatever length somebody sends. */
-const writeOf = (c: Context) => c.req.header('x-torioki-write')?.slice(0, 64)
+/** getby gives 24 characters. Everybody who follows the project gets it, so not whatever length somebody sends. */
+const writeOf = (c: Context) => c.req.header('x-getby-write')?.slice(0, 64)
 
 /** Kept in this process. With several instances, send the changes to all: see the guide on instances. */
 @Injectable()

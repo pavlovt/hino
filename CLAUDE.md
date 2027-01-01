@@ -21,7 +21,7 @@ part named below before you change that area, and do not copy it here.
   (`test/redis`, `test/queue`, `test/s3`, `check:runtimes`, `test:workers`). Say so when a change touches them
   and they were not run.
 - `integrations/` is a pnpm workspace of its own, with its own lockfile: the trackers and the stores, which use
-  torioki and re-runes. Install and run it from that folder.
+  getby and re-runes. Install and run it from that folder.
 
 ## Rules that must hold
 
@@ -42,7 +42,7 @@ part named below before you change that area, and do not copy it here.
 - **`docs/` and `examples/` go into the npm package**: coding agents read them from `node_modules`. A guide
   that is wrong is a bug of the package.
 - Before 1.0 a change that breaks an application is a minor version, with its line in `CHANGELOG.md`. Brace CMS
-  and qa-gard run on Hino, and torioki uses `request()` of the typed client: say which of them a breaking
+  and qa-gard run on Hino, and getby uses `request()` of the typed client: say which of them a breaking
   change touches.
 
 ## Decisions that look like mistakes

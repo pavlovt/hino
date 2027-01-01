@@ -1,8 +1,8 @@
 # What the trackers with re-runes share
 
 The data of the tracker: its queries, its writes, the address and who is signed in, written once with
-[torioki](https://pavlovt.github.io/projects/torioki/) and [re-runes](https://pavlovt.github.io/projects/re-runes/). The
-files import the runes from `@re-runes/core/runes` and torioki's forms from [`src/api.ts`](src/api.ts), and each app
+[getby](https://pavlovt.github.io/projects/getby/) and [re-runes](https://pavlovt.github.io/projects/re-runes/). The
+files import the runes from `@re-runes/core/runes` and getby's forms from [`src/api.ts`](src/api.ts), and each app
 compiles them with the package of its own framework. There is no build here, no component and no name of a framework.
 
 - `tracker` in [`src/tracker.rune.ts`](src/tracker.rune.ts) is there once: the address (`router`) and who is here
@@ -22,7 +22,7 @@ compiles them with the package of its own framework. There is no build here, no 
 Everything is a `query` but one: who is here (`session.me`) is a `resource` of re-runes.
 
 - An answer of the API belongs to one person, is shown on several pages, and is made old by a write or by an event.
-  torioki does all three: `scope` keeps the people apart, the cache is shared by the pages, and a write drops by path.
+  getby does all three: `scope` keeps the people apart, the cache is shared by the pages, and a write drops by path.
 - Who is here has to be gone at once, on the screen too, when somebody signs in or out: here, in another tab, or while
   Back kept the page. `clear()` of a group with `tabs` does that. A query shows its old answer until the new one is there.
 - It is not the `resource` of `bind(api)`. That one asks again when everything is dropped, and everything is dropped

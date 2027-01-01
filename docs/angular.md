@@ -2,17 +2,17 @@
 
 Hino runs inside Angular's server and answers everything under `/api`. One process serves the pages, the files of
 the build and the API. While Angular renders a page on the server, the page calls Hino in the same process. In the
-browser, the same calls go over HTTP. [torioki](https://pavlovt.github.io/projects/torioki/), an HTTP client with a
+browser, the same calls go over HTTP. [getby](https://pavlovt.github.io/projects/getby/), an HTTP client with a
 cache, makes them in both places.
 
 Read [Web frameworks](web-frameworks.md) first: it explains the parts and why the API is a package of its own.
 The code here is from the
 [example app](https://github.com/pavlovt/hino/tree/main/integrations/angular), which was made with Angular 22,
-`@angular/ssr` and torioki 0.31.1. The `README` one folder up says how to start it.
+`@angular/ssr` and getby 0.32.0. The `README` one folder up says how to start it.
 
 ## Set up
 
-Add the package with the API, torioki and Hono's server for Node to the web app:
+Add the package with the API, getby and Hono's server for Node to the web app:
 
 ```json
 {
@@ -23,7 +23,7 @@ Add the package with the API, torioki and Hono's server for Node to the web app:
     "@hono/node-server": "^2.2.0",
     "@electric-sql/pglite": "^0.6.4",
     "@angular/ssr": "^22.3.2",
-    "torioki": "^0.31.1"
+    "getby.js": "^0.32.0"
   }
 }
 ```
@@ -133,11 +133,11 @@ request on without a connection. There the address is only what the request says
 
 ## The client
 
-The app has one client of torioki, and Hino's [typed client](client.md) says what a call sends:
+The app has one client of getby, and Hino's [typed client](client.md) says what a call sends:
 
 ```ts no-check
 // src/app/api.ts
-import { createClient, ToriokiError } from 'torioki'
+import { createClient, GetbyError } from 'getby.js'
 import { CHANGING, ClientError, trackerClient } from 'tracker-api/client'
 
 export const api = createClient({
@@ -149,7 +149,7 @@ export const api = createClient({
   writeId: true,
   // The errors of Hino's client, so that `messageOf` of tracker-api reads them.
   mapError: (error) => {
-    if (!(error instanceof ToriokiError) || !error.response) return error
+    if (!(error instanceof GetbyError) || !error.response) return error
     const problem = error.data as { message?: string } | undefined
     return new ClientError(error.response.status, { detail: problem?.message, ...problem }, error.response)
   },
@@ -160,7 +160,7 @@ export const calls = trackerClient()
 ```
 
 `request()` needs Hino 0.62.0 or newer. It gives a call without sending it, with the type of the answer: a
-`query` takes it as it is, and `send()` of torioki's client sends it. Calls through
+`query` takes it as it is, and `send()` of getby's client sends it. Calls through
 `api.fetch`, such as `trackerClient({ fetch: api.fetch })`, are cached too, but are never handed from the server to the
 browser: use them for writes and for what only the server draws.
 
@@ -172,7 +172,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideRouter(routes, withComponentInputBinding()),
     provideClientHydration(withEventReplay()),
-    provideTorioki({ client: api }),
+    provideGetby({ client: api }),
   ],
 }
 ```
@@ -185,7 +185,7 @@ const headers = { 'cache-control': 'private, no-store' }
 export const serverConfig: ApplicationConfig = mergeApplicationConfig(appConfig, {
   providers: [
     provideServerRendering(withRoutes([{ path: '**', renderMode: RenderMode.Server, headers }])),
-    provideTorioki({
+    provideGetby({
       client: api,
       // Each request has a client of its own, with the visitor's cookie. Its calls go straight to Hino in
       // this process, without a network request.
@@ -203,13 +203,13 @@ export const serverConfig: ApplicationConfig = mergeApplicationConfig(appConfig,
 })
 ```
 
-`provideTorioki` makes a client of its own for each request on the server, with that visitor's cookie, and hands the
+`provideGetby` makes a client of its own for each request on the server, with that visitor's cookie, and hands the
 answers to the browser in Angular's `TransferState`. So the browser shows the page without asking again.
 
 ## What a signed-in page needs
 
 - **Only the clients of one request.** Use `injectClient(api)`, `query(api, …)` and `action(api, …)` of
-  `torioki/angular`, never `api` itself on the server: it is one for all visitors. A client of a module whose `fetch`
+  `getby.js/angular`, never `api` itself on the server: it is one for all visitors. A client of a module whose `fetch`
   adds the visitor's cookie gives one user the answers of another. No `scope` is needed with the clients of a request,
   and an answer with one is not handed to the browser.
 - **Which answers reach the browser.** An answer of a call with headers other than `accept`, such as one with a body
@@ -218,11 +218,11 @@ answers to the browser in Angular's `TransferState`. So the browser shows the pa
   its pages [hear of a change](#live-updates). Its list of projects, which follows nothing, is kept for five seconds, and
   `/api/me` for one: another tab may [sign somebody else in](#sign-in).
 - **`Cache-Control`.** Angular does not set it for a page that is rendered for one person: give `private, no-store`, as
-  above. The API answers with `private, no-cache`, set once for the whole app. Not `no-store`: torioki would then keep
+  above. The API answers with `private, no-cache`, set once for the whole app. Not `no-store`: getby would then keep
   nothing.
 - **The cookies of the API's answers.** better-auth renews a session once a day, by whichever request comes first, and
   the answer has a new cookie. While a page is rendered that request is a call of the server, and no later one that day
-  sends the cookie. `provideTorioki` passes it on with the page (torioki 0.26), when it came for the visitor's own cookie. Without
+  sends the cookie. `provideGetby` passes it on with the page, when it came for the visitor's own cookie. Without
   that, a person who loads a page every day is signed out seven days after the sign-in.
 - **Drop the answers when somebody signs in or out**, as [below](#sign-in).
 
@@ -361,10 +361,10 @@ export function follow(projectId: () => string | undefined) {
 }
 ```
 
-`followChanges` of `torioki/browser` listens to an event stream of the API, one for all that follow the same address, and
+`followChanges` of `getby.js/browser` listens to an event stream of the API, one for all that follow the same address, and
 drops what each event makes old, so that the queries on the screen ask again. `changesOf` of the example's client says
 which stream that is and what it drops. An event has the id that the browser sent with its write (the header
-`x-torioki-write`), and one of its own drops nothing a second time. A form keeps what is typed if its fields take only their first value from the data
+`x-getby-write`), and one of its own drops nothing a second time. A form keeps what is typed if its fields take only their first value from the data
 (`[attr.value]`), and a new version of the record starts a new form.
 
 ## Deploy
@@ -386,8 +386,8 @@ pnpm --filter tracker-angular start
 | --- | --- |
 | Every page is a `400` | The host is not in `allowedHosts` of `AngularAppEngine`. |
 | The build starts the server, or waits for a database | `serve` is not inside `if (isMainModule(import.meta.url))`. |
-| A page stays at "Loading", with the status `200` | The API refused a query on the server. Set `status: true` of `provideTorioki`, and show the `error` of the query. |
-| The server asks itself over the network | `provideTorioki` has no `server.fetch` in the config of the server. |
+| A page stays at "Loading", with the status `200` | The API refused a query on the server. Set `status: true` of `provideGetby`, and show the `error` of the query. |
+| The server asks itself over the network | `provideGetby` has no `server.fetch` in the config of the server. |
 | The browser asks again for what the server rendered | The call has headers other than `accept`, a `scope` or no `staleTime`, or went through `api.fetch`. |
-| Signed out after a week, by a person who came every day | The cookie of a renewed session is lost: torioki is still 0.24, or a `fetch` of your own gives an answer without its headers. |
-| One user sees the data of another | A client shared by all requests adds the cookie. Use only `provideTorioki`'s clients. |
+| Signed out after a week, by a person who came every day | The cookie of a renewed session is lost: a `fetch` of your own gives an answer without its headers. |
+| One user sees the data of another | A client shared by all requests adds the cookie. Use only `provideGetby`'s clients. |

@@ -1,5 +1,5 @@
 import { Component, ElementRef, inject, input } from '@angular/core'
-import { action } from 'torioki/angular'
+import { action } from 'getby.js/angular'
 import { ClientError, messageOf } from 'tracker-api/client'
 import { api } from './api'
 

@@ -1,5 +1,5 @@
 import type { User } from 'tracker-api/client'
-import api, { calls } from '~/torioki'
+import api, { calls } from '~/getby'
 
 /** Who is signed in. `undefined` until the first page has asked. */
 export const useUser = () => useState<User | null | undefined>('user', () => undefined)

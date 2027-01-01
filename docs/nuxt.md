@@ -2,24 +2,24 @@
 
 Hino runs inside the Nuxt server and answers everything under `/api`. While Nuxt renders a page on the server, the page calls Hino in the
 same process. In the browser, the same typed client sends requests over HTTP.
-[torioki](https://pavlovt.github.io/projects/torioki/), an HTTP client with a cache, sends them in both places.
+[getby](https://pavlovt.github.io/projects/getby/), an HTTP client with a cache, sends them in both places.
 
 Read [Web frameworks](web-frameworks.md) first: it explains the parts and why the API is a package of its own.
 The code here is from the
-[example app](https://github.com/pavlovt/hino/tree/main/integrations/nuxt), which was made with Nuxt 4 and torioki 0.31.1.
+[example app](https://github.com/pavlovt/hino/tree/main/integrations/nuxt), which was made with Nuxt 4 and getby 0.32.0.
 The `README` one folder up says how to start it.
 
 ## Set up
 
-Add the package with the API as `"tracker-api": "workspace:*"`, and `"torioki": "^0.31.1"`. The configuration needs
-nothing for Hino, and the module of torioki:
+Add the package with the API as `"tracker-api": "workspace:*"`, and `"getby.js": "^0.32.0"`. The configuration needs
+nothing for Hino, and the module of getby:
 
 ```ts no-check
 // nuxt.config.ts
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
-  // Takes the client from app/torioki.ts.
-  modules: ['torioki/nuxt'],
+  // Takes the client from app/getby.ts.
+  modules: ['getby.js/nuxt'],
   // Gives `useRoute('projects-id')` its parameters.
   experimental: { typedPages: true },
 })
@@ -84,13 +84,13 @@ first address, which a visitor can write. The example has no rate limit, and doe
 ## The client
 
 The Vue part of the app must not import server code, or the database would end up in the browser's bundle. It does not
-have to: the module of torioki gives each request on the server a client of its own, which sends the visitor's cookie and
+have to: the module of getby gives each request on the server a client of its own, which sends the visitor's cookie and
 answers a call of `/api` with `event.fetch` of Nuxt, in the same process. It takes the client of the app from
-`app/torioki.ts`:
+`app/getby.ts`:
 
 ```ts no-check
-// app/torioki.ts
-import { createClient } from 'torioki'
+// app/getby.ts
+import { createClient } from 'getby.js'
 import { CHANGING, trackerClient } from 'tracker-api/client'
 
 export default createClient({
@@ -102,7 +102,7 @@ export default createClient({
   writeId: true,
 })
 
-/** For `request()`, which says what a call would send. torioki sends it. */
+/** For `request()`, which says what a call would send. getby sends it. */
 export const calls = trackerClient()
 ```
 
@@ -111,7 +111,7 @@ A plugin makes the typed client of the request:
 ```ts no-check
 // app/plugins/api.ts
 import { trackerClient } from 'tracker-api/client'
-import api from '~/torioki'
+import api from '~/getby'
 
 export default defineNuxtPlugin(() => ({ provide: { api: trackerClient({ fetch: useClient(api).fetch }) } }))
 ```
@@ -121,7 +121,7 @@ Every component now has it as `useNuxtApp().$api`, with the types of your contro
 
 ## Load data in a page
 
-`query` of torioki loads a call, and hands its answer to the browser with the page. `request()` of the typed client, from
+`query` of getby loads a call, and hands its answer to the browser with the page. `request()` of the typed client, from
 Hino 0.62.0, says what the call sends:
 
 ```ts no-check
@@ -135,7 +135,7 @@ for the query with `load()`, and gives the error page the status of the API. A p
 
 ```vue
 <script setup lang="ts">
-import { calls } from '~/torioki'
+import { calls } from '~/getby'
 
 const { id } = useRoute('projects-id').params
 const { data: project } = await useApi(() => calls.projects.get.request({ params: { id } }))
@@ -156,8 +156,8 @@ A page is drawn for one person, so nothing on the way may keep it. The example's
 ### A session that is renewed
 
 better-auth renews a session once a day, by whichever request comes first, and the answer has a new cookie. While a page
-is rendered that request is a call of the server, and no later one that day sends the cookie. torioki's module adds it to
-the answer of the page (torioki 0.26), and makes that answer `private, no-store`. Without that, a person who
+is rendered that request is a call of the server, and no later one that day sends the cookie. getby's module adds it to
+the answer of the page, and makes that answer `private, no-store`. Without that, a person who
 loads a page every day is signed out seven days after the sign-in. With a `serverFetch` of your own, check that its
 answers keep their `Set-Cookie`.
 
@@ -283,9 +283,9 @@ export function useLive(projectId: string) {
 }
 ```
 
-`followChanges` of `torioki/browser` listens to an event stream of the API, and drops what each event makes old, so that
+`followChanges` of `getby.js/browser` listens to an event stream of the API, and drops what each event makes old, so that
 the queries on the screen ask again. `changesOf` of the example's client says which stream that is and what it drops. An
-event has the id that the browser sent with its write (the header `x-torioki-write`), and one of its own drops nothing a
+event has the id that the browser sent with its write (the header `x-getby-write`), and one of its own drops nothing a
 second time. Two things follow from loading data again at any moment:
 
 - **A form needs a copy of the values.** Fields bound to the loaded record lose what is typed and not saved. Copy the
@@ -325,7 +325,7 @@ pnpm --filter tracker-nuxt start
 | `Failed to parse URL from [object Request]` | Hino is older than 0.53.2, or your own code calls `new Request(event.req)`. |
 | The browser asks again for what the server rendered | The call was made with `$api`, has headers other than `accept`, or has a `scope` or a `key` of its own. |
 | Server code or a database driver in the browser's bundle | Something in `app/` imports `tracker-api` and not `tracker-api/client`. |
-| Signed in in the browser, and signed out in the first answer of the server | A call on the server used the client of `app/torioki.ts`, and not `useClient(api)`. |
+| Signed in in the browser, and signed out in the first answer of the server | A call on the server used the client of `app/getby.ts`, and not `useClient(api)`. |
 | One user sees the data of another | A client shared by all requests adds the cookie. Use only the clients of the module. |
 | Signed out after a week, by a person who came every day | The cookie of a [renewed session](#a-session-that-is-renewed) is not passed on. |
 | `ERR_PACKAGE_PATH_NOT_EXPORTED` from `nuxt typecheck` | TypeScript 7. Install version 6 in this package. |

@@ -17,7 +17,7 @@ export class Session {
    * count here: it keeps the answers of two people apart by `scope`, and this is the answer that says who they are.
    *
    * Not the `resource` of `bind(api)`: that one asks again when all is dropped, which happens because of this answer.
-   * `cache: false`, or torioki would give the answer from before the `clear()` again.
+   * `cache: false`, or getby would give the answer from before the `clear()` again.
    */
   me: Resource<Me>;
   /** `null` is nobody, and `undefined` is not known yet, or not any more. */

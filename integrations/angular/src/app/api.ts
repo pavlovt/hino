@@ -1,8 +1,8 @@
-import { createClient, ToriokiError } from 'torioki'
+import { createClient, GetbyError } from 'getby.js'
 import { CHANGING, ClientError, trackerClient } from 'tracker-api/client'
 
 /**
- * The client of the browser. On the server it is never used itself: `provideTorioki` puts one of the
+ * The client of the browser. On the server it is never used itself: `provideGetby` puts one of the
  * request in its place, with that visitor's cookie, so take it with `injectClient(api)` or `query(api, …)`.
  */
 export const api = createClient({
@@ -14,7 +14,7 @@ export const api = createClient({
   // The errors of Hino's client, so that `messageOf` of tracker-api reads them. better-auth has its
   // sentence in `message`, and Hino in `detail`.
   mapError: (error) => {
-    if (!(error instanceof ToriokiError) || !error.response) return error
+    if (!(error instanceof GetbyError) || !error.response) return error
     const problem = error.data as { message?: string } | undefined
     return new ClientError(error.response.status, { detail: problem?.message, ...problem }, error.response)
   },

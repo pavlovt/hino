@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import api from '~/torioki'
+import api from '~/getby'
 
 const user = useUser()
 const client = useClient(api)

@@ -31,11 +31,11 @@ export function messageOf(error: unknown): string {
   return refusal?.issues.map(({ message }) => message).join('. ') || refusal?.message || 'Something went wrong'
 }
 
-/** What a change in a project makes old, for the pages that keep answers with torioki. */
+/** What a change in a project makes old, for the pages that keep answers with getby. */
 export const CHANGING = ['/api/projects', '/api/tasks']
 
 /**
- * How such a page follows a project: `followChanges(client, ...changesOf(id))` of `torioki/browser`. The pages of
+ * How such a page follows a project: `followChanges(client, ...changesOf(id))` of `getby.js/browser`. The pages of
  * a project share one stream, which stays a moment after the last of them, so that a link to the next misses
  * nothing. When it ends, nobody says any more what changes, and the kept answers go. So an answer can be kept
  * for long.
@@ -55,7 +55,7 @@ export const changesOf = (projectId: string) => {
 }
 
 /**
- * Calls `changed` when somebody changes the project, for a page without torioki. For a browser. Returns the
+ * Calls `changed` when somebody changes the project, for a page without getby. For a browser. Returns the
  * function that stops it.
  *
  * `EventSource` connects again by itself and says which event it had last. It gives up when the server

@@ -1,6 +1,6 @@
 import { computed, inject, Injectable } from '@angular/core'
 import { Router } from '@angular/router'
-import { injectClient, query } from 'torioki/angular'
+import { injectClient, query } from 'getby.js/angular'
 import { api, calls } from './api'
 
 /** Who is signed in: one for the app in a browser, and one for each request on the server. */

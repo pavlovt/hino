@@ -84,7 +84,7 @@ export class Browser {
       const instead = this.#answers.find(({ matches }) => matches(call));
       if (instead) return instead.answer();
       const sent = new Headers(headers);
-      if (this.withoutWriteId) sent.delete('x-torioki-write');
+      if (this.withoutWriteId) sent.delete('x-getby-write');
       sent.set('origin', origin);
       sent.set('cookie', this.cookie);
       const body = init?.body ?? (request?.body ? await request.arrayBuffer() : undefined);

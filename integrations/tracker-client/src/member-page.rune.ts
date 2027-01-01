@@ -1,5 +1,5 @@
 import { $derived, $effect, $state, untrack } from '@re-runes/core/runes';
-import { followChanges } from 'torioki/browser';
+import { followChanges } from 'getby.js/browser';
 import { changesOf, ClientError } from 'tracker-api/client';
 import { api } from './api';
 import type { Tracker } from './tracker.rune';

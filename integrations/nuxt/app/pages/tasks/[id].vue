@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TrackerClient } from 'tracker-api/client'
-import { calls } from '~/torioki'
+import { calls } from '~/getby'
 
 const { id } = useRoute('tasks-id').params
 const ofTask = await useApi(() => calls.tasks.get.request({ params: { id } }))

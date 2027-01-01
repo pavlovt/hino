@@ -1,6 +1,6 @@
-import { followChanges } from 'torioki/browser'
+import { followChanges } from 'getby.js/browser'
 import { changesOf } from 'tracker-api/client'
-import api from '~/torioki'
+import api from '~/getby'
 
 /** While a page uses it, the page follows what others do in the project. */
 export function useLive(projectId: string) {

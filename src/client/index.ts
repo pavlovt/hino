@@ -167,7 +167,7 @@ type CallResult<I, R> = '~schemas' extends keyof I
 
 /**
  * A call as it would be sent, for another client to send: `client.users.get.request(input)`.
- * torioki's `query` takes one as its source. `T` is the type of the parsed body of the answer.
+ * getby's `query` takes one as its source. `T` is the type of the parsed body of the answer.
  */
 export interface ClientRequest<T = unknown> {
   url: string

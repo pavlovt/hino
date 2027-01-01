@@ -176,15 +176,15 @@ test('a write loads what is shown once', async ({ browser }) => {
   expect(remove.sort()).toEqual([...(next ? [] : ['DELETE /api/tasks/ID']), project, tasks])
 })
 
-test('Next.js loads torioki only on the pages of a project', async ({ browser }) => {
+test('Next.js loads getby only on the pages of a project', async ({ browser }) => {
   test.skip(test.info().project.name !== 'nextjs', 'the pages of the others share one bundle')
   const page = await (await browser.newContext()).newPage()
   const scripts: Promise<string>[] = []
   page.on('response', (response) => {
     if (response.request().resourceType() === 'script') scripts.push(response.text())
   })
-  // The header of a write is in no code but torioki's.
-  const loaded = async () => (await Promise.all(scripts)).some((text) => text.includes('x-torioki-write'))
+  // The header of a write is in no code but getby's.
+  const loaded = async () => (await Promise.all(scripts)).some((text) => text.includes('x-getby-write'))
   await page.goto('/sign-up')
   await signUp(page, 'Ana')
   await page.waitForLoadState('networkidle')
@@ -263,7 +263,7 @@ test('nothing on the way keeps what is for one person', async ({ browser }) => {
     // The one document of an app that is drawn in the browser has nothing of a person in it: it is asked for anew.
     expect(await cacheControl(path), path).toMatch(inBrowser() ? /no-cache/ : /private.*no-store/)
   }
-  // Not `no-store`, which torioki would follow.
+  // Not `no-store`, which getby would follow.
   for (const path of ['/api/projects', `/api${pathname}`, '/api/me']) {
     expect(await cacheControl(path), path).toBe('private, no-cache')
   }

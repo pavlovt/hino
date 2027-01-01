@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Signing in and signing up. better-auth sets the cookie in its answer.
-import api from '~/torioki'
+import api from '~/getby'
 
 const props = defineProps<{ kind: 'sign-in' | 'sign-up' }>()
 

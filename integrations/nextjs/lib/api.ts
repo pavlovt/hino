@@ -1,16 +1,16 @@
-// The API for server components and server actions. torioki gives each request a client of its own, which
+// The API for server components and server actions. getby gives each request a client of its own, which
 // sends the visitor's cookie, and a call goes straight to Hino in this process, without a network request.
 import 'server-only'
 import { notFound, redirect } from 'next/navigation'
-import { type ReadyCall, ToriokiError } from 'torioki'
-import { requestClient } from 'torioki/next'
+import { type ReadyCall, GetbyError } from 'getby.js'
+import { requestClient } from 'getby.js/next'
 import { tracker } from 'tracker-api'
 import { ClientError, trackerClient } from 'tracker-api/client'
 
 /**
  * The client of the present request. What it keeps is this request's alone, so two parts of a page that
  * ask the same make one call, and no visitor gets what was fetched for another. Never use the client of
- * torioki.ts on the server: that one would be shared by all.
+ * getby.ts on the server: that one would be shared by all.
  */
 const requestApi = requestClient({
   // Never contacted. Hino reads only the path.
@@ -33,7 +33,7 @@ export async function load<T>(read: (api: ReturnType<typeof serverApi>) => Promi
   try {
     return await read(serverApi())
   } catch (error) {
-    if (!(error instanceof ClientError || error instanceof ToriokiError)) throw error
+    if (!(error instanceof ClientError || error instanceof GetbyError)) throw error
     if (error.status === 401) redirect('/sign-in')
     // 400 is an id in the URL that is none.
     if (error.status === 400 || error.status === 404) notFound()

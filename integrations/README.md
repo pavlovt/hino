@@ -7,10 +7,10 @@ inside the web framework's server, so there is one thing to start and to deploy.
 | Folder | What it is |
 | --- | --- |
 | [`api`](api) | The Hino app: controllers, guards, database, sign-in with better-auth, files, live changes, and a typed client. It has its own tests. |
-| [`nextjs`](nextjs) | The pages with Next.js: server components and server actions, and torioki for the board. |
+| [`nextjs`](nextjs) | The pages with Next.js: server components and server actions, and getby for the board. |
 | [`sveltekit`](sveltekit) | The pages with SvelteKit: `load` functions and form actions. |
-| [`nuxt`](nuxt) | The pages with Nuxt: queries of torioki, and the typed client. |
-| [`angular`](angular) | The pages with Angular: signals, and [torioki](https://pavlovt.github.io/projects/torioki/) as the HTTP client with a cache. |
+| [`nuxt`](nuxt) | The pages with Nuxt: queries of getby, and the typed client. |
+| [`angular`](angular) | The pages with Angular: signals, and [getby](https://pavlovt.github.io/projects/getby/) as the HTTP client with a cache. |
 | [`ui`](ui) | The style that the trackers share. |
 | [`e2e`](e2e) | One browser test, with two people who work on a project. The four apps pass it, and so does the React one below. Another one, without a browser, renews a session while a page is rendered. Angular has a few tests more, for its cache and its failures. |
 
@@ -21,8 +21,8 @@ The guides explain how it works and why:
 ## The tracker with re-runes
 
 The same tracker once more, as an app that fetches in the browser, with
-[torioki](https://pavlovt.github.io/projects/torioki/) and [re-runes](https://pavlovt.github.io/projects/re-runes/).
-[re-runes and torioki](../docs/re-runes.md) explains it, and when to take `query` or `resource`. One process serves
+[getby](https://pavlovt.github.io/projects/getby/) and [re-runes](https://pavlovt.github.io/projects/re-runes/).
+[re-runes and getby](../docs/re-runes.md) explains it, and when to take `query` or `resource`. One process serves
 the built app and `api`.
 
 | Folder | What it is |

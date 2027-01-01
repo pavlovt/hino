@@ -2,9 +2,9 @@
 
 import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
-import { followChanges } from 'torioki/browser'
+import { followChanges } from 'getby.js/browser'
 import { changesOf } from 'tracker-api/client'
-import { api } from '@/lib/torioki'
+import { api } from '@/lib/getby'
 
 /** Renders nothing. While it is on a page that the server draws, the page follows what others do in the project. */
 export function Live({ projectId }: { projectId: string }) {

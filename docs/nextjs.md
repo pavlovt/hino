@@ -2,12 +2,12 @@
 
 Hino runs inside the Next.js server and answers everything under `/api`. Server components and server
 actions call it in the same process, and client components call it over HTTP, all with one typed client.
-[torioki](https://pavlovt.github.io/projects/torioki/), an HTTP client with a cache, sends the calls.
+[getby](https://pavlovt.github.io/projects/getby/), an HTTP client with a cache, sends the calls.
 
 Read [Web frameworks](web-frameworks.md) first: it explains the parts and why the API is a package of its own.
 The code here is from the
 [example app](https://github.com/pavlovt/hino/tree/main/integrations/nextjs), which was made with Next.js 16
-and the App Router and torioki 0.31.1. Its `README` one folder up says how to start it.
+and the App Router and getby 0.32.0. Its `README` one folder up says how to start it.
 
 ## Set up
 
@@ -21,7 +21,7 @@ Add the package with the API to the web app:
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
-    "torioki": "^0.31.1"
+    "getby.js": "^0.32.0"
   }
 }
 ```
@@ -88,15 +88,15 @@ fetch: async (request) => {
 
 ## Load data in a page
 
-torioki gives each request a client of its own with `requestClient`. It sends the visitor's cookie, and its `fetch` calls
+getby gives each request a client of its own with `requestClient`. It sends the visitor's cookie, and its `fetch` calls
 Hino directly:
 
 ```ts no-check
 // lib/api.ts
 import 'server-only'
 import { notFound, redirect } from 'next/navigation'
-import { ToriokiError } from 'torioki'
-import { requestClient } from 'torioki/next'
+import { GetbyError } from 'getby.js'
+import { requestClient } from 'getby.js/next'
 import { tracker } from 'tracker-api'
 import { ClientError, trackerClient } from 'tracker-api/client'
 
@@ -117,14 +117,14 @@ such as the one for the browser [below](#the-board-in-the-browser): all visitors
 reads the headers of the request, which also tells Next.js to render the page for each request.
 
 What the API refuses should become what Next.js has for it: a redirect, or the "not found" page. The typed client
-throws a `ClientError`, and torioki itself a `ToriokiError`:
+throws a `ClientError`, and getby itself a `GetbyError`:
 
 ```ts no-check
 export async function load<T>(read: (api: ReturnType<typeof serverApi>) => Promise<T>): Promise<T> {
   try {
     return await read(serverApi())
   } catch (error) {
-    if (!(error instanceof ClientError || error instanceof ToriokiError)) throw error
+    if (!(error instanceof ClientError || error instanceof GetbyError)) throw error
     if (error.status === 401) redirect('/sign-in')
     // 400 is an id in the URL that is none.
     if (error.status === 400 || error.status === 404) notFound()
@@ -149,7 +149,7 @@ export default async function TaskPage({ params }: PageProps<'/tasks/[id]'>) {
 
 ## The board in the browser
 
-A page that only the server draws gains little from torioki: its answers last one request. In the example, one page shows
+A page that only the server draws gains little from getby: its answers last one request. In the example, one page shows
 the same data again and again, a filter at a time: the board of a project. The server draws its first view, and hands its
 answers to the browser, which then asks by itself.
 
@@ -157,14 +157,14 @@ The browser has a client of its own, and Hino's typed client says what a call wo
 or newer):
 
 ```ts no-check
-// lib/torioki.ts
-import { createClient } from 'torioki'
+// lib/getby.ts
+import { createClient } from 'getby.js'
 import { trackerClient } from 'tracker-api/client'
 
 /** An answer is kept for as long as this because the page follows the project: see "Live updates". */
 export const api = createClient({ cache: { staleTime: 60_000 } })
 
-/** For `request()`, which says what a call would send. torioki sends it. */
+/** For `request()`, which says what a call would send. getby sends it. */
 const calls = trackerClient()
 
 /** What the board asks for. The server and the browser take it from here: an answer is known by its call. */
@@ -176,7 +176,7 @@ calls through `api.fetch`, such as those of the typed client, are kept on the se
 
 ```ts no-check
 // lib/api.ts, continued
-import type { ReadyCall } from 'torioki'
+import type { ReadyCall } from 'getby.js'
 
 /** Makes a call whose answer the browser gets too: `answers()` has it. */
 export const ask = <T>(call: ReadyCall<T>): Promise<T> => requestApi().send(call)
@@ -187,7 +187,7 @@ export const answers = () => requestApi().dehydrate()
 
 ```tsx no-check
 // app/projects/[id]/page.tsx
-import { Hydrate } from 'torioki/react'
+import { Hydrate } from 'getby.js/react'
 
 export default async function BoardPage({ params, searchParams }: PageProps<'/projects/[id]'>) {
   const { id } = await params
@@ -203,19 +203,19 @@ export default async function BoardPage({ params, searchParams }: PageProps<'/pr
 }
 ```
 
-`<ToriokiProvider>`, in a `'use client'` file, gives each render on the server a client of its own in place of `api`. Put
-it in the page that has queries, not in the layout: every page would then load torioki.
+`<GetbyProvider>`, in a `'use client'` file, gives each render on the server a client of its own in place of `api`. Put
+it in the page that has queries, not in the layout: every page would then load getby.
 
 ```tsx no-check
 // components/providers.tsx
 'use client'
 
 import type { ReactNode } from 'react'
-import { ToriokiProvider } from 'torioki/react'
-import { api } from '@/lib/torioki'
+import { GetbyProvider } from 'getby.js/react'
+import { api } from '@/lib/getby'
 
 export function Providers({ children }: { children: ReactNode }) {
-  return <ToriokiProvider client={api}>{children}</ToriokiProvider>
+  return <GetbyProvider client={api}>{children}</GetbyProvider>
 }
 ```
 
@@ -229,7 +229,7 @@ const { current: tasks = [], error: noTasks } = useQuery(api, tasksCall(id, { se
 ```
 
 A `useQuery` that is refused gives its error, not the "not found" page by itself. The
-[board](https://github.com/pavlovt/hino/blob/main/integrations/nextjs/components/board.tsx) turns a `ToriokiError`
+[board](https://github.com/pavlovt/hino/blob/main/integrations/nextjs/components/board.tsx) turns a `GetbyError`
 with `401` into a redirect and `400` or `404` into `notFound()`: the project was deleted, or this person was removed.
 
 ## Change data
@@ -301,12 +301,12 @@ function Drops() {
 }
 ```
 
-torioki can also tell the browser what the action dropped, with `actionDrops` of `requestClient` and `useActionDrops()`.
+getby can also tell the browser what the action dropped, with `actionDrops` of `requestClient` and `useActionDrops()`.
 It does so in a cookie, and after an action that sets one Next.js loads every link of the page ahead again. In the
 example, where each of those reads the session, that was 24 more calls of the API in a short visit.
 
 The example has that in a [form of its own](https://github.com/pavlovt/hino/blob/main/integrations/nextjs/components/change-form.tsx),
-so that the pages without kept answers, such as the sign-in, do not load torioki.
+so that the pages without kept answers, such as the sign-in, do not load getby.
 
 React empties a form after its action, also when the action refused the values. The `onReset` line keeps what the person
 typed, and empties a form that adds something after a success. The
@@ -429,7 +429,7 @@ export function Live({ projectId }: { projectId: string }) {
 }
 ```
 
-`followChanges` of `torioki/browser` listens to an event stream of the API, and drops the kept answers of the board when
+`followChanges` of `getby.js/browser` listens to an event stream of the API, and drops the kept answers of the board when
 somebody changes the project. The pages of a project share one stream. `changesOf` of the example's client says which
 stream that is and what an event drops. `router.refresh()` renders the server components
 again and leaves the client components as they are, so a half-written comment stays. Give a form with values from the

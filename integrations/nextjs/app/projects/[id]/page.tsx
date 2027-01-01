@@ -1,8 +1,8 @@
-import { Hydrate } from 'torioki/react'
+import { Hydrate } from 'getby.js/react'
 import { Board } from '@/components/board'
 import { Providers } from '@/components/providers'
 import { answers, ask, load } from '@/lib/api'
-import { projectCall, tasksCall } from '@/lib/torioki'
+import { projectCall, tasksCall } from '@/lib/getby'
 
 export async function generateMetadata({ params }: PageProps<'/projects/[id]'>) {
   const { id } = await params

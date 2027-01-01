@@ -11,7 +11,7 @@ import { Env } from './config.js'
 import { Database, LocalMigrations } from './database.js'
 
 /**
- * An answer is for the one who asked, so no cache that others share may keep it. Not `no-store`: torioki
+ * An answer is for the one who asked, so no cache that others share may keep it. Not `no-store`: getby
  * would then keep nothing either. An answer that says something of its own keeps it.
  */
 const privateAnswers: MiddlewareHandler = async (c, next) => {

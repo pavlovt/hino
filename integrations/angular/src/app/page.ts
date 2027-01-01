@@ -1,8 +1,8 @@
 // What the pages have in common.
 import { Component, computed, effect, inject, input } from '@angular/core'
 import { Title } from '@angular/platform-browser'
-import { injectClient } from 'torioki/angular'
-import { followChanges } from 'torioki/browser'
+import { injectClient } from 'getby.js/angular'
+import { followChanges } from 'getby.js/browser'
 import { changesOf, ClientError } from 'tracker-api/client'
 import { api } from './api'
 import { Session } from './session'

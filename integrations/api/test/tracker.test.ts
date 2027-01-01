@@ -147,7 +147,7 @@ test('a page that is open hears what others do', async () => {
   const stop = new AbortController()
   const changes = await gus.live.follow({ params: { projectId } }, { signal: stop.signal })
   // The id that a client with a cache gives its write, to know the event of it again.
-  const write = { headers: { 'x-torioki-write': 'a'.repeat(100) } }
+  const write = { headers: { 'x-getby-write': 'a'.repeat(100) } }
   const { id } = await gus.projectTasks.create({ params: { projectId }, body: { title: 'Ring' } }, write)
   await gus.tasks.comment({ params: { id }, body: { text: 'Rang' } })
   const heard: unknown[] = []

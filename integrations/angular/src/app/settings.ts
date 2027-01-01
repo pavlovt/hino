@@ -1,6 +1,6 @@
 import { Component, inject, input } from '@angular/core'
 import { Router, RouterLink } from '@angular/router'
-import { injectClient, query } from 'torioki/angular'
+import { injectClient, query } from 'getby.js/angular'
 import { ActionForm } from './action-form'
 import { api, calls } from './api'
 import { Failure, failureOf, follow, pageTitle } from './page'

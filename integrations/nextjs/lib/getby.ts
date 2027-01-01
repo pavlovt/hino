@@ -1,12 +1,12 @@
-// torioki, the HTTP client of the board in a browser: what it has asked for is kept, so a filter that
+// getby, the HTTP client of the board in a browser: what it has asked for is kept, so a filter that
 // was shown before is there at once. On the server each request has a client of its own: see api.ts.
-import { createClient } from 'torioki'
+import { createClient } from 'getby.js'
 import { trackerClient } from 'tracker-api/client'
 
 /** An answer is kept for as long as this because the page follows the project: `changesOf` of tracker-api. */
 export const api = createClient({ cache: { staleTime: 60_000 } })
 
-/** For `request()`, which says what a call would send. torioki sends it. */
+/** For `request()`, which says what a call would send. getby sends it. */
 const calls = trackerClient()
 
 export type Filter = { search: string; assignee: string }

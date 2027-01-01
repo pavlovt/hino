@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TrackerClient } from 'tracker-api/client'
-import { calls } from '~/torioki'
+import { calls } from '~/getby'
 
 useHead({ title: 'Members and settings' })
 

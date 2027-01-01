@@ -1,10 +1,10 @@
-// torioki's client for the API of the tracker, and its forms for the rune files, which name no framework.
-import { createClient, ToriokiError } from 'torioki';
-import { bind } from 'torioki/re-runes';
+// getby's client for the API of the tracker, and its forms for the rune files, which name no framework.
+import { createClient, GetbyError } from 'getby.js';
+import { bind } from 'getby.js/re-runes';
 import { CHANGING, ClientError, trackerClient } from 'tracker-api/client';
 
 export const api = createClient({
-  // torioki keeps the answers, and the browser none. It would give its copy of `/api/me` when Back loads a page anew,
+  // getby keeps the answers, and the browser none. It would give its copy of `/api/me` when Back loads a page anew,
   // without asking: after a sign-out that is the one who has gone.
   fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }),
   // Kept for as long as this because the pages of a project follow its changes.
@@ -15,7 +15,7 @@ export const api = createClient({
   // The errors of Hino's client, so that `messageOf` of tracker-api reads them. better-auth has its
   // sentence in `message`, and Hino in `detail`.
   mapError: (error) => {
-    if (!(error instanceof ToriokiError) || !error.response) return error;
+    if (!(error instanceof GetbyError) || !error.response) return error;
     const problem = error.data as { message?: string } | undefined;
     return new ClientError(error.response.status, { detail: problem?.message, ...problem }, error.response);
   },

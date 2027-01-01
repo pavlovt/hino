@@ -1,14 +1,14 @@
-# React, Vue and Angular with re-runes and torioki
+# React, Vue and Angular with re-runes and getby
 
 A front end that fetches in the browser can have its data written once and shown by React, Vue or Angular. Two
 libraries do it. [re-runes](https://pavlovt.github.io/projects/re-runes/) brings Svelte's runes (`$state`,
 `$derived`, `$effect`) to the three, in files that end in `.rune.ts`.
-[torioki](https://pavlovt.github.io/projects/torioki/) is an HTTP client that keeps answers and drops them after a
+[getby](https://pavlovt.github.io/projects/getby/) is an HTTP client that keeps answers and drops them after a
 write. With Hino, each does one thing:
 
 - Hino's [typed client](client.md) makes the calls: `calls.tasks.get.request(…)` gives the URL, the method and the
   body, typed by the controller, and sends nothing.
-- torioki sends the call and keeps the answer.
+- getby sends the call and keeps the answer.
 - re-runes makes the answer state that a component reads.
 
 The code here is from the task tracker of the repository. Its data is one package of rune files,
@@ -18,16 +18,16 @@ name of a framework. The app in React, with all pages, is
 ([`tracker-vue`](https://github.com/pavlovt/hino/tree/main/integrations/tracker-vue)) and Angular
 ([`tracker-angular`](https://github.com/pavlovt/hino/tree/main/integrations/tracker-angular)).
 
-You need torioki 0.31.0 or later and `@re-runes/*` 0.19.0 or later. A rune file then imports from
-`torioki/re-runes`, which the plugin or the builder of re-runes reads as the entry of your app's framework. With
-older versions a rune file names its framework, as in `torioki/re-runes/react`.
+You need getby.js 0.32.0 or later and `@re-runes/*` 0.20.0 or later. A rune file then imports from
+`getby.js/re-runes`, which the plugin or the builder of re-runes reads as the entry of your app's framework. With
+older versions a rune file names its framework, as in `getby.js/re-runes/react`.
 
 ## The client
 
 ```ts no-check
 // api.ts
-import { createClient, ToriokiError } from 'torioki';
-import { bind } from 'torioki/re-runes';
+import { createClient, GetbyError } from 'getby.js';
+import { bind } from 'getby.js/re-runes';
 import { CHANGING, ClientError, trackerClient } from 'tracker-api/client';
 
 export const api = createClient({
@@ -36,7 +36,7 @@ export const api = createClient({
   invalidates: CHANGING, // ['/api/projects', '/api/tasks']
   writeId: true,
   mapError: (error) => {
-    if (!(error instanceof ToriokiError) || !error.response) return error;
+    if (!(error instanceof GetbyError) || !error.response) return error;
     const problem = error.data as { message?: string } | undefined;
     return new ClientError(error.response.status, { detail: problem?.message, ...problem }, error.response);
   },
@@ -84,7 +84,7 @@ filter is a new call. A component reads `project.current`, `loading` and `error`
 In a class, keep a query or an action in a `$state.raw` field, as here, and not in a `$state` one.
 
 An answer of this API belongs to one person, is shown on several pages, and is made old by a write or by an event.
-torioki covers all three:
+getby covers all three:
 
 - `session.mine` puts the person into the key of the answer (`cache.scope`).
 - Pages share the cache: the settings and the page of a task ask for the same project, and one request is made.
@@ -121,13 +121,13 @@ export const visitor = resourceGroup('visitor', { tabs: 'hino-tracker/visitor' }
 This `resource` is re-runes' own, from `@re-runes/core/runes/reactivity`, with `api.send` as its fetcher. The answer
 about who is here has to leave the screen at once when somebody signs in or out: in this tab, in another one, or
 while Back kept the page. `clear()` of its group does that, and `tabs` carries it to the other tabs. A query shows
-its old answer until the new one is there. `cache: false` keeps torioki from giving the answer of before the
+its old answer until the new one is there. `cache: false` keeps getby from giving the answer of before the
 `clear()` again.
 
 ### The bound resource
 
-`bind(api)` has a third form, a `resource` of re-runes with torioki under it. The tracker does not use it. This is
-[torioki's example](https://pavlovt.github.io/projects/torioki/docs/re-runes/):
+`bind(api)` has a third form, a `resource` of re-runes with getby under it. The tracker does not use it. This is
+[getby's example](https://pavlovt.github.io/projects/getby/docs/re-runes/):
 
 ```ts no-check
 // api.ts
@@ -170,7 +170,7 @@ readonly add = async (body: { title: string }) => {
 };
 ```
 
-A form or a button wraps it in a `Submission`, which holds an `action` of torioki and what the API said:
+A form or a button wraps it in a `Submission`, which holds an `action` of getby and what the API said:
 
 ```ts no-check
 // submission.rune.ts, shortened
@@ -224,14 +224,14 @@ $effect(() => {
 });
 ```
 
-`followChanges` of `torioki/browser` listens to the [event stream](streaming.md) of the project and drops what
+`followChanges` of `getby.js/browser` listens to the [event stream](streaming.md) of the project and drops what
 changed. `writeId: true` of the client sends an id with each write, the API puts it into the event, and
 `changesOf` reads it back. So a write of your own loads once: after the write, and not again after its event. The
 controller reads the header:
 
 ```ts no-check
 // live.ts of the API
-const writeOf = (c: Context) => c.req.header('x-torioki-write')?.slice(0, 64)
+const writeOf = (c: Context) => c.req.header('x-getby-write')?.slice(0, 64)
 ```
 
 When the stream ends, nobody says any more what changes, so the kept answers of the project go
@@ -259,7 +259,7 @@ Nothing of one person may be left for the next one. Each of these does a part of
   });
   ```
 
-- **`cache: 'no-store'` on `fetch`.** torioki keeps the answers, and the browser none. Without it, a page that Back
+- **`cache: 'no-store'` on `fetch`.** getby keeps the answers, and the browser none. Without it, a page that Back
   loads anew could take `/api/me` from the browser's own cache, as it was before a sign-out.
 
 The session can also change where no tab hears of it, for example when it ends. So each page that is opened asks
@@ -267,7 +267,7 @@ again who is here, unless one did a second ago, and so does a page that is refus
 
 ## Three frameworks
 
-The package imports the runes from `@re-runes/core/runes` and torioki from `torioki/re-runes`. The plugin or the
+The package imports the runes from `@re-runes/core/runes` and getby from `getby.js/re-runes`. The plugin or the
 builder of re-runes in each app reads them as its own framework. What differs is where the class of a page is made.
 
 React, with `useFactory`:

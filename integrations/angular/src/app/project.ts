@@ -1,6 +1,6 @@
 import { Component, computed, inject, input } from '@angular/core'
 import { Router, RouterLink } from '@angular/router'
-import { injectClient, query } from 'torioki/angular'
+import { injectClient, query } from 'getby.js/angular'
 import { STATUSES, type Status, type Task } from 'tracker-api/client'
 import { ActionForm } from './action-form'
 import { api, calls, text } from './api'

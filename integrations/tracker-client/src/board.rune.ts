@@ -9,7 +9,7 @@ export class BoardPage extends MemberPage {
   search = $derived.by(() => this.tracker.router.url.searchParams.get('search') ?? '');
   assignee = $derived.by(() => this.tracker.router.url.searchParams.get('assignee') ?? '');
 
-  // By torioki's cache the settings and the page of a task have this answer too, and none of them asks again.
+  // By getby's cache the settings and the page of a task have this answer too, and none of them asks again.
   project = $state.raw(
     query(() => {
       const { id } = this;
@@ -17,7 +17,7 @@ export class BoardPage extends MemberPage {
     }),
   );
   // Another filter shows the tasks of the last one until its own are there, but never those of another person: with
-  // another `scope`, torioki shows nothing of before.
+  // another `scope`, getby shows nothing of before.
   tasks = $state.raw(
     query(
       () => {

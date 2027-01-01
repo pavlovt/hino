@@ -2,11 +2,11 @@
   "compilerOptions": {
     "target": "ES2022",
     "module": "preserve",
-    // One copy of torioki and of re-runes in the bundle. The files of tracker-client would take those beside them, which
+    // One copy of getby and of re-runes in the bundle. The files of tracker-client would take those beside them, which
     // pnpm installs apart from the app's (their peers differ). A builder of Angular has no `dedupe`: it has these.
     "paths": {
-      "torioki": ["./node_modules/torioki/dist/index"],
-      "torioki/browser": ["./node_modules/torioki/dist/browser"],
+      "getby.js": ["./node_modules/getby.js/dist/index"],
+      "getby.js/browser": ["./node_modules/getby.js/dist/browser"],
       "@re-runes/angular": ["./node_modules/@re-runes/angular/dist/index"],
       "@re-runes/angular/internal": ["./node_modules/@re-runes/angular/dist/internal"],
       "@re-runes/angular/reactivity": ["./node_modules/@re-runes/angular/dist/reactivity"]

@@ -1,4 +1,4 @@
-// What the cache of torioki saves, in the four web apps that have it. They run from their builds, as
+// What the cache of getby saves, in the four web apps that have it. They run from their builds, as
 // for playwright.config.ts, on ports of their own: run `pnpm build` first.
 //
 //   pnpm test:e2e:cache                       all four

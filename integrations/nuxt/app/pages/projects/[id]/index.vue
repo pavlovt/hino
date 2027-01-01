@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { STATUSES, type Status, type Task, type TrackerClient } from 'tracker-api/client'
-import { calls } from '~/torioki'
+import { calls } from '~/getby'
 
 const route = useRoute('projects-id')
 const { id } = route.params

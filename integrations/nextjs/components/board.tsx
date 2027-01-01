@@ -3,13 +3,13 @@
 import Link from 'next/link'
 import { notFound, redirect, useSearchParams } from 'next/navigation'
 import { type FormEvent, useEffect } from 'react'
-import { ToriokiError } from 'torioki'
-import { followChanges } from 'torioki/browser'
-import { useQuery } from 'torioki/react'
+import { GetbyError } from 'getby.js'
+import { followChanges } from 'getby.js/browser'
+import { useQuery } from 'getby.js/react'
 import { changesOf, STATUSES, type Task } from 'tracker-api/client'
 import { ChangeForm } from '@/components/change-form'
 import { createTask, moveTask } from '@/lib/actions'
-import { api, projectCall, tasksCall } from '@/lib/torioki'
+import { api, projectCall, tasksCall } from '@/lib/getby'
 
 export function Board({ id }: { id: string }) {
   // The filter is in the URL, so the page can be sent to somebody.
@@ -30,7 +30,7 @@ export function Board({ id }: { id: string }) {
 
   // Asked again, and refused: the project was deleted, or this person was removed from it.
   for (const error of [noProject, noTasks]) {
-    if (!(error instanceof ToriokiError)) continue
+    if (!(error instanceof GetbyError)) continue
     if (error.status === 401) redirect('/sign-in')
     if (error.status === 400 || error.status === 404) notFound()
   }

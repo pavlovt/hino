@@ -1,6 +1,6 @@
 import { Component, inject } from '@angular/core'
 import { RouterLink, RouterOutlet } from '@angular/router'
-import { action } from 'torioki/angular'
+import { action } from 'getby.js/angular'
 import { sentenceOf } from './action-form'
 import { api } from './api'
 import { Session } from './session'
