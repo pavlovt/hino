@@ -10,7 +10,7 @@
     "typecheck": "nuxt typecheck"
   },
   "dependencies": {
-    "better-auth": "1.7.31",
+    "better-auth": "1.7.32",
     "nuxt": "^4.7.1",
     "getby.js": "^0.32.0",
     "tracker-api": "workspace:*",
