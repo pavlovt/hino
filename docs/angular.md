@@ -18,7 +18,7 @@ Add the package with the API, getby and Hono's server for Node to the web app:
 {
   "dependencies": {
     "tracker-api": "workspace:*",
-    "hinojs": "^0.66.0",
+    "hinojs": "^0.67.0",
     "hono": "^5.0.6",
     "@hono/node-server": "^2.2.0",
     "@electric-sql/pglite": "^0.6.4",

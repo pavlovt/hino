@@ -70,7 +70,7 @@ Each was chosen on purpose. Do not "fix" one. The reasons are in `PLAN.md`, "Con
 - `PLAN.md` is 4,700 lines: do not read it whole. Lines 1 to 125 are the status and which version holds which
   milestone. "Context", "Target API" and "Architecture" are the design. Find a milestone with a search for
   `**M47.`. "Open items from finished milestones", "Performance rules" and "Verification" are at the end.
-- `AUDIT.md`, `AUDIT-0.41.0.md`, `AUDIT-0.58.1.md` and `REVIEW.md`: what each audit found and what was left
+- `AUDIT.md`, `AUDIT-0.41.0.md`, `AUDIT-0.58.1.md`, `AUDIT-2027-01-02.md` and `REVIEW.md`: what each audit found and what was left
   alone on purpose. Look there before you report a finding as new.
 - `docs/security.md`: what Hino does and what is the application's own. `docs/comparison.md`: what Hino does
   not have.
