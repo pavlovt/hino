@@ -3970,7 +3970,8 @@ and that the repository and the outbox are for SQL.
 *Steps 2 and 3, done on 2026-12-31* (in 0.66.0), by way 2: the store is SQL text for every client, and
 `kyselyOutbox()`, `prismaOutbox()` and `sqlOutbox()` are plugins of their own, experimental. A write through
 `outbox.in(tx)` goes in only while the connection is in the transaction whose id was asked first. PostgreSQL 13 or
-later. Not measured: the numbers that step 2 asked for (the cost of the extra question for the id).
+later. The cost of the extra question for the id was measured on 2027-01-02 (`bench/database/outbox-in.ts`): one
+statement more for each message, about 0.3 ms on a server on the same machine; the number is in `docs/outbox.md`.
 
 *Steps 4 and 5, done on 2026-12-30* (85f91c4): "TypeORM while both apps run" in `docs/coming-from-nest.md`, the
 section for Mongoose and the driver of MongoDB in `docs/orms.md`, and the ORMs under "Database" in
@@ -4659,9 +4660,8 @@ Left open by the run of 2026-12-30 and 2026-12-31 (0.65.0 and 0.66.0):
 - M47 step 6: nothing ran on a deployed Cloudflare Worker, on an Azure host, on Lambda in AWS, or against S3 of
   AWS or R2. These need the owner's accounts. `pnpm check:lowest` leaves out `create-hinojs.test`, the server test
   of `otel`, `examples/prisma` and three single tests, for reasons that its script names.
-- M48 step 2: the numbers that the step asked for were not measured, among them what the question for the id of
-  the transaction costs for each write through `outbox.in(tx)`. Of the new outbox, `src/outbox/relay.ts` and the
-  new tests were run and not read line by line in review; the review was the session's, not Opus's.
+- M48 step 2: what the question for the id of the transaction costs was measured on 2027-01-02 (see the step). The
+  audit of 2027-01-02 read `src/outbox/relay.ts` line by line and found A-3, fixed in 0.67.0.
 - The guide for Prisma does not say that 7.10.1 has two open advisories.
 - M53: the fix of torioki for the request that a write on the board of Nuxt and of React asked too many (029327e)
   is on its `main` and in no release. `indexedDBStore` of torioki and Hino's stores ignore `except` of

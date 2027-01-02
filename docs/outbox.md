@@ -283,8 +283,11 @@ export class UserService {
 - **It is sent right after the commit**, though the outbox is not told of it: it looks after 5 ms,
   10 ms and so on. A transaction that runs on for seconds after the call is found at the next look
   of every five seconds.
-- **It costs one query more**, `select pg_current_xact_id()`, which makes sure that the message goes
-  into the transaction that you are in.
+- **It costs one query more for each message**, `select pg_current_xact_id()`, which makes sure that the
+  message goes into the transaction that you are in. Measured with PostgreSQL 17 on the same machine: a
+  transaction with one insert of its own takes 0.68 ms, with a message 1.24 ms, and 0.95 ms with the same
+  row written by hand, so the question is about 0.3 ms, a round trip. `bench/database/outbox-in.ts`
+  measures it on your server.
 
 ### `transaction()`
 
