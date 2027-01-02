@@ -509,17 +509,22 @@ describe('an application', () => {
   const ran = (message: string) => server.getLogs().filter((line) => line.message.includes(message)).length
 
   it('runs one tick of a job in one of two Workers', async () => {
-    const tick = (day: number) =>
+    // Counted from today: a tick that is a week old is refused, since nobody knows then whether it ran.
+    const today = Math.floor(Date.now() / 86_400_000) * 86_400_000
+    const tick = (daysAgo: number) =>
       Promise.all(
         ['one', 'two'].map((name) =>
           server
             .getWorker(name)
-            .scheduled({ cron: '0 3 * * *', scheduledTime: new Date(Date.UTC(2026, 11, day, 3)) }),
+            .scheduled({
+              cron: '0 3 * * *',
+              scheduledTime: new Date(today - daysAgo * 86_400_000 + 10_800_000),
+            }),
         ),
       )
-    await tick(26)
-    await tick(26)
-    await tick(27)
+    await tick(2)
+    await tick(2)
+    await tick(1)
     await sleep(200)
     expect(ran('Nightly ran')).toBe(2)
   })

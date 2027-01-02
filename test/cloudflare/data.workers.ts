@@ -192,7 +192,10 @@ describe.skipIf(!postgres)('hinojs/drizzle through Hyperdrive', () => {
     const flush = () =>
       server
         .getWorker('data')
-        .scheduled({ cron: '*/5 * * * *', scheduledTime: new Date('2026-12-26T03:00:00Z') })
+        .scheduled({
+          cron: '*/5 * * * *',
+          scheduledTime: new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 - 75_600_000),
+        })
     expect(logged('Mail sent')).toHaveLength(0)
     await flush()
     await vi.waitFor(() => expect(logged('Mail sent')).toHaveLength(3), 10_000)
