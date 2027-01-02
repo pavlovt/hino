@@ -32,6 +32,11 @@ describe.skipIf(!POSTGRES_URL || !REDIS_URL)(
     const name = `shop_${randomUUID().replaceAll('-', '')}`
     const url = new URL(POSTGRES_URL ?? 'postgres://localhost')
     url.pathname = `/${name}`
+    // The shop gives a statement 10 seconds and a lock 5. On a slow disk thirty orders for one product wait
+    // longer than that for each other's commits, and a 503 here would say nothing about the shop. What is
+    // in the address wins over what `database.ts` sets.
+    url.searchParams.set('statement_timeout', '60000')
+    url.searchParams.set('lock_timeout', '60000')
     const env = parseConfig(environment, {
       source: () => ({ NODE_ENV: 'test', DATABASE_URL: url.href, REDIS_URL }),
     })
