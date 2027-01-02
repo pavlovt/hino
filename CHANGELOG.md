@@ -82,6 +82,8 @@ Added:
 
 ## 0.63.0
 
+2026-12-29
+
 Added:
 
 - `hinojs/client`: `GraphqlExtensions`, an interface that an application adds its own fields of `extensions` to, so
@@ -91,6 +93,8 @@ Documentation: stopping a subscription with its `signal` makes the loop throw an
 and its example catches.
 
 ## 0.62.0
+
+2026-12-28
 
 Added:
 
