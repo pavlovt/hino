@@ -524,7 +524,9 @@ describe('a body without a length, over HTTP/1', () => {
       let most = 0
       socket.write(head(path, 'Content-Type: text/plain', CHUNKED))
       for (let sent = 0; sent < count && !state.closed; sent++) {
-        if (!socket.write(piece)) await Promise.race([once(socket, 'drain'), sleep(200)])
+        // `once()` rejects when the socket fails, and the server may end a connection that still sends: that
+        // is what is tested, and no fault. The answer below says how it ended.
+        if (!socket.write(piece)) await Promise.race([once(socket, 'drain').catch(() => {}), sleep(200)])
         if (sent % 64 !== 63) continue
         collect()
         most = Math.max(most, process.memoryUsage().arrayBuffers - before)
