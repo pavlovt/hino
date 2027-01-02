@@ -79,6 +79,8 @@ export class Relay {
   #polling: Promise<void> | undefined
   #counting: Promise<unknown> | undefined
   #timer: ReturnType<typeof setTimeout> | undefined
+  /** The next look of a relay that was not started, while somebody waits for `flush()`. */
+  #tending: ReturnType<typeof setTimeout> | undefined
   #reported = 0
   #started = false
   #closing = false
@@ -159,7 +161,35 @@ export class Relay {
       this.#settle()
       for (const lane of this.#lanes) this.#pump(lane)
     })
-    return this.#whenIdle()
+    const idle = this.#whenIdle()
+    this.#scope.runInAsyncScope(() => this.#tend())
+    return idle
+  }
+
+  /**
+   * A relay that was not started has no looks of every 5 seconds: on demand, and in a test that holds the
+   * messages. While somebody waits for `flush()` it still does what those looks do for a message that is
+   * on its way: the claim of a listener that runs goes on, and a queue that does not answer is given up.
+   * Without it the caller would wait for ever, and another `flush()` would take the listener's message.
+   */
+  #tend(): void {
+    if (this.#started || this.#stopped || this.#tending !== undefined || this.#idle.length === 0) return
+    this.#tending = setTimeout(() => {
+      this.#tending = undefined
+      if (this.#stopped || this.#idle.length === 0) return
+      for (const lane of this.#lanes) this.#giveUp(lane)
+      this.#settle()
+      this.#polling = this.#keep()
+        .catch((error) => this.#trouble('database', 'Outbox: the table cannot be read', error))
+        .then(() => this.#tend())
+    }, POLL)
+  }
+
+  /** Nobody waits for `flush()` any more. */
+  #rest(): void {
+    if (this.#idle.length > 0) return
+    clearTimeout(this.#tending)
+    this.#tending = undefined
   }
 
   /**
@@ -185,6 +215,8 @@ export class Relay {
     // `drain()` has not run when the start of the app failed.
     this.#closing = true
     clearTimeout(this.#timer)
+    clearTimeout(this.#tending)
+    this.#tending = undefined
     for (const lane of this.#lanes) clearTimeout(lane.soon)
     this.#stopped = true
     await Promise.all(this.#lanes.flatMap((lane) => (lane.kind === 'emit' ? [...lane.running] : [])))
@@ -361,6 +393,7 @@ export class Relay {
               }),
             )
           }
+          this.#rest()
         }
         break
       }
@@ -456,6 +489,7 @@ export class Relay {
       if (failed) reject(failed)
       else resolve()
     }
+    this.#rest()
   }
 
   #whenIdle(): Promise<void> {

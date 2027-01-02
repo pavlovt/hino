@@ -157,3 +157,45 @@ test('flush() after stop() says that nothing was looked at', async () => {
   await expect(relay.flush()).rejects.toThrow('the app is closed')
   expect(sent).toEqual([])
 })
+
+// A relay that was not started has no looks of every 5 seconds: on demand, and under `testOutbox()`.
+test('flush() of a relay that was not started gives up a queue that does not answer', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  const relay = relayOf({ job: () => new Promise<void>(() => {}) })
+  await write('job', 'a')
+  let ended = false
+  const flushed = relay.flush().then(() => {
+    ended = true
+  })
+  await vi.waitFor(() => expect(done).toHaveLength(1))
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(ended).toBe(false)
+  await vi.advanceTimersByTimeAsync(40_000)
+  await flushed
+  // It is in the table for the next try, and nothing is left behind.
+  expect((await client.query('select attempts from outbox_messages')).rows).toEqual([{ attempts: 1 }])
+  expect(vi.getTimerCount()).toBe(0)
+  await relay.stop()
+})
+
+test('flush() of a relay that was not started keeps the claim of a listener that runs on', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  const { open, opened } = gate()
+  const relay = relayOf({ emit: () => opened })
+  await write('emit', 'b')
+  const flushed = relay.flush()
+  await vi.waitFor(() => expect(done).toHaveLength(1))
+  const due = async () =>
+    ((await client.query('select due_at from outbox_messages')).rows[0] as { due_at: Date }).due_at.getTime()
+  const first = await due()
+  await new Promise((resolve) => setImmediate(resolve))
+  await vi.advanceTimersByTimeAsync(5_000)
+  await vi.waitFor(async () => expect(await due()).toBeGreaterThan(first))
+  // And for as long as it runs: 70 seconds are more than a claim.
+  await vi.advanceTimersByTimeAsync(70_000)
+  open()
+  await flushed
+  expect((await client.query('select 1 from outbox_messages')).rows).toEqual([])
+  expect(vi.getTimerCount()).toBe(0)
+  await relay.stop()
+})

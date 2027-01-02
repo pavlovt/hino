@@ -2,6 +2,17 @@
 
 On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
+## 0.67.0
+
+2027-01-02
+
+Fixed:
+
+- `hinojs/outbox`: `flush()` of a relay that does not look at the table by itself, as on demand and under
+  `testOutbox()`, now keeps the claim of a listener that runs longer than 60 seconds, and gives up a queue
+  or a transport that has not answered in that time. Before, another `flush()` could run the listener a
+  second time beside the first, and a queue that never answered kept `flush()` waiting for ever.
+
 ## 0.66.0
 
 2026-12-31
