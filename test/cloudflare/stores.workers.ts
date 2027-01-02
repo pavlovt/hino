@@ -514,12 +514,10 @@ describe('an application', () => {
     const tick = (daysAgo: number) =>
       Promise.all(
         ['one', 'two'].map((name) =>
-          server
-            .getWorker(name)
-            .scheduled({
-              cron: '0 3 * * *',
-              scheduledTime: new Date(today - daysAgo * 86_400_000 + 10_800_000),
-            }),
+          server.getWorker(name).scheduled({
+            cron: '0 3 * * *',
+            scheduledTime: new Date(today - daysAgo * 86_400_000 + 10_800_000),
+          }),
         ),
       )
     await tick(2)

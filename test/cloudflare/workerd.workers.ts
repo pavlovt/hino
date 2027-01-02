@@ -199,12 +199,10 @@ describe('streams', () => {
 
 describe('Cron Triggers', () => {
   const trigger = (cron: string) =>
-    workers.server
-      .getWorker('jobs')
-      .scheduled({
-        cron,
-        scheduledTime: new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 - 75_600_000),
-      })
+    workers.server.getWorker('jobs').scheduled({
+      cron,
+      scheduledTime: new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 - 75_600_000),
+    })
 
   it('run every job with the expression, once for each time', async () => {
     expect(await trigger('*/5 * * * *')).toMatchObject({ outcome: 'ok' })

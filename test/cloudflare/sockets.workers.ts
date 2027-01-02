@@ -368,12 +368,10 @@ describe('from the Worker', () => {
 
   it('sends to all from a cron job', async () => {
     const all = await Promise.all([open('/chat/a'), open('/chat/b')])
-    await servers
-      .chat!.server.getWorker('chat')
-      .scheduled({
-        cron: '0 * * * *',
-        scheduledTime: new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 - 75_600_000),
-      })
+    await servers.chat!.server.getWorker('chat').scheduled({
+      cron: '0 * * * *',
+      scheduledTime: new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 - 75_600_000),
+    })
     for (const socket of all) expect(await socket.got('said')).toEqual([{ text: 'one more hour' }])
     // Once: the job is not run by the app in the object too.
     await logged('Hour told')
