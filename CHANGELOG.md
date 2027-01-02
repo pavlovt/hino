@@ -13,6 +13,12 @@ Fixed:
   or a transport that has not answered in that time. Before, another `flush()` could run the listener a
   second time beside the first, and a queue that never answered kept `flush()` waiting for ever.
 
+Changed:
+
+- The lowest `ws` for `hinojs/ws` on Node is 8.23.4, up from 8.17.1. The versions below it can be stopped by
+  a client: GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525. An
+  application with an older `ws` updates it: `pnpm up ws`.
+
 ## 0.66.0
 
 2026-12-31

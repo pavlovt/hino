@@ -374,7 +374,7 @@ server leaves out. `app.request()` cannot open a socket.
 
 ## The server
 
-Sockets on Node need `@hono/node-server` 2.1.13 or later and `ws` 8.17.1 or later. `listen()` does
+Sockets on Node need `@hono/node-server` 2.1.13 or later and `ws` 8.23.4 or later. `listen()` does
 the rest. On Cloudflare Workers a Durable Object has them: see [Cloudflare Workers](cloudflare.md#websockets).
 
 **Use Node 22.21, 24.9 or later.** An older one gives every request with an `Upgrade` header to the
