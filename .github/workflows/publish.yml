@@ -41,7 +41,8 @@ jobs:
           done
       # What CI runs without services, as it calls it, so that a release does not publish what
       # fails. The tests that need Redis, PostgreSQL, S3 or a mail server skip themselves here.
-      # They are left to CI, and so are its other checks, systems and versions of Node.
+      # They are left to CI, and so are its other checks and systems. The job `oldest` runs the tests
+      # on the oldest Node.
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
@@ -55,9 +56,28 @@ jobs:
           path: packed/*.tgz
           if-no-files-found: error
 
+  # The tests on the oldest Node that `engines` allows. The release does not wait for CI, and the
+  # newest Node has hidden a fault of the oldest before.
+  oldest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+
   # May publish, and runs nothing but npm.
   publish:
-    needs: pack
+    needs: [pack, oldest]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
