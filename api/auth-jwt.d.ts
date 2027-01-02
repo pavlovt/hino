@@ -62,6 +62,7 @@ type JwksVerifyOptions = Parameters<typeof verifyWithJwks>[1];
 interface JwtCommon {
     cookie?: string;
     verify?: Checks;
+    requireExp?: boolean;
 }
 
 // internal Key

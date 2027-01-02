@@ -6,6 +6,11 @@ On npm from 0.47.0 on. The versions before it mark the state of the repository.
 
 2027-01-02
 
+Added:
+
+- `hinojs/auth/jwt`: `jwtAuth({ requireExp: true })` and the same option of `jwtAuthenticator()` refuse a
+  token that has no `exp`. Without it such a token is taken for as long as its key is.
+
 Fixed:
 
 - `hinojs/outbox`: `flush()` of a relay that does not look at the table by itself, as on demand and under

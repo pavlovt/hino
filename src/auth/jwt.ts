@@ -60,6 +60,11 @@ interface JwtCommon {
    * seconds ahead of this clock; `exp` is exact.
    */
   verify?: Checks
+  /**
+   * Refuse a token that has no `exp`. Without this such a token is taken for as long as its key is: Hono
+   * checks the time only when the token says one. Turn it on when your tokens always have an `exp`.
+   */
+  requireExp?: boolean
 }
 
 interface WithSecret {
@@ -289,7 +294,16 @@ function checkTimes({ cacheFor, cooldown, timeout }: JwksOptions): void {
 }
 
 /** What is wrong with the options, said when they are given and not with the first token. */
-function checkOptions({ secret, alg, jwks, verify: checks }: JwtOptions): void {
+function checkOptions({ secret, alg, jwks, verify: checks, requireExp }: JwtOptions): void {
+  if (requireExp !== undefined && typeof requireExp !== 'boolean') {
+    throw new Error('hino: jwtAuth() has a `requireExp` that is not true or false.')
+  }
+  if (requireExp && checks?.exp === false) {
+    throw new Error(
+      'hino: jwtAuth() has `requireExp` and `verify: { exp: false }`: the time that a token must have would ' +
+        'not be checked. Leave one of them out.',
+    )
+  }
   if (jwks ? secret !== undefined || alg !== undefined : secret === undefined || alg === undefined) {
     throw new Error('hino: jwtAuth() takes `secret` and `alg`, or `jwks`: one way to find the key.')
   }
@@ -355,7 +369,12 @@ export function jwtAuthenticator<T = JWTPayload>(options: JwtOptions): Selective
   }
   // Hono's own checks of these two are off: see `hasBegun`.
   const checks: Checks = { ...options.verify, iat: false, nbf: false }
-  const begun = (payload: object) => (hasBegun(payload, options.verify) ? (payload as T) : null)
+  const ends = (payload: object) => {
+    const { exp } = payload as { exp?: unknown }
+    return typeof exp === 'number' && Number.isFinite(exp)
+  }
+  const begun = (payload: object) =>
+    hasBegun(payload, options.verify) && (!options.requireExp || ends(payload)) ? (payload as T) : null
   const cookieOf = (c: Context) => (cookie ? getCookie(c, cookie) || undefined : undefined)
   /** What stands behind `Bearer`, right or not, and `undefined` without such a header. */
   const sentOf = (c: Context) => {

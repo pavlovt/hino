@@ -76,6 +76,7 @@ const app = await createApp({
 | `alg` | the algorithm, required as in Hono. A token signed with another one is refused |
 | `cookie` | also read the token from this cookie, when there is no `Authorization: Bearer` header. With such a header the cookie is not read, also when the header is malformed or empty. A browser sends a cookie with requests that another site starts, so add `csrf()` of `hono/csrf` to the app's `middleware` with it |
 | `verify` | the other checks of Hono's `verify()`: `iss`, `aud`, `typ` and the rest. An `iss` or `aud` without a value, as from a missing variable, stops the boot: Hono would leave the check out. `iat` and `nbf` may be 30 seconds ahead of this machine's clock; `exp` is exact |
+| `requireExp` | refuse a token without `exp`. Without it such a token is taken for as long as its key is, because Hono checks the time only when the token has one. Turn it on when your tokens always have an `exp` |
 | `roles` | which roles a caller has, for `RolesGuard` |
 | `permissions` | what a caller may do, for [`@Permission()`](permissions.md) |
 

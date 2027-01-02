@@ -88,6 +88,20 @@ test('no token, a forged one, an expired one and one of another algorithm are al
   )
 })
 
+test('a token without `exp` is taken, and refused with `requireExp`', async () => {
+  const endless = await sign({ sub: 'ada', role: 'member' }, secret, 'HS256')
+  expect((await (await build()).request('/me', bearer(endless))).status).toBe(200)
+  const strict = await build({ requireExp: true })
+  expect((await strict.request('/me', bearer(endless))).status).toBe(401)
+  expect((await strict.request('/me', bearer(await token()))).status).toBe(200)
+  // One that is no time is none.
+  const text = await sign({ sub: 'ada', role: 'member', exp: 'never' } as never, secret, 'HS256')
+  expect((await strict.request('/me', bearer(text))).status).toBe(401)
+  expect(() => jwtAuth({ secret, alg: 'HS256', requireExp: true, verify: { exp: false } })).toThrow(
+    'would not be checked',
+  )
+})
+
 test('a payload that is no object is nobody, also when it is signed', async () => {
   const app = await build()
   for (const payload of [null, ['ada'], 'ada', 5]) {
